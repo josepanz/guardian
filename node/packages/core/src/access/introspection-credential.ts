@@ -3,7 +3,8 @@
 // lo demás es 401; un fallo de red es 503. Sin stale-if-error.
 import { sha256B64u } from "../oauth.js";
 import { VerificationCache, type Invalidatable } from "./cache.js";
-import { assertUnbound, claimsResolver, type ClaimsPrincipalOptions } from "./claims.js";
+import { claimsResolver, type ClaimsPrincipalOptions } from "./claims.js";
+import { assertConfirmation, type ConfirmationOptions } from "./confirmation.js";
 import { AuthenticationError } from "./errors.js";
 import { bearerExtractor } from "./extractors.js";
 import {
@@ -24,6 +25,8 @@ export interface IntrospectionCredentialOptions extends HttpOptions, ClaimsPrinc
   readonly audience?: string;
   /** TTL de la caché positiva en segundos (default 30, máximo 60). */
   readonly cacheTtlSeconds?: number;
+  /** Prueba de posesión de los tokens con `cnf` (se verifica en CADA request, también con caché). */
+  readonly confirmation?: ConfirmationOptions;
   readonly now?: () => number;
 }
 
@@ -38,10 +41,14 @@ export function introspectionCredential(
   const entry = defineCredential({
     extractor: bearerExtractor,
     verifier: {
-      verify: async (token) => {
+      verify: async (token, ctx) => {
         const key = sha256B64u(token);
         const hit = cache.get(key);
-        if (hit !== undefined) return hit;
+        if (hit !== undefined) {
+          // La prueba de posesión es por request: no se cachea.
+          await assertConfirmation(hit, token, ctx, o.confirmation);
+          return hit;
+        }
         const res = await requestJson(
           o.introspectionUrl,
           {
@@ -68,7 +75,7 @@ export function introspectionCredential(
           const aud = Array.isArray(body.aud) ? body.aud : [body.aud];
           if (!aud.includes(o.audience)) throw new AuthenticationError("BAD_AUDIENCE");
         }
-        assertUnbound(body);
+        await assertConfirmation(body, token, ctx, o.confirmation);
         const tags = [body.client_id, body.sub].filter((t): t is string => typeof t === "string");
         cache.set(key, body, tags, exp);
         return body;

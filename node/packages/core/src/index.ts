@@ -74,13 +74,17 @@ export {
   canonicalPath,
   canonicalQuery,
   canonicalRequest,
+  isGrsScheme,
   parseAuthorization,
+  parseGrsCanonical,
   signRequest,
+  verifyCanonicalSignature,
   verifyRequest,
   verifyRequestSignature,
   webhookSigningKey,
 } from "./grs.js";
 export type {
+  CanonicalParts,
   GrsKeyResolver,
   GrsRequest,
   GrsScheme,
@@ -91,8 +95,16 @@ export type {
   SignedRequest,
   VerifiedRequest,
   VerifyAndConsumeOptions,
+  VerifyCanonicalOptions,
   VerifyRequestOptions,
 } from "./grs.js";
+export {
+  MAX_VERIFY_CACHE_TTL_SECONDS,
+  checkVerifyRequest,
+  verifyCacheKey,
+  verifyCacheTtl,
+} from "./credential-verify.js";
+export type { VerifyCredentialRequest, VerifyCredentialResult } from "./credential-verify.js";
 export {
   REMOTE_VERIFIER_NONCE_HEADER,
   REMOTE_VERIFIER_REQUEST_KID,
