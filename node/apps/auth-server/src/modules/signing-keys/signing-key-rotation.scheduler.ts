@@ -43,7 +43,7 @@ export class SigningKeyRotationScheduler implements OnModuleInit, OnModuleDestro
   async tick(): Promise<void> {
     try {
       const outcome = await this.signingKeys.rotateIfDue();
-      if (outcome === "rotated" || outcome === "created") {
+      if (outcome === "rotated" || outcome === "created" || outcome === "pre-published") {
         this.logger.log(`Rotación de claves de firma: ${outcome}`);
       }
     } catch {

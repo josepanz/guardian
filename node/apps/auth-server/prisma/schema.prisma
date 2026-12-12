@@ -126,6 +126,9 @@ enum SigningAlg {
 enum SigningKeyState {
   active
   retired
+  // Generada y publicada en la JWKS, pero NUNCA firma: se activa al menos 2 x JWKS_CACHE_SECONDS
+  // después de publicarse, para que los verificadores con la JWKS en caché ya la conozcan.
+  pending
 
   @@map("signing_key_state")
 }
@@ -546,7 +549,10 @@ model SigningKey {
   // Bloque GKB-1 (usage sign, exportability none).
   privateKeyBlock  String          @map("private_key_block")
   masterKeyVersion Int             @map("master_key_version")
+  // `pending`: instante programado de activación; `active`/`retired`: activación real.
   activatedAt      DateTime        @default(now()) @map("activated_at") @db.Timestamptz(3)
+  // Cuándo entró en la JWKS (pre-publicación). Nulo en filas anteriores a este campo.
+  publishedAt      DateTime?       @map("published_at") @db.Timestamptz(3)
   retiredAt        DateTime?       @map("retired_at") @db.Timestamptz(3)
   // La JWKS la publica hasta este instante (retiredAt + TTL máximo de token + skew).
   verifyUntil      DateTime?       @map("verify_until") @db.Timestamptz(3)

@@ -56,7 +56,13 @@ describe("discovery y JWKS (e2e, sin base)", () => {
   it("tras rotar, la JWKS sigue publicando la retirada mientras quede un token vivo", async () => {
     const before = jwksKeysOf(await request(t.app.getHttpServer()).get("/.well-known/jwks.json"));
     t.clock.advanceSeconds(30 * 86_400);
-    await t.app.get(SigningKeyRotationScheduler).tick();
+    const scheduler = t.app.get(SigningKeyRotationScheduler);
+    await scheduler.tick(); // pre-publica la siguiente (pending)
+    expect(
+      jwksKeysOf(await request(t.app.getHttpServer()).get("/.well-known/jwks.json")),
+    ).toHaveLength(2);
+    t.clock.advanceSeconds(600); // 2 x JWKS_CACHE_SECONDS (300)
+    await scheduler.tick(); // activa la pendiente y retira la vieja
 
     const during = jwksKeysOf(await request(t.app.getHttpServer()).get("/.well-known/jwks.json"));
     expect(during).toHaveLength(2);
