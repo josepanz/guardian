@@ -467,5 +467,20 @@ describe("MFA, step-up y notificaciones (e2e, sin base)", () => {
       const phr = await tokenFor(t, a.admin, a.tenant, { acr: ACR_PHISHING_RESISTANT });
       await api(t, phr).post("/v1/admin/tenants", { slug: "otro", name: "Otro" }).expect(201);
     });
+
+    it("la política MFA del tenant se edita por la API: valida el documento y exige step-up", async () => {
+      const b = await seedAdminTenant(t, "beta");
+      const path = `/v1/admin/tenants/${b.tenant.publicId}`;
+      const policy = { mode: "required", roles: { admin: { allowedFactors: ["totp"] } } };
+      const weak = await tokenFor(t, b.admin, b.tenant, { acr: ACR_SINGLE });
+      await api(t, weak).patch(path, { mfa: policy }).expect(401);
+      const strong = await tokenFor(t, b.admin, b.tenant, { acr: ACR_MFA });
+      await api(t, strong)
+        .patch(path, { mfa: { mode: "siempre" } })
+        .expect(400);
+      await api(t, strong).patch(path, { mfa: policy }).expect(200);
+      const row = t.prisma.tenant.rows.find((x) => x.id === b.tenant.id);
+      expect(row?.settings).toEqual({ mfa: policy });
+    });
   });
 });

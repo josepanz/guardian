@@ -64,6 +64,7 @@ export class AdminTenantsController {
 
   @Patch(":tenantId")
   @RequirePermissions("tenants:update")
+  @StepUp({ acr: ACR_MFA, maxAge: STEP_UP_MAX_AGE_SECONDS }) // puede debilitar la política MFA
   update(@CurrentAdmin() admin: AdminPrincipal, @Body() dto: UpdateTenantDto): Promise<TenantView> {
     return this.tenants.update(admin, dto);
   }
