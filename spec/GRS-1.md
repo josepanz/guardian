@@ -6,7 +6,7 @@ MUST, SHOULD y MAY según RFC 2119 / RFC 8174.
 
 ## 1. Alcance
 
-Firma de requests entrantes de integradores y de webhooks salientes. Cubre método, ruta, query, headers elegidos, timestamp, nonce y cuerpo. Esquemas: `GRS1-HMAC-SHA256`, `GRS1-ES256` y `GRS1-ED25519`.
+Firma de requests entrantes de integradores y de webhooks salientes. Cubre método, ruta, query, headers elegidos, timestamp, nonce y cuerpo. Esquemas: `GRS1-HMAC-SHA256`, `GRS1-ES256`, `GRS1-ED25519` y, post-cuántico, `GRS1-MLDSA65` (ver PQ-PROFILES §8).
 
 ## 2. Request canónico
 
@@ -52,7 +52,7 @@ canonical = "GRS1" LF METHOD LF path LF canonicalQuery LF signedHeaders LF ts LF
 Authorization: GRS1-HMAC-SHA256 kid=<kid>,ts=<unix>,nonce=<b64u 16B>,headers=host;content-type,sig=<b64u>
 ```
 
-También `GRS1-ES256` y `GRS1-ED25519`. Un único espacio tras el esquema; parámetros separados por `,` sin espacios; los cinco son obligatorios, en cualquier orden y sin repetirse (`BAD_AUTHORIZATION`). Esquema desconocido: `UNSUPPORTED_SCHEME`. `kid` cumple `[A-Za-z0-9._~-]{1,64}`. `headers` separa los nombres con `;`. `sig` es `b64u` estricto de 32 bytes (HMAC) o de 64 bytes (ES256: `r ‖ s` de 32 bytes cada uno, big-endian, como JWS; Ed25519: la firma de 64 bytes); otro largo: `BAD_SIGNATURE_FORMAT`.
+También `GRS1-ES256`, `GRS1-ED25519` y `GRS1-MLDSA65`. Un único espacio tras el esquema; parámetros separados por `,` sin espacios; los cinco son obligatorios, en cualquier orden y sin repetirse (`BAD_AUTHORIZATION`). Esquema desconocido: `UNSUPPORTED_SCHEME`. `kid` cumple `[A-Za-z0-9._~-]{1,64}`. `headers` separa los nombres con `;`. `sig` es `b64u` estricto de 32 bytes (HMAC) o de 64 bytes (ES256: `r ‖ s` de 32 bytes cada uno, big-endian, como JWS; Ed25519: la firma de 64 bytes; ML-DSA-65: la firma de 3309 bytes); otro largo: `BAD_SIGNATURE_FORMAT`.
 
 ## 4. Firma
 
@@ -61,6 +61,7 @@ También `GRS1-ES256` y `GRS1-ED25519`. Un único espacio tras el esquema; pará
   - Credencial GAK-1: el cliente solo conoce el `secret` de su key, no `SK`. Entonces `M` = el entero de `secret` (b62) como 32 bytes big-endian y `K_sig = HKDF-Expand(M, info = "grs1" ‖ LP("apikey-hmac"), 32)`. El servidor recalcula `secret` con GAK-1 y deriva lo mismo.
 - **`GRS1-ES256`:** ECDSA P-256 con SHA-256 sobre el canonical. Una implementación MAY firmar con k determinista (RFC 6979) o aleatorio.
 - **`GRS1-ED25519`:** Ed25519 puro (RFC 8032) sobre el canonical. Determinista.
+- **`GRS1-MLDSA65`:** ML-DSA-65 (FIPS 204, modo puro) sobre el canonical con contexto `GRS1-MLDSA65`. La firma es aleatoria (hedged) en producción: nunca se compara por bytes; solo la variante determinista se usa en vectores (`spec/vectors/pq/grs1-mldsa65.json`). Detalle en PQ-PROFILES §8 y §9.
 - El esquema del header MUST coincidir con el algoritmo registrado para el `kid` (`ALG_MISMATCH`); el algoritmo nunca se toma del request.
 
 ## 5. Verificación

@@ -1028,11 +1028,34 @@ def render():
     return out
 
 
+def pq_files():
+    """Vectores post-cuanticos (necesitan kyber-py y dilithium-py). None si no estan instaladas."""
+    import pqref
+
+    if not pqref.AVAILABLE:
+        return None
+    import pqgen
+
+    return pqgen.render()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="falla si los vectores commiteados difieren")
+    ap.add_argument(
+        "--require-pq",
+        action="store_true",
+        help="falla si no estan instaladas las libs PQ (pip install -r spec/reference/requirements-pq.txt)",
+    )
     args = ap.parse_args()
     files = render()
+    pq = pq_files()
+    if pq is None:
+        msg = "AVISO: kyber-py/dilithium-py ausentes; los vectores de spec/vectors/pq NO se verifican"
+        if args.require_pq:
+            print(msg, file=sys.stderr)
+            return 2
+        print(msg, file=sys.stderr)
     if args.check:
         bad = []
         for name, data in files.items():
@@ -1040,10 +1063,21 @@ def main():
             if not p.exists() or p.read_bytes() != data:
                 bad.append(name)
         extra = sorted(p.name for p in VECTORS_DIR.glob("*.json") if p.name not in files)
+        npq = 0
+        if pq is not None:
+            gen, nist_problems = pq
+            for name, data in gen.items():
+                p = VECTORS_DIR / "pq" / name
+                if not p.exists() or p.read_bytes() != data:
+                    bad.append("pq/" + name)
+            bad += ["pq/" + x for x in nist_problems]
+            npq = len(gen) + len(__import__("pqgen").NIST_FILES)
+            known = set(__import__("pqgen").ALL_JSON)
+            extra += sorted("pq/" + p.name for p in (VECTORS_DIR / "pq").glob("*.json") if p.name not in known)
         if bad or extra:
             print("DIFIEREN:", ", ".join(bad), "| SOBRAN:", ", ".join(extra), file=sys.stderr)
             return 1
-        print(f"OK: {len(files)} archivos idénticos a los generados")
+        print(f"OK: {len(files)} archivos idénticos a los generados; {npq} archivos pq verificados")
         return 0
     VECTORS_DIR.mkdir(parents=True, exist_ok=True)
     for name, data in files.items():
@@ -1052,6 +1086,17 @@ def main():
         n = len(doc["vectors"])
         neg = sum(1 for x in doc["vectors"] if "error" in x["expected"])
         print(f"{name:12s} {n:3d} vectores ({neg} negativos)")
+    if pq is not None:
+        gen, nist_problems = pq
+        if nist_problems:
+            print("NIST (spec/vectors/pq): problemas:", *nist_problems, sep="\n  ", file=sys.stderr)
+            return 1
+        (VECTORS_DIR / "pq").mkdir(parents=True, exist_ok=True)
+        for name, data in gen.items():
+            (VECTORS_DIR / "pq" / name).write_bytes(data)
+            doc = json.loads(data)
+            neg = sum(1 for x in doc["vectors"] if "error" in x["expected"])
+            print(f"pq/{name:15s} {len(doc['vectors']):3d} vectores ({neg} negativos)")
     return 0
 
 

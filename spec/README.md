@@ -6,19 +6,21 @@ MUST, SHOULD y MAY se interpretan según RFC 2119 / RFC 8174.
 
 ## Documentos
 
-| Spec                | Qué define                                                                                                     |
-| ------------------- | -------------------------------------------------------------------------------------------------------------- |
-| [GKD-1](GKD-1.md)   | Derivación jerárquica de claves desde la master key; convenciones comunes (`LP`, `b64u`, `b62`, HKDF, errores) |
-| [GAK-1](GAK-1.md)   | Formato de API key derivada, modo importado, validación en capas, rotación y revocación                        |
-| [GRS-1](GRS-1.md)   | Firma de requests HTTP (HMAC, ES256, Ed25519) con anti-replay                                                  |
-| [GEE-1](GEE-1.md)   | Cifrado en reposo con contexto y recordId                                                                      |
-| [GCT-1](GCT-1.md)   | Token de captcha de un solo uso                                                                                |
-| [GKB-1](GKB-1.md)   | Key block con atributos ligados, KCV y huellas                                                                 |
-| [SSS-1](SSS-1.md)   | Shamir k-de-n sobre GF(256) y componentes XOR                                                                  |
-| [OTP](OTP.md)       | HOTP, TOTP, OTP por email/SMS y códigos de recuperación                                                        |
-| [TOKENS](TOKENS.md) | JWT de acceso, refresh, cookies BFF, CSRF y CORS                                                               |
+| Spec                          | Qué define                                                                                                     |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| [GKD-1](GKD-1.md)             | Derivación jerárquica de claves desde la master key; convenciones comunes (`LP`, `b64u`, `b62`, HKDF, errores) |
+| [GAK-1](GAK-1.md)             | Formato de API key derivada, modo importado, validación en capas, rotación y revocación                        |
+| [GRS-1](GRS-1.md)             | Firma de requests HTTP (HMAC, ES256, Ed25519) con anti-replay                                                  |
+| [GEE-1](GEE-1.md)             | Cifrado en reposo con contexto y recordId                                                                      |
+| [GCT-1](GCT-1.md)             | Token de captcha de un solo uso                                                                                |
+| [GKB-1](GKB-1.md)             | Key block con atributos ligados, KCV y huellas                                                                 |
+| [SSS-1](SSS-1.md)             | Shamir k-de-n sobre GF(256) y componentes XOR                                                                  |
+| [GHE-1](GHE-1.md)             | Envelope híbrido (X-Wing) y post-cuántico (ML-KEM-1024) con HKDF y AES-256-GCM                                 |
+| [PQ-PROFILES](PQ-PROFILES.md) | Perfiles `classic`, `hybrid` y `pq`; JWS híbrido, JWK `AKP`, `GRS1-MLDSA65`, SLH-DSA                           |
+| [OTP](OTP.md)                 | HOTP, TOTP, OTP por email/SMS y códigos de recuperación                                                        |
+| [TOKENS](TOKENS.md)           | JWT de acceso, refresh, cookies BFF, CSRF y CORS                                                               |
 
-GHE-1 y los perfiles post-cuánticos (`spec/vectors/pq/`) llegan en la oleada 3b.
+GHE-1 y los perfiles post-cuánticos (`spec/vectors/pq/`) son de la oleada 3b. **Advertencia:** PQC se estandarizó en 2024, las librerías son nuevas y JOSE para ML-DSA sigue en draft; por eso el perfil por defecto es `classic` y `hybrid` se recomienda para datos de larga vida.
 
 ## Vectores
 
@@ -36,6 +38,21 @@ GHE-1 y los perfiles post-cuánticos (`spec/vectors/pq/`) llegan en la oleada 3b
 | `sss1.json`   | SSS-1                                                       | 44       | 19        |
 | `otp.json`    | OTP (HOTP, TOTP, OTP de email/SMS, códigos de recuperación) | 69       | 19        |
 | `tokens.json` | TOKENS (refresh, CSRF, cookies, CORS, JWT de acceso)        | 58       | 37        |
+
+Los vectores post-cuánticos viven en `spec/vectors/pq/` (procedencia en `pq/SOURCES.md`):
+
+| Archivo                | Contenido                                                               | Vectores | Negativos |
+| ---------------------- | ----------------------------------------------------------------------- | -------- | --------- |
+| `pq/mlkem.json`        | ML-KEM-768/1024 (KAT de NIST: keyGen, encapsulation, decapsulation)     | 60       | 0         |
+| `pq/mldsa65.json`      | ML-DSA-65 (KAT de NIST: keyGen, firma determinista, verificación)       | 32       | 0         |
+| `pq/slhdsa.json`       | SLH-DSA-SHA2-128s (KAT de NIST: keyGen, verificación)                   | 20       | 0         |
+| `pq/xwing.json`        | X-Wing (draft-11 apéndice C y derivados)                                | 24       | 5         |
+| `pq/ghe1.json`         | GHE-1                                                                   | 45       | 31        |
+| `pq/jws.json`          | JWK `AKP` y JWS híbrido (JSON general, compacto con `pqs`, perfil `pq`) | 46       | 32        |
+| `pq/grs1-mldsa65.json` | `GRS1-MLDSA65`                                                          | 16       | 10        |
+| `pq/cross/*.json`      | fixtures Node <-> Java (los escriben los tests, no el generador)        | -        | -         |
+
+Los de verificación de ML-DSA y SLH-DSA expresan el resultado como `{ "valid": true|false }`.
 
 ### Formato
 
@@ -71,7 +88,7 @@ python spec/reference/generate.py          # reescribe spec/vectors/*.json
 python spec/reference/generate.py --check  # regenera en memoria; falla si difiere de lo commiteado
 ```
 
-`--check` también falla si hay archivos `*.json` de más en `spec/vectors/` (los subdirectorios, como `pq/`, no se tocan). La CI (`ci-spec`) corre `--check` y rechaza el cambio si los vectores difieren.
+`--check` también falla si hay archivos `*.json` de más en `spec/vectors/` y en `spec/vectors/pq/` (el subdirectorio `cross/` no se toca). Los vectores `pq/` se verifican con `kyber-py` y `dilithium-py` (`pip install -r spec/reference/requirements-pq.txt`); sin ellas el generador avisa y los omite, y `--require-pq` convierte el aviso en error (es lo que debe usar la CI). Los KAT de NIST de `pq/` no se regeneran con `generate.py`: `acvp_select.py` los produce a partir de ACVP y `--check` los recalcula con la referencia. La CI (`ci-spec`) corre `--check` y rechaza el cambio si los vectores difieren.
 
 ## Regla de paridad
 

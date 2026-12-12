@@ -170,3 +170,51 @@ export type {
   VerifiedAccessToken,
   VerifyAccessTokenOptions,
 } from "./jwt.js";
+
+export { detectNativePq } from "./pq-backend.js";
+export type { NativePqSupport } from "./pq-backend.js";
+export {
+  JWS_ALGS,
+  KEM_IDS,
+  PQ_PROFILES,
+  PROFILE_REGISTRY,
+  isPqProfile,
+  profileSpec,
+  resolveProfile,
+  validatePolicy,
+} from "./pq-profiles.js";
+export type { JwsAlg, KemId, PqPolicy, PqProfile, ProfileSpec } from "./pq-profiles.js";
+export { mlkemDecaps, mlkemEncaps, mlkemKeygen } from "./mlkem.js";
+export type { MlKemParam } from "./mlkem.js";
+export { xwingDecapsulate, xwingEncapsulate, xwingPublicKey } from "./xwing.js";
+export {
+  allowedKemIds,
+  gheGenerateKeyPair,
+  gheKemId,
+  gheOpen,
+  ghePublicKey,
+  gheSeal,
+} from "./ghe.js";
+export type { GheOpenOptions, GheSealOptions, KemKeyPair } from "./ghe.js";
+export {
+  MLDSA65_PUBLIC_KEY_LEN,
+  MLDSA65_SEED_LEN,
+  MLDSA65_SIGNATURE_LEN,
+  akpJwkFromSeed,
+  akpThumbprint,
+  importAkpJwk,
+  mldsa65GenerateSeed,
+  mldsa65KeyPairFromSeed,
+  mldsa65Sign,
+  mldsa65Verify,
+} from "./mldsa.js";
+export type { AkpJwk, ImportedAkp, MlDsaKeyPair } from "./mldsa.js";
+export { slhdsa128sKeygen, slhdsa128sSign, slhdsa128sVerify } from "./slhdsa.js";
+export { signJwsCompact, signJwsCompactPqs, signJwsJson, verifyJws } from "./jws-hybrid.js";
+export type {
+  EsSigner,
+  JwsVerifyKey,
+  PqSigner,
+  VerifiedJws,
+  VerifyJwsOptions,
+} from "./jws-hybrid.js";

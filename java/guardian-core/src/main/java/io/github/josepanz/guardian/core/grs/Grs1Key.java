@@ -5,6 +5,8 @@ import io.github.josepanz.guardian.core.crypto.Bytes;
 import io.github.josepanz.guardian.core.crypto.EcdsaP256;
 import io.github.josepanz.guardian.core.crypto.Ed25519;
 import io.github.josepanz.guardian.core.crypto.Hmac;
+import io.github.josepanz.guardian.core.pq.MlDsa65;
+import java.nio.charset.StandardCharsets;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 
@@ -159,6 +161,62 @@ public abstract class Grs1Key {
       @Override
       public boolean verify(byte[] canonical, byte[] signature) {
         return Ed25519.verify(pub, canonical, signature);
+      }
+    };
+  }
+
+  private static final byte[] MLDSA_CONTEXT = "GRS1-MLDSA65".getBytes(StandardCharsets.US_ASCII);
+
+  /**
+   * Clave de verificación ML-DSA-65 ({@code GRS1-MLDSA65}).
+   *
+   * @param publicKey clave pública de 1952 bytes
+   * @return clave que solo verifica
+   */
+  public static Grs1Key mldsa65Public(byte[] publicKey) {
+    final byte[] pub = publicKey.clone();
+    return new Grs1Key(Grs1Scheme.MLDSA65) {
+      @Override
+      public byte[] sign(byte[] canonical) {
+        throw new GuardianException("CANNOT_SIGN");
+      }
+
+      @Override
+      public boolean verify(byte[] canonical, byte[] signature) {
+        return MlDsa65.verify(pub, canonical, signature, MLDSA_CONTEXT);
+      }
+    };
+  }
+
+  /**
+   * Clave de firma ML-DSA-65 a partir de la semilla; las firmas son aleatorias (hedged).
+   *
+   * @param seed semilla de 32 bytes
+   * @return clave que firma y verifica
+   */
+  public static Grs1Key mldsa65Seed(byte[] seed) {
+    return mldsa65(seed, false);
+  }
+
+  /** Variante de firma determinista: solo para vectores. */
+  static Grs1Key mldsa65SeedDeterministic(byte[] seed) {
+    return mldsa65(seed, true);
+  }
+
+  private static Grs1Key mldsa65(byte[] seed, final boolean deterministic) {
+    final byte[] s = seed.clone();
+    final byte[] pub = MlDsa65.keyPairFromSeed(s).publicKey();
+    return new Grs1Key(Grs1Scheme.MLDSA65) {
+      @Override
+      public byte[] sign(byte[] canonical) {
+        return deterministic
+            ? MlDsa65.signDeterministic(s, canonical, MLDSA_CONTEXT)
+            : MlDsa65.sign(s, canonical, MLDSA_CONTEXT);
+      }
+
+      @Override
+      public boolean verify(byte[] canonical, byte[] signature) {
+        return MlDsa65.verify(pub, canonical, signature, MLDSA_CONTEXT);
       }
     };
   }

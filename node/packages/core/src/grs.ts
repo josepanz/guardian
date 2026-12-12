@@ -1,6 +1,6 @@
 // GRS-1: firma de requests HTTP con anti-replay (spec/GRS-1.md).
 // Patrón: template method — verify() fija el orden obligatorio (parseo → kid → skew → firma → nonce)
-// y delega la firma en una strategy por esquema (HMAC / ES256 / Ed25519). La firma se verifica
+// y delega la firma en una strategy por esquema (HMAC / ES256 / Ed25519 / ML-DSA-65). La firma se verifica
 // ANTES de consumir el nonce, para que una firma inválida no queme nonces ajenos.
 import { randomBytes, type KeyObject } from "node:crypto";
 import {
@@ -24,24 +24,36 @@ import {
   p256PublicKeyFromXY,
 } from "./asym.js";
 import { fail, GuardianError } from "./errors.js";
+import { mldsa65Sign, mldsa65SignDeterministic, mldsa65Verify } from "./mldsa.js";
 import type { KeyDeriver } from "./gkd.js";
 import { hkdfExpand, hmacSha256 } from "./hkdf.js";
 import type { NonceStore } from "./nonce-store.js";
 import { createHash } from "node:crypto";
 
-export type GrsScheme = "GRS1-HMAC-SHA256" | "GRS1-ES256" | "GRS1-ED25519";
-export type GrsAlg = "hmac" | "es256" | "ed25519";
+export type GrsScheme = "GRS1-HMAC-SHA256" | "GRS1-ES256" | "GRS1-ED25519" | "GRS1-MLDSA65";
+export type GrsAlg = "hmac" | "es256" | "ed25519" | "mldsa65";
+
+/** Contexto de dominio de ML-DSA para GRS-1 (spec/PQ-PROFILES §8). */
+const MLDSA_CONTEXT = Buffer.from("GRS1-MLDSA65", "utf8");
+const SIGNATURE_LEN: Readonly<Record<GrsAlg, number>> = {
+  hmac: 32,
+  es256: 64,
+  ed25519: 64,
+  mldsa65: 3309,
+};
 
 const SCHEMES: Readonly<Record<GrsScheme, GrsAlg>> = {
   "GRS1-HMAC-SHA256": "hmac",
   "GRS1-ES256": "es256",
   "GRS1-ED25519": "ed25519",
+  "GRS1-MLDSA65": "mldsa65",
 };
 
 const SCHEME_OF_ALG: Readonly<Record<GrsAlg, GrsScheme>> = {
   hmac: "GRS1-HMAC-SHA256",
   es256: "GRS1-ES256",
   ed25519: "GRS1-ED25519",
+  mldsa65: "GRS1-MLDSA65",
 };
 
 export const DEFAULT_SKEW_SECONDS = 300;
@@ -58,13 +70,15 @@ export interface GrsRequest {
 export type GrsVerifyKey =
   | { readonly alg: "hmac"; readonly key: Uint8Array }
   | { readonly alg: "es256"; readonly x: Uint8Array; readonly y: Uint8Array }
-  | { readonly alg: "ed25519"; readonly publicKey: Uint8Array };
+  | { readonly alg: "ed25519"; readonly publicKey: Uint8Array }
+  | { readonly alg: "mldsa65"; readonly publicKey: Uint8Array };
 
 /** Clave de firma. Las asimétricas se pasan como `KeyObject` (ver `asym.ts`). */
 export type GrsSignKey =
   | { readonly alg: "hmac"; readonly key: Uint8Array }
   | { readonly alg: "es256"; readonly privateKey: KeyObject }
-  | { readonly alg: "ed25519"; readonly privateKey: KeyObject };
+  | { readonly alg: "ed25519"; readonly privateKey: KeyObject }
+  | { readonly alg: "mldsa65"; readonly seed: Uint8Array };
 
 export type GrsKeyResolver = (kid: string) => GrsVerifyKey | undefined;
 
@@ -248,7 +262,7 @@ export function parseAuthorization(header: string): ParsedAuthorization {
   } catch {
     return fail("BAD_SIGNATURE_FORMAT");
   }
-  if (signature.length !== (alg === "hmac" ? 32 : 64)) fail("BAD_SIGNATURE_FORMAT");
+  if (signature.length !== SIGNATURE_LEN[alg]) fail("BAD_SIGNATURE_FORMAT");
   return {
     scheme: scheme as GrsScheme,
     alg,
@@ -279,7 +293,7 @@ export interface SignedRequest {
   readonly signature: string;
 }
 
-function signCanonical(key: GrsSignKey, canonical: string): Buffer {
+function signCanonical(key: GrsSignKey, canonical: string, deterministic: boolean): Uint8Array {
   const msg = utf8(canonical);
   switch (key.alg) {
     case "hmac":
@@ -288,20 +302,28 @@ function signCanonical(key: GrsSignKey, canonical: string): Buffer {
       return es256Sign(key.privateKey, msg);
     case "ed25519":
       return ed25519Sign(key.privateKey, msg);
+    case "mldsa65":
+      return deterministic
+        ? mldsa65SignDeterministic(key.seed, msg, MLDSA_CONTEXT)
+        : mldsa65Sign(key.seed, msg, MLDSA_CONTEXT);
   }
 }
 
-/** Variante con nonce inyectado: solo para vectores (no se reexporta). */
+/**
+ * Variante con nonce inyectado (y ML-DSA determinista): solo para vectores (no se reexporta).
+ * Las firmas ML-DSA de producción son aleatorias; nunca se comparan bytes.
+ */
 export function signRequestWithNonce(
   opts: SignRequestOptions,
   nonceBytes: Uint8Array,
+  deterministic = false,
 ): SignedRequest {
   if (!/^[A-Za-z0-9._~-]{1,64}$/.test(opts.kid)) fail("BAD_AUTHORIZATION");
   if (!isInt(opts.ts) || opts.ts < 0) fail("BAD_TS");
   const ts = String(opts.ts);
   const nonce = b64uEncode(nonceBytes);
   const canonical = canonicalRequest(opts.request, opts.signedHeaders, ts, nonce);
-  const signature = b64uEncode(signCanonical(opts.key, canonical));
+  const signature = b64uEncode(signCanonical(opts.key, canonical, deterministic));
   const authorization =
     `${SCHEME_OF_ALG[opts.key.alg]} kid=${opts.kid},ts=${ts},nonce=${nonce},` +
     `headers=${opts.signedHeaders.join(";")},sig=${signature}`;
@@ -345,6 +367,8 @@ function verifyWithKey(key: GrsVerifyKey, msg: Buffer, sig: Buffer): boolean {
       } catch {
         return false;
       }
+    case "mldsa65":
+      return mldsa65Verify(key.publicKey, msg, sig, MLDSA_CONTEXT);
   }
 }
 

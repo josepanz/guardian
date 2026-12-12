@@ -9,4 +9,5 @@ export default defineConfig({
   sourcemap: true,
   target: "node18",
   platform: "node",
+  shims: true, // `import.meta.url` en el build CJS (carga perezosa del backend PQ)
 });
