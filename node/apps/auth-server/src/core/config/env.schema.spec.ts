@@ -72,6 +72,7 @@ describe("parseEnv", () => {
       ...BASE,
       NODE_ENV: "production",
       ISSUER_URL: "https://auth.example.com/",
+      LOGIN_UI_URL: "https://auth.example.com",
       MASTER_KEY_ALLOW_ENV_IN_PRODUCTION: "true",
     });
     expect(c.issuer).toBe("https://auth.example.com");
@@ -149,5 +150,27 @@ describe(".env.template", () => {
     );
     expect(() => parseEnv(values)).toThrow(/GUARDIAN_ROOT_V1/);
     expect(parseEnv({ ...values, GUARDIAN_ROOT_V1: "ab".repeat(32) }).signing.alg).toBe("ES256");
+  });
+
+  it("define los defaults de OAuth y exige login-ui https en producción", () => {
+    const c = parseEnv(BASE);
+    expect(c.oauth.loginUiUrl).toBe("http://localhost:5174");
+    expect(c.oauth.cookieSameSite).toBe("Strict");
+    expect(c.oauth.authCodeTtlSeconds).toBe(60);
+    expect(c.login.maxFailedAttempts).toBe(5);
+    const prod = {
+      ...BASE,
+      NODE_ENV: "production",
+      MASTER_KEY_ALLOW_ENV_IN_PRODUCTION: "true",
+      ISSUER_URL: "https://auth.example.com",
+    };
+    expect(() => parseEnv(prod)).toThrow(/LOGIN_UI_URL/);
+    expect(() => parseEnv({ ...prod, LOGIN_UI_URL: "http://ui.example.com" })).toThrow(
+      /LOGIN_UI_URL/,
+    );
+    expect(parseEnv({ ...prod, LOGIN_UI_URL: "https://auth.example.com/" }).oauth.loginUiUrl).toBe(
+      "https://auth.example.com",
+    );
+    expect(() => parseEnv({ ...BASE, COOKIE_SAME_SITE: "None" })).toThrow(ConfigError);
   });
 });

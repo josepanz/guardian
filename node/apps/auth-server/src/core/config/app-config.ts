@@ -48,6 +48,23 @@ export interface AppConfig {
     readonly clockSkewSeconds: number;
     readonly jwksCacheSeconds: number;
   };
+  readonly oauth: {
+    /** URL base de login-ui (sin barra final); el servidor redirige ahí con `interaction_id`. */
+    readonly loginUiUrl: string;
+    readonly interactionTtlSeconds: number;
+    readonly authCodeTtlSeconds: number;
+    readonly parTtlSeconds: number;
+    /** Ventana de antigüedad de `iat` de una prueba DPoP. */
+    readonly dpopMaxAgeSeconds: number;
+    /** Vida máxima aceptada de una client assertion (`exp - iat`). */
+    readonly clientAssertionMaxSeconds: number;
+    readonly cookieSameSite: "Strict" | "Lax";
+  };
+  readonly login: {
+    readonly maxFailedAttempts: number;
+    readonly lockoutSeconds: number;
+    readonly lockoutMaxSeconds: number;
+  };
   readonly telemetry: {
     readonly enabled: boolean;
     readonly serviceName: string;
