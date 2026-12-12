@@ -676,10 +676,10 @@ Pendientes que dejó la oleada 10, en Node y Java con paridad:
 - [x] Oleada 9 — captcha
 - [x] Oleada 10 — adapters Node y Java
 - [x] Oleada 10b — verificación remota de credenciales y paridad
-- [x] Oleada 11 — DevOps (pendiente: Trivy HIGH en base distroless cc-debian12, decisión del dueño)
+- [x] Oleada 11 — DevOps (Trivy: excepción temporal de la base distroless, vence 2027-01-15)
 - [x] Oleada 12 — admin-console y hardening
 - [x] Oleada 13 — docs (Haiku)
-- [ ] Cierre (Opus)
+- [x] Cierre (Opus) — release 1.0.0 publicado, rulesets activos
 
 Orden y paralelismo:
 - 0 → 1 → (2 ∥ 3) → 3b → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13.
