@@ -1,0 +1,17 @@
+{
+  "name": "@josepanz/guardian-admin-console",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Consola de administración de guardian (React + Vite).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run --maxWorkers=2"
+  }
+}

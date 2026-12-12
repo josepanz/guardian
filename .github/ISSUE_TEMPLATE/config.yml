@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Reportar una vulnerabilidad (privado)
+    url: https://github.com/josepanz/guardian/security/advisories/new
+    about: Reporte privado por GitHub Security Advisories. No abras issues públicos con detalles de vulnerabilidades.

@@ -1,0 +1,29 @@
+# Propietarios por área (sintaxis de GitLab con secciones).
+[Global]
+* @josepanz
+
+[Especificaciones y vectores]
+/spec/ @josepanz
+
+[Node]
+/node/ @josepanz
+
+[Java]
+/java/ @josepanz
+
+[Infraestructura]
+/.github/ @josepanz
+/.gitlab/ @josepanz
+/.gitlab-ci.yml @josepanz
+/deploy/ @josepanz
+
+[Seguridad y gobierno]
+/SECURITY.md @josepanz
+/LICENSE @josepanz
+/NOTICE @josepanz
+/CODE_OF_CONDUCT.md @josepanz
+
+[Contexto para asistentes]
+/AGENTS.md @josepanz
+/.context/ @josepanz
+/openspec/ @josepanz

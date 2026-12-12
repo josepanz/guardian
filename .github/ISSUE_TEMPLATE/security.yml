@@ -1,0 +1,20 @@
+name: Seguridad (redirección)
+description: Para vulnerabilidades, usá el reporte privado; este formulario solo redirige.
+title: "security: usar reporte privado"
+labels: ["security"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## No publiques detalles de una vulnerabilidad acá
+
+        Usá el reporte privado de GitHub: pestaña **Security** del repositorio, luego **Report a vulnerability** (GitHub Security Advisories). Ver `SECURITY.md` para versiones soportadas, plazos y alcance.
+
+        Este formulario sirve únicamente para preguntas **generales** de seguridad (por ejemplo, dudas sobre el modelo de amenazas o la configuración segura) que no revelen una falla explotable.
+  - type: textarea
+    id: question
+    attributes:
+      label: Pregunta general
+      description: No incluyas pruebas de concepto, secretos ni datos de sistemas reales.
+    validations:
+      required: true
