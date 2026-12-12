@@ -2,7 +2,18 @@
 // Patrón: chain of responsibility — la validación recorre capas de la más barata a la más cara
 // y se detiene en la primera que falla. Por qué: descartar typos y keys ajenas sin tocar la DB.
 import { randomBytes } from "node:crypto";
-import { b62Encode, b62ToBigInt, crc32, ctEqual, lp, toHex, u32be, utf8, wipe } from "./bytes.js";
+import {
+  b62Encode,
+  b62ToBigInt,
+  b62ToBytes,
+  crc32,
+  ctEqual,
+  lp,
+  toHex,
+  u32be,
+  utf8,
+  wipe,
+} from "./bytes.js";
 import { fail } from "./errors.js";
 import { checkSegment, type KeyDeriver } from "./gkd.js";
 import { hmacSha256 } from "./hkdf.js";
@@ -99,6 +110,20 @@ export function generateApiKeyWithKid(
 /** Genera una API key derivada con un `kid` aleatorio (CSPRNG). Solo versiones `active`. */
 export function generateApiKey(ring: KeyDeriver, opts: GenerateApiKeyOptions): GeneratedApiKey {
   const r = generateApiKeyWithKid(ring, opts, randomBytes(12));
+  return wrapGenerated(r.key, r.kid);
+}
+
+/**
+ * Re-emite la key de un `kid` existente en la generación indicada (rotación: mismo `kid`,
+ * `generation++`). Es la misma derivación de §2 con el `kid` ya registrado; no guarda nada.
+ */
+export function deriveApiKey(
+  ring: KeyDeriver,
+  opts: GenerateApiKeyOptions,
+  kid: string,
+): GeneratedApiKey {
+  if (!/^[0-9A-Za-z]{17}$/.test(kid)) return fail("BAD_KID");
+  const r = generateApiKeyWithKid(ring, opts, b62ToBytes(kid, 12));
   return wrapGenerated(r.key, r.kid);
 }
 

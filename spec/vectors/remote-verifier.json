@@ -1,0 +1,783 @@
+{
+  "algorithm": "REMOTE-VERIFIER",
+  "spec": "spec/REMOTE-VERIFIER.md",
+  "format": 1,
+  "vectors": [
+    {
+      "id": "rv-001",
+      "operation": "rv-direction-key",
+      "description": "clave de dirección 'request' con secreto de 32 bytes",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "direction": "request"
+      },
+      "expected": {
+        "key_hex": "f648e8d883ed034a20c59d3be9069676cba2d00c49bdc6f5b53099857e56f47d"
+      }
+    },
+    {
+      "id": "rv-002",
+      "operation": "rv-direction-key",
+      "description": "clave de dirección 'response' con secreto de 32 bytes",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "direction": "response"
+      },
+      "expected": {
+        "key_hex": "ea0fd793af4ddb5390836a7b5736ad15ef88a3b9bb84127230e86c5ba83b17ab"
+      }
+    },
+    {
+      "id": "rv-003",
+      "operation": "rv-direction-key",
+      "description": "clave de dirección 'request' con secreto de 64 bytes",
+      "inputs": {
+        "shared_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "direction": "request"
+      },
+      "expected": {
+        "key_hex": "c3e541b98db275619345b99ba9313a6f9e5b911c40e5910bf32d19fb591d93d9"
+      }
+    },
+    {
+      "id": "rv-004",
+      "operation": "rv-direction-key",
+      "description": "clave de dirección 'response' con secreto de 64 bytes",
+      "inputs": {
+        "shared_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "direction": "response"
+      },
+      "expected": {
+        "key_hex": "1fc2e6ebee992c5d6b556113d45a0372841964ffc0140d9738c6792385e0f08d"
+      }
+    },
+    {
+      "id": "rv-005",
+      "operation": "rv-direction-key",
+      "description": "secreto compartido de 31 bytes se rechaza",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f45",
+        "direction": "request"
+      },
+      "expected": {
+        "error": "BAD_SHARED_SECRET"
+      }
+    },
+    {
+      "id": "rv-006",
+      "operation": "rv-direction-key",
+      "description": "dirección desconocida se rechaza",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "direction": "both"
+      },
+      "expected": {
+        "error": "BAD_DIRECTION"
+      }
+    },
+    {
+      "id": "rv-007",
+      "operation": "rv-sign-request",
+      "description": "pedido POST firmado con la clave de ida (kid gdn)",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "body_hex": "7b2274656e616e74223a2261636d65222c22656d61696c223a22616e61406578616d706c652e636f6d222c2270617373776f7264223a22636f727265637420686f727365227d",
+        "ts": "1700000000",
+        "nonce_hex": "000102030405060708090a0b0c0d0e0f"
+      },
+      "expected": {
+        "nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "canonical": "GRS1\nPOST\n/verify\n\nhost:idp.example.com\ncontent-type:application/json\n1700000000\nAAECAwQFBgcICQoLDA0ODw\nb04e360d3f4097109dd9f183ea91f1eeb2e5043421a4469e811a98cfcc63c615",
+        "signature": "P2obFQ_4qsfTo9InQi9wmoJXhnPRqixG2TdWxh4pYME",
+        "authorization": "GRS1-HMAC-SHA256 kid=gdn,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=P2obFQ_4qsfTo9InQi9wmoJXhnPRqixG2TdWxh4pYME"
+      }
+    },
+    {
+      "id": "rv-008",
+      "operation": "rv-sign-request",
+      "description": "pedido con query en el target",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify?tenant=acme&v=1",
+          "host": "idp.example.com"
+        },
+        "body_hex": "7b2274656e616e74223a2261636d65222c22656d61696c223a22616e61406578616d706c652e636f6d222c2270617373776f7264223a22636f727265637420686f727365227d",
+        "ts": "1700000000",
+        "nonce_hex": "000102030405060708090a0b0c0d0e0f"
+      },
+      "expected": {
+        "nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "canonical": "GRS1\nPOST\n/verify\ntenant=acme&v=1\nhost:idp.example.com\ncontent-type:application/json\n1700000000\nAAECAwQFBgcICQoLDA0ODw\nb04e360d3f4097109dd9f183ea91f1eeb2e5043421a4469e811a98cfcc63c615",
+        "signature": "mUvdvU0Nqf7L7p_PswFI-teM-Vj5D43NU6C9lZggxww",
+        "authorization": "GRS1-HMAC-SHA256 kid=gdn,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=mUvdvU0Nqf7L7p_PswFI-teM-Vj5D43NU6C9lZggxww"
+      }
+    },
+    {
+      "id": "rv-009",
+      "operation": "rv-sign-request",
+      "description": "pedido con cuerpo vacío",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "body_hex": "",
+        "ts": "1700000000",
+        "nonce_hex": "000102030405060708090a0b0c0d0e0f"
+      },
+      "expected": {
+        "nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "canonical": "GRS1\nPOST\n/verify\n\nhost:idp.example.com\ncontent-type:application/json\n1700000000\nAAECAwQFBgcICQoLDA0ODw\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "signature": "6lRKw7QIjzV4iZg3j2GPmkFHRfgyCAOR-JQtA-oX3zM",
+        "authorization": "GRS1-HMAC-SHA256 kid=gdn,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=6lRKw7QIjzV4iZg3j2GPmkFHRfgyCAOR-JQtA-oX3zM"
+      }
+    },
+    {
+      "id": "rv-010",
+      "operation": "rv-sign-request",
+      "description": "pedido firmado con un secreto de 64 bytes",
+      "inputs": {
+        "shared_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "body_hex": "7b2274656e616e74223a2261636d65222c22656d61696c223a22616e61406578616d706c652e636f6d222c2270617373776f7264223a22636f727265637420686f727365227d",
+        "ts": "1700000000",
+        "nonce_hex": "000102030405060708090a0b0c0d0e0f"
+      },
+      "expected": {
+        "nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "canonical": "GRS1\nPOST\n/verify\n\nhost:idp.example.com\ncontent-type:application/json\n1700000000\nAAECAwQFBgcICQoLDA0ODw\nb04e360d3f4097109dd9f183ea91f1eeb2e5043421a4469e811a98cfcc63c615",
+        "signature": "C5tIHJ5DCaRxbmlz5WvNzYRZXVrUd2jD7AdhlssNvo4",
+        "authorization": "GRS1-HMAC-SHA256 kid=gdn,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=C5tIHJ5DCaRxbmlz5WvNzYRZXVrUd2jD7AdhlssNvo4"
+      }
+    },
+    {
+      "id": "rv-011",
+      "operation": "rv-sign-request",
+      "description": "target sin '/' inicial se rechaza",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "verify",
+          "host": "idp.example.com"
+        },
+        "body_hex": "7b2274656e616e74223a2261636d65222c22656d61696c223a22616e61406578616d706c652e636f6d222c2270617373776f7264223a22636f727265637420686f727365227d",
+        "ts": "1700000000",
+        "nonce_hex": "000102030405060708090a0b0c0d0e0f"
+      },
+      "expected": {
+        "error": "BAD_PATH"
+      }
+    },
+    {
+      "id": "rv-012",
+      "operation": "rv-verify-request",
+      "description": "pedido válido",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "content_type": "application/json",
+        "body_hex": "7b2274656e616e74223a2261636d65222c22656d61696c223a22616e61406578616d706c652e636f6d222c2270617373776f7264223a22636f727265637420686f727365227d",
+        "authorization": "GRS1-HMAC-SHA256 kid=gdn,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=P2obFQ_4qsfTo9InQi9wmoJXhnPRqixG2TdWxh4pYME",
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "valid": true,
+        "kid": "gdn",
+        "nonce": "AAECAwQFBgcICQoLDA0ODw"
+      }
+    },
+    {
+      "id": "rv-013",
+      "operation": "rv-verify-request",
+      "description": "ts en el borde de la skew",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "content_type": "application/json",
+        "body_hex": "7b2274656e616e74223a2261636d65222c22656d61696c223a22616e61406578616d706c652e636f6d222c2270617373776f7264223a22636f727265637420686f727365227d",
+        "authorization": "GRS1-HMAC-SHA256 kid=gdn,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=P2obFQ_4qsfTo9InQi9wmoJXhnPRqixG2TdWxh4pYME",
+        "now": 1700000300,
+        "skew": 300
+      },
+      "expected": {
+        "valid": true,
+        "kid": "gdn",
+        "nonce": "AAECAwQFBgcICQoLDA0ODw"
+      }
+    },
+    {
+      "id": "rv-014",
+      "operation": "rv-verify-request",
+      "description": "ts fuera de la skew",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "content_type": "application/json",
+        "body_hex": "7b2274656e616e74223a2261636d65222c22656d61696c223a22616e61406578616d706c652e636f6d222c2270617373776f7264223a22636f727265637420686f727365227d",
+        "authorization": "GRS1-HMAC-SHA256 kid=gdn,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=P2obFQ_4qsfTo9InQi9wmoJXhnPRqixG2TdWxh4pYME",
+        "now": 1700000301,
+        "skew": 300
+      },
+      "expected": {
+        "error": "TS_OUT_OF_SKEW"
+      }
+    },
+    {
+      "id": "rv-015",
+      "operation": "rv-verify-request",
+      "description": "cuerpo alterado",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "content_type": "application/json",
+        "body_hex": "7b2274656e616e74223a2261636d65222c22656d61696c223a22616e61406578616d706c652e636f6d222c2270617373776f7264223a2277726f6e6720686f727365227d",
+        "authorization": "GRS1-HMAC-SHA256 kid=gdn,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=P2obFQ_4qsfTo9InQi9wmoJXhnPRqixG2TdWxh4pYME",
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "INVALID_SIGNATURE"
+      }
+    },
+    {
+      "id": "rv-016",
+      "operation": "rv-verify-request",
+      "description": "target alterado",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/other",
+          "host": "idp.example.com"
+        },
+        "content_type": "application/json",
+        "body_hex": "7b2274656e616e74223a2261636d65222c22656d61696c223a22616e61406578616d706c652e636f6d222c2270617373776f7264223a22636f727265637420686f727365227d",
+        "authorization": "GRS1-HMAC-SHA256 kid=gdn,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=P2obFQ_4qsfTo9InQi9wmoJXhnPRqixG2TdWxh4pYME",
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "INVALID_SIGNATURE"
+      }
+    },
+    {
+      "id": "rv-017",
+      "operation": "rv-verify-request",
+      "description": "host alterado",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "evil.example.com"
+        },
+        "content_type": "application/json",
+        "body_hex": "7b2274656e616e74223a2261636d65222c22656d61696c223a22616e61406578616d706c652e636f6d222c2270617373776f7264223a22636f727265637420686f727365227d",
+        "authorization": "GRS1-HMAC-SHA256 kid=gdn,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=P2obFQ_4qsfTo9InQi9wmoJXhnPRqixG2TdWxh4pYME",
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "INVALID_SIGNATURE"
+      }
+    },
+    {
+      "id": "rv-018",
+      "operation": "rv-verify-request",
+      "description": "content-type alterado",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "content_type": "text/plain",
+        "body_hex": "7b2274656e616e74223a2261636d65222c22656d61696c223a22616e61406578616d706c652e636f6d222c2270617373776f7264223a22636f727265637420686f727365227d",
+        "authorization": "GRS1-HMAC-SHA256 kid=gdn,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=P2obFQ_4qsfTo9InQi9wmoJXhnPRqixG2TdWxh4pYME",
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "INVALID_SIGNATURE"
+      }
+    },
+    {
+      "id": "rv-019",
+      "operation": "rv-verify-request",
+      "description": "otro secreto compartido",
+      "inputs": {
+        "shared_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "content_type": "application/json",
+        "body_hex": "7b2274656e616e74223a2261636d65222c22656d61696c223a22616e61406578616d706c652e636f6d222c2270617373776f7264223a22636f727265637420686f727365227d",
+        "authorization": "GRS1-HMAC-SHA256 kid=gdn,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=P2obFQ_4qsfTo9InQi9wmoJXhnPRqixG2TdWxh4pYME",
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "INVALID_SIGNATURE"
+      }
+    },
+    {
+      "id": "rv-020",
+      "operation": "rv-verify-request",
+      "description": "kid de respuesta en un pedido",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "content_type": "application/json",
+        "body_hex": "7b2274656e616e74223a2261636d65222c22656d61696c223a22616e61406578616d706c652e636f6d222c2270617373776f7264223a22636f727265637420686f727365227d",
+        "authorization": "GRS1-HMAC-SHA256 kid=rv,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=P2obFQ_4qsfTo9InQi9wmoJXhnPRqixG2TdWxh4pYME",
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "UNKNOWN_KID"
+      }
+    },
+    {
+      "id": "rv-021",
+      "operation": "rv-sign-response",
+      "description": "respuesta ligada al nonce del pedido (kid rv)",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "content_type": "application/json",
+        "body_hex": "7b227375626a656374223a22752d31222c22636c61696d73223a7b22656d61696c223a22616e61406578616d706c652e636f6d227d7d",
+        "request_nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "ts": "1700000000",
+        "nonce_hex": "202122232425262728292a2b2c2d2e2f"
+      },
+      "expected": {
+        "nonce": "ICEiIyQlJicoKSorLC0uLw",
+        "canonical": "GRS1\nPOST\n/verify\n\nhost:idp.example.com\ncontent-type:application/json\nx-gdn-request-nonce:AAECAwQFBgcICQoLDA0ODw\n1700000000\nICEiIyQlJicoKSorLC0uLw\n5739acb92ba1c569c5ba702f9a041452f85f8edc954ecc5a934d95dd68aa388f",
+        "signature": "bITy4b7csG6aNHBsAZosAK8UfP1QW-6Su-SxLNGHzsg",
+        "authorization": "GRS1-HMAC-SHA256 kid=rv,ts=1700000000,nonce=ICEiIyQlJicoKSorLC0uLw,headers=host;content-type;x-gdn-request-nonce,sig=bITy4b7csG6aNHBsAZosAK8UfP1QW-6Su-SxLNGHzsg",
+        "request_nonce_header": "AAECAwQFBgcICQoLDA0ODw"
+      }
+    },
+    {
+      "id": "rv-022",
+      "operation": "rv-sign-response",
+      "description": "respuesta con otro content-type firmado",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "content_type": "application/json; charset=utf-8",
+        "body_hex": "7b227375626a656374223a22752d31222c22636c61696d73223a7b22656d61696c223a22616e61406578616d706c652e636f6d227d7d",
+        "request_nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "ts": "1700000000",
+        "nonce_hex": "202122232425262728292a2b2c2d2e2f"
+      },
+      "expected": {
+        "nonce": "ICEiIyQlJicoKSorLC0uLw",
+        "canonical": "GRS1\nPOST\n/verify\n\nhost:idp.example.com\ncontent-type:application/json; charset=utf-8\nx-gdn-request-nonce:AAECAwQFBgcICQoLDA0ODw\n1700000000\nICEiIyQlJicoKSorLC0uLw\n5739acb92ba1c569c5ba702f9a041452f85f8edc954ecc5a934d95dd68aa388f",
+        "signature": "97uPFOhNDaqkf4OuUFzyvWB94kvltocsGhxE128ipNk",
+        "authorization": "GRS1-HMAC-SHA256 kid=rv,ts=1700000000,nonce=ICEiIyQlJicoKSorLC0uLw,headers=host;content-type;x-gdn-request-nonce,sig=97uPFOhNDaqkf4OuUFzyvWB94kvltocsGhxE128ipNk",
+        "request_nonce_header": "AAECAwQFBgcICQoLDA0ODw"
+      }
+    },
+    {
+      "id": "rv-023",
+      "operation": "rv-sign-response",
+      "description": "respuesta sobre un target con query",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify?tenant=acme",
+          "host": "idp.example.com"
+        },
+        "content_type": "application/json",
+        "body_hex": "7b227375626a656374223a22752d31222c22636c61696d73223a7b22656d61696c223a22616e61406578616d706c652e636f6d227d7d",
+        "request_nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "ts": "1700000000",
+        "nonce_hex": "202122232425262728292a2b2c2d2e2f"
+      },
+      "expected": {
+        "nonce": "ICEiIyQlJicoKSorLC0uLw",
+        "canonical": "GRS1\nPOST\n/verify\ntenant=acme\nhost:idp.example.com\ncontent-type:application/json\nx-gdn-request-nonce:AAECAwQFBgcICQoLDA0ODw\n1700000000\nICEiIyQlJicoKSorLC0uLw\n5739acb92ba1c569c5ba702f9a041452f85f8edc954ecc5a934d95dd68aa388f",
+        "signature": "9PtQmHdA0vyIp1UB4wuohxYFhguOeR88TKbvVzwPeLY",
+        "authorization": "GRS1-HMAC-SHA256 kid=rv,ts=1700000000,nonce=ICEiIyQlJicoKSorLC0uLw,headers=host;content-type;x-gdn-request-nonce,sig=9PtQmHdA0vyIp1UB4wuohxYFhguOeR88TKbvVzwPeLY",
+        "request_nonce_header": "AAECAwQFBgcICQoLDA0ODw"
+      }
+    },
+    {
+      "id": "rv-024",
+      "operation": "rv-verify-response",
+      "description": "respuesta válida",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "request_nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "response": {
+          "authorization": "GRS1-HMAC-SHA256 kid=rv,ts=1700000000,nonce=ICEiIyQlJicoKSorLC0uLw,headers=host;content-type;x-gdn-request-nonce,sig=bITy4b7csG6aNHBsAZosAK8UfP1QW-6Su-SxLNGHzsg",
+          "request_nonce_header": "AAECAwQFBgcICQoLDA0ODw",
+          "content_type": "application/json",
+          "body_hex": "7b227375626a656374223a22752d31222c22636c61696d73223a7b22656d61696c223a22616e61406578616d706c652e636f6d227d7d"
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "valid": true,
+        "kid": "rv",
+        "nonce": "ICEiIyQlJicoKSorLC0uLw"
+      }
+    },
+    {
+      "id": "rv-025",
+      "operation": "rv-verify-response",
+      "description": "ts en el borde de la skew",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "request_nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "response": {
+          "authorization": "GRS1-HMAC-SHA256 kid=rv,ts=1700000000,nonce=ICEiIyQlJicoKSorLC0uLw,headers=host;content-type;x-gdn-request-nonce,sig=bITy4b7csG6aNHBsAZosAK8UfP1QW-6Su-SxLNGHzsg",
+          "request_nonce_header": "AAECAwQFBgcICQoLDA0ODw",
+          "content_type": "application/json",
+          "body_hex": "7b227375626a656374223a22752d31222c22636c61696d73223a7b22656d61696c223a22616e61406578616d706c652e636f6d227d7d"
+        },
+        "now": 1700000300,
+        "skew": 300
+      },
+      "expected": {
+        "valid": true,
+        "kid": "rv",
+        "nonce": "ICEiIyQlJicoKSorLC0uLw"
+      }
+    },
+    {
+      "id": "rv-026",
+      "operation": "rv-verify-response",
+      "description": "ts fuera de la skew (respuesta vieja)",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "request_nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "response": {
+          "authorization": "GRS1-HMAC-SHA256 kid=rv,ts=1700000000,nonce=ICEiIyQlJicoKSorLC0uLw,headers=host;content-type;x-gdn-request-nonce,sig=bITy4b7csG6aNHBsAZosAK8UfP1QW-6Su-SxLNGHzsg",
+          "request_nonce_header": "AAECAwQFBgcICQoLDA0ODw",
+          "content_type": "application/json",
+          "body_hex": "7b227375626a656374223a22752d31222c22636c61696d73223a7b22656d61696c223a22616e61406578616d706c652e636f6d227d7d"
+        },
+        "now": 1700000301,
+        "skew": 300
+      },
+      "expected": {
+        "error": "TS_OUT_OF_SKEW"
+      }
+    },
+    {
+      "id": "rv-027",
+      "operation": "rv-verify-response",
+      "description": "cuerpo alterado",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "request_nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "response": {
+          "authorization": "GRS1-HMAC-SHA256 kid=rv,ts=1700000000,nonce=ICEiIyQlJicoKSorLC0uLw,headers=host;content-type;x-gdn-request-nonce,sig=bITy4b7csG6aNHBsAZosAK8UfP1QW-6Su-SxLNGHzsg",
+          "request_nonce_header": "AAECAwQFBgcICQoLDA0ODw",
+          "content_type": "application/json",
+          "body_hex": "7b227375626a656374223a226f74726f222c22636c61696d73223a7b7d7d"
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "INVALID_SIGNATURE"
+      }
+    },
+    {
+      "id": "rv-028",
+      "operation": "rv-verify-response",
+      "description": "respuesta de otro pedido: el nonce de eco no coincide",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "request_nonce": "EBESExQVFhcYGRobHB0eHw",
+        "response": {
+          "authorization": "GRS1-HMAC-SHA256 kid=rv,ts=1700000000,nonce=ICEiIyQlJicoKSorLC0uLw,headers=host;content-type;x-gdn-request-nonce,sig=bITy4b7csG6aNHBsAZosAK8UfP1QW-6Su-SxLNGHzsg",
+          "request_nonce_header": "AAECAwQFBgcICQoLDA0ODw",
+          "content_type": "application/json",
+          "body_hex": "7b227375626a656374223a22752d31222c22636c61696d73223a7b22656d61696c223a22616e61406578616d706c652e636f6d227d7d"
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "NONCE_MISMATCH"
+      }
+    },
+    {
+      "id": "rv-029",
+      "operation": "rv-verify-response",
+      "description": "eco de nonce alterado (firma y eco discrepan)",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "request_nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "response": {
+          "authorization": "GRS1-HMAC-SHA256 kid=rv,ts=1700000000,nonce=ICEiIyQlJicoKSorLC0uLw,headers=host;content-type;x-gdn-request-nonce,sig=bITy4b7csG6aNHBsAZosAK8UfP1QW-6Su-SxLNGHzsg",
+          "request_nonce_header": "EBESExQVFhcYGRobHB0eHw",
+          "content_type": "application/json",
+          "body_hex": "7b227375626a656374223a22752d31222c22636c61696d73223a7b22656d61696c223a22616e61406578616d706c652e636f6d227d7d"
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "NONCE_MISMATCH"
+      }
+    },
+    {
+      "id": "rv-030",
+      "operation": "rv-verify-response",
+      "description": "sin header de eco",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "request_nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "response": {
+          "authorization": "GRS1-HMAC-SHA256 kid=rv,ts=1700000000,nonce=ICEiIyQlJicoKSorLC0uLw,headers=host;content-type;x-gdn-request-nonce,sig=bITy4b7csG6aNHBsAZosAK8UfP1QW-6Su-SxLNGHzsg",
+          "request_nonce_header": "",
+          "content_type": "application/json",
+          "body_hex": "7b227375626a656374223a22752d31222c22636c61696d73223a7b22656d61696c223a22616e61406578616d706c652e636f6d227d7d"
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "MISSING_RESPONSE_SIGNATURE"
+      }
+    },
+    {
+      "id": "rv-031",
+      "operation": "rv-verify-response",
+      "description": "sin Authorization",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "request_nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "response": {
+          "authorization": "",
+          "request_nonce_header": "AAECAwQFBgcICQoLDA0ODw",
+          "content_type": "application/json",
+          "body_hex": "7b227375626a656374223a22752d31222c22636c61696d73223a7b22656d61696c223a22616e61406578616d706c652e636f6d227d7d"
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "MISSING_RESPONSE_SIGNATURE"
+      }
+    },
+    {
+      "id": "rv-032",
+      "operation": "rv-verify-response",
+      "description": "firmada con la clave de ida (reflejo del pedido)",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "request_nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "response": {
+          "authorization": "GRS1-HMAC-SHA256 kid=gdn,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=P2obFQ_4qsfTo9InQi9wmoJXhnPRqixG2TdWxh4pYME",
+          "request_nonce_header": "AAECAwQFBgcICQoLDA0ODw",
+          "content_type": "application/json",
+          "body_hex": "7b227375626a656374223a22752d31222c22636c61696d73223a7b22656d61696c223a22616e61406578616d706c652e636f6d227d7d"
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "UNKNOWN_KID"
+      }
+    },
+    {
+      "id": "rv-033",
+      "operation": "rv-verify-response",
+      "description": "kid de pedido en la respuesta",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "request_nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "response": {
+          "authorization": "GRS1-HMAC-SHA256 kid=gdn,ts=1700000000,nonce=ICEiIyQlJicoKSorLC0uLw,headers=host;content-type;x-gdn-request-nonce,sig=bITy4b7csG6aNHBsAZosAK8UfP1QW-6Su-SxLNGHzsg",
+          "request_nonce_header": "AAECAwQFBgcICQoLDA0ODw",
+          "content_type": "application/json",
+          "body_hex": "7b227375626a656374223a22752d31222c22636c61696d73223a7b22656d61696c223a22616e61406578616d706c652e636f6d227d7d"
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "UNKNOWN_KID"
+      }
+    },
+    {
+      "id": "rv-034",
+      "operation": "rv-verify-response",
+      "description": "respuesta sobre otro target",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/other",
+          "host": "idp.example.com"
+        },
+        "request_nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "response": {
+          "authorization": "GRS1-HMAC-SHA256 kid=rv,ts=1700000000,nonce=ICEiIyQlJicoKSorLC0uLw,headers=host;content-type;x-gdn-request-nonce,sig=bITy4b7csG6aNHBsAZosAK8UfP1QW-6Su-SxLNGHzsg",
+          "request_nonce_header": "AAECAwQFBgcICQoLDA0ODw",
+          "content_type": "application/json",
+          "body_hex": "7b227375626a656374223a22752d31222c22636c61696d73223a7b22656d61696c223a22616e61406578616d706c652e636f6d227d7d"
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "INVALID_SIGNATURE"
+      }
+    },
+    {
+      "id": "rv-035",
+      "operation": "rv-verify-response",
+      "description": "content-type alterado",
+      "inputs": {
+        "shared_hex": "dd7f61fc4f5d2414d3a8468e6463cc34cdc5ecc5b80e5799112248edab8f4516",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "request_nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "response": {
+          "authorization": "GRS1-HMAC-SHA256 kid=rv,ts=1700000000,nonce=ICEiIyQlJicoKSorLC0uLw,headers=host;content-type;x-gdn-request-nonce,sig=bITy4b7csG6aNHBsAZosAK8UfP1QW-6Su-SxLNGHzsg",
+          "request_nonce_header": "AAECAwQFBgcICQoLDA0ODw",
+          "content_type": "text/plain",
+          "body_hex": "7b227375626a656374223a22752d31222c22636c61696d73223a7b22656d61696c223a22616e61406578616d706c652e636f6d227d7d"
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "INVALID_SIGNATURE"
+      }
+    },
+    {
+      "id": "rv-036",
+      "operation": "rv-verify-response",
+      "description": "otro secreto compartido",
+      "inputs": {
+        "shared_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "call": {
+          "method": "POST",
+          "target": "/verify",
+          "host": "idp.example.com"
+        },
+        "request_nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "response": {
+          "authorization": "GRS1-HMAC-SHA256 kid=rv,ts=1700000000,nonce=ICEiIyQlJicoKSorLC0uLw,headers=host;content-type;x-gdn-request-nonce,sig=bITy4b7csG6aNHBsAZosAK8UfP1QW-6Su-SxLNGHzsg",
+          "request_nonce_header": "AAECAwQFBgcICQoLDA0ODw",
+          "content_type": "application/json",
+          "body_hex": "7b227375626a656374223a22752d31222c22636c61696d73223a7b22656d61696c223a22616e61406578616d706c652e636f6d227d7d"
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "INVALID_SIGNATURE"
+      }
+    }
+  ]
+}

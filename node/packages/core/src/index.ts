@@ -49,6 +49,7 @@ export type {
 
 export {
   DEFAULT_API_KEY_PREFIX,
+  deriveApiKey,
   generateApiKey,
   importedKeyLookup,
   parseApiKey,
@@ -90,6 +91,25 @@ export type {
   VerifyAndConsumeOptions,
   VerifyRequestOptions,
 } from "./grs.js";
+export {
+  REMOTE_VERIFIER_NONCE_HEADER,
+  REMOTE_VERIFIER_REQUEST_KID,
+  REMOTE_VERIFIER_RESPONSE_KID,
+  remoteVerifierKey,
+  signRemoteVerifierRequest,
+  signRemoteVerifierResponse,
+  verifyRemoteVerifierRequest,
+  verifyRemoteVerifierResponse,
+} from "./remote-verifier.js";
+export type {
+  RemoteVerifierCall,
+  RemoteVerifierDirection,
+  SignRemoteVerifierRequestOptions,
+  SignRemoteVerifierResponseOptions,
+  SignedRemoteVerifierResponse,
+  VerifyRemoteVerifierRequestOptions,
+  VerifyRemoteVerifierResponseOptions,
+} from "./remote-verifier.js";
 export { MemoryNonceStore, RedisNonceStore } from "./nonce-store.js";
 export type { NonceStore, RedisLike } from "./nonce-store.js";
 export {

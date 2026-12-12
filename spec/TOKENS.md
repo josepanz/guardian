@@ -52,12 +52,20 @@ Una implementación MUST validar `aud` siempre y MUST NOT aceptar un token cuyo 
 | ------- | ----------------- | --------------- | ------------------------------------------------- |
 | Acceso  | `__Host-gdn_at`   | `/`             | `Secure; HttpOnly; SameSite=Strict`, sin `Domain` |
 | Refresh | `__Secure-gdn_rt` | `/oauth2/token` | `Secure; HttpOnly; SameSite=Strict`               |
+| SSO     | `__Host-gdn_sso`  | `/`             | `Secure; HttpOnly; SameSite=Lax`, sin `Domain`    |
 
 Serialización exacta del `Set-Cookie` (atributos en este orden):
 
 ```
 <nombre>=<valor>; Path=<path>; Max-Age=<segundos>; Secure; HttpOnly; SameSite=<Strict|Lax>
 ```
+
+La cookie `__Host-gdn_sso` es la sesión de navegador del servidor de autorización (SSO): permite `prompt=none` y `max_age` en `/oauth2/authorize` sin volver a pedir credenciales. Es propia del servidor, no de las librerías cliente:
+
+- **`SameSite=Lax` fijo** (no configurable a `Strict`): `/oauth2/authorize` se alcanza por una navegación de primer nivel desde el sitio del cliente, y con `Strict` el navegador no enviaría la cookie y `prompt=none` fallaría siempre. `Lax` sigue sin enviarla en subrequests cross-site (formularios `POST`, `fetch`, imágenes).
+- **Valor opaco:** 256 bits de CSPRNG en base64url (`[A-Za-z0-9_-]{16,128}`); nunca lleva datos. En la base solo se guarda su HMAC con clave; una fuga de la base no entrega sesiones.
+- Mismo formato de `Set-Cookie` que el resto; el borrado usa `Max-Age=0`. La vida es absoluta (`SSO_TTL_SECONDS`) y se revoca al cerrar sesión (RP-initiated logout).
+- No se acepta `SameSite=None`. La sesión SSO NO autentica la API de administración ni el token endpoint: solo alimenta la decisión de `/oauth2/authorize`.
 
 - `SameSite=Lax` es configurable; `None` MUST rechazarse (`INVALID_PARAMS`).
 - El valor MUST cumplir `[A-Za-z0-9._~-]*` (`INVALID_COOKIE_VALUE`); vacío solo con `Max-Age=0` (borrado).

@@ -14,12 +14,13 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import type { IdentitySource as IdentitySourceRow } from "@prisma/client";
 import {
   GuardianError,
+  REMOTE_VERIFIER_NONCE_HEADER,
+  REMOTE_VERIFIER_REQUEST_KID,
+  REMOTE_VERIFIER_RESPONSE_KID,
   b64uDecode,
-  ctEqual,
-  hkdfExpand,
-  lp,
-  signRequest,
-  verifyRequestSignature,
+  remoteVerifierKey,
+  signRemoteVerifierRequest,
+  verifyRemoteVerifierResponse,
   wipe,
 } from "@josepanz/guardian-core";
 import { APP_CONFIG, type AppConfig } from "../../../core/config";
@@ -37,16 +38,14 @@ import { MAX_PASSWORD_LENGTH } from "../internal-identity.source";
 import { SourceSecretService } from "../source-secret.service";
 import { asConfig, cfgBool, cfgObject, cfgString } from "../source-config";
 
-export const REQUEST_KID = "gdn";
-export const RESPONSE_KID = "rv";
-export const REQUEST_NONCE_HEADER = "x-gdn-request-nonce";
+export const REQUEST_KID = REMOTE_VERIFIER_REQUEST_KID;
+export const RESPONSE_KID = REMOTE_VERIFIER_RESPONSE_KID;
+export const REQUEST_NONCE_HEADER = REMOTE_VERIFIER_NONCE_HEADER;
 
 const FAIL: SourceAuthResult = { ok: false };
 
-/** Clave de una dirección: HKDF-Expand(secreto, "rv1" ‖ LP(dirección)). */
-export function directionKey(shared: Buffer, direction: "request" | "response"): Buffer {
-  return hkdfExpand(shared, Buffer.concat([Buffer.from("rv1", "utf8"), lp(direction)]), 32);
-}
+/** Clave de una dirección (REMOTE-VERIFIER §2): vive en el core; se reexporta para los tests. */
+export const directionKey = remoteVerifierKey;
 
 @Injectable()
 export class RemoteVerifierSource implements IdentitySource {
@@ -104,56 +103,32 @@ export class RemoteVerifierSource implements IdentitySource {
       JSON.stringify({ tenant, email: c.email.trim().toLowerCase(), password: c.password }),
       "utf8",
     );
-    const requestKey = directionKey(shared, "request");
-    const responseKey = directionKey(shared, "response");
-    try {
-      const target = `${url.pathname}${url.search}`;
-      const headers: [string, string][] = [
-        ["host", url.host],
-        ["content-type", "application/json"],
-      ];
-      const signed = signRequest({
-        kid: REQUEST_KID,
-        key: { alg: "hmac", key: requestKey },
-        request: { method: "POST", target, headers, body },
-        signedHeaders: ["host", "content-type"],
-        ts: this.clock.nowSeconds(),
-      });
-      const res: OutboundResponse = await this.outbound.request(rawUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: signed.authorization },
-        body: body.toString("utf8"),
-      });
-      if (res.status !== 200) return undefined; // 4xx: credenciales rechazadas
-      const authorization = res.headers.get("authorization");
-      const echoed = res.headers.get(REQUEST_NONCE_HEADER);
-      if (
-        authorization === null ||
-        echoed === null ||
-        !ctEqual(Buffer.from(echoed), Buffer.from(signed.nonce))
-      ) {
-        return undefined;
-      }
-      verifyRequestSignature({
-        request: {
-          method: "POST",
-          target,
-          headers: [
-            ["host", url.host],
-            ["content-type", res.headers.get("content-type") ?? ""],
-            [REQUEST_NONCE_HEADER, echoed],
-          ],
-          body: res.body,
-        },
-        authorization,
-        keys: (kid) => (kid === RESPONSE_KID ? { alg: "hmac", key: responseKey } : undefined),
-        now: this.clock.nowSeconds(),
-      });
-      return jsonObjectOf(res);
-    } finally {
-      wipe(requestKey);
-      wipe(responseKey);
-    }
+    const target = `${url.pathname}${url.search}`;
+    const call = { method: "POST", target, host: url.host };
+    const signed = signRemoteVerifierRequest({
+      shared,
+      call,
+      body,
+      ts: this.clock.nowSeconds(),
+    });
+    const res: OutboundResponse = await this.outbound.request(rawUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: signed.authorization },
+      body: body.toString("utf8"),
+    });
+    if (res.status !== 200) return undefined; // 4xx: credenciales rechazadas
+    // Firma, eco del nonce del pedido y skew: si algo falla lanza y la fuente rechaza (fallo cerrado).
+    verifyRemoteVerifierResponse({
+      shared,
+      call,
+      requestNonce: signed.nonce,
+      authorization: res.headers.get("authorization"),
+      echoedNonce: res.headers.get(REQUEST_NONCE_HEADER),
+      contentType: res.headers.get("content-type") ?? "",
+      body: res.body,
+      now: this.clock.nowSeconds(),
+    });
+    return jsonObjectOf(res);
   }
 
   private parse(body: Record<string, unknown>, cfg: Readonly<Record<string, unknown>>) {

@@ -1066,6 +1066,87 @@ def audit_chain_vectors():
     return v.doc()
 
 
+# ======================================================================= REMOTE-VERIFIER
+
+
+def rv_vectors():
+    v = VF("REMOTE-VERIFIER", "spec/REMOTE-VERIFIER.md", "rv")
+    shared = sh("remote-verifier-shared-1")  # 32 bytes
+    shared2 = ROOT2  # 64 bytes
+    s = h(shared)
+    N_REQ = bytes(range(16))
+    N_RES = bytes(range(32, 48))
+    TS = "1700000000"
+    call = {"method": "POST", "target": "/verify", "host": "idp.example.com"}
+    body = b'{"tenant":"acme","email":"ana@example.com","password":"correct horse"}'
+    rbody = b'{"subject":"u-1","claims":{"email":"ana@example.com"}}'
+    nonce = b64u(N_REQ)
+
+    for sh_, d in [(shared, "secreto de 32 bytes"), (shared2, "secreto de 64 bytes")]:
+        for direction in ("request", "response"):
+            v.add("rv-direction-key", f"clave de dirección '{direction}' con {d}", {"shared_hex": h(sh_), "direction": direction})
+    v.add("rv-direction-key", "secreto compartido de 31 bytes se rechaza", {"shared_hex": h(shared[:31]), "direction": "request"}, neg=True)
+    v.add("rv-direction-key", "dirección desconocida se rechaza", {"shared_hex": s, "direction": "both"}, neg=True)
+    k_req = ref.rv_key(shared, "request")
+    k_res = ref.rv_key(shared, "response")
+    assert k_req != k_res
+
+    def sign_req(rq_call=call, rq_body=body, ts=TS, shared_hex=s):
+        return {"shared_hex": shared_hex, "call": rq_call, "body_hex": h(rq_body), "ts": ts, "nonce_hex": h(N_REQ)}
+
+    a_req = v.add("rv-sign-request", "pedido POST firmado con la clave de ida (kid gdn)", sign_req())["authorization"]
+    v.add("rv-sign-request", "pedido con query en el target", sign_req({**call, "target": "/verify?tenant=acme&v=1"}))
+    v.add("rv-sign-request", "pedido con cuerpo vacío", sign_req(rq_body=b""))
+    v.add("rv-sign-request", "pedido firmado con un secreto de 64 bytes", sign_req(shared_hex=h(shared2)))
+    v.add("rv-sign-request", "target sin '/' inicial se rechaza", sign_req({**call, "target": "verify"}), neg=True)
+
+    def ver_req(auth, now=1700000000, skew=300, rq_call=call, rq_body=body, ct="application/json", shared_hex=s):
+        return {"shared_hex": shared_hex, "call": rq_call, "content_type": ct, "body_hex": h(rq_body), "authorization": auth, "now": now, "skew": skew}
+
+    v.add("rv-verify-request", "pedido válido", ver_req(a_req))
+    v.add("rv-verify-request", "ts en el borde de la skew", ver_req(a_req, now=1700000300))
+    v.add("rv-verify-request", "ts fuera de la skew", ver_req(a_req, now=1700000301), neg=True)
+    v.add("rv-verify-request", "cuerpo alterado", ver_req(a_req, rq_body=body.replace(b"correct", b"wrong")), neg=True)
+    v.add("rv-verify-request", "target alterado", ver_req(a_req, rq_call={**call, "target": "/other"}), neg=True)
+    v.add("rv-verify-request", "host alterado", ver_req(a_req, rq_call={**call, "host": "evil.example.com"}), neg=True)
+    v.add("rv-verify-request", "content-type alterado", ver_req(a_req, ct="text/plain"), neg=True)
+    v.add("rv-verify-request", "otro secreto compartido", ver_req(a_req, shared_hex=h(shared2)), neg=True)
+    v.add("rv-verify-request", "kid de respuesta en un pedido", ver_req(a_req.replace("kid=gdn", "kid=rv")), neg=True)
+
+    def sign_res(rq_call=call, rq_body=rbody, ct="application/json", rn=nonce, ts=TS):
+        return {"shared_hex": s, "call": rq_call, "content_type": ct, "body_hex": h(rq_body), "request_nonce": rn, "ts": ts, "nonce_hex": h(N_RES)}
+
+    r_ok = v.add("rv-sign-response", "respuesta ligada al nonce del pedido (kid rv)", sign_res())
+    v.add("rv-sign-response", "respuesta con otro content-type firmado", sign_res(ct="application/json; charset=utf-8"))
+    v.add("rv-sign-response", "respuesta sobre un target con query", sign_res({**call, "target": "/verify?tenant=acme"}))
+    a_res = r_ok["authorization"]
+
+    def ver_res(auth=a_res, echoed=nonce, rn=nonce, ct="application/json", rb=rbody, rq_call=call, now=1700000000, skew=300, shared_hex=s):
+        return {
+            "shared_hex": shared_hex,
+            "call": rq_call,
+            "request_nonce": rn,
+            "response": {"authorization": auth, "request_nonce_header": echoed, "content_type": ct, "body_hex": h(rb)},
+            "now": now,
+            "skew": skew,
+        }
+
+    v.add("rv-verify-response", "respuesta válida", ver_res())
+    v.add("rv-verify-response", "ts en el borde de la skew", ver_res(now=1700000300))
+    v.add("rv-verify-response", "ts fuera de la skew (respuesta vieja)", ver_res(now=1700000301), neg=True)
+    v.add("rv-verify-response", "cuerpo alterado", ver_res(rb=b'{"subject":"otro","claims":{}}'), neg=True)
+    v.add("rv-verify-response", "respuesta de otro pedido: el nonce de eco no coincide", ver_res(rn=b64u(bytes(range(16, 32)))), neg=True)
+    v.add("rv-verify-response", "eco de nonce alterado (firma y eco discrepan)", ver_res(echoed=b64u(bytes(range(16, 32)))), neg=True)
+    v.add("rv-verify-response", "sin header de eco", ver_res(echoed=""), neg=True)
+    v.add("rv-verify-response", "sin Authorization", ver_res(auth=""), neg=True)
+    v.add("rv-verify-response", "firmada con la clave de ida (reflejo del pedido)", ver_res(auth=a_req), neg=True)
+    v.add("rv-verify-response", "kid de pedido en la respuesta", ver_res(auth=a_res.replace("kid=rv", "kid=gdn")), neg=True)
+    v.add("rv-verify-response", "respuesta sobre otro target", ver_res(rq_call={**call, "target": "/other"}), neg=True)
+    v.add("rv-verify-response", "content-type alterado", ver_res(ct="text/plain"), neg=True)
+    v.add("rv-verify-response", "otro secreto compartido", ver_res(shared_hex=h(shared2)), neg=True)
+    return v.doc()
+
+
 BUILDERS = {
     "hkdf.json": hkdf_vectors,
     "gkd1.json": gkd_vectors,
@@ -1078,6 +1159,7 @@ BUILDERS = {
     "otp.json": otp_vectors,
     "tokens.json": tokens_vectors,
     "audit-chain.json": audit_chain_vectors,
+    "remote-verifier.json": rv_vectors,
 }
 
 
