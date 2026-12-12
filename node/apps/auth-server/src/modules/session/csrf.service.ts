@@ -47,6 +47,22 @@ export class CsrfService {
     return [...new Set([new URL(this.config.oauth.loginUiUrl).origin, this.issuerOrigin()])];
   }
 
+  /**
+   * Solo `Origin`/`Sec-Fetch-Site` (formularios públicos sin sesión: registro, reset, verificación).
+   * Sin sesión no hay token CSRF que ligar, pero el origen sigue siendo obligatorio.
+   */
+  assertOriginOnly(ctx: Omit<CsrfRequestContext, "csrfToken">): void {
+    try {
+      checkOrigin({
+        origin: ctx.origin,
+        allowedOrigins: this.interactionOrigins(),
+        secFetchSite: ctx.secFetchSite,
+      });
+    } catch (e) {
+      throw new CsrfError(e instanceof GuardianError ? e.code : "CSRF_ERROR");
+    }
+  }
+
   /** Exige `Origin`/`Sec-Fetch-Site` válidos y un token CSRF ligado a `sid`. */
   assertRequest(ctx: CsrfRequestContext, sid: string, allowedOrigins: readonly string[]): void {
     try {

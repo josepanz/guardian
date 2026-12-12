@@ -3,7 +3,20 @@ import { DiscoveryModule } from "../modules/discovery/discovery.module";
 import { HealthModule } from "../modules/health/health.module";
 import { OAuthModule } from "../modules/oauth/oauth.module";
 import { SigningKeysModule } from "../modules/signing-keys/signing-keys.module";
+import { AdminModule } from "../modules/admin/admin.module";
+import { AccountController } from "./account.controller";
+import {
+  AdminSourcesController,
+  AdminMakerCheckerController,
+} from "./admin/admin-sources.controller";
+import {
+  AdminMembershipsController,
+  AdminPermissionsController,
+  AdminTenantsController,
+} from "./admin/admin-tenants.controller";
+import { AdminRolesController, AdminUsersController } from "./admin/admin-users.controller";
 import { DiscoveryController } from "./discovery.controller";
+import { FederationController } from "./federation.controller";
 import { HealthController } from "./health.controller";
 import { InteractionController } from "./interaction.controller";
 import { JwksController } from "./jwks.controller";
@@ -13,7 +26,7 @@ import { TenantBrandingController } from "./tenant-branding.controller";
 import { UserinfoController } from "./userinfo.controller";
 
 @Module({
-  imports: [DiscoveryModule, HealthModule, SigningKeysModule, OAuthModule],
+  imports: [DiscoveryModule, HealthModule, SigningKeysModule, OAuthModule, AdminModule],
   controllers: [
     DiscoveryController,
     JwksController,
@@ -23,6 +36,15 @@ import { UserinfoController } from "./userinfo.controller";
     InteractionController,
     TenantBrandingController,
     SessionController,
+    AccountController,
+    FederationController,
+    AdminTenantsController,
+    AdminPermissionsController,
+    AdminMembershipsController,
+    AdminUsersController,
+    AdminRolesController,
+    AdminSourcesController,
+    AdminMakerCheckerController,
   ],
 })
 export class ApiModule {}

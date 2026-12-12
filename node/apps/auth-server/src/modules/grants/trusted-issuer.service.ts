@@ -6,12 +6,14 @@
 // el emisor no sirve (fallo cerrado).
 import { Inject, Injectable } from "@nestjs/common";
 import type { Client, TrustedIssuer, User } from "@prisma/client";
-import { GuardianError, verifyJwtWithJwks, type PublicJwk } from "@josepanz/guardian-core";
+import { GuardianError, verifyJwtWithJwks } from "@josepanz/guardian-core";
 import { OAuthError } from "../../common/oauth/oauth-error";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
-import { toPublicJwk } from "../clients/client-auth.service";
+import { asConfig, cfgString } from "../identity/source-config";
+import { ExternalUserResolver } from "../jit/external-user-resolver.service";
+import { publicJwksFrom } from "../tokens/jwks";
 
 export interface ExternalAssertion {
   readonly issuer: TrustedIssuer;
@@ -34,21 +36,18 @@ function peekIssuer(jwt: string): string | undefined {
   }
 }
 
-function jwksOf(row: TrustedIssuer): PublicJwk[] {
-  const set = row.jwks;
-  const keys =
-    typeof set === "object" && set !== null && !Array.isArray(set) ? set.keys : undefined;
-  if (!Array.isArray(keys)) return [];
-  const out: PublicJwk[] = [];
-  for (const k of keys) {
-    const rec = typeof k === "object" && k !== null && !Array.isArray(k) ? k : undefined;
-    const kid = rec?.kid;
-    const alg = rec?.alg;
-    if (rec === undefined || typeof kid !== "string" || typeof alg !== "string") continue;
-    const jwk = toPublicJwk(rec, kid, alg);
-    if (jwk !== undefined) out.push(jwk);
-  }
-  return out;
+/** Todos los claims exigidos deben estar presentes con uno de los valores aceptados. */
+export function claimsSatisfied(
+  required: unknown,
+  payload: Readonly<Record<string, unknown>>,
+): boolean {
+  const rules = asConfig(required);
+  return Object.entries(rules).every(([claim, accepted]) => {
+    const wanted = Array.isArray(accepted) ? accepted : [accepted];
+    const actual: unknown = payload[claim];
+    const values = Array.isArray(actual) ? (actual as unknown[]) : [actual];
+    return values.some((v) => wanted.includes(v));
+  });
 }
 
 @Injectable()
@@ -57,6 +56,7 @@ export class TrustedIssuerService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly prisma: PrismaService,
     private readonly clock: ClockService,
+    private readonly resolver: ExternalUserResolver,
   ) {}
 
   /** Verifica firma y tiempo del JWT de un tercero; `aud` y `jti` los valida el grant. */
@@ -75,10 +75,11 @@ export class TrustedIssuerService {
     const algorithms = issuer.allowedAlgs.filter((a) => SUPPORTED.includes(a));
     let payload: Record<string, unknown>;
     try {
-      payload = verifyJwtWithJwks(jwt, jwksOf(issuer), { algorithms }).payload;
+      payload = verifyJwtWithJwks(jwt, publicJwksFrom(issuer.jwks), { algorithms }).payload;
     } catch (e) {
       return bad(e instanceof GuardianError ? `ASSERTION_${e.code}` : "ASSERTION_INVALID");
     }
+    if (!claimsSatisfied(issuer.requiredClaims, payload)) return bad("ASSERTION_CLAIMS");
     const now = this.clock.nowSeconds();
     const skew = this.config.signing.clockSkewSeconds;
     const { exp, nbf } = payload;
@@ -91,18 +92,45 @@ export class TrustedIssuerService {
     return { issuer, payload, audiences };
   }
 
-  /** Usuario activo del tenant identificado por el claim de sujeto del emisor. */
+  /** Usuario activo del tenant por el claim de sujeto del emisor; aprovisiona por JIT si hay fuente. */
   async resolveUser(assertion: ExternalAssertion, client: Client): Promise<User> {
     const subject = assertion.payload[assertion.issuer.subjectClaim];
-    const user =
+    const existing =
       typeof subject === "string" && subject !== ""
         ? await this.prisma.user.findFirst({
             where: { tenantId: client.tenantId, externalId: subject, deletedAt: null },
           })
         : null;
-    if (user?.status !== "active") {
+    if (existing !== null) {
+      if (existing.status === "active") return existing;
       throw new OAuthError("invalid_grant", { reason: "SUBJECT_UNKNOWN" });
     }
-    return user;
+    const sourceId = assertion.issuer.identitySourceId;
+    const source =
+      typeof subject === "string" && subject !== "" && sourceId !== null
+        ? await this.prisma.identitySource.findFirst({
+            where: {
+              id: sourceId,
+              tenantId: client.tenantId,
+              kind: "trusted_issuer",
+              enabled: true,
+            },
+          })
+        : null;
+    if (source !== null && typeof subject === "string") {
+      const mapping = asConfig(assertion.issuer.claimMapping);
+      const pick = (key: string, fallback: string): unknown =>
+        assertion.payload[cfgString(mapping, key) ?? fallback];
+      const email = pick("email", "email");
+      const name = pick("name", "name");
+      const provisioned = await this.resolver.resolve(source, {
+        subject,
+        email: typeof email === "string" ? email : undefined,
+        emailVerified: pick("emailVerified", "email_verified") === true,
+        displayName: typeof name === "string" ? name : undefined,
+      });
+      if (provisioned !== null) return provisioned;
+    }
+    throw new OAuthError("invalid_grant", { reason: "SUBJECT_UNKNOWN" });
   }
 }

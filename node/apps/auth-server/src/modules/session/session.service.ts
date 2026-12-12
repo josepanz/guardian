@@ -13,6 +13,8 @@ export interface NewSession {
   readonly clientId: string;
   readonly amr: readonly string[];
   readonly ttlSeconds: number;
+  /** Instante de la autenticación original (SSO); por defecto, ahora. */
+  readonly authTime?: Date;
 }
 
 @Injectable()
@@ -30,7 +32,7 @@ export class SessionService {
         userId: input.userId,
         clientId: input.clientId,
         amr: [...input.amr],
-        authTime: now,
+        authTime: input.authTime ?? now,
         lastSeenAt: now,
         expiresAt: new Date(now.getTime() + input.ttlSeconds * 1000),
       },
@@ -60,6 +62,30 @@ export class SessionService {
         where: { sessionId, revokedAt: null },
         data: { revokedAt: now },
       });
+    });
+  }
+
+  /**
+   * Revoca TODAS las sesiones del usuario (OAuth y de navegador) y los refresh tokens de ellas:
+   * cambio de contraseña o reset. Atómico en una transacción.
+   */
+  async revokeAllForUser(userId: string): Promise<number> {
+    const now = this.clock.nowDate();
+    return this.prisma.$transaction(async (tx) => {
+      const live = await tx.session.findMany({ where: { userId, revokedAt: null } });
+      const ids = live.map((s) => s.id);
+      if (ids.length > 0) {
+        await tx.session.updateMany({ where: { id: { in: ids } }, data: { revokedAt: now } });
+        await tx.refreshToken.updateMany({
+          where: { sessionId: { in: ids }, revokedAt: null },
+          data: { revokedAt: now },
+        });
+      }
+      await tx.ssoSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      return ids.length;
     });
   }
 }

@@ -157,7 +157,13 @@ export {
   verifyRecoveryCode,
 } from "./otp.js";
 export type { OtpChallengeState } from "./otp.js";
-export { PasswordVerifier, hashPassword, needsRehash, verifyPassword } from "./password.js";
+export {
+  PasswordVerifier,
+  breachLookupKey,
+  hashPassword,
+  needsRehash,
+  verifyPassword,
+} from "./password.js";
 
 export {
   MemoryRefreshStore,

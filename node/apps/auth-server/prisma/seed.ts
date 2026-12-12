@@ -60,7 +60,7 @@ async function main(): Promise<void> {
 
         const role = await tx.role.upsert({
           where: { tenantId_name: { tenantId: tenant.id, name: ADMIN_ROLE.name } },
-          create: { tenantId: tenant.id, ...ADMIN_ROLE, system: true },
+          create: { tenantId: tenant.id, ...ADMIN_ROLE, system: true, privileged: true },
           update: {},
         });
         for (const key of ADMIN_PERMISSIONS) {

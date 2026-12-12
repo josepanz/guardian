@@ -3,10 +3,11 @@
 // inexistente de vencido). Las operaciones que cambian estado exigen CSRF firmado (ligado al id)
 // y `Origin`/`Sec-Fetch-Site` válidos. Nunca devuelve códigos ni tokens: el final del flujo es
 // una navegación a `/oauth2/authorize/resume`.
-import { Body, Controller, Get, HttpCode, Param, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Post, Req, Res } from "@nestjs/common";
 import { IsBoolean, IsEmail, IsString, MaxLength, MinLength } from "class-validator";
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import { Public } from "../common/decorators/public.decorator";
+import { FederationService } from "../modules/federation/federation.service";
 import { InteractionService } from "../modules/interaction/interaction.service";
 import { CsrfService } from "../modules/session/csrf.service";
 
@@ -19,6 +20,13 @@ export class LoginDto {
   @MinLength(1)
   @MaxLength(128)
   password!: string;
+}
+
+export class FederateDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  sourceId!: string;
 }
 
 export class ConsentDto {
@@ -34,6 +42,7 @@ export class InteractionController {
   constructor(
     private readonly interactions: InteractionService,
     private readonly csrf: CsrfService,
+    private readonly federation: FederationService,
   ) {}
 
   private guard(req: Request, id: string): void {
@@ -52,14 +61,36 @@ export class InteractionController {
   @Get(":id")
   async describe(@Param("id") id: string): Promise<unknown> {
     const loaded = await this.interactions.load(id.slice(0, ID_MAX));
-    return { ...this.interactions.view(loaded), csrfToken: this.csrf.issue(id.slice(0, ID_MAX)) };
+    return {
+      ...(await this.interactions.view(loaded)),
+      csrfToken: this.csrf.issue(id.slice(0, ID_MAX)),
+    };
   }
 
   @Post(":id/login")
   @HttpCode(200)
-  login(@Req() req: Request, @Param("id") id: string, @Body() dto: LoginDto): Promise<unknown> {
+  async login(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param("id") id: string,
+    @Body() dto: LoginDto,
+  ): Promise<unknown> {
     this.guard(req, id);
-    return this.interactions.login(id, dto.email, dto.password);
+    const { next, sso } = await this.interactions.login(id, dto.email, dto.password, req.ip);
+    if (sso !== undefined) res.append("Set-Cookie", sso.setCookie);
+    return next;
+  }
+
+  /** Inicia el login con un IdP externo: responde la URL a la que navega el navegador. */
+  @Post(":id/federate")
+  @HttpCode(200)
+  async federate(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() dto: FederateDto,
+  ): Promise<unknown> {
+    this.guard(req, id);
+    return { next: "redirect", redirectUrl: await this.federation.start(id, dto.sourceId) };
   }
 
   @Post(":id/consent")

@@ -26,6 +26,7 @@ export function LoginScreen(props: {
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const email = useRef<HTMLInputElement>(null);
+  const failed = new URLSearchParams(window.location.search).get("error") === "federation_failed";
 
   useEffect(() => {
     let cancelled = false;
@@ -82,6 +83,20 @@ export function LoginScreen(props: {
     }
   }
 
+  async function federate(sourceId: string): Promise<void> {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const target = targetFor(await api.federate(interactionId, sourceId));
+      if (target === undefined) throw new ApiError(502);
+      go(target);
+    } catch {
+      setError(t("login.error.generic"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (view === undefined) {
     return (
       <Layout title={t("login.title")}>
@@ -93,7 +108,7 @@ export function LoginScreen(props: {
   return (
     <Layout title={t("login.title")}>
       <p>{t("login.subtitle", { client: view.client.name })}</p>
-      <Alert message={error} />
+      <Alert message={error ?? (failed ? t("login.error.federation") : undefined)} />
       <form onSubmit={(e) => void submit(e)} noValidate aria-busy={busy}>
         <Field
           inputRef={email}
@@ -115,9 +130,26 @@ export function LoginScreen(props: {
           {busy ? t("login.submitting") : t("login.submit")}
         </button>
       </form>
+      {view.federation.length > 0 && (
+        <section aria-label={t("login.federation")} className="federation">
+          {view.federation.map((source) => (
+            <button
+              key={source.id}
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => void federate(source.id)}
+            >
+              {t("login.federation.continue", { name: source.name })}
+            </button>
+          ))}
+        </section>
+      )}
       <nav className="links">
-        <a href="/reset">{t("login.forgot")}</a>
-        <a href="/register">{t("login.register")}</a>
+        <a href={`/reset?tenant=${encodeURIComponent(view.tenant.slug)}`}>{t("login.forgot")}</a>
+        <a href={`/register?tenant=${encodeURIComponent(view.tenant.slug)}`}>
+          {t("login.register")}
+        </a>
       </nav>
     </Layout>
   );

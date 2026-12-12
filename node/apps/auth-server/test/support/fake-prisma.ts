@@ -8,13 +8,15 @@ import type { PrismaService } from "../../src/core/prisma/prisma.service";
 type Row = Record<string, unknown> & { id?: string };
 
 interface Cond {
-  gt?: Date;
-  gte?: number | Date;
-  lt?: Date;
-  lte?: Date;
+  gt?: Date | string;
+  gte?: number | Date | string;
+  lt?: Date | string;
+  lte?: Date | string;
   in?: unknown[];
   not?: unknown;
   has?: unknown;
+  contains?: string;
+  startsWith?: string;
 }
 
 const same = (a: unknown, b: unknown): boolean =>
@@ -25,12 +27,30 @@ const same = (a: unknown, b: unknown): boolean =>
 const asNum = (v: unknown): number | undefined =>
   v instanceof Date ? v.getTime() : typeof v === "number" ? v : undefined;
 
+/** Comparación de cadenas (cursores por id UUID v7, que ordenan por tiempo). */
+function compareStrings(op: string, value: unknown, limit: unknown): boolean | undefined {
+  if (typeof value !== "string" || typeof limit !== "string") return undefined;
+  if (op === "gt") return value > limit;
+  if (op === "gte") return value >= limit;
+  if (op === "lt") return value < limit;
+  return value <= limit;
+}
+
 function matchesCond(value: unknown, cond: unknown): boolean {
   if (cond === null || typeof cond !== "object" || cond instanceof Date) return same(value, cond);
   const c = cond as Cond;
   if (c.in !== undefined && !c.in.some((x) => same(value, x))) return false;
   if (c.not !== undefined && matchesCond(value, c.not)) return false;
   if (c.has !== undefined && !(Array.isArray(value) && value.includes(c.has))) return false;
+  if (c.contains !== undefined && !(typeof value === "string" && value.includes(c.contains))) {
+    return false;
+  }
+  if (
+    c.startsWith !== undefined &&
+    !(typeof value === "string" && value.startsWith(c.startsWith))
+  ) {
+    return false;
+  }
   const n = asNum(value);
   for (const [op, limit] of [
     ["gt", c.gt],
@@ -39,6 +59,11 @@ function matchesCond(value: unknown, cond: unknown): boolean {
     ["lte", c.lte],
   ] as const) {
     if (limit === undefined) continue;
+    const text = compareStrings(op, value, limit);
+    if (text !== undefined) {
+      if (!text) return false;
+      continue;
+    }
     const l = asNum(limit);
     if (n === undefined || l === undefined) return false;
     if (op === "gt" && !(n > l)) return false;
@@ -52,6 +77,17 @@ function matchesCond(value: unknown, cond: unknown): boolean {
 function matches(row: Row, where: Record<string, unknown> | undefined): boolean {
   if (where === undefined) return true;
   for (const [key, cond] of Object.entries(where)) {
+    if (key === "AND") {
+      const list = Array.isArray(cond)
+        ? (cond as Record<string, unknown>[])
+        : [cond as Record<string, unknown>];
+      if (!list.every((w) => matches(row, w))) return false;
+      continue;
+    }
+    if (key === "NOT") {
+      if (matches(row, cond as Record<string, unknown>)) return false;
+      continue;
+    }
     if (key === "OR") {
       if (!(cond as Record<string, unknown>[]).some((w) => matches(row, w))) return false;
       continue;
@@ -89,7 +125,10 @@ function sortRows(rows: Row[], orderBy: unknown): Row[] {
 /** Aplica un `data` de Prisma, con soporte de `{ increment: n }`. */
 function applyData(row: Row, data: Row): void {
   for (const [k, v] of Object.entries(data)) {
-    if (v !== null && typeof v === "object" && !(v instanceof Date) && "increment" in v) {
+    // `Prisma.DbNull` / `Prisma.JsonNull` equivalen a NULL en la columna.
+    if (v !== null && typeof v === "object" && v.constructor.name.includes("Null")) {
+      row[k] = null;
+    } else if (v !== null && typeof v === "object" && !(v instanceof Date) && "increment" in v) {
       row[k] = (typeof row[k] === "number" ? row[k] : 0) + Number(v.increment);
     } else {
       row[k] = v;
@@ -167,6 +206,19 @@ class Table {
     return Promise.resolve({ count: hit.length });
   }
 
+  delete(args: { where: Record<string, unknown> }): Promise<Row> {
+    const idx = this.rows.findIndex((r) => matches(r, args.where));
+    const [gone] = idx < 0 ? [] : this.rows.splice(idx, 1);
+    return gone === undefined ? Promise.reject(new Error("not found")) : Promise.resolve(gone);
+  }
+
+  deleteMany(args?: { where?: Record<string, unknown> }): Promise<{ count: number }> {
+    const keep = this.rows.filter((r) => !matches(r, args?.where));
+    const count = this.rows.length - keep.length;
+    this.rows.splice(0, this.rows.length, ...keep);
+    return Promise.resolve({ count });
+  }
+
   count(args?: { where?: Record<string, unknown> }): Promise<number> {
     return Promise.resolve(this.rows.filter((r) => matches(r, args?.where)).length);
   }
@@ -235,7 +287,10 @@ export class FakePrisma {
     lastLoginAt: null,
     displayName: null,
   }));
-  readonly userCredential = new Table([["userId"]]);
+  readonly userCredential = new Table([["userId"]], undefined, () => ({
+    mustChange: false,
+    passwordChangedAt: fakeNow(),
+  }));
   readonly session = new Table([], undefined, () => ({
     publicId: nanoid(),
     revokedAt: null,
@@ -275,10 +330,57 @@ export class FakePrisma {
     allowedAudiences: [],
     allowedClientIds: [],
     subjectClaim: "sub",
+    requiredClaims: {},
+    claimMapping: {},
+    identitySourceId: null,
   }));
   readonly identitySource = new Table([["tenantId", "name"]], undefined, () => ({
+    publicId: nanoid(),
     enabled: true,
     priority: 100,
+    config: {},
+    secretCiphertext: null,
+  }));
+  readonly identitySourceRule = new Table([], undefined, () => ({
+    publicId: nanoid(),
+    enabled: true,
+    priority: 100,
+  }));
+  readonly userToken = new Table([["tokenHash"]], undefined, () => ({ usedAt: null }));
+  readonly loginIpLock = new Table([["keyHash"]], undefined, () => ({
+    failures: 0,
+    lockedUntil: null,
+  }));
+  readonly ssoSession = new Table([["tokenHash"]], undefined, () => ({
+    publicId: nanoid(),
+    revokedAt: null,
+    amr: [],
+  }));
+  readonly federationTransaction = new Table([["stateHash"]], undefined, () => ({ usedAt: null }));
+  readonly role = new Table([["tenantId", "name"]], undefined, () => ({
+    publicId: nanoid(),
+    system: false,
+    privileged: false,
+    description: null,
+  }));
+  readonly permission = new Table([["key"]], undefined, () => ({ description: null }));
+  readonly rolePermission = new Table([["roleId", "permissionId"]]);
+  readonly userRole = new Table([["userId", "roleId"]], undefined, () => ({
+    expiresAt: null,
+    assignedBy: null,
+  }));
+  readonly userPermission = new Table([["userId", "permissionId"]], undefined, () => ({
+    expiresAt: null,
+    conditions: null,
+    assignedBy: null,
+  }));
+  readonly tenantMembership = new Table([["tenantId", "userId"]]);
+  readonly makerCheckerRequest = new Table([], undefined, () => ({
+    publicId: nanoid(),
+    status: "pending",
+    decidedBy: null,
+    decidedAt: null,
+    reason: null,
   }));
   readonly signingKey = new Table([["kid"]]);
   readonly masterKeyVersion = new Table([["version"]]);

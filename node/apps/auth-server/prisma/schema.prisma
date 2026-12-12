@@ -141,6 +141,13 @@ enum InteractionStatus {
   @@map("interaction_status")
 }
 
+enum UserTokenPurpose {
+  email_verification
+  password_reset
+
+  @@map("user_token_purpose")
+}
+
 enum MfaType {
   totp
   email
@@ -239,6 +246,8 @@ model User {
   otpChallenges  OtpChallenge[]
   recoveryCodes  RecoveryCode[]
   sessions       Session[]
+  ssoSessions    SsoSession[]
+  userTokens     UserToken[]
   consents       ConsentGrant[]
 
   @@unique([tenantId, email])
@@ -277,9 +286,10 @@ model IdentitySource {
   createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant Tenant               @relation(fields: [tenantId], references: [id])
-  rules  IdentitySourceRule[]
-  users  User[]
+  tenant                 Tenant                  @relation(fields: [tenantId], references: [id])
+  rules                  IdentitySourceRule[]
+  users                  User[]
+  federationTransactions FederationTransaction[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -288,6 +298,7 @@ model IdentitySource {
 
 model IdentitySourceRule {
   id               String       @id @default(uuid(7)) @db.Uuid
+  publicId         String       @unique @default(nanoid()) @map("public_id")
   tenantId         String       @map("tenant_id") @db.Uuid
   identitySourceId String       @map("identity_source_id") @db.Uuid
   effect           RuleEffect
@@ -690,6 +701,8 @@ model Role {
   description String?
   // Los roles de sistema no se editan ni se borran por API.
   system      Boolean  @default(false)
+  // Rol de administración: asignarlo exige maker-checker cuando está activo.
+  privileged  Boolean  @default(false)
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1066,6 +1079,12 @@ model TrustedIssuer {
   allowedClientIds String[]         @map("allowed_client_ids")
   // Claim del JWT que identifica al usuario (se resuelve por User.externalId).
   subjectClaim     String           @default("sub") @map("subject_claim")
+  // Restricción de claims: { claim: [valores aceptados] }; todos deben cumplirse.
+  requiredClaims   Json             @default("{}") @map("required_claims")
+  // Mapeo de claims a atributos del usuario JIT: { email, name, emailVerified }.
+  claimMapping     Json             @default("{}") @map("claim_mapping")
+  // Fuente `trusted_issuer` cuyos rulesets deciden el aprovisionamiento JIT (nulo = sin JIT).
+  identitySourceId String?          @map("identity_source_id") @db.Uuid
   status           CredentialStatus @default(active)
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1075,4 +1094,85 @@ model TrustedIssuer {
   @@unique([tenantId, issuer])
   @@index([tenantId])
   @@map("trusted_issuer")
+}
+
+// ------------------------------------------------------------------ oleada 6: usuarios y SSO
+
+// Token de un solo uso (verificación de email, reset de contraseña): solo su HMAC con clave.
+model UserToken {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  tenantId         String           @map("tenant_id") @db.Uuid
+  userId           String           @map("user_id") @db.Uuid
+  purpose          UserTokenPurpose
+  // HMAC(SK("session", v, ["kind:<purpose>"]), LP(token)); nunca el token.
+  tokenHash        String           @unique @map("token_hash")
+  masterKeyVersion Int              @map("master_key_version")
+  // Consumo atómico: updateMany where usedAt is null; count = 0 implica reuso.
+  usedAt           DateTime?        @map("used_at") @db.Timestamptz(3)
+  expiresAt        DateTime         @map("expires_at") @db.Timestamptz(3)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([userId, purpose])
+  @@index([expiresAt])
+  @@map("user_token")
+}
+
+// Bloqueo progresivo por IP: la clave es el HMAC de la IP (nunca la IP).
+model LoginIpLock {
+  keyHash       String    @id @map("key_hash")
+  failures      Int       @default(0)
+  lastFailureAt DateTime  @map("last_failure_at") @db.Timestamptz(3)
+  lockedUntil   DateTime? @map("locked_until") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([updatedAt])
+  @@map("login_ip_lock")
+}
+
+// Sesión de navegador del auth-server (SSO): cookie `__Host-gdn_sso`; solo se guarda su HMAC.
+// Permite `prompt=none` y `max_age` sin volver a pedir credenciales.
+model SsoSession {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  publicId         String    @unique @default(nanoid()) @map("public_id")
+  tenantId         String    @map("tenant_id") @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  tokenHash        String    @unique @map("token_hash")
+  masterKeyVersion Int       @map("master_key_version")
+  amr              String[]
+  authTime         DateTime  @default(now()) @map("auth_time") @db.Timestamptz(3)
+  lastSeenAt       DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sso_session")
+}
+
+// Transacción de federación OIDC: `state` solo como HMAC; el verificador PKCE, el nonce y el
+// `interaction_id` viajan cifrados con GEE-1 (contexto federation_transaction.secret).
+model FederationTransaction {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  identitySourceId String    @map("identity_source_id") @db.Uuid
+  stateHash        String    @unique @map("state_hash")
+  masterKeyVersion Int       @map("master_key_version")
+  secretCiphertext String    @map("secret_ciphertext")
+  usedAt           DateTime? @map("used_at") @db.Timestamptz(3)
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  identitySource IdentitySource @relation(fields: [identitySourceId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([expiresAt])
+  @@map("federation_transaction")
 }

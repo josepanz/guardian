@@ -562,6 +562,9 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - **Commit(s):** `feat(auth-server): fuentes de identidad, rbac/abac y administración`.
 
 ### Oleada 7 — M2M, API keys y firma de requests
+- **Pendientes heredados de la oleada 6:**
+  - `spec/REMOTE-VERIFIER.md` con vectores: contrato y firma GRS-1 de la respuesta del verificador remoto (método y path del pedido más `x-gdn-request-nonce`), para que un integrador Java o Node lo implemente con el SDK. Esto implica paridad en el core Java.
+  - Documentar la cookie `__Host-gdn_sso` (SameSite=Lax) en `spec/TOKENS.md`.
 - **API Client unificado** (§3): los modos `basic`, `api_key`, `client_credentials` y `signed`, `ClientProfile` con seeds, secreto `gcs1_` con hash HMAC con clave, regeneración con gracia, anti-enumeración, guards y decorators, y endpoints de ciclo de vida.
 - Sources/Consumers/credenciales GAK-1 y GAK-1A: alta, rotación con gracia, revocación con push SSE y feed de polling, scopes, IP allowlist y rate limit por credencial.
 - GRS-1 en la entrada (guard) y en webhooks salientes.
@@ -636,7 +639,7 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - [x] Oleada 3b — post-cuántico (híbrido y PQ)
 - [x] Oleada 4 — auth-server: fundaciones
 - [x] Oleada 5 — grants OAuth 2.1
-- [ ] Oleada 6 — identidad y autorización
+- [x] Oleada 6 — identidad y autorización
 - [ ] Oleada 7 — M2M y GRS-1
 - [ ] Oleada 8 — MFA y notificaciones
 - [ ] Oleada 9 — captcha
