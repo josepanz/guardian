@@ -1,7 +1,7 @@
 {
   "name": "@josepanz/guardian-core",
   "version": "0.0.0",
-  "description": "Core criptográfico de guardian (GKD-1, GAK-1, GRS-1, GEE-1, GCT-1).",
+  "description": "Core criptográfico de guardian (GKD-1, GAK-1, GRS-1, GEE-1, GCT-1, GKB-1, SSS-1, OTP y tokens).",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -40,6 +40,26 @@
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run --maxWorkers=2"
+    "test": "vitest run --maxWorkers=2 --coverage"
+  },
+  "dependencies": {
+    "@node-rs/argon2": "^2.2.2",
+    "jose": "^5.10.0"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "5.1.2",
+    "fast-check": "^4.11.0",
+    "ioredis": "^6.1.1"
+  },
+  "bin": {
+    "guardian-keyceremony": "./dist/cli.js"
+  },
+  "peerDependencies": {
+    "ioredis": ">=5"
+  },
+  "peerDependenciesMeta": {
+    "ioredis": {
+      "optional": true
+    }
   }
 }
