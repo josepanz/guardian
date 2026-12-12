@@ -14,6 +14,7 @@ import { AccountService } from "../users/account.service";
 import { LoginIpGuard } from "../users/login-ip-guard.service";
 import { PasswordPolicyService } from "../users/password-policy.service";
 import { UserTokenService } from "../users/user-token.service";
+import { ClientPolicyModule } from "../api-clients/client-policy.module";
 import { PrismaApiKeyRegistry } from "../clients/api-key.registry";
 import { ClientAuthService } from "../clients/client-auth.service";
 import { AuthorizationCodeGrant } from "../grants/authorization-code.grant";
@@ -59,7 +60,7 @@ const GRANTS = [
 ];
 
 @Module({
-  imports: [SigningKeysModule, OutboundModule, JitModule],
+  imports: [SigningKeysModule, OutboundModule, JitModule, ClientPolicyModule],
   providers: [
     OpaqueTokenService,
     JtiService,

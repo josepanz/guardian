@@ -1,7 +1,11 @@
 import { Module } from "@nestjs/common";
+import { ApiClientsModule } from "../api-clients/api-clients.module";
 import { AuthzModule } from "../authz/authz.module";
 import { OAuthModule } from "../oauth/oauth.module";
 import { OutboundModule } from "../outbound/outbound.module";
+import { AdminApiClientsService } from "./admin-api-clients.service";
+import { AdminClientProfilesService } from "./admin-client-profiles.service";
+import { AdminConsumersService, AdminM2mSourcesService } from "./admin-consumers.service";
 import { AdminMembershipsService } from "./admin-memberships.service";
 import { AdminRolesService } from "./admin-roles.service";
 import { AdminSourcesService } from "./admin-sources.service";
@@ -9,23 +13,22 @@ import { AdminTenantsService } from "./admin-tenants.service";
 import { AdminUsersService } from "./admin-users.service";
 import { MakerCheckerService } from "./maker-checker.service";
 
+const SERVICES = [
+  MakerCheckerService,
+  AdminTenantsService,
+  AdminUsersService,
+  AdminRolesService,
+  AdminMembershipsService,
+  AdminSourcesService,
+  AdminConsumersService,
+  AdminM2mSourcesService,
+  AdminClientProfilesService,
+  AdminApiClientsService,
+];
+
 @Module({
-  imports: [AuthzModule, OAuthModule, OutboundModule],
-  providers: [
-    MakerCheckerService,
-    AdminTenantsService,
-    AdminUsersService,
-    AdminRolesService,
-    AdminMembershipsService,
-    AdminSourcesService,
-  ],
-  exports: [
-    MakerCheckerService,
-    AdminTenantsService,
-    AdminUsersService,
-    AdminRolesService,
-    AdminMembershipsService,
-    AdminSourcesService,
-  ],
+  imports: [AuthzModule, OAuthModule, OutboundModule, ApiClientsModule],
+  providers: SERVICES,
+  exports: SERVICES,
 })
 export class AdminModule {}

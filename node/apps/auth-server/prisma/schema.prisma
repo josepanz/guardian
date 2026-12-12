@@ -3,7 +3,7 @@
 //  - tablas en snake_case singular (@@map), fechas timestamptz en UTC, tenant_id con índice.
 //  - secretos en reposo: bloque GKB-1 (claves privadas) o blob GEE-1 (secretos de MFA/IdP);
 //    tokens y secretos opacos solo como HMAC(SK(...), valor). Nunca el valor ni un SHA-256 pelado.
-// La lógica de ApiClient/ClientProfile llega en la oleada 7; el modelo queda definido desde ya.
+// ApiClient/ClientProfile (API Client unificado), credenciales M2M y feed de revocaciones: oleada 7.
 
 generator client {
   provider = "prisma-client-js"
@@ -498,6 +498,9 @@ model ApiClient {
   statusReason       String?          @map("status_reason")
   statusChangedBy    String?          @map("status_changed_by")
   statusChangedAt    DateTime?        @map("status_changed_at") @db.Timestamptz(3)
+  // Generación del secreto `gcs1_` (basic y client_credentials). La regeneración es un
+  // `updateMany where secretGeneration = <leída>` atómico: quien pierde la carrera recibe 409.
+  secretGeneration   Int              @default(0) @map("secret_generation")
   // Se actualiza como mucho una vez por minuto.
   lastUsedAt         DateTime?        @map("last_used_at") @db.Timestamptz(3)
   createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -542,6 +545,27 @@ model ApiCredential {
   @@index([apiClientId])
   @@index([lookupHash])
   @@map("api_credential")
+}
+
+// Feed append-only de revocaciones y cambios de credenciales: lo consumen los validadores remotos
+// por SSE (`/v1/credentials/revocations/stream`) y por polling (`?since=<seq>`). Sin secretos:
+// solo el `client_id` público, el `kid` y el motivo (código estable).
+model CredentialEvent {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  // Posición monótona del feed (bigserial): `since` devuelve los eventos con seq mayor.
+  seq       BigInt   @unique @default(autoincrement())
+  tenantId  String   @map("tenant_id") @db.Uuid
+  // credential.revoked | credential.rotated | secret.rotated | client.suspended | client.revoked |
+  // client.deleted | client.updated
+  type      String
+  clientId  String   @map("client_id")
+  kid       String?
+  reason    String   @default("")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([tenantId, seq])
+  @@index([createdAt])
+  @@map("credential_event")
 }
 
 // ------------------------------------------------------------------ claves

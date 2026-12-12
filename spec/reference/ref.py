@@ -1514,6 +1514,101 @@ def ev_audit_chain_verify(i):
     return {"valid": True, "length": len(i["events"]), "head_hex": head}
 
 
+# ---------------------------------------------------------------- REMOTE-VERIFIER
+
+RV_REQUEST_KID = "gdn"
+RV_RESPONSE_KID = "rv"
+RV_NONCE_HEADER = "x-gdn-request-nonce"
+RV_JSON = "application/json"
+
+
+def rv_key(shared: bytes, direction: str) -> bytes:
+    """K_dir = HKDF-Expand(shared, "rv1" || LP(direction), 32); el secreto compartido es de >= 32 bytes."""
+    if len(shared) < 32:
+        raise GErr("BAD_SHARED_SECRET")
+    if direction not in ("request", "response"):
+        raise GErr("BAD_DIRECTION")
+    return hkdf_expand(shared, b"rv1" + lp(direction), 32)
+
+
+def _rv_request(call, content_type, body_hex, extra=()):
+    return {
+        "method": call["method"],
+        "target": call["target"],
+        "headers": [["host", call["host"]], ["content-type", content_type], *extra],
+        "body_hex": body_hex,
+    }
+
+
+def ev_rv_direction_key(i):
+    return {"key_hex": rv_key(unhex(i["shared_hex"]), i["direction"]).hex()}
+
+
+def ev_rv_sign_request(i):
+    key = rv_key(unhex(i["shared_hex"]), "request")
+    return ev_grs_sign(
+        {
+            "scheme": "GRS1-HMAC-SHA256",
+            "kid": RV_REQUEST_KID,
+            "ts": i["ts"],
+            "nonce_hex": i["nonce_hex"],
+            "signed_headers": ["host", "content-type"],
+            "request": _rv_request(i["call"], RV_JSON, i["body_hex"]),
+            "key": {"key_hex": key.hex()},
+        }
+    )
+
+
+def ev_rv_verify_request(i):
+    key = rv_key(unhex(i["shared_hex"]), "request")
+    return grs_verify(
+        {
+            "request": _rv_request(i["call"], i["content_type"], i["body_hex"]),
+            "authorization": i["authorization"],
+            "keys": {RV_REQUEST_KID: {"alg": "hmac", "key_hex": key.hex()}},
+            "now": i["now"],
+            "skew": i["skew"],
+        }
+    )
+
+
+def ev_rv_sign_response(i):
+    key = rv_key(unhex(i["shared_hex"]), "response")
+    extra = [[RV_NONCE_HEADER, i["request_nonce"]]]
+    out = ev_grs_sign(
+        {
+            "scheme": "GRS1-HMAC-SHA256",
+            "kid": RV_RESPONSE_KID,
+            "ts": i["ts"],
+            "nonce_hex": i["nonce_hex"],
+            "signed_headers": ["host", "content-type", RV_NONCE_HEADER],
+            "request": _rv_request(i["call"], i["content_type"], i["body_hex"], extra),
+            "key": {"key_hex": key.hex()},
+        }
+    )
+    return {**out, "request_nonce_header": i["request_nonce"]}
+
+
+def ev_rv_verify_response(i):
+    res = i["response"]
+    if not res["authorization"] or not res["request_nonce_header"]:
+        raise GErr("MISSING_RESPONSE_SIGNATURE")
+    if not ct_eq(res["request_nonce_header"], i["request_nonce"]):
+        raise GErr("NONCE_MISMATCH")
+    key = rv_key(unhex(i["shared_hex"]), "response")
+    extra = [[RV_NONCE_HEADER, res["request_nonce_header"]]]
+    r = grs_verify(
+        {
+            "request": _rv_request(i["call"], res["content_type"], res["body_hex"], extra),
+            "authorization": res["authorization"],
+            "keys": {RV_RESPONSE_KID: {"alg": "hmac", "key_hex": key.hex()}},
+            "now": i["now"],
+            "skew": i["skew"],
+        }
+    )
+    return r
+
+
 # ---------------------------------------------------------------- registro
 
 OPS = {}

@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { b64uEncode } from "../src/bytes.js";
 import {
+  deriveApiKey,
+  deriveApiKeySecret,
   generateApiKey,
   importedKeyLookup,
   parseApiKey,
@@ -37,6 +39,42 @@ describe("GAK-1 API pública", () => {
     for (const out of [String(k), JSON.stringify(k.toJSON())]) expect(out).not.toContain(k.key);
     expect(parseApiKey(k.key, "acme").kid).toBe(k.kid);
     expect(() => parseApiKey(k.key, "gdn")).toThrow(code("PREFIX_MISMATCH"));
+  });
+
+  it("deriveApiKey re-emite el mismo kid en la generación siguiente y la rotación valida con gracia", async () => {
+    const r = ring();
+    const g1 = generateApiKey(r, { ...base, version: 2 });
+    const g2 = deriveApiKey(r, { ...base, version: 2, generation: 2 }, g1.kid);
+    expect(g2.kid).toBe(g1.kid);
+    expect(g2.key).not.toBe(g1.key);
+    const rec: ApiKeyRecord = {
+      kid: g1.kid,
+      env: "live",
+      version: 2,
+      tenant: "acme",
+      client: "c1",
+      generation: 2,
+      status: "active",
+      expiresAt: null,
+      graceUntil: 1000,
+    };
+    const registry = { find: () => rec };
+    const opts = { ring: r, registry };
+    await expect(validateApiKey({ ...opts, key: g2.key, now: 2000 })).resolves.toMatchObject({
+      generation: 2,
+    });
+    await expect(validateApiKey({ ...opts, key: g1.key, now: 999 })).resolves.toMatchObject({
+      generation: 1,
+    });
+    await expect(validateApiKey({ ...opts, key: g1.key, now: 1000 })).rejects.toThrow(
+      code("GENERATION_EXPIRED"),
+    );
+    expect(() => deriveApiKey(r, { ...base, version: 2 }, "corto")).toThrow(code("BAD_KID"));
+    // El secreto recalculado (operación validate, también para verify-only) coincide con el de la key.
+    expect(deriveApiKeySecret(r, { ...base, version: 2, generation: 2 }, g1.kid, "live")).toBe(
+      g2.key.split("_")[3],
+    );
+    expect(deriveApiKeySecret(r, { ...base, version: 1 }, g1.kid, "live")).toHaveLength(43);
   });
 
   it("no emite con versiones verify-only ni con segmentos inválidos", () => {

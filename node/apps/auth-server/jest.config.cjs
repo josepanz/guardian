@@ -8,13 +8,17 @@ module.exports = {
     "<rootDir>/test/**/*.e2e-spec.ts",
   ],
   setupFiles: ["<rootDir>/test/support/silence-logs.ts"],
-  // jose 6 es solo ESM: jest corre en CommonJS y no hace `require(esm)` en Node 22, así que se transpila.
+  setupFilesAfterEnv: ["<rootDir>/test/support/noble-esm.ts"],
+  // jose 6 y @noble/* (post-cuántico del core) son solo ESM: jest corre en CommonJS y no hace
+  // `require(esm)` dentro de su sandbox, así que se transpilan.
   transform: {
     "^.+\\.ts$": ["ts-jest", { tsconfig: "<rootDir>/tsconfig.json" }],
-    "[\\\\/]jose[\\\\/].+\\.js$": [
+    "[\\\\/](jose|@noble)[\\\\/].+\\.js$": [
       "ts-jest",
       { tsconfig: { allowJs: true, module: "CommonJS", target: "ES2023", esModuleInterop: true } },
     ],
   },
-  transformIgnorePatterns: ["[\\\\/]node_modules[\\\\/](?!\\.pnpm[\\\\/]jose@|jose[\\\\/])"],
+  transformIgnorePatterns: [
+    "[\\\\/]node_modules[\\\\/](?!\\.pnpm[\\\\/](jose@|@noble\\+)|jose[\\\\/]|@noble[\\\\/])",
+  ],
 };
