@@ -1,0 +1,514 @@
+// Administración de roles, catálogo de permisos y asignaciones. Patrón: servicio de aplicación.
+// Reglas de seguridad:
+//  - anti-escalada: nadie concede (a un rol o a un usuario) permisos que no tiene;
+//  - los roles de sistema no se editan ni se borran (409);
+//  - asignar un rol privilegiado y conceder permisos directos pasan por maker-checker si está
+//    activo; si no, se aplican directo;
+//  - las asignaciones valen solo en su tenant y pueden vencer (`expiresAt`, futuro);
+//  - ABAC: las condiciones de un permiso directo se validan contra el conjunto cerrado
+//    {tenantId, ownerId, ipRange}.
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  type OnModuleInit,
+} from "@nestjs/common";
+import { Prisma, type Permission, type Role } from "@prisma/client";
+import type { AdminPrincipal } from "../../common/auth/principal";
+import { ClockService } from "../../core/crypto/clock.service";
+import { PrismaService } from "../../core/prisma/prisma.service";
+import { AuditService } from "../audit/audit.service";
+import { AuthorizationService } from "../authz/authorization.service";
+import { allPermissionsGranted, isValidPermissionKey } from "../authz/permission-matcher";
+import { PolicyEvaluator } from "../authz/policy-evaluator";
+import {
+  decodeCursor,
+  isUniqueViolation,
+  notFound,
+  pageLimit,
+  toPage,
+  type Page,
+} from "./admin-support";
+import { MakerCheckerService, type MakerPayload } from "./maker-checker.service";
+
+export interface RoleView {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly system: boolean;
+  readonly privileged: boolean;
+  readonly permissions: readonly string[];
+}
+
+export interface PermissionView {
+  readonly id: string;
+  readonly key: string;
+  readonly description: string | null;
+}
+
+export type ChangeResult =
+  { readonly status: "applied" } | { readonly status: "pending"; readonly requestId: string };
+
+const permView = (p: Permission): PermissionView => ({
+  id: p.id,
+  key: p.key,
+  description: p.description,
+});
+
+@Injectable()
+export class AdminRolesService implements OnModuleInit {
+  private readonly policy = new PolicyEvaluator();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly clock: ClockService,
+    private readonly audit: AuditService,
+    private readonly authz: AuthorizationService,
+    private readonly makerChecker: MakerCheckerService,
+  ) {}
+
+  onModuleInit(): void {
+    this.makerChecker.register("role.assign", (p, maker) =>
+      this.applyRoleAssignment(p, maker.userPublicId),
+    );
+    this.makerChecker.register("permission.grant", (p, maker) =>
+      this.applyPermissionGrant(p, maker.userPublicId),
+    );
+  }
+
+  private record(caller: AdminPrincipal, action: string, resource: string): Promise<void> {
+    return this.audit.recordSafe({
+      scope: `tenant:${caller.tenantPublicId}`,
+      tenantId: caller.tenantId,
+      actor: `user:${caller.userPublicId}`,
+      action: `admin.${action}`,
+      resource,
+      outcome: "success",
+    });
+  }
+
+  // ------------------------------------------------------------------ catálogo
+
+  async listPermissions(opts: {
+    limit?: number | undefined;
+    cursor?: string | undefined;
+  }): Promise<Page<PermissionView>> {
+    const limit = pageLimit(opts.limit);
+    const after = decodeCursor(opts.cursor);
+    const rows = await this.prisma.permission.findMany({
+      where: after === undefined ? {} : { id: { gt: after } },
+      orderBy: { id: "asc" },
+      take: limit + 1,
+    });
+    return toPage(rows, limit, permView);
+  }
+
+  async createPermission(
+    caller: AdminPrincipal,
+    input: { key: string; description?: string | undefined },
+  ): Promise<PermissionView> {
+    if (!isValidPermissionKey(input.key)) throw new BadRequestException();
+    try {
+      const row = await this.prisma.permission.create({
+        data: { key: input.key, description: input.description ?? null },
+      });
+      await this.record(caller, "permissions.create", `permission:${row.id}`);
+      return permView(row);
+    } catch (e) {
+      if (isUniqueViolation(e)) throw new ConflictException();
+      throw e;
+    }
+  }
+
+  // ------------------------------------------------------------------ roles
+
+  private async keysOf(roleIds: readonly string[]): Promise<Map<string, string[]>> {
+    const out = new Map<string, string[]>(roleIds.map((id) => [id, []]));
+    if (roleIds.length === 0) return out;
+    const links = await this.prisma.rolePermission.findMany({
+      where: { roleId: { in: [...roleIds] } },
+    });
+    const catalogue = await this.prisma.permission.findMany({
+      where: { id: { in: [...new Set(links.map((l) => l.permissionId))] } },
+    });
+    const byId = new Map(catalogue.map((p) => [p.id, p.key]));
+    for (const l of links) {
+      const key = byId.get(l.permissionId);
+      if (key !== undefined) out.get(l.roleId)?.push(key);
+    }
+    return out;
+  }
+
+  private async roleView(role: Role): Promise<RoleView> {
+    const keys = (await this.keysOf([role.id])).get(role.id) ?? [];
+    return this.toRoleView(role, keys);
+  }
+
+  private toRoleView(role: Role, keys: readonly string[]): RoleView {
+    return {
+      id: role.publicId,
+      name: role.name,
+      description: role.description,
+      system: role.system,
+      privileged: role.privileged,
+      permissions: [...keys].sort(),
+    };
+  }
+
+  private async findRole(tenantId: string, publicId: string): Promise<Role> {
+    const role = await this.prisma.role.findFirst({
+      where: { tenantId, publicId: publicId.slice(0, 64) },
+    });
+    return role ?? notFound();
+  }
+
+  /** Anti-escalada: el llamador debe tener todo lo que concede. */
+  private async assertCanGrant(caller: AdminPrincipal, keys: readonly string[]): Promise<void> {
+    const held = await this.authz.grantedKeys(caller.userId, caller.tenantId, {
+      tenantPublicId: caller.tenantPublicId,
+      subjectPublicId: caller.userPublicId,
+      ip: caller.ip,
+    });
+    if (!allPermissionsGranted(held, keys)) throw new ForbiddenException();
+  }
+
+  private async resolvePermissions(keys: readonly string[]): Promise<Permission[]> {
+    const unique = [...new Set(keys)];
+    if (!unique.every(isValidPermissionKey)) throw new BadRequestException();
+    const rows =
+      unique.length === 0
+        ? []
+        : await this.prisma.permission.findMany({ where: { key: { in: unique } } });
+    if (rows.length !== unique.length) throw new BadRequestException();
+    return rows;
+  }
+
+  async listRoles(
+    tenantId: string,
+    opts: { limit?: number | undefined; cursor?: string | undefined },
+  ): Promise<Page<RoleView>> {
+    const limit = pageLimit(opts.limit);
+    const after = decodeCursor(opts.cursor);
+    const rows = await this.prisma.role.findMany({
+      where: { tenantId, ...(after === undefined ? {} : { id: { gt: after } }) },
+      orderBy: { id: "asc" },
+      take: limit + 1,
+    });
+    const keys = await this.keysOf(rows.slice(0, limit).map((r) => r.id));
+    return toPage(rows, limit, (r) => this.toRoleView(r, keys.get(r.id) ?? []));
+  }
+
+  async getRole(tenantId: string, publicId: string): Promise<RoleView> {
+    return this.roleView(await this.findRole(tenantId, publicId));
+  }
+
+  async createRole(
+    caller: AdminPrincipal,
+    input: {
+      name: string;
+      description?: string | undefined;
+      privileged?: boolean | undefined;
+      permissions?: readonly string[] | undefined;
+    },
+  ): Promise<RoleView> {
+    const perms = await this.resolvePermissions(input.permissions ?? []);
+    await this.assertCanGrant(
+      caller,
+      perms.map((p) => p.key),
+    );
+    try {
+      const role = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.role.create({
+          data: {
+            tenantId: caller.tenantId,
+            name: input.name,
+            description: input.description ?? null,
+            privileged: input.privileged === true,
+          },
+        });
+        for (const p of perms) {
+          await tx.rolePermission.create({ data: { roleId: created.id, permissionId: p.id } });
+        }
+        return created;
+      });
+      await this.record(caller, "roles.create", `role:${role.publicId}`);
+      return this.toRoleView(
+        role,
+        perms.map((p) => p.key),
+      );
+    } catch (e) {
+      if (isUniqueViolation(e)) throw new ConflictException();
+      throw e;
+    }
+  }
+
+  async updateRole(
+    caller: AdminPrincipal,
+    publicId: string,
+    input: {
+      name?: string | undefined;
+      description?: string | undefined;
+      privileged?: boolean | undefined;
+    },
+  ): Promise<RoleView> {
+    const role = await this.findRole(caller.tenantId, publicId);
+    if (role.system) throw new ConflictException();
+    try {
+      const updated = await this.prisma.role.update({
+        where: { id: role.id },
+        data: {
+          ...(input.name === undefined ? {} : { name: input.name }),
+          ...(input.description === undefined ? {} : { description: input.description }),
+          ...(input.privileged === undefined ? {} : { privileged: input.privileged }),
+        },
+      });
+      await this.record(caller, "roles.update", `role:${updated.publicId}`);
+      return await this.roleView(updated);
+    } catch (e) {
+      if (isUniqueViolation(e)) throw new ConflictException();
+      throw e;
+    }
+  }
+
+  async setRolePermissions(
+    caller: AdminPrincipal,
+    publicId: string,
+    keys: readonly string[],
+  ): Promise<RoleView> {
+    const role = await this.findRole(caller.tenantId, publicId);
+    if (role.system) throw new ConflictException();
+    const perms = await this.resolvePermissions(keys);
+    await this.assertCanGrant(
+      caller,
+      perms.map((p) => p.key),
+    );
+    await this.prisma.$transaction(async (tx) => {
+      await tx.rolePermission.deleteMany({ where: { roleId: role.id } });
+      for (const p of perms) {
+        await tx.rolePermission.create({ data: { roleId: role.id, permissionId: p.id } });
+      }
+    });
+    await this.record(caller, "roles.permissions", `role:${role.publicId}`);
+    return this.toRoleView(
+      role,
+      perms.map((p) => p.key),
+    );
+  }
+
+  async deleteRole(caller: AdminPrincipal, publicId: string): Promise<void> {
+    const role = await this.findRole(caller.tenantId, publicId);
+    if (role.system) throw new ConflictException();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.userRole.deleteMany({ where: { roleId: role.id } });
+      await tx.rolePermission.deleteMany({ where: { roleId: role.id } });
+      await tx.role.delete({ where: { id: role.id } });
+    });
+    await this.record(caller, "roles.delete", `role:${role.publicId}`);
+  }
+
+  // ------------------------------------------------------------------ asignaciones
+
+  /** Usuario miembro del tenant (de origen o invitado por membresía), no borrado. */
+  private async findMember(tenantId: string, publicId: string) {
+    const user = await this.prisma.user.findFirst({
+      where: { publicId: publicId.slice(0, 64), deletedAt: null },
+    });
+    const member =
+      user === null
+        ? null
+        : await this.prisma.tenantMembership.findFirst({ where: { tenantId, userId: user.id } });
+    return user === null || member === null ? notFound() : user;
+  }
+
+  private futureDate(iso: string | undefined): Date | null {
+    if (iso === undefined) return null;
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime()) || date.getTime() <= this.clock.nowDate().getTime()) {
+      throw new BadRequestException();
+    }
+    return date;
+  }
+
+  async assignRole(
+    caller: AdminPrincipal,
+    userPublicId: string,
+    rolePublicId: string,
+    expiresAt: string | undefined,
+  ): Promise<ChangeResult> {
+    const user = await this.findMember(caller.tenantId, userPublicId);
+    const role = await this.findRole(caller.tenantId, rolePublicId);
+    const expiry = this.futureDate(expiresAt);
+    await this.assertCanGrant(caller, (await this.keysOf([role.id])).get(role.id) ?? []);
+    const tenant = await this.prisma.tenant.findFirst({ where: { id: caller.tenantId } });
+    if (role.privileged && this.makerChecker.isEnabled(tenant)) {
+      const payload: MakerPayload = {
+        tenantId: caller.tenantId,
+        userId: user.id,
+        roleId: role.id,
+        ...(expiry === null ? {} : { expiresAt: expiry.toISOString() }),
+      };
+      const { id } = await this.makerChecker.submit(
+        caller.tenantId,
+        caller,
+        "role.assign",
+        payload,
+      );
+      return { status: "pending", requestId: id };
+    }
+    await this.upsertUserRole(caller.tenantId, user.id, role.id, expiry, caller.userPublicId);
+    await this.record(caller, "roles.assign", `user:${user.publicId}`);
+    return { status: "applied" };
+  }
+
+  private async upsertUserRole(
+    tenantId: string,
+    userId: string,
+    roleId: string,
+    expiresAt: Date | null,
+    assignedBy: string,
+  ): Promise<void> {
+    await this.prisma.userRole.upsert({
+      where: { userId_roleId: { userId, roleId } },
+      create: { userId, roleId, tenantId, expiresAt, assignedBy: `user:${assignedBy}` },
+      update: { expiresAt, assignedBy: `user:${assignedBy}` },
+    });
+  }
+
+  /** Ejecutor del maker-checker: revalida y aplica (el rol/usuario pudieron cambiar mientras tanto). */
+  private async applyRoleAssignment(p: MakerPayload, makerPublicId: string): Promise<void> {
+    const { tenantId, userId, roleId } = p;
+    if (tenantId === undefined || userId === undefined || roleId === undefined)
+      throw new ConflictException();
+    const role = await this.prisma.role.findFirst({ where: { id: roleId, tenantId } });
+    const member = await this.prisma.tenantMembership.findFirst({ where: { tenantId, userId } });
+    if (role === null || member === null) throw new ConflictException();
+    await this.upsertUserRole(
+      tenantId,
+      userId,
+      roleId,
+      p.expiresAt === undefined ? null : new Date(p.expiresAt),
+      makerPublicId,
+    );
+  }
+
+  async unassignRole(
+    caller: AdminPrincipal,
+    userPublicId: string,
+    rolePublicId: string,
+  ): Promise<void> {
+    const user = await this.findMember(caller.tenantId, userPublicId);
+    const role = await this.findRole(caller.tenantId, rolePublicId);
+    const removed = await this.prisma.userRole.deleteMany({
+      where: { userId: user.id, roleId: role.id, tenantId: caller.tenantId },
+    });
+    if (removed.count === 0) return notFound();
+    await this.record(caller, "roles.unassign", `user:${user.publicId}`);
+  }
+
+  async grantPermission(
+    caller: AdminPrincipal,
+    userPublicId: string,
+    input: {
+      permission: string;
+      conditions?: Record<string, unknown> | undefined;
+      expiresAt?: string | undefined;
+    },
+  ): Promise<ChangeResult> {
+    const user = await this.findMember(caller.tenantId, userPublicId);
+    const [perm] = await this.resolvePermissions([input.permission]);
+    if (perm === undefined) return notFound();
+    const expiry = this.futureDate(input.expiresAt);
+    // Condiciones ABAC: solo claves conocidas y tipos válidos (se prueba con un contexto vacío).
+    if (input.conditions !== undefined && !this.policy.isValid(input.conditions)) {
+      throw new BadRequestException();
+    }
+    await this.assertCanGrant(caller, [perm.key]);
+    const tenant = await this.prisma.tenant.findFirst({ where: { id: caller.tenantId } });
+    if (this.makerChecker.isEnabled(tenant)) {
+      const payload: MakerPayload = {
+        tenantId: caller.tenantId,
+        userId: user.id,
+        permissionId: perm.id,
+        ...(input.conditions === undefined ? {} : { conditions: JSON.stringify(input.conditions) }),
+        ...(expiry === null ? {} : { expiresAt: expiry.toISOString() }),
+      };
+      const { id } = await this.makerChecker.submit(
+        caller.tenantId,
+        caller,
+        "permission.grant",
+        payload,
+      );
+      return { status: "pending", requestId: id };
+    }
+    await this.upsertUserPermission(
+      caller.tenantId,
+      user.id,
+      perm.id,
+      input.conditions ?? null,
+      expiry,
+      caller.userPublicId,
+    );
+    await this.record(caller, "permissions.grant", `user:${user.publicId}`);
+    return { status: "applied" };
+  }
+
+  private async upsertUserPermission(
+    tenantId: string,
+    userId: string,
+    permissionId: string,
+    conditions: Record<string, unknown> | null,
+    expiresAt: Date | null,
+    assignedBy: string,
+  ): Promise<void> {
+    if (conditions !== null && !this.policy.isValid(conditions)) throw new BadRequestException();
+    const base = { expiresAt, assignedBy: `user:${assignedBy}` };
+    await this.prisma.userPermission.upsert({
+      where: { userId_permissionId: { userId, permissionId } },
+      create: {
+        userId,
+        permissionId,
+        tenantId,
+        ...base,
+        ...(conditions === null ? {} : { conditions }),
+      },
+      update: { ...base, conditions: conditions ?? Prisma.DbNull },
+    });
+  }
+
+  private async applyPermissionGrant(p: MakerPayload, makerPublicId: string): Promise<void> {
+    const { tenantId, userId, permissionId } = p;
+    if (tenantId === undefined || userId === undefined || permissionId === undefined)
+      throw new ConflictException();
+    const member = await this.prisma.tenantMembership.findFirst({ where: { tenantId, userId } });
+    const perm = await this.prisma.permission.findFirst({ where: { id: permissionId } });
+    if (member === null || perm === null) throw new ConflictException();
+    const conditions =
+      p.conditions === undefined ? null : (JSON.parse(p.conditions) as Record<string, unknown>);
+    await this.upsertUserPermission(
+      tenantId,
+      userId,
+      permissionId,
+      conditions,
+      p.expiresAt === undefined ? null : new Date(p.expiresAt),
+      makerPublicId,
+    );
+  }
+
+  async revokePermission(
+    caller: AdminPrincipal,
+    userPublicId: string,
+    permissionId: string,
+  ): Promise<void> {
+    const user = await this.findMember(caller.tenantId, userPublicId);
+    const removed = await this.prisma.userPermission.deleteMany({
+      where: {
+        userId: user.id,
+        permissionId: permissionId.slice(0, 64),
+        tenantId: caller.tenantId,
+      },
+    });
+    if (removed.count === 0) return notFound();
+    await this.record(caller, "permissions.revoke", `user:${user.publicId}`);
+  }
+}

@@ -1,4 +1,5 @@
-// Tokens opacos de un solo propósito (interaction_id, código de autorización, request_uri de PAR).
+// Tokens opacos de un solo propósito (interaction_id, código, request_uri de PAR, verificación de
+// email, reset de contraseña, cookie SSO, `state` de federación y clave de bloqueo por IP).
 // Patrón: servicio de hashing con clave — de cada valor solo se guarda
 // HMAC(SK("session", v, ["kind:<tipo>"]), LP(valor)); un volcado de la base no entrega valores
 // utilizables. El `kind` en el segmento separa dominios: un código no sirve como interaction_id.
@@ -7,7 +8,15 @@ import { Injectable } from "@nestjs/common";
 import { b64uEncode, hmacSha256, lp, randomToken, wipe } from "@josepanz/guardian-core";
 import { KeyRingService } from "../../core/crypto/key-ring.service";
 
-export type OpaqueKind = "interaction" | "code" | "par";
+export type OpaqueKind =
+  | "interaction"
+  | "code"
+  | "par"
+  | "email-verification"
+  | "password-reset"
+  | "sso"
+  | "federation-state"
+  | "login-ip";
 
 export interface HashedToken {
   readonly hash: string;

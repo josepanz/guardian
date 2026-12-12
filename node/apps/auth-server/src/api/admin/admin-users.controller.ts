@@ -1,0 +1,189 @@
+// API de administración: usuarios, roles y asignaciones de un tenant (capa `api`). Cada ruta
+// declara `@RequirePermissions`; ownership por tenant verificado en los servicios (404 para lo
+// ajeno o inexistente).
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Query,
+  Res,
+} from "@nestjs/common";
+import type { Response } from "express";
+import { CurrentAdmin, type AdminPrincipal } from "../../common/auth/principal";
+import { RequirePermissions } from "../../common/decorators/require-permissions.decorator";
+import {
+  AdminRolesService,
+  type ChangeResult,
+  type RoleView,
+} from "../../modules/admin/admin-roles.service";
+import type { Page } from "../../modules/admin/admin-support";
+import { AdminUsersService, type UserView } from "../../modules/admin/admin-users.service";
+import {
+  AssignRoleDto,
+  CreateRoleDto,
+  CreateUserDto,
+  GrantPermissionDto,
+  PageQuery,
+  SetRolePermissionsDto,
+  UpdateRoleDto,
+  UpdateUserDto,
+} from "./admin-dto";
+
+@Controller("v1/admin/tenants/:tenantId/users")
+export class AdminUsersController {
+  constructor(
+    private readonly users: AdminUsersService,
+    private readonly roles: AdminRolesService,
+  ) {}
+
+  @Get()
+  @RequirePermissions("users:read")
+  list(@CurrentAdmin() admin: AdminPrincipal, @Query() q: PageQuery): Promise<Page<UserView>> {
+    return this.users.list(admin.tenantId, q);
+  }
+
+  @Post()
+  @RequirePermissions("users:create")
+  async create(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Body() dto: CreateUserDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<UserView> {
+    res.status(201);
+    return this.users.create(admin, dto);
+  }
+
+  @Get(":userId")
+  @RequirePermissions("users:read")
+  get(@CurrentAdmin() admin: AdminPrincipal, @Param("userId") userId: string): Promise<UserView> {
+    return this.users.get(admin.tenantId, userId);
+  }
+
+  @Patch(":userId")
+  @RequirePermissions("users:update")
+  update(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("userId") userId: string,
+    @Body() dto: UpdateUserDto,
+  ): Promise<UserView> {
+    return this.users.update(admin, userId, dto);
+  }
+
+  @Delete(":userId")
+  @HttpCode(204)
+  @RequirePermissions("users:delete")
+  remove(@CurrentAdmin() admin: AdminPrincipal, @Param("userId") userId: string): Promise<void> {
+    return this.users.remove(admin, userId);
+  }
+
+  /** Asigna un rol (con vencimiento opcional). Rol privilegiado + maker-checker: 202 pendiente. */
+  @Put(":userId/roles/:roleId")
+  @RequirePermissions("roles:assign")
+  async assignRole(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("userId") userId: string,
+    @Param("roleId") roleId: string,
+    @Body() dto: AssignRoleDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ChangeResult> {
+    const result = await this.roles.assignRole(admin, userId, roleId, dto.expiresAt);
+    res.status(result.status === "pending" ? 202 : 200);
+    return result;
+  }
+
+  @Delete(":userId/roles/:roleId")
+  @HttpCode(204)
+  @RequirePermissions("roles:assign")
+  unassignRole(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("userId") userId: string,
+    @Param("roleId") roleId: string,
+  ): Promise<void> {
+    return this.roles.unassignRole(admin, userId, roleId);
+  }
+
+  @Post(":userId/permissions")
+  @RequirePermissions("permissions:assign")
+  async grantPermission(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("userId") userId: string,
+    @Body() dto: GrantPermissionDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ChangeResult> {
+    const result = await this.roles.grantPermission(admin, userId, dto);
+    res.status(result.status === "pending" ? 202 : 201);
+    return result;
+  }
+
+  @Delete(":userId/permissions/:permissionId")
+  @HttpCode(204)
+  @RequirePermissions("permissions:assign")
+  revokePermission(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("userId") userId: string,
+    @Param("permissionId") permissionId: string,
+  ): Promise<void> {
+    return this.roles.revokePermission(admin, userId, permissionId);
+  }
+}
+
+@Controller("v1/admin/tenants/:tenantId/roles")
+export class AdminRolesController {
+  constructor(private readonly roles: AdminRolesService) {}
+
+  @Get()
+  @RequirePermissions("roles:read")
+  list(@CurrentAdmin() admin: AdminPrincipal, @Query() q: PageQuery): Promise<Page<RoleView>> {
+    return this.roles.listRoles(admin.tenantId, q);
+  }
+
+  @Post()
+  @RequirePermissions("roles:create")
+  async create(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Body() dto: CreateRoleDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RoleView> {
+    res.status(201);
+    return this.roles.createRole(admin, dto);
+  }
+
+  @Get(":roleId")
+  @RequirePermissions("roles:read")
+  get(@CurrentAdmin() admin: AdminPrincipal, @Param("roleId") roleId: string): Promise<RoleView> {
+    return this.roles.getRole(admin.tenantId, roleId);
+  }
+
+  @Patch(":roleId")
+  @RequirePermissions("roles:update")
+  update(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("roleId") roleId: string,
+    @Body() dto: UpdateRoleDto,
+  ): Promise<RoleView> {
+    return this.roles.updateRole(admin, roleId, dto);
+  }
+
+  @Put(":roleId/permissions")
+  @RequirePermissions("roles:update")
+  setPermissions(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("roleId") roleId: string,
+    @Body() dto: SetRolePermissionsDto,
+  ): Promise<RoleView> {
+    return this.roles.setRolePermissions(admin, roleId, dto.permissions);
+  }
+
+  @Delete(":roleId")
+  @HttpCode(204)
+  @RequirePermissions("roles:delete")
+  remove(@CurrentAdmin() admin: AdminPrincipal, @Param("roleId") roleId: string): Promise<void> {
+    return this.roles.deleteRole(admin, roleId);
+  }
+}

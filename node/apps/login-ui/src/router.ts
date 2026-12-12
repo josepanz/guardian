@@ -1,7 +1,8 @@
 // Router mínimo por `pathname`. Patrón: tabla de rutas cerrada — solo existen las pantallas
 // listadas; cualquier otra ruta cae en el error genérico. Sin dependencia de un router externo
 // (son 7 rutas y el estado vive en la URL: `interaction_id` por query).
-export type RouteName = "login" | "consent" | "error" | "logout" | "reset" | "register" | "mfa";
+export type RouteName =
+  "login" | "consent" | "error" | "logout" | "reset" | "register" | "verify-email" | "mfa";
 
 const ROUTES: Readonly<Record<string, RouteName>> = {
   "/": "login",
@@ -11,6 +12,7 @@ const ROUTES: Readonly<Record<string, RouteName>> = {
   "/logout": "logout",
   "/reset": "reset",
   "/register": "register",
+  "/verify-email": "verify-email",
   "/mfa": "mfa",
 };
 
@@ -23,4 +25,11 @@ export function resolveRoute(pathname: string): RouteName {
 export function interactionIdFrom(search: string): string | undefined {
   const id = new URLSearchParams(search).get("interaction_id");
   return id !== null && /^[A-Za-z0-9_-]{16,128}$/.test(id) ? id : undefined;
+}
+
+/** Parámetro de query acotado (slug de tenant o token de un solo uso); `undefined` si es inválido. */
+export function queryParam(search: string, name: "tenant" | "token"): string | undefined {
+  const value = new URLSearchParams(search).get(name);
+  const pattern = name === "tenant" ? /^[a-z0-9][a-z0-9-]{0,63}$/ : /^[A-Za-z0-9_-]{16,128}$/;
+  return value !== null && pattern.test(value) ? value : undefined;
 }

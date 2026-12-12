@@ -1,6 +1,7 @@
 // Contraseñas (WORKPLAN §2.8): Argon2id con parámetros OWASP (m = 19 MiB, t = 2, p = 1),
 // rehash transparente y comparación contra un hash señuelo ante usuario inexistente.
 import { argon2idHash, argon2idVerify, ARGON2_PARAMS } from "./argon.js";
+import { createHash } from "node:crypto";
 import { utf8 } from "./bytes.js";
 
 export const PASSWORD_PARAMS = ARGON2_PARAMS;
@@ -45,4 +46,17 @@ export class PasswordVerifier {
     }
     return verifyPassword(userPhc, password);
   }
+}
+
+/**
+ * Partes de la consulta k-anonymity de HIBP (Pwned Passwords): SHA-1 en mayúsculas del texto, el
+ * prefijo de 5 hex va a la API y el sufijo se compara localmente. SHA-1 acá NO protege nada (es el
+ * protocolo del servicio): jamás se usa para guardar ni verificar credenciales.
+ */
+export function breachLookupKey(password: string): {
+  readonly prefix: string;
+  readonly suffix: string;
+} {
+  const hex = createHash("sha1").update(utf8(password)).digest("hex").toUpperCase();
+  return { prefix: hex.slice(0, 5), suffix: hex.slice(5) };
 }

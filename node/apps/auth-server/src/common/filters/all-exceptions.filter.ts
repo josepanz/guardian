@@ -10,6 +10,7 @@ import {
   Logger,
 } from "@nestjs/common";
 import type { Request, Response } from "express";
+import { PolicyViolationException, RateLimitedException } from "../http/problem.exceptions";
 import { currentTraceId } from "../http/request-context";
 import { OAuthError, oauthErrorDescription } from "../oauth/oauth-error";
 
@@ -93,6 +94,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return;
     }
     if (status === 401) res.setHeader("WWW-Authenticate", 'Bearer realm="guardian"');
+    if (exception instanceof RateLimitedException) {
+      res.setHeader("Retry-After", String(Math.max(1, Math.ceil(exception.retryAfterSeconds))));
+    }
+    const extensions =
+      exception instanceof PolicyViolationException
+        ? { code: exception.code, reasons: exception.reasons }
+        : {};
     if (req.path.startsWith("/oauth2/")) {
       res
         .status(status)
@@ -106,6 +114,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
         type: "about:blank",
         title: TITLES[status] ?? "Error interno",
         status,
+        ...extensions,
         ...(traceId === undefined ? {} : { traceId }),
       });
   }

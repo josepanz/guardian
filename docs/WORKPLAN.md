@@ -636,7 +636,7 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - [x] Oleada 3b — post-cuántico (híbrido y PQ)
 - [x] Oleada 4 — auth-server: fundaciones
 - [x] Oleada 5 — grants OAuth 2.1
-- [ ] Oleada 6 — identidad y autorización
+- [x] Oleada 6 — identidad y autorización
 - [ ] Oleada 7 — M2M y GRS-1
 - [ ] Oleada 8 — MFA y notificaciones
 - [ ] Oleada 9 — captcha

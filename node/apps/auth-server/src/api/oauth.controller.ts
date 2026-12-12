@@ -41,8 +41,12 @@ export class OAuthController {
   ) {}
 
   @Get("authorize")
-  async authorize(@Query() query: unknown, @Res() res: Response): Promise<void> {
-    res.redirect(302, await this.authorizeService.authorize(query));
+  async authorize(
+    @Req() req: Request,
+    @Query() query: unknown,
+    @Res() res: Response,
+  ): Promise<void> {
+    res.redirect(302, await this.authorizeService.authorize(query, one(req.headers.cookie)));
   }
 
   @Get("authorize/resume")

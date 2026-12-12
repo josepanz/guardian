@@ -1,0 +1,183 @@
+// Administración de tenants. Patrón: servicio de aplicación sobre Prisma, siempre acotado por
+// membresía del llamador: solo se ven los tenants de los que es miembro (404 para los demás).
+// Crear un tenant aprovisiona su fuente `internal`, el rol `admin` (sistema, privilegiado, con el
+// catálogo completo) y deja al creador como miembro con ese rol. Con maker-checker activo la
+// creación queda pendiente de aprobación.
+import { ConflictException, Injectable, type OnModuleInit } from "@nestjs/common";
+import type { Tenant } from "@prisma/client";
+import type { AdminPrincipal } from "../../common/auth/principal";
+import { PrismaService } from "../../core/prisma/prisma.service";
+import { AuditService } from "../audit/audit.service";
+import { ADMIN_PERMISSIONS, ADMIN_ROLE_NAME } from "../authz/permission-catalog";
+import {
+  decodeCursor,
+  isUniqueViolation,
+  notFound,
+  pageLimit,
+  toPage,
+  type Page,
+} from "./admin-support";
+import { MakerCheckerService, type ExecutionActor } from "./maker-checker.service";
+
+export interface TenantView {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly status: string;
+  readonly createdAt: string;
+}
+
+const view = (t: Tenant): TenantView => ({
+  id: t.publicId,
+  slug: t.slug,
+  name: t.name,
+  status: t.status,
+  createdAt: t.createdAt.toISOString(),
+});
+
+export type CreateTenantResult =
+  | { readonly status: "created"; readonly tenant: TenantView }
+  | { readonly status: "pending"; readonly requestId: string };
+
+@Injectable()
+export class AdminTenantsService implements OnModuleInit {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly makerChecker: MakerCheckerService,
+  ) {}
+
+  onModuleInit(): void {
+    this.makerChecker.register("tenant.create", (payload, maker) =>
+      this.provision(payload.slug ?? "", payload.name ?? "", maker).then(() => undefined),
+    );
+  }
+
+  async list(
+    caller: AdminPrincipal,
+    opts: { limit?: number | undefined; cursor?: string | undefined },
+  ): Promise<Page<TenantView>> {
+    const limit = pageLimit(opts.limit);
+    const after = decodeCursor(opts.cursor);
+    const memberships = await this.prisma.tenantMembership.findMany({
+      where: { userId: caller.userId },
+    });
+    const rows = await this.prisma.tenant.findMany({
+      where: {
+        id: { in: memberships.map((m) => m.tenantId) },
+        status: { not: "deleted" },
+        deletedAt: null,
+        ...(after === undefined ? {} : { AND: [{ id: { gt: after } }] }),
+      },
+      orderBy: { id: "asc" },
+      take: limit + 1,
+    });
+    return toPage(rows, limit, view);
+  }
+
+  async get(tenantId: string): Promise<TenantView> {
+    const t = await this.prisma.tenant.findFirst({ where: { id: tenantId, deletedAt: null } });
+    return t === null ? notFound() : view(t);
+  }
+
+  async create(
+    caller: AdminPrincipal,
+    input: { slug: string; name: string },
+  ): Promise<CreateTenantResult> {
+    const home = await this.prisma.tenant.findFirst({ where: { id: caller.homeTenantId } });
+    if (this.makerChecker.isEnabled(home)) {
+      const { id } = await this.makerChecker.submit(caller.homeTenantId, caller, "tenant.create", {
+        slug: input.slug,
+        name: input.name,
+      });
+      return { status: "pending", requestId: id };
+    }
+    const tenant = await this.provision(input.slug, input.name, caller);
+    await this.audit.recordSafe({
+      scope: `tenant:${caller.tenantPublicId}`,
+      tenantId: caller.tenantId,
+      actor: `user:${caller.userPublicId}`,
+      action: "admin.tenants.create",
+      resource: `tenant:${tenant.publicId}`,
+      outcome: "success",
+    });
+    return { status: "created", tenant: view(tenant) };
+  }
+
+  /** Alta completa de un tenant: fuente `internal`, rol admin con el catálogo y su primer miembro. */
+  private async provision(slug: string, name: string, creator: ExecutionActor): Promise<Tenant> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const tenant = await tx.tenant.create({ data: { slug, name } });
+        await tx.identitySource.create({
+          data: { tenantId: tenant.id, kind: "internal", name: "internal", priority: 10 },
+        });
+        const role = await tx.role.create({
+          data: { tenantId: tenant.id, name: ADMIN_ROLE_NAME, system: true, privileged: true },
+        });
+        for (const key of ADMIN_PERMISSIONS) {
+          const permission =
+            (await tx.permission.findFirst({ where: { key } })) ??
+            (await tx.permission.create({ data: { key } }));
+          await tx.rolePermission.create({
+            data: { roleId: role.id, permissionId: permission.id },
+          });
+        }
+        await tx.tenantMembership.create({
+          data: { tenantId: tenant.id, userId: creator.userId },
+        });
+        await tx.userRole.create({
+          data: {
+            userId: creator.userId,
+            roleId: role.id,
+            tenantId: tenant.id,
+            assignedBy: `user:${creator.userPublicId}`,
+          },
+        });
+        return tenant;
+      });
+    } catch (e) {
+      if (isUniqueViolation(e)) throw new ConflictException();
+      throw e;
+    }
+  }
+
+  async update(
+    caller: AdminPrincipal,
+    input: { name?: string | undefined; status?: "active" | "suspended" | undefined },
+  ): Promise<TenantView> {
+    await this.get(caller.tenantId);
+    const updated = await this.prisma.tenant.update({
+      where: { id: caller.tenantId },
+      data: {
+        ...(input.name === undefined ? {} : { name: input.name }),
+        ...(input.status === undefined ? {} : { status: input.status }),
+      },
+    });
+    await this.audit.recordSafe({
+      scope: `tenant:${caller.tenantPublicId}`,
+      tenantId: caller.tenantId,
+      actor: `user:${caller.userPublicId}`,
+      action: "admin.tenants.update",
+      resource: `tenant:${updated.publicId}`,
+      outcome: "success",
+    });
+    return view(updated);
+  }
+
+  async remove(caller: AdminPrincipal): Promise<void> {
+    await this.get(caller.tenantId);
+    await this.prisma.tenant.update({
+      where: { id: caller.tenantId },
+      data: { status: "deleted", deletedAt: new Date() },
+    });
+    await this.audit.recordSafe({
+      scope: `tenant:${caller.tenantPublicId}`,
+      tenantId: caller.tenantId,
+      actor: `user:${caller.userPublicId}`,
+      action: "admin.tenants.delete",
+      resource: `tenant:${caller.tenantPublicId}`,
+      outcome: "success",
+    });
+  }
+}

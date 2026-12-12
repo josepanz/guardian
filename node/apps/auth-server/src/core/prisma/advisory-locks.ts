@@ -9,6 +9,8 @@ const NAMESPACE = 0x47444en << 40n;
 export const ADVISORY_LOCKS = {
   /** Rotación de claves de firma: un solo pod rota a la vez. */
   SIGNING_KEY_ROTATION: NAMESPACE | 1n,
+  /** Purga programada de filas vencidas: un solo pod purga a la vez. */
+  EXPIRED_ROWS_PURGE: NAMESPACE | 2n,
 } as const;
 
 export type AdvisoryLockName = keyof typeof ADVISORY_LOCKS;

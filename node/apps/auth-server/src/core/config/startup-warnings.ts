@@ -21,5 +21,18 @@ export function collectStartupWarnings(config: AppConfig): string[] {
   if (!config.isProduction && config.issuer.startsWith("http:")) {
     warnings.push("ISSUER_URL usa http: aceptable solo fuera de producción");
   }
+  if (!config.sso.enabled) {
+    warnings.push(
+      "SSO_ENABLED=false: sin sesión de navegador; prompt=none siempre responde login_required",
+    );
+  }
+  if (!config.purge.enabled) {
+    warnings.push("PURGE_ENABLED=false: las filas vencidas no se purgan; usar un CronJob externo");
+  }
+  if (config.password.hibpEnabled) {
+    warnings.push(
+      "HIBP_ENABLED=true: se consulta un servicio externo (k-anonymity) al fijar contraseñas",
+    );
+  }
   return warnings;
 }

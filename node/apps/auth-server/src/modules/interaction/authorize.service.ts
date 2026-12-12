@@ -21,7 +21,7 @@ export class AuthorizeService {
     private readonly interactions: InteractionService,
   ) {}
 
-  async authorize(rawQuery: unknown): Promise<string> {
+  async authorize(rawQuery: unknown, cookieHeader?: string): Promise<string> {
     const params = OAuthParams.from(rawQuery);
     const client = await this.validator.loadClient(params.get("client_id"));
     try {
@@ -30,7 +30,7 @@ export class AuthorizeService {
         requestUri === undefined
           ? this.validator.validate(client, params)
           : await this.par.consume(client, requestUri);
-      return await this.interactions.begin(client, validated);
+      return await this.interactions.begin(client, validated, cookieHeader);
     } catch (e) {
       if (e instanceof AuthorizeRedirectError) {
         return this.validator.redirectTo(e.redirectUri, e.state, { error: e.code });

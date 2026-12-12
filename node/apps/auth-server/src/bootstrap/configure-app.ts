@@ -10,6 +10,9 @@ import { createCorsMiddleware } from "../common/http/cors.middleware";
 import { requestContextMiddleware } from "../common/http/request-context.middleware";
 import type { AppConfig } from "../core/config";
 
+/** Clave de `app.set` con el límite de los formularios públicos (lo lee `@Throttle`). */
+export const FORM_LIMIT_SETTING = "guardian:form-throttle-limit";
+
 export function configureApp(app: NestExpressApplication, config: AppConfig): void {
   app.disable("x-powered-by");
   app.set(
@@ -17,6 +20,7 @@ export function configureApp(app: NestExpressApplication, config: AppConfig): vo
     config.http.trustedProxies.length > 0 ? [...config.http.trustedProxies] : false,
   );
 
+  app.set(FORM_LIMIT_SETTING, config.throttle.formLimit);
   app.use(requestContextMiddleware);
   app.use(
     helmet({

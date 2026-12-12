@@ -2,14 +2,21 @@
 // toma las fuentes habilitadas del tenant (por prioridad) que tienen implementación y prueba en
 // orden. Sin fuentes utilizables falla cerrado. Si el usuario requiere MFA y el gancho de la
 // oleada 8 todavía no existe, el login se rechaza (nunca se omite el segundo factor).
+// Bloqueo por IP: si la IP está bloqueada ni se intenta (429 con Retry-After); un login fallido
+// en todas las fuentes suma un fallo a la IP.
 import { Inject, Injectable } from "@nestjs/common";
 import type { User } from "@prisma/client";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import { LoginIpGuard } from "../users/login-ip-guard.service";
 import { MfaGate, IDENTITY_SOURCES, type IdentitySource } from "./identity-source";
 
 export type LoginOutcome =
   | { readonly ok: true; readonly user: User; readonly amr: readonly string[] }
-  | { readonly ok: false };
+  | { readonly ok: false; readonly retryAfterSeconds?: number };
+
+export interface LoginContext {
+  readonly ip?: string | undefined;
+}
 
 @Injectable()
 export class AuthenticationService {
@@ -17,21 +24,30 @@ export class AuthenticationService {
     private readonly prisma: PrismaService,
     @Inject(IDENTITY_SOURCES) private readonly sources: readonly IdentitySource[],
     private readonly mfa: MfaGate,
+    private readonly ipGuard: LoginIpGuard,
   ) {}
 
-  async login(tenantId: string, email: string, password: string): Promise<LoginOutcome> {
+  async login(
+    tenantId: string,
+    email: string,
+    password: string,
+    ctx: LoginContext = {},
+  ): Promise<LoginOutcome> {
+    const retryAfterSeconds = await this.ipGuard.retryAfterSeconds(ctx.ip);
+    if (retryAfterSeconds > 0) return { ok: false, retryAfterSeconds };
     const enabled = await this.prisma.identitySource.findMany({
       where: { tenantId, enabled: true },
       orderBy: { priority: "asc" },
     });
     for (const row of enabled) {
       const source = this.sources.find((s) => s.kind === row.kind);
-      if (source === undefined) continue; // fuente sin implementación todavía (oleada 6)
-      const result = await source.authenticate({ tenantId, email, password });
+      if (source === undefined) continue; // fuente sin flujo de contraseña (oidc, trusted-issuer)
+      const result = await source.authenticate({ tenantId, email, password }, row);
       if (!result.ok) continue;
       if (await this.mfa.isRequired(result.user, tenantId)) return { ok: false };
       return { ok: true, user: result.user, amr: result.amr };
     }
+    await this.ipGuard.registerFailure(ctx.ip);
     return { ok: false };
   }
 }
