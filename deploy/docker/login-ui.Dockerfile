@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # login-ui: build de Vite y nginx no-root sirviendo estaticos con la CSP. Contexto: raiz del repo.
 ARG NODE_VERSION=24.24.0
-ARG NODE_IMAGE=node:${NODE_VERSION}-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
+ARG NODE_IMAGE=node:${NODE_VERSION}-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
 ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6
 
 FROM ${NODE_IMAGE} AS deps

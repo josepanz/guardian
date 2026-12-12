@@ -182,6 +182,6 @@ N/A: guardian no usa WebRTC.
 ## Pendiente / decisión
 
 - La numeración fina de ASVS 5.0 (`v5.0.0-X.Y.Z`) no se copia ítem por ítem: el mapa es por tema. Si una auditoría lo pide, se expande esta tabla sin cambiar el código.
-- **Cadena de suministro de la imagen base (V13):** el job `trivy` de `security.yml` falla por vulnerabilidades HIGH en la base distroless `cc-debian12`. Es una decisión del dueño (no se agregó `.trivyignore` ni se cambió la base).
+- **Cadena de suministro de la imagen base (V13):** el runtime del auth-server es distroless `cc-debian13` (trixie) fijado por digest; `trivy` en `security.yml` falla ante HIGH/CRITICAL con parche y `.trivyignore` solo admite excepciones con vencimiento.
 - **Cuentas federadas sin factor local (V6):** con `trust_idp_amr` se confía en el `amr` declarado por el IdP; es una decisión por fuente y queda auditable, pero depende de que el IdP sea confiable.
 - **Cookies compartidas en `localhost` (V7):** en desarrollo, login-ui y admin-console comparten host y por eso la cookie `__Host-gdn_at` del último login pisa a la otra. En producción son orígenes distintos.

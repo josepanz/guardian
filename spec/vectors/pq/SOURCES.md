@@ -38,4 +38,4 @@ Los archivos de esta carpeta los consumen `node/packages/core` y `java/guardian-
 
 ## Librerías bajo prueba
 
-Node: `@noble/post-quantum` 0.8.0 (`node:crypto` de Node 22.16 no trae ML-KEM ni ML-DSA). Java: BouncyCastle `bcprov-jdk18on` 1.80.
+Node: `@noble/post-quantum` 0.8.0 (`node:crypto` de Node 22.16 no trae ML-KEM ni ML-DSA). Java: BouncyCastle `bcprov-jdk18on` 1.87.

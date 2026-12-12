@@ -1,16 +1,12 @@
 package io.github.josepanz.guardian.core.pq;
 
 import io.github.josepanz.guardian.core.GuardianException;
-import java.util.Arrays;
-import org.bouncycastle.crypto.AsymmetricCipherKeyPair;
 import org.bouncycastle.crypto.SecretWithEncapsulation;
-import org.bouncycastle.pqc.crypto.mlkem.MLKEMExtractor;
-import org.bouncycastle.pqc.crypto.mlkem.MLKEMGenerator;
-import org.bouncycastle.pqc.crypto.mlkem.MLKEMKeyGenerationParameters;
-import org.bouncycastle.pqc.crypto.mlkem.MLKEMKeyPairGenerator;
-import org.bouncycastle.pqc.crypto.mlkem.MLKEMParameters;
-import org.bouncycastle.pqc.crypto.mlkem.MLKEMPrivateKeyParameters;
-import org.bouncycastle.pqc.crypto.mlkem.MLKEMPublicKeyParameters;
+import org.bouncycastle.crypto.kems.MLKEMExtractor;
+import org.bouncycastle.crypto.kems.MLKEMGenerator;
+import org.bouncycastle.crypto.params.MLKEMParameters;
+import org.bouncycastle.crypto.params.MLKEMPrivateKeyParameters;
+import org.bouncycastle.crypto.params.MLKEMPublicKeyParameters;
 
 /**
  * ML-KEM (FIPS 203) sobre BouncyCastle: ML-KEM-768 (lo usa X-Wing) y ML-KEM-1024 (perfil {@code
@@ -111,14 +107,10 @@ public final class MlKem {
     if (seed.length != 64) {
       throw new GuardianException("BAD_KEY_LENGTH");
     }
-    MLKEMKeyPairGenerator g = new MLKEMKeyPairGenerator();
-    g.init(new MLKEMKeyGenerationParameters(PqBackend.random(), p));
-    AsymmetricCipherKeyPair kp =
-        g.internalGenerateKeyPair(
-            Arrays.copyOfRange(seed, 0, 32), Arrays.copyOfRange(seed, 32, 64));
-    return new KeyPair(
-        ((MLKEMPublicKeyParameters) kp.getPublic()).getEncoded(),
-        ((MLKEMPrivateKeyParameters) kp.getPrivate()).getEncoded());
+    MLKEMPrivateKeyParameters sk =
+        new MLKEMPrivateKeyParameters(p, seed)
+            .withPreferredFormat(MLKEMPrivateKeyParameters.EXPANDED_KEY);
+    return new KeyPair(sk.getPublicKeyParameters().getEncoded(), sk.getEncoded());
   }
 
   /** Encapsulación con {@code m} de 32 bytes inyectado: solo para vectores. */
@@ -129,8 +121,7 @@ public final class MlKem {
     }
     try {
       SecretWithEncapsulation r =
-          new MLKEMGenerator(PqBackend.random())
-              .internalGenerateEncapsulated(new MLKEMPublicKeyParameters(p, ek), m);
+          MLKEMGenerator.internalGenerateEncapsulated(new MLKEMPublicKeyParameters(p, ek), m);
       return new Encapsulation(r.getEncapsulation(), r.getSecret());
     } catch (RuntimeException e) {
       throw new GuardianException("BAD_KEY", "clave de encapsulación inválida", e);
