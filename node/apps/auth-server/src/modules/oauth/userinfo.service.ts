@@ -46,12 +46,24 @@ export class UserinfoService {
     const { token, scheme } = this.extract(req);
     const claims = await this.verifier.verify(token, this.config.issuer);
     if (claims.jkt !== undefined) {
-      const jkt = await this.dpop.validate({
-        method: req.method,
-        path: "/userinfo",
-        dpopHeader: req.dpopHeader,
-        accessToken: token,
-      });
+      let jkt: string | undefined;
+      try {
+        jkt = await this.dpop.validate({
+          method: req.method,
+          path: "/userinfo",
+          dpopHeader: req.dpopHeader,
+          accessToken: token,
+        });
+      } catch (e) {
+        // En un recurso protegido, una prueba inválida es 401 (RFC 9449 §7.1), no 400.
+        if (e instanceof OAuthError && e.oauthCode === "invalid_dpop_proof") {
+          throw new OAuthError("invalid_token", {
+            reason: e.reason,
+            wwwAuthenticate: 'DPoP error="invalid_dpop_proof"',
+          });
+        }
+        throw e;
+      }
       if (scheme !== "dpop" || jkt !== claims.jkt) {
         throw new OAuthError("invalid_token", {
           reason: "DPOP_BINDING",

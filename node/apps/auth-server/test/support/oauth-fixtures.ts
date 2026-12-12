@@ -1,13 +1,7 @@
 // Fixtures y helpers de los e2e de OAuth (sin base ni Redis). Patrón: builders sobre `FakePrisma`
 // + recorrido real del flujo HTTP (authorize -> interacción -> login -> consent -> resume), de modo
 // que los tests ejercitan los mismos controladores y servicios que producción.
-import {
-  generateKeyPairSync,
-  createPublicKey,
-  randomBytes,
-  sign,
-  type KeyObject,
-} from "node:crypto";
+import { generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import {
   b64uEncode,
   clientSecretHash,
