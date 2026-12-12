@@ -1,0 +1,524 @@
+# WORKPLAN — guardian
+
+> Plan autocontenido. Quien ejecuta arranca en frío: **no necesita ni debe leer ningún otro repo de `C:\workspace`**. Todo el diseño está acá.
+> Una oleada = una sesión nueva (chat nuevo + `/model sonnet`) = un checkpoint. Al terminar cada oleada: DoD verde → commit(s) → marcar la casilla en §9 → **parar y reportar**.
+
+---
+
+## 0. Qué es guardian
+
+Toolkit de seguridad genérico y multi-lenguaje, en un único monorepo:
+
+1. **auth-server** (Node/NestJS): servidor de autorización OAuth 2.1 / OIDC que emite tokens firmados para cualquier fuente de usuarios. Las fuentes pueden ser internas (la propia DB) o externas y negociadas: IdP OIDC, LDAP, un verificador remoto de un integrador o tokens de terceros vía token exchange.
+2. **Librerías Node** (`@josepanz/guardian-*`): core criptográfico, adapters NestJS y Express, cliente saliente, widget de captcha y SDK React.
+3. **Librerías Java** (`io.github.josepanz.guardian:*`): core con bytecode Java 8, que funciona en 8/11/17/18/21. Filtros servlet `javax` y `jakarta`, starters para Spring Boot 2.7 y 3.x, y cliente saliente. Se consumen con **Maven o Gradle**.
+4. **`spec/`**: especificaciones normativas de cada algoritmo propio y **vectores de prueba JSON** compartidos. Node y Java deben producir byte a byte lo mismo. Es lo que mantiene "un repo, N lenguajes" sin divergencia.
+
+Principios no negociables:
+
+- **No se inventan primitivas criptográficas.** Los algoritmos propios de guardian (GKD-1, GAK-1, GRS-1, GEE-1, GCT-1) son construcciones sobre primitivas estándar y auditadas: HKDF/HMAC-SHA256, AES-256-GCM, ECDSA P-256, Ed25519 y Argon2id. La originalidad está en el diseño, no en la matemática.
+- **Fallo cerrado por defecto.** Ningún guard deja pasar ante una configuración ausente. Si un modo es `open` o `shadow`, se elige explícitamente y se registra un warning al arrancar.
+- **Genericidad total.** Sin nombres de empresas, productos, socios, hosts internos ni prefijos telefónicos fijos (todo parametrizado). Se usa `tenant`/`organization`. Los proveedores públicos (Twilio, Infobip, SES, SendGrid, Turnstile, hCaptcha, reCAPTCHA, AWS/GCP/Azure KMS, Vault) se pueden nombrar como adapters opcionales.
+- **Cero referencias** a Claude/Anthropic/IA/"Generated with"/`Co-Authored-By` en commits, código, docs y nombres de archivo. Los docs para agentes se llaman `AGENTS.md` y `.context/`.
+
+---
+
+## 1. Layout del monorepo
+
+```
+guardian/
+├─ spec/                       # normativo: algoritmos + vectores
+│  ├─ GKD-1.md GAK-1.md GRS-1.md GEE-1.md GCT-1.md OTP.md TOKENS.md
+│  ├─ vectors/*.json
+│  └─ reference/               # generador independiente (Python 3.11, stdlib + cryptography)
+├─ node/                       # pnpm workspace + turborepo
+│  ├─ packages/
+│  │  ├─ core/                 # @josepanz/guardian-core      (cero deps salvo `jose`; Node >=18)
+│  │  ├─ nestjs/               # @josepanz/guardian-nestjs    (guards, decorators, módulo)
+│  │  ├─ express/              # @josepanz/guardian-express   (middlewares)
+│  │  ├─ client/               # @josepanz/guardian-client    (auth saliente + token manager)
+│  │  ├─ captcha-widget/       # @josepanz/guardian-captcha-widget (web component + React)
+│  │  └─ react/                # @josepanz/guardian-react     (provider, refresh multi-pestaña, CSRF)
+│  └─ apps/
+│     ├─ auth-server/          # NestJS 11 + Prisma + PostgreSQL + Redis opcional
+│     └─ admin-console/        # React + Vite (oleada 12)
+├─ java/                       # Gradle Kotlin DSL multi-módulo (build del repo)
+│  ├─ guardian-core/           # --release 8, deps: nimbus-jose-jwt, bcprov (Argon2/Ed25519 en Java 8)
+│  ├─ guardian-servlet-javax/  # Filter para javax.servlet (Java 8+, Boot 2.x, Tomcat 9)
+│  ├─ guardian-servlet-jakarta/# Filter para jakarta.servlet (Java 11+, Boot 3.x, Tomcat 10+)
+│  ├─ guardian-client/         # firmado saliente (HttpURLConnection base + interceptor OkHttp opcional)
+│  ├─ guardian-spring-boot2-starter/  # Boot 2.7, Java 8+
+│  └─ guardian-spring-boot3-starter/  # Boot 3.x, Java 17+
+├─ examples/
+│  ├─ java-maven-boot2/  java-gradle-boot2/  java-maven-boot3/  java-gradle-boot3/  java-plain-java8/
+│  └─ node-nestjs/  node-express/  react-spa/
+├─ deploy/  docker/  k8s/ (kustomize base + overlays dev/qa/prod)
+├─ docs/ (ARCHITECTURE.md, SECURITY-MODEL.md, ASVS-MAPPING.md, THREAT-MODEL.md, guías de instalación)
+├─ .context/ (rules, agents, commands, skills, documentation)   AGENTS.md
+├─ .github/ (workflows, CODEOWNERS, ISSUE_TEMPLATE, PR template, dependabot.yml)
+├─ .gitlab/ (CODEOWNERS, merge_request_templates)   .gitlab-ci.yml
+├─ LICENSE (Apache-2.0)  NOTICE  README.md  CONTRIBUTING.md  CODE_OF_CONDUCT.md  SECURITY.md  CHANGELOG.md
+```
+
+**Decisión del build Java:** el repo se construye con **Gradle** (una sola fuente de verdad: DRY). Publica artefactos Maven estándar (`pom` + `jar` + `sources` + `javadoc`), así que el consumidor elige Maven o Gradle. `examples/` tiene un consumidor Maven y uno Gradle por cada línea de Boot, y la CI los compila: esa es la prueba de que "sirve para Maven y Gradle". Si alguna vez se necesita un build Maven del propio repo, se agrega como espejo verificado, nunca a mano.
+
+**Matriz de compatibilidad Java:**
+
+| Módulo | Bytecode | JDK probados en CI | Notas |
+|---|---|---|---|
+| guardian-core | `--release 8` | 8, 11, 17, 18, 21 | Ed25519 vía BouncyCastle en <15, JCA nativo en >=15 (detección en runtime) |
+| servlet-javax / boot2-starter | 8 | 8, 11, 17 | Spring Boot 2.7.x |
+| servlet-jakarta | 11 | 11, 17, 21 | |
+| boot3-starter | 17 | 17, 18, 21 | Spring Boot 3.x |
+| guardian-client | 8 | 8, 11, 17, 18, 21 | |
+
+Java 18 no es LTS: se prueba igual porque el usuario lo pidió explícitamente.
+
+**Versionado:** lockstep. Una sola versión semver para todo el repo, con semantic-release y conventional commits. Lo publicado en npm (GitHub Packages, scope `@josepanz`), en Maven (GitHub Packages) y la imagen `ghcr.io/josepanz/guardian-auth-server` comparten número. Es KISS y evita la matriz de compatibilidad entre versiones de paquetes hermanos.
+
+---
+
+## 2. Algoritmos propios (normativos — van a `spec/` en la oleada 1)
+
+Convenciones comunes:
+
+- `LP(x)` = longitud uint16 big-endian ‖ bytes UTF-8 de `x`. Todo `info`/mensaje se arma **solo** con LP: se prohíben concatenaciones con separadores como `|`, que son ambiguas.
+- `b64u` = base64url sin padding. `b62` = alfabeto `0-9A-Za-z`, big-endian, con largo fijo y relleno con `0` a la izquierda.
+- Comparaciones de MAC/hash siempre en tiempo constante (`crypto.timingSafeEqual` / `MessageDigest.isEqual`).
+
+### 2.1 GKD-1 — Derivación jerárquica de claves desde una master key
+
+Corrige los defectos del diseño anterior: salt vacío, la misma clave usada para AES y para HKDF, y derivación sin contexto de tenant, cliente ni versión.
+
+```
+ROOT_v            = master key versión v (>=32 bytes; viene de KMS/Vault/env; NUNCA se usa directo)
+PRK_v             = HKDF-Extract(salt = SHA-256("guardian/gkd/1"), IKM = ROOT_v)
+K(purpose, v)     = HKDF-Expand(PRK_v, info = "gkd1" ‖ LP("purpose") ‖ LP(purpose) ‖ LP(dec(v)), L=32)
+child(K, seg)     = HKDF-Expand(K,     info = "gkd1" ‖ LP("child")   ‖ LP(seg),                  L=32)
+SK(purpose, v, [s1..sn]) = child(...child(K(purpose,v), s1)..., sn)
+```
+
+- `purpose` es una lista cerrada (enum en ambos lenguajes): `kek`, `apikey`, `apikey-lookup`, `refresh`, `captcha`, `csrf`, `otp`, `webhook`, `session`, `audit-chain`. Un propósito nuevo exige actualizar spec, vectores y las dos implementaciones.
+- Los segmentos usan la forma `tipo:valor`, por ejemplo `tenant:acme`, `client:9fK2…`, `gen:3`.
+- **Delegación de subárbol:** quien tiene `SK(apikey, v, [tenant:acme])` puede derivar las claves de los clientes de `acme` sin conocer `ROOT`. Así un tenant aislado o un edge puede validar en local sin tener secretos globales.
+- **Rotación de la master key:** las versiones `v` tienen estados `active`, `verify-only` y `retired`. Se firma o emite solo con `active`, se valida con `active` o `verify-only`, y `retired` se rechaza. Un job retira una versión `verify-only` cuando ya no tiene credenciales vivas.
+- Fuentes de `ROOT_v` (strategy `MasterKeyProvider`): `env` (solo para desarrollo, con warning), `file`, `vault`, `aws-kms`, `gcp-kms` y `azure-kv`. Con KMS se guarda `ROOT_v` envuelto y se desenvuelve al arrancar.
+
+### 2.2 GAK-1 — Formato de API key derivada y rotable
+
+```
+key      = prefix "_" env "_" kid "_" secret "_" check
+prefix   = configurable, [a-z]{2,8} (default "gdn"); permite reglas de secret-scanning
+env      = [a-z0-9]{2,8} (p.ej. live, test, dev)
+kid      = b62(12 bytes aleatorios) → 17 chars
+secret   = b62(HMAC-SHA256(SK("apikey", v, ["tenant:"+t, "client:"+c, "gen:"+g]), "gak1" ‖ LP(kid) ‖ LP(env)))  → 43 chars
+check    = b62(CRC32(prefix "_" env "_" kid "_" secret)) → 6 chars
+```
+
+- **Modo derivado (default):** el secreto no se guarda en ningún lado. La DB tiene `kid, tenantId, clientId, masterKeyVersion, generation, env, hint (últimos 4), status, scopes, expiresAt, allowedIps`.
+- **Modo importado:** para keys generadas afuera. Se guarda `HMAC-SHA256(SK("apikey-lookup", v, []), secret)`, un hash con clave (peppered) y no un SHA-256 pelado.
+- **Validación en capas**, de la más barata a la más cara: formato → CRC (descarta typos sin tocar la DB) → env → lookup de `kid` (caché LRU) → estado y expiración → recalcular y comparar en tiempo constante.
+- **Rotación sin downtime:** `generation++`. La generación anterior queda válida hasta `graceUntil` (default 24 h, configurable de 0 a 30 días). **Revocación inmediata:** `status=revoked`, con push a los validadores por SSE (`/v1/credentials/revocations/stream`) más polling de respaldo. La caché positiva es de 60 s como máximo, sin stale-if-error para keys revocadas. Esto corrige la ventana de 900 + 300 s del diseño anterior.
+- **Alternativa más robusta (GAK-1A, asimétrica):** el cliente registra una clave pública (ES256 obligatoria; Ed25519 opcional) y no hay secreto compartido. Autentica con `private_key_jwt` (RFC 7523) o firmando requests con GRS-1 asimétrico.
+
+### 2.3 GRS-1 — Firma de requests HTTP (HMAC o asimétrica) con anti-replay
+
+```
+canonical = "GRS1\n" METHOD "\n" path "\n" canonicalQuery "\n" signedHeaders "\n" ts "\n" nonce "\n" hex(SHA-256(body))
+  canonicalQuery: pares ordenados por clave y valor, RFC 3986 percent-encoding
+  signedHeaders : "nombre:valor" en minúscula y trim, en el orden declarado, unidos por "\n"; host obligatorio
+header    Authorization: GRS1-HMAC-SHA256 kid=<kid>,ts=<unix>,nonce=<b64u 16B>,headers=host;content-type,sig=<b64u>
+          (o GRS1-ES256 / GRS1-ED25519 con firma asimétrica)
+key HMAC = SK("webhook" | "apikey", v, [...]) según el contexto
+```
+
+- La skew de reloj es de ±300 s, configurable. **Primero se verifica la firma y después se consume el nonce**, con `SET NX` y TTL igual a 2 × skew. Sin store de nonces disponible responde 503 (fallo cerrado).
+- Sirve tanto para requests entrantes de integradores como para webhooks salientes.
+
+### 2.4 GEE-1 — Cifrado en reposo con contexto
+
+```
+KEK      = SK("kek", v, ["ctx:" + context])          context = "<tabla>.<columna>" (p.ej. "signing_key.private_key")
+blob     = "gee1." dec(v) "." b64u(iv12) "." b64u(ciphertext ‖ tag16)
+AAD      = "gee1" ‖ LP(dec(v)) ‖ LP(context) ‖ LP(recordId)
+```
+
+- El AAD con `recordId` impide mover un ciphertext de una fila a otra.
+- Re-cifrado en la rotación: un job batch idempotente pasa los blobs de `v` a `v+1`.
+
+### 2.5 GCT-1 — Token de captcha de un solo uso
+
+```
+token   = "gct1." b64u(payloadJSON) "." b64u(HMAC-SHA256(SK("captcha", v, ["site:"+siteId]), "gct1." ‖ payloadB64))
+payload = { v, sid, cid, kind, lvl, act, host, ipH, iat, exp }
+ipH     = b64u(HMAC(SK("captcha", v, ["ip"]), LP(ip) ‖ LP(yyyy-mm-dd))[0..16])
+```
+
+- El canje es de un solo uso: `cid` único en `captcha_redemption`.
+
+### 2.6 Tokens y sesiones (TOKENS.md)
+
+- **Access token:** JWT ES256 por defecto (RS256 y EdDSA configurables), con `kid`. JWKS con la clave activa más las retiradas, mientras siga vivo algún token firmado con ellas.
+  - Claims: `iss sub aud exp iat nbf jti sid tid client_id scope amr acr auth_time` y `cnf`, este último cuando el token está ligado por DPoP o mTLS.
+  - TTL de 5 a 15 min.
+  - Modo `embedded` (permisos dentro del token) o `reference` (los permisos se resuelven con introspección, RFC 7662). Se elige por audience.
+- **Refresh token:** opaco, `grt1_` + b64u(32 B). Se guarda `HMAC(SK("refresh"), token)`.
+  - Rota en cada uso, agrupado en familias.
+  - Detección de reuso **atómica**: `updateMany where usedAt is null`; si `count = 0`, se revoca la familia. Corrige la carrera leer-y-después-escribir.
+  - Tiene TTL absoluto de sesión y TTL de inactividad.
+- **Cookies (patrón BFF):**
+  - `__Host-gdn_at` y `__Host-gdn_rt`, con `HttpOnly`, `Secure` y `SameSite=Strict` (Lax configurable).
+  - El refresh tiene un path acotado. No usa el prefijo `__Host-`; usa `__Secure-` con `Path=/oauth2/token`.
+- **CSRF:** double-submit firmado (`b64u(rand16).b64u(HMAC(SK("csrf"), sid ‖ rand))`) en el header `X-CSRF-Token` para todo método no seguro autenticado por cookie. Además se valida `Origin`/`Sec-Fetch-Site`.
+- **CORS:** allowlist explícita por cliente. Jamás se refleja el origen cuando se mandan credenciales.
+
+### 2.7 OTP (OTP.md)
+
+- **TOTP/HOTP:** RFC 6238/4226, SHA-1/256/512 y 6 u 8 dígitos. Se tolera ±1 paso de tiempo y no se acepta dos veces el mismo paso (se guarda `lastUsedStep`). El secreto se cifra con GEE-1.
+- **OTP por email y SMS:** 6 a 8 dígitos generados con CSPRNG, TTL de 5 min y 5 intentos como máximo. Se guarda `HMAC(SK("otp"), challengeId ‖ code)`. Hay cooldown entre reenvíos.
+- **Códigos de recuperación:** 10 códigos de un solo uso, guardados con Argon2id.
+- **WebAuthn/passkeys** (oleada 8): con `@simplewebauthn/server`.
+
+### 2.8 Contraseñas
+
+- Hash con **Argon2id** (m = 19 MiB, t = 2, p = 1, los parámetros de OWASP). El pepper con HMAC es opcional.
+- **Rehash** transparente cuando cambian los parámetros.
+- **Política NIST 800-63B:**
+  - mínimo 12 caracteres, máximo 128;
+  - sin reglas de composición forzada;
+  - chequeo contra una lista de contraseñas filtradas, con la API k-anonymity de HIBP opcional y una lista local de respaldo;
+  - **sin vencimiento periódico** salvo que la config lo active.
+- **Lockout progresivo** por cuenta y por IP, con backoff exponencial. Ante un usuario inexistente se compara contra un hash señuelo para que el tiempo de respuesta no revele si la cuenta existe.
+
+---
+
+## 3. auth-server — capacidades
+
+**Protocolos (OAuth 2.1 + BCP RFC 9700):**
+- Endpoints:
+  - `/.well-known/openid-configuration`, `/.well-known/oauth-authorization-server` y `/.well-known/jwks.json`;
+  - `/oauth2/authorize`, `/oauth2/token`, `/oauth2/introspect` (RFC 7662), `/oauth2/revoke` (RFC 7009) y `/oauth2/par` (RFC 9126);
+  - `/userinfo`, `/oauth2/logout` (RP-initiated) y `/oauth2/device_authorization` (oleada 5b, opcional).
+- Grants:
+  - `authorization_code` con **PKCE S256 obligatorio**;
+  - `client_credentials`;
+  - `refresh_token`;
+  - `urn:ietf:params:oauth:grant-type:token-exchange` (RFC 8693);
+  - `urn:ietf:params:oauth:grant-type:jwt-bearer` (RFC 7523).
+  - **Prohibidos:** `implicit` y `password`.
+- Autenticación de clientes: `client_secret_basic`, `client_secret_post`, `private_key_jwt`, `tls_client_auth` (RFC 8705, detrás de un proxy de confianza) y `gak1_api_key`.
+- Proof of possession: **DPoP** (RFC 9449), opcional por cliente.
+
+**Fuentes de identidad (`IdentitySource`, patrón strategy, configurables por tenant):**
+1. `internal`: usuarios en la propia DB (Argon2id, MFA y lockout).
+2. `oidc-federation`: IdP externo. Con `authorization_code`, el usuario se aprovisiona JIT.
+3. `ldap`: bind y búsqueda configurables, con `ldapts`.
+4. `remote-verifier`: **para integradores que no alojamos**.
+   - Guardian envía las credenciales al endpoint del integrador, firmadas con GRS-1.
+   - El integrador responde `{subject, claims}`, también firmado.
+   - Guardian emite **sus** tokens.
+5. `trusted-issuer`: **token exchange**. Un tercero presenta su JWT y guardian lo valida con la JWKS de ese emisor, registrada y con restricciones de `iss`, `aud`, algoritmos y claims mapeados. A cambio emite un token propio con `act` (delegación).
+6. **Aprovisionamiento JIT con reglas:** rulesets de allow/deny por email o dominio con operadores `equals | suffix | glob | regex`. Las regex corren con **RE2**, para evitar ReDoS. Las reglas se evalúan por tenant.
+
+**Autorización:**
+- RBAC con `Role`, `Permission` (`recurso:acción`, comodín `recurso:*`), asignaciones directas con `expiresAt` y membresía por tenant.
+- ABAC liviano: condiciones `tenantId`, `ownerId` y `ipRange` evaluadas por `PolicyEvaluator`.
+- Los scopes de los clientes M2M usan `dominio:acción`.
+- **La API de administración exige permisos explícitos en cada endpoint.** Hay un test e2e que recorre todas las rutas y falla si alguna queda sin `@RequirePermissions` o `@Public` (anti-BFLA). Ownership: "no existe" y "no es tuyo" responden los dos 404 (anti-BOLA).
+- Para cambios sensibles (asignar roles de admin, crear tenants) hay un flujo **maker-checker** opcional.
+
+**M2M e integradores:** se modelan como `Source` (sistema que expone APIs) y `Consumer` (sistema que llama), más las credenciales del consumer: GAK-1, GAK-1A, secret o mTLS. Cada consumer tiene scopes, IP allowlist, rate limit propio y vencimiento. El alta y la rotación se hacen por API y por consola. **El secreto se muestra una sola vez.**
+
+**MFA y step-up:** TOTP, OTP por email y SMS, WebAuthn y códigos de recuperación. La política MFA es por tenant y por rol. Un endpoint sensible puede exigir `acr` mínimo o `max_age`; si el token no alcanza, se responde `401` con `WWW-Authenticate: error="insufficient_user_authentication"` (RFC 9470).
+
+**Notificaciones** (strategy con cadena de failover y circuit breaker por proveedor):
+- SMS: `twilio`, `infobip`, `aws-sns` y `console`.
+- Email: `smtp`, `ses`, `sendgrid` y `console`.
+- Plantillas con i18n.
+- Un ledger guarda cada envío con el destinatario enmascarado.
+- El prefijo telefónico por defecto sale de la config.
+
+**Captcha propio + gateway:**
+- Tipos de desafío (plugin `ChallengeKind`):
+  - `pow`: dificultad adaptativa;
+  - `arithmetic`;
+  - `riddle`: banco de preguntas configurable por sitio, con i18n; la respuesta se normaliza y se guarda con HMAC;
+  - `slider`: el offset se valida en el servidor;
+  - `honeypot` y señales de timing (siempre activos).
+- **Escalera de riesgo configurable por sitio:** la puntuación se calcula a partir de fallos recientes, reputación de IP o ASN opcional y señales. Cada umbral escala al siguiente tipo, y en el último escalón se puede pasar a un proveedor externo.
+- **Modo gateway:** adapters para Turnstile, hCaptcha y reCAPTCHA, con failover al motor local.
+- API `siteverify` compatible con Turnstile.
+- Sitekey y secreta con rotación y período de gracia.
+- **Proxies de confianza explícitos** (CIDR) para tomar la IP de `X-Forwarded-For`. `frame-ancestors` se arma con los hostnames del sitio, nunca `*`.
+- Métricas por hora.
+
+**Transversal:**
+- Rate limiting con Redis (y fallback en memoria por pod con warning), por IP, por credencial y por cuenta, en **todos** los endpoints de autenticación.
+- Auditoría append-only con hash encadenado `audit-chain`, que permite detectar manipulación.
+- Logs estructurados sin PII ni secretos, `traceId`, OpenTelemetry y health `/health/live|ready`.
+- Headers de seguridad con helmet (CSP estricta) y validación de entrada con `class-validator` en whitelist con `forbidNonWhitelisted`.
+- Errores genéricos hacia afuera: nunca se reenvía el error de un IdP externo.
+
+---
+
+## 4. Lo que corrige respecto del diseño anterior (para el README/SECURITY-MODEL)
+
+| Defecto encontrado en la auditoría | Corrección en guardian |
+|---|---|
+| HKDF con salt vacío; la master key usada a la vez como clave AES y como IKM | GKD-1: salt de dominio, propósitos separados y la ROOT nunca se usa directo |
+| Derivación sin tenant, cliente ni versión | Ruta jerárquica `tenant/client/gen` con delegación de subárbol |
+| Concatenaciones ambiguas con `\|` | Codificación LP en todo `info`/mensaje |
+| Key revocada aceptada hasta 900 + 300 s | Revocación con push SSE y caché de 60 s sin stale para revocadas |
+| Carrera en la detección de reuso del refresh token | `updateMany` condicional atómico |
+| Endpoints de admin protegidos solo con JWT (BFLA) y revocación de sesiones ajenas (BOLA) | Permiso obligatorio en cada ruta, verificado por test e2e; 404 para lo ajeno |
+| CORS que refleja el origen con credenciales; sin CSRF | Allowlist, double-submit firmado y chequeo de Origin |
+| Sin rate limit en login, token y reset | Rate limit en todos los endpoints de autenticación |
+| Captcha: confía en `X-Forwarded-For`, falla abierto sin secreto, `frame-ancestors *`, nivel visual sin verificación | Proxies de confianza, fallo cerrado, frame-ancestors por sitio y todo tipo de desafío con verificación en servidor |
+| AES-GCM sin keyId ni AAD | GEE-1 con versión y AAD con contexto y recordId |
+| Tokens en `localStorage` en la SPA | Cookies BFF o memoria; el refresh nunca va a JS |
+| Kill-switches de seguridad por variable de entorno sin aviso | Se permiten, pero con warning al arrancar y métrica |
+
+---
+
+## 5. Reglas comunes para el agente ejecutor (se copian en cada prompt)
+
+1. Repo: `C:\workspace\guardian`. Rama de trabajo: `feature/w<N>-<slug>` creada desde `develop`. Al cerrar, merge `--no-ff` a `develop` **solo si la oleada lo indica**. No pushear.
+2. **No leer otros repos de `C:\workspace`.** Todo el diseño está en este WORKPLAN y en `spec/`. Si algo falta, se elige la opción más simple y segura y se anota en el reporte.
+3. Genericidad y cero referencias a IA (§0). Tampoco se usan `merchant`, nombres de bancos, países ni dominios reales; en ejemplos, `example.com`/`example.org`.
+4. **TypeScript:** strict, sin `any` (se usa `unknown` con narrowing), ESM con exports dual ESM/CJS para las librerías (tsup) y Node >= 18 para las librerías (22 para el server). **Java:** sin dependencias más allá de las listadas en §1; `Optional` y streams sí; nada de `var`, records ni APIs posteriores a 8 en los módulos `--release 8`.
+5. Todo algoritmo del §2 se implementa **contra los vectores de `spec/vectors`**. Un test que no carga vectores no cuenta como prueba de conformidad.
+6. Cada archivo de mecanismo lleva un comentario de cabecera corto: qué patrón aplica (strategy, adapter, chain, template method…) y por qué. Sin prosa larga. Los comentarios y docs van en español; los identificadores, en inglés.
+7. **Seguridad:** comparaciones en tiempo constante, CSPRNG (`crypto.randomBytes` / `SecureRandom`), nunca loguear secretos, tokens ni PII (enmascarar), validar toda entrada y fallar cerrado.
+8. **Recursos de la PC:** jest/vitest con `--maxWorkers=2` y Gradle con `--max-workers=2`. Nunca build, test y lint en paralelo. No levantar servicios en segundo plano y no reinstalar dependencias ya presentes.
+9. **DoD de cada oleada:** la indicada en la oleada, más `pnpm -r lint && pnpm -r build && pnpm -r test` en lo que toque Node y `./gradlew build` en lo que toque Java. Todo en verde. Si algo previo ya fallaba, se reporta y no se arregla lo ajeno.
+10. **Commits:** conventional commits en español (`feat(core): …`), pocos y lógicos. Sin trailers.
+11. **Reporte final** (máx. 300 palabras, sin código): qué se hizo, archivos clave, dependencias agregadas, env vars nuevas, resultados de DoD con números, y stubs o pendientes.
+
+---
+
+## 6. Gitflow (lo detalla `.context/rules/git-workflow.md` en la oleada 0)
+
+- Ramas permanentes:
+  - `master`: producción y release estable;
+  - `develop`: prerelease `-develop.N`;
+  - `qa`: prerelease `-qa.N`.
+- Ramas de trabajo:
+  - `feature/<slug>`, `bugfix/<slug>` y `chore/<slug>` nacen de `develop` y vuelven con PR/MR y merge commit;
+  - `release/<x.y>` de `develop` a `qa` y a `master`;
+  - `hotfix/<slug>` desde `master`, con backport obligatorio a `develop` y `qa`.
+- Ramas puente `-dev`/`-qa` del flujo del starter: **opcionales**, documentadas para cuando haya varias personas.
+- Protecciones, cuando se pushee:
+  - `master`, `qa` y `develop` protegidas;
+  - PR con CI verde y 1 revisión (con bypass del owner);
+  - historial lineal **no** exigido, porque se usan merge commits;
+  - tags firmados por semantic-release.
+
+---
+
+## 7. CI/CD, Docker y Kubernetes (lo implementa la oleada 11)
+
+**GitHub Actions** (`.github/workflows/`):
+
+| Workflow | Qué hace |
+|---|---|
+| `ci-node.yml` | Filtro de paths `node/**` y `spec/**`. pnpm con caché, `turbo` con caché remota opcional. Matriz Node 18/20/22/24 para `packages`; 22 para `apps`. Orden: lint → types → test → build (fail fast). Cobertura con umbral 80/70/80/80. |
+| `ci-java.yml` | Filtro de paths `java/**`, `spec/**` y `examples/java-*`. Matriz JDK 8/11/17/18/21 según §1 (`actions/setup-java` temurin). Caché de Gradle. Build de los 5 ejemplos: 2 con Maven, 2 con Gradle y 1 con Java 8 plano. |
+| `ci-spec.yml` | Corre el generador de referencia en Python y falla si los vectores commiteados difieren. |
+| `security.yml` | CodeQL (JS/TS y Java), Semgrep (perfiles OWASP), gitleaks con la regla del prefijo GAK-1, OWASP Dependency-Check para Java, `pnpm audit`, Trivy sobre la imagen, OpenSSF Scorecard y dependency-review en PR. |
+| `release.yml` | En `master`/`develop`/`qa`: semantic-release (lockstep) → publica npm y Maven en GitHub Packages → imagen multi-arch con buildx → SBOM CycloneDX → firma cosign keyless → attestation de provenance. |
+| `deploy.yml` | kustomize apply por ambiente, solo si existe el secreto `KUBE_CONFIG_B64`; si no existe, se omite sin fallar. |
+
+**GitLab CI** (`.gitlab-ci.yml` más `ci/gitlab/*.yml` con `include`): mismas etapas `lint → test → build → security → release → deploy`. Usa `rules:changes` por path y `parallel:matrix` para los JDK y las versiones de Node. Las plantillas de seguridad de GitLab (SAST, Secret-Detection, Dependency-Scanning y Container-Scanning) complementan a los escáneres propios. Publica en el Package Registry y el Container Registry del proyecto. **Ninguna de las dos CI depende de la otra.**
+
+**Docker** (`deploy/docker/auth-server.Dockerfile`):
+- Multi-stage `deps → build → prune → runtime`.
+- `pnpm fetch` + `pnpm install --offline --frozen-lockfile` con caché de BuildKit (`--mount=type=cache`), y `pnpm deploy --prod` para aislar la app.
+- Runtime `gcr.io/distroless/nodejs22-debian12:nonroot` (o alpine con usuario no-root, configurable).
+- `prisma generate` en build y migraciones como Job separado, nunca en el arranque.
+- Labels OCI, HEALTHCHECK y filesystem de solo lectura compatible.
+- `.dockerignore` estricto. Tag por versión y por SHA, **nunca `latest` en prod**.
+- Ejemplos Java: imagen con layered jar más un runtime `jlink` mínimo para la línea Java 17/21.
+
+**docker-compose.yml:** postgres, redis, mailpit (SMTP fake), auth-server, `migrate` (one-shot) y admin-console. Perfiles `core` y `full`.
+
+**Kubernetes** (`deploy/k8s`, kustomize):
+- `base`: Deployment, Service, ConfigMap, ServiceAccount, HPA (CPU y memoria), PDB, NetworkPolicy (default-deny más egress a DB, Redis y SMTP), Job de migraciones y CronJobs (purga y retiro de master keys).
+- `securityContext` restringido: `runAsNonRoot`, `readOnlyRootFilesystem`, `drop ALL`, `seccompProfile: RuntimeDefault`.
+- Requests y limits obligatorios. Probes liveness, readiness y startup. `topologySpreadConstraints`.
+- Overlays `dev`, `qa` y `prod` con réplicas y recursos propios.
+- Secrets de ejemplo con ExternalSecrets y Vault, comentados, más `secret.example.yaml`.
+- Ingress con cert-manager comentado.
+
+---
+
+## 8. Oleadas
+
+Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cumplen además las reglas del §5.
+
+### Oleada 0 — Bootstrap, gobierno y capa para agentes
+- **Workspaces:** `node/` con pnpm workspace, turborepo, tsconfig base, eslint flat, prettier, vitest (librerías) y jest (server); paquetes vacíos que compilan. `java/` con Gradle Kotlin DSL (wrapper 8.x), `settings.gradle.kts` con los 6 módulos vacíos, toolchains, convention plugin `guardian.java-library` (release target por módulo, javadoc, sources, publishing a GitHub Packages) y Spotless (google-java-format).
+- **Raíz:**
+  - `LICENSE` Apache-2.0 completa y `NOTICE`;
+  - `README.md` con visión, matriz de compatibilidad, mapa de paquetes y enlaces;
+  - `CONTRIBUTING.md` con setup, gitflow, commits, DoD, cómo agregar un propósito GKD, un grant o un proveedor, y paridad de vectores;
+  - `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1, contacto por GitHub Security Advisories, sin email personal);
+  - `SECURITY.md` (versiones soportadas, reporte privado por GitHub Advisories, SLA y alcance);
+  - `CHANGELOG.md` vacío;
+  - `.editorconfig`, `.gitattributes` (LF y `*.sh` ejecutable) y `.gitignore`.
+- **GitHub y GitLab:**
+  - `.github/CODEOWNERS` (`* @josepanz`, con secciones por área), `pull_request_template.md`, `ISSUE_TEMPLATE/` (bug, feature y security → advisories) y `dependabot.yml` (npm, gradle, github-actions, docker);
+  - `.gitlab/CODEOWNERS` y `merge_request_templates/default.md`.
+- **Hooks y release:** husky, commitlint y lint-staged, más `release.config.cjs` (semantic-release lockstep, ramas master/develop/qa) **sin CI todavía**.
+- **Capa para agentes:** `AGENTS.md` (análogo al del starter: capas, convenciones, comandos, DoD y genericidad) y `.context/`:
+  - `CONTEXT.md` (índice);
+  - `rules/`: `architecture.md`, `typescript.md`, `java.md` (multi-versión: qué se puede usar en cada `--release`), `crypto.md` (reglas del §2 y "no inventar primitivas"), `security.md` (checklist ASVS L2, API Top 10, RFC 9700), `spec-parity.md` (todo cambio de algoritmo toca spec, vectores, Node y Java en el mismo PR), `test.md`, `error-handling.md`, `database-conventions.md`, `git-workflow.md` (§6), `infra.md` y `datetime.md`;
+  - `agents/`: `code-reviewer.md`, `security-auditor.md`, `crypto-reviewer.md`, `parity-checker.md`, `db-advisor.md` y `testing-agent.md`;
+  - `commands/`: `code-review.md`, `security-review.md`, `threat-model.md`, `parity-check.md`, `add-grant.md`, `add-identity-source.md`, `add-notification-provider.md`, `add-challenge-kind.md`, `commit.md` y `feature-delivery.md`;
+  - `skills/`: `feature-delivery/SKILL.md`, `openspec-workflow/SKILL.md` y `spec-vector-update/SKILL.md`;
+  - `documentation/`: `SDD_template.md` y `manual-tdd-sdd.md`.
+- **Otros:** `openspec/` con README, `config.yaml` y templates (proposal, design, spec, tasks). Copiar `docs/WORKPLAN.md` tal cual (ya existe).
+- **DoD:** `pnpm install && pnpm -r build` OK. `cd java && ./gradlew build --max-workers=2` OK. `commitlint` funciona. `grep -riE "claude|anthropic|bepsa|dinelco|merchant"` sin resultados, salvo esta línea del WORKPLAN.
+- **Commits:** `chore: bootstrap del monorepo node y java`, `docs: gobierno del repositorio y licencia apache-2.0`, `docs: capa de contexto para asistentes y openspec`. Merge a `develop`.
+
+### Oleada 1 — `spec/` y vectores
+- Escribir `spec/GKD-1.md`, `GAK-1.md`, `GRS-1.md`, `GEE-1.md`, `GCT-1.md`, `OTP.md` y `TOKENS.md`, normativos, con MUST/SHOULD (RFC 2119), a partir del §2.
+- `spec/reference/` en Python 3.11 (stdlib más `cryptography`) que genera `spec/vectors/*.json`. Cada vector lleva `description`, `inputs` en hex/utf8 y `expected`. Mínimo 8 vectores por algoritmo, incluidos casos borde: unicode en segmentos, segmentos vacíos (rechazo), body vacío, query repetida, IV fijo (**solo** en los vectores) y CRC inválido.
+  - **Vectores negativos:** firmas alteradas, ts fuera de skew, generación vencida.
+  - **TOTP:** incluir los vectores del Apéndice B de RFC 6238. **HKDF:** incluir los casos 1 a 3 de RFC 5869 como sanity check.
+- `spec/README.md` explica cómo regenerar y la regla de paridad.
+- **DoD:** `python spec/reference/generate.py --check` produce vectores idénticos a los commiteados.
+- **Commit:** `docs(spec): especificación normativa y vectores de conformidad`.
+
+### Oleada 2 — `@josepanz/guardian-core` (Node)
+- Implementa: GKD-1 (con `MasterKeyProvider` y los providers `env`, `file`, más una interfaz para KMS), GAK-1 (encode, parse, validación en capas y modo importado), GRS-1 (sign y verify con interfaz `NonceStore`, con implementaciones memory y redis vía `ioredis` como peer opcional), GEE-1, GCT-1, TOTP/HOTP, OTP de email y SMS, CSRF firmado, Argon2id (`@node-rs/argon2`), base62 y LP, y utilidades JWT sobre `jose` (verify con JWKS remota y caché, sign ES256).
+- Tests: carga **todos** los vectores, más property-tests con `fast-check` para encode/parse.
+- **DoD:** cobertura ≥ 90 % en core. Bundle ESM/CJS con `.d.ts`.
+- **Commit:** `feat(core-node): primitivas guardian conformes a spec`.
+
+### Oleada 3 — `guardian-core` (Java, bytecode 8)
+- La misma API conceptual, con estilo idiomático Java: builders, excepciones checked solo en I/O y `Optional`.
+- HKDF propio sobre `Mac`. AES-GCM con JCA. Argon2id con BouncyCastle. JWT con nimbus.
+- Ed25519: nativo si `Runtime.version() >= 15` (por reflexión), y si no, BouncyCastle.
+- JUnit 5 con tests parametrizados que leen `../../spec/vectors`.
+- **DoD:** `./gradlew :guardian-core:build` OK. Workflow local que lo prueba en JDK 8 y 21 (via toolchains) en verde.
+- **Commit:** `feat(core-java): primitivas guardian conformes a spec (java 8+)`.
+
+### Oleada 4 — auth-server: fundaciones
+- NestJS 11 en Node 22, con capas `api → modules → core` + `common`, como el starter: config con Joi y `.env.template`, Prisma con PostgreSQL y Redis opcional.
+- **Schema Prisma:** `Tenant`, `User`, `UserCredential`, `IdentitySource`, `IdentitySourceRule`, `Client` (OAuth), `ClientSecret`, `ClientJwk`, `Consumer`, `Source`, `ApiCredential`, `MasterKeyVersion`, `SigningKey`, `Session`, `RefreshToken`, `AuthorizationCode`, `ConsentGrant`, `Role`, `Permission`, `RolePermission`, `UserRole`, `UserPermission`, `TenantMembership`, `MfaFactor`, `OtpChallenge`, `RecoveryCode`, `CaptchaSite`, `CaptchaRedemption`, `CaptchaFailure`, `CaptchaMetricHourly`, `NotificationLog`, `AuditEvent` (hash encadenado) y `MakerCheckerRequest`.
+- Ids: `id` interno más `publicId` expuesto.
+- Signing keys con rotación **automática** por CronJob y advisory lock, JWKS y discovery OIDC.
+- Health, OTel, helmet con CSP, CORS por allowlist, throttling global, filtro de errores genérico y auditoría.
+- **DoD:** migración init, seed demo (tenant `demo`, admin con permisos, un client SPA y uno M2M) y e2e de discovery y JWKS.
+- **Commit:** `feat(auth-server): fundaciones, modelo de datos y claves de firma`.
+
+### Oleada 5 — Grants OAuth 2.1
+- Implementar: `authorize` + PKCE S256, consentimiento, `token` (code, client_credentials, refresh con rotación atómica y detección de reuso, token-exchange, jwt-bearer), introspect, revoke, PAR, userinfo, logout y DPoP.
+- Autenticación de clientes: `client_secret_basic`/`post`, `private_key_jwt` y `gak1_api_key`.
+- Sesión BFF con cookies `__Host-`, CSRF firmado y chequeo de Origin.
+- **DoD:** e2e de cada grant, incluidos los negativos: PKCE ausente, `redirect_uri` no registrado, reuso de refresh que revoca la familia, reuso de code y aud incorrecta.
+- **Commit(s):** `feat(auth-server): grants oauth 2.1 y sesión bff`.
+
+### Oleada 6 — Usuarios, fuentes de identidad y autorización
+- Fuente `internal` (registro, verificación de email, login con lockout, reset de contraseña con token de un solo uso, Argon2id y política NIST) más las fuentes `oidc-federation`, `ldap`, `remote-verifier` y `trusted-issuer`.
+- JIT con rulesets RE2.
+- RBAC/ABAC, tenants y API de administración con permisos en cada ruta.
+- **Test anti-BFLA** que recorre todas las rutas.
+- Maker-checker opcional.
+- **DoD:** e2e por fuente (LDAP y OIDC con mocks: `ldapjs` server en test y un IdP fake con `jose`), más el test anti-BFLA.
+- **Commit(s):** `feat(auth-server): fuentes de identidad, rbac/abac y administración`.
+
+### Oleada 7 — M2M, API keys y firma de requests
+- Sources/Consumers/credenciales GAK-1 y GAK-1A: alta, rotación con gracia, revocación con push SSE y feed de polling, scopes, IP allowlist y rate limit por credencial.
+- GRS-1 en la entrada (guard) y en webhooks salientes.
+- Endpoint `credentials/status` para validadores remotos.
+- **DoD:** e2e de rotación (generaciones g y g-1 dentro de la gracia; g-1 rechazada después de la gracia) y de revocación (latencia del push < 2 s en test).
+- **Commit:** `feat(auth-server): credenciales m2m rotables y firma grs-1`.
+
+### Oleada 8 — MFA, step-up y notificaciones
+- TOTP (enrolamiento con QR), OTP por email y SMS, WebAuthn, códigos de recuperación, step-up con `acr`/`amr` (RFC 9470) y política por tenant y rol.
+- Proveedores con cadena de failover y circuit breaker (`opossum`), plantillas con i18n (es/en) y ledger.
+- **DoD:** unit de failover (el primer proveedor cae y entra el segundo), e2e de login con MFA y step-up.
+- **Commit:** `feat(auth-server): mfa, step-up y notificaciones con failover`.
+
+### Oleada 9 — Motor de captcha y gateway
+- `ChallengeKind`: pow, arithmetic, riddle, slider y honeypot/timing, con escalera de riesgo por sitio.
+- Adapters gateway (Turnstile, hCaptcha y reCAPTCHA) con failover.
+- `siteverify` compatible, rotación de sitekey/secreta, proxies de confianza, `frame-ancestors` por sitio y métricas.
+- Paquete `@josepanz/guardian-captcha-widget`: web component, adapter React y PoW en Web Workers; valida el origen de `postMessage` contra el sitio.
+- **DoD:** unit por tipo de desafío (incluido el rechazo de canje sin verificación), e2e de issue → solve → redeem → siteverify, y reuso rechazado.
+- **Commit:** `feat(captcha): motor propio configurable y modo gateway`.
+
+### Oleada 10 — Adapters de consumo
+- **Node:**
+  - `guardian-nestjs`: `GuardianModule.forRoot`, `JwtGuard` con JWKS o introspección, `@RequirePermissions`, `@RequireScopes`, `@RequireAcr`, `ApiKeyGuard`, `GrsSignatureGuard`, `CaptchaGuard`, `anyOf()` y `@CurrentPrincipal`.
+  - `guardian-express`: los mismos guards como middlewares.
+  - `guardian-client`: estrategias `none|basic|apiKey|bearer|clientCredentials (con caché y refresh)|grs1|composite` sobre `fetch`.
+  - `guardian-react`: `GuardianProvider`, refresh single-flight con `navigator.locks` entre pestañas, CSRF automático y `useHasPermission`.
+- **Java:**
+  - filtros `guardian-servlet-javax` y `-jakarta` (Bearer JWT/JWKS, API key, GRS-1 y permisos);
+  - los dos starters de Spring Boot (autoconfig, properties `guardian.*`, integración con Spring Security: `JwtAuthenticationConverter` de permisos a authorities, `@PreAuthorize("hasAuthority('x:y')")`);
+  - `guardian-client`.
+- **Ejemplos:** los de §1, que funcionan con el auth-server de compose.
+- **Guías:** `docs/install-node.md` y `docs/install-java.md`, con snippets de Maven **y** de Gradle para Boot 2 y 3 y Java plano; la configuración de GitHub Packages (`~/.m2/settings.xml`, `~/.gradle/gradle.properties` y `.npmrc`); y una tabla de qué artefacto usar según versión de Java y framework.
+- **DoD:** tests de cada adapter. `./gradlew build` y la compilación de los 5 ejemplos Java en JDK 8/17/21.
+- **Commit(s):** `feat(adapters): sdk node y java para consumir guardian`.
+
+### Oleada 11 — DevOps
+- Todo lo del §7: los workflows de GitHub, GitLab CI, Dockerfiles, compose y kustomize.
+- `docs/OPERATIONS.md`: rotación de master key, rotación de signing keys, backup y DR, y runbook de incidente con key filtrada.
+- **DoD:** `actionlint` sin errores, `gitlab-ci-lint` local si está disponible (si no, se valida el YAML), `docker build` OK, `kustomize build` de los 3 overlays OK y `docker compose config` OK.
+- **Commit(s):** `ci: pipelines github y gitlab con seguridad y release lockstep`, `build: imágenes optimizadas, compose y kubernetes`.
+
+### Oleada 12 — admin-console y hardening final
+- admin-console (React + Vite): tenants, usuarios, roles, clients, consumers y credenciales (secreto una sola vez), master keys, sitios de captcha, proveedores y auditoría.
+- Sesión BFF sin tokens en JS.
+- Tests e2e con Playwright de los flujos principales.
+- `docs/ASVS-MAPPING.md` (L2, requisito → archivo/test), `docs/THREAT-MODEL.md` (STRIDE por componente) y `docs/SECURITY-MODEL.md` (con la tabla del §4).
+- **DoD:** lint, build y test completos en verde. `grep` de términos prohibidos vacío. Cobertura con umbral.
+- **Commit(s):** `feat(admin-console): consola de administración`, `docs: modelo de seguridad, asvs y threat model`.
+
+### Oleada 13 — Documentación final (Haiku)
+- README raíz y uno por paquete, `ARCHITECTURE.md` con diagramas Mermaid, revisión de CONTRIBUTING y verificación de enlaces.
+- **Commit:** `docs: documentación final`.
+
+### Cierre (Opus)
+- Validar cada oleada contra el código real, no contra el reporte.
+- Crear el repo **privado** `github.com/josepanz/guardian` (con confirmación de José), pushear `master`, `develop` y `qa`, configurar rulesets y verificar el primer release `1.0.0`.
+
+---
+
+## 9. Estado
+
+- [ ] Oleada 0 — bootstrap, gobierno y capa para agentes
+- [ ] Oleada 1 — spec y vectores
+- [ ] Oleada 2 — core Node
+- [ ] Oleada 3 — core Java
+- [ ] Oleada 4 — auth-server: fundaciones
+- [ ] Oleada 5 — grants OAuth 2.1
+- [ ] Oleada 6 — identidad y autorización
+- [ ] Oleada 7 — M2M y GRS-1
+- [ ] Oleada 8 — MFA y notificaciones
+- [ ] Oleada 9 — captcha
+- [ ] Oleada 10 — adapters Node y Java
+- [ ] Oleada 11 — DevOps
+- [ ] Oleada 12 — admin-console y hardening
+- [ ] Oleada 13 — docs (Haiku)
+- [ ] Cierre (Opus)
+
+Orden y paralelismo:
+- 0 → 1 → (2 ∥ 3) → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13.
+- Las oleadas 2 y 3 pueden correr en sesiones paralelas porque no comparten archivos.
+- La 11 puede adelantarse después de la 4 si hace falta CI temprana.
+
+---
+
+## 10. Prompt para copiar y pegar (sesión nueva, `/model sonnet`)
+
+```
+Ejecutá la Oleada <N> de C:\workspace\guardian\docs\WORKPLAN.md.
+Leé primero las secciones §0, §1, §2 (si la oleada toca algoritmos), §5 y la sección de la Oleada <N>; no leas el resto salvo que lo necesites.
+No leas ningún otro repo de C:\workspace. Rama: feature/w<N>-<slug> desde develop.
+Cumplí la DoD, commiteá según el plan (sin trailers ni referencias a IA), marcá la casilla en §9, mergeá a develop con --no-ff si la oleada lo indica y pará.
+Respondé con el reporte del §5.11.
+```
