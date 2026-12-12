@@ -200,16 +200,16 @@ Un access token con el claim `cnf` está ligado a una clave del titular. Los ada
 
 ## 10. API de referencia
 
-| Operación                                 | Node (`@josepanz/guardian-core`)                                         |
-| ----------------------------------------- | ------------------------------------------------------------------------ |
-| Verificar insumos GRS-1 (§4, pasos 1 a 4) | `verifyCanonicalSignature`                                               |
-| Partir el canonical (§3.2)                | `parseGrsCanonical`                                                      |
-| Validar el pedido (§3.1)                  | `checkVerifyRequest`                                                     |
-| TTL de caché (§6)                         | `verifyCacheTtl`                                                         |
-| Clave de caché (§6)                       | `verifyCacheKey`                                                         |
-| Credenciales remotas (modo por defecto)   | `remoteApiKeyCredential`, `remoteBasicCredential`, `remoteGrsCredential` |
-| Feed SSE con respaldo de polling          | `RevocationFeed` (`start`, `stop`)                                       |
-| Verificación de `cnf`                     | `verifyConfirmation`                                                     |
+| Operación                                 | Node (`@josepanz/guardian-core`)                                         | Java (`guardian-core`)                                                                  |
+| ----------------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| Verificar insumos GRS-1 (§4, pasos 1 a 4) | `verifyCanonicalSignature`                                               | `Grs1Verifier.verifyCanonical`                                                          |
+| Partir el canonical (§3.2)                | `parseGrsCanonical`                                                      | `Grs1.parseCanonical`                                                                   |
+| Validar el pedido (§3.1)                  | `checkVerifyRequest`                                                     | `CredentialVerify.checkRequest`                                                         |
+| TTL de caché (§6)                         | `verifyCacheTtl`                                                         | `CredentialVerify.cacheTtl`                                                             |
+| Clave de caché (§6)                       | `verifyCacheKey`                                                         | `CredentialVerify.cacheKey`                                                             |
+| Credenciales remotas (modo por defecto)   | `remoteApiKeyCredential`, `remoteBasicCredential`, `remoteGrsCredential` | `RemoteCredentialClient`, `RemoteCredentialVerifier.apiKey`, `.basic`, `.grs1`          |
+| Feed SSE con respaldo de polling          | `RevocationFeed` (`start`, `stop`)                                       | `RevocationFeed` (`start`, `stop`, `close`)                                             |
+| Verificación de `cnf`                     | `verifyConfirmation`                                                     | `Confirmation.assertConfirmation` (DPoP: `Dpop.verify`; mTLS: `MtlsThumbprintProvider`) |
 
 ## 11. Decisiones sobre ambigüedades
 
