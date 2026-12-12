@@ -1147,6 +1147,147 @@ def rv_vectors():
     return v.doc()
 
 
+# ======================================================================= CREDENTIAL-VERIFY
+
+
+def cv_vectors():
+    v = VF("CREDENTIAL-VERIFY", "spec/CREDENTIAL-VERIFY.md", "cv")
+    NONCE = bytes(range(16))
+    TS = "1700000000"
+    apikey = gak_generate(ROOT, 1, "gdn", "live", bytes(range(1, 13)), "acme", "c-001", 1)
+    key = apikey["key"]
+    hk = ref.ev_grs_hmac_key({"mode": "apikey", "secret": apikey["secret"]})["key_hex"]
+    basic = __import__("base64").b64encode(b"svc-reports:gcs1_" + b"A" * 43).decode()
+
+    def rq(method="POST", target="/v1/items?limit=10", body=b'{"a":1}', headers=None):
+        return {
+            "method": method,
+            "target": target,
+            "headers": headers or [["Host", "api.example.com"], ["Content-Type", "application/json"]],
+            "body_hex": h(body),
+        }
+
+    def sign(scheme, kjson, kid, r=None, ts=TS):
+        return ref.ev_grs_sign(
+            {
+                "scheme": scheme,
+                "kid": kid,
+                "ts": ts,
+                "nonce_hex": h(NONCE),
+                "signed_headers": ["host", "content-type"],
+                "request": r or rq(),
+                "key": kjson,
+            }
+        )
+
+    s_h = sign("GRS1-HMAC-SHA256", {"key_hex": hk}, "gk-1")
+    s_e = sign("GRS1-ES256", {"scalar_hex": f"{ES_D:064x}"}, "es-1")
+    s_d = sign("GRS1-ED25519", {"seed_hex": h(ED_SEED)}, "ed-1")
+
+    def g(sig, scheme="GRS1-HMAC-SHA256", kid="gk-1", **extra):
+        return {"type": "grs1", "kid": kid, "scheme": scheme, "canonical": sig["canonical"], "signature": sig["signature"], **extra}
+
+    G_H, G_E, G_D = g(s_h), g(s_e, "GRS1-ES256", "es-1"), g(s_d, "GRS1-ED25519", "ed-1")
+
+    # ---- cv-request-check (pedido válido y un rechazo por código, en el orden de §3.1)
+    v.add("cv-request-check", "api_key válida", {"request": {"type": "api_key", "credential": key}})
+    v.add("cv-request-check", "api_key con client_ip IPv4", {"request": {"type": "api_key", "credential": key, "client_ip": "203.0.113.7"}})
+    v.add("cv-request-check", "basic válida con client_ip IPv6", {"request": {"type": "basic", "credential": basic, "client_ip": "2001:db8::1"}})
+    v.add("cv-request-check", "grs1 HMAC válida", {"request": G_H})
+    v.add("cv-request-check", "grs1 ES256 válida", {"request": G_E})
+    v.add("cv-request-check", "tipo ausente", {"request": {"credential": key}}, neg=True)
+    v.add("cv-request-check", "tipo desconocido", {"request": {"type": "bearer", "credential": key}}, neg=True)
+    v.add("cv-request-check", "campo desconocido", {"request": {"type": "api_key", "credential": key, "extra": "x"}}, neg=True)
+    v.add("cv-request-check", "campo de otro tipo (kid en api_key)", {"request": {"type": "api_key", "credential": key, "kid": "k"}}, neg=True)
+    v.add("cv-request-check", "falta credential", {"request": {"type": "basic"}}, neg=True)
+    v.add("cv-request-check", "credential no es cadena", {"request": {"type": "api_key", "credential": 7}}, neg=True)
+    v.add("cv-request-check", "credential vacía", {"request": {"type": "api_key", "credential": ""}}, neg=True)
+    v.add("cv-request-check", "credential con carácter de control", {"request": {"type": "api_key", "credential": key + "\n"}}, neg=True)
+    v.add("cv-request-check", "credential de 4097 caracteres", {"request": {"type": "api_key", "credential": "a" * 4097}}, neg=True)
+    v.add("cv-request-check", "falta la firma en grs1", {"request": {k: x for k, x in G_H.items() if k != "signature"}}, neg=True)
+    v.add("cv-request-check", "kid con carácter fuera del alfabeto", {"request": g(s_h, kid="gk 1")}, neg=True)
+    v.add("cv-request-check", "esquema desconocido", {"request": g(s_h, scheme="GRS1-MD5")}, neg=True)
+    v.add("cv-request-check", "firma con relleno '='", {"request": {**G_H, "signature": G_H["signature"] + "="}}, neg=True)
+    v.add("cv-request-check", "canonical con firma alterada pero forma válida", {"request": {**G_H, "signature": "A" * 43}})
+    v.add("cv-request-check", "canonical sin host firmado", {"request": {**G_H, "canonical": G_H["canonical"].replace("host:api.example.com\n", "")}}, neg=True)
+    v.add("cv-request-check", "canonical vacío", {"request": {**G_H, "canonical": ""}}, neg=True)
+    v.add("cv-request-check", "client_ip no es una IP", {"request": {"type": "api_key", "credential": key, "client_ip": "example.com"}}, neg=True)
+    v.add("cv-request-check", "client_ip IPv4 fuera de rango", {"request": {"type": "api_key", "credential": key, "client_ip": "999.1.1.1"}}, neg=True)
+    v.add("cv-request-check", "client_ip IPv6 con zona", {"request": {"type": "api_key", "credential": key, "client_ip": "fe80::1%eth0"}}, neg=True)
+    v.add("cv-request-check", "client_ip con máscara", {"request": {"type": "api_key", "credential": key, "client_ip": "203.0.113.0/24"}}, neg=True)
+
+    # ---- cv-canonical-parse
+    c1 = s_h["canonical"]
+    v.add("cv-canonical-parse", "POST con dos headers firmados", {"canonical": c1})
+    c2 = sign("GRS1-HMAC-SHA256", {"key_hex": hk}, "gk-1", rq("get", "/v1/ñ?b=2&a=1", b""))["canonical"]
+    v.add("cv-canonical-parse", "GET con query y ruta unicode", {"canonical": c2})
+    c3 = ref.grs_canonical(rq(), ["host"], TS, b64u(NONCE))
+    v.add("cv-canonical-parse", "un solo header firmado (host)", {"canonical": c3})
+    c4 = ref.grs_canonical(rq(target="/v1/items"), ["host"], TS, b64u(NONCE))
+    v.add("cv-canonical-parse", "query vacía", {"canonical": c4})
+    v.add("cv-canonical-parse", "prefijo distinto de GRS1", {"canonical": c1.replace("GRS1", "GRS2", 1)}, neg=True)
+    v.add("cv-canonical-parse", "método en minúscula", {"canonical": c1.replace("\nPOST\n", "\npost\n", 1)}, neg=True)
+    v.add("cv-canonical-parse", "ruta sin '/' inicial", {"canonical": c1.replace("\n/v1/items\n", "\nv1/items\n", 1)}, neg=True)
+    v.add("cv-canonical-parse", "faltan componentes", {"canonical": "GRS1\nPOST\n/\n\n" + TS}, neg=True)
+    v.add("cv-canonical-parse", "sin ningún header firmado", {"canonical": "\n".join(["GRS1", "GET", "/", "", TS, b64u(NONCE), "0" * 64])}, neg=True)
+    v.add("cv-canonical-parse", "ts con cero a la izquierda", {"canonical": c1.replace("\n" + TS + "\n", "\n0" + TS + "\n")}, neg=True)
+    v.add("cv-canonical-parse", "nonce de longitud incorrecta", {"canonical": c1.replace(b64u(NONCE), "AAEC")}, neg=True)
+    v.add("cv-canonical-parse", "hash del cuerpo en mayúsculas", {"canonical": c1[: c1.rindex("\n") + 1] + c1[c1.rindex("\n") + 1 :].upper()}, neg=True)
+    v.add("cv-canonical-parse", "línea de header sin ':'", {"canonical": c1.replace("content-type:", "content-type;", 1)}, neg=True)
+
+    # ---- cv-grs-verify
+    keys = {
+        "gk-1": {"alg": "hmac", "key_hex": hk},
+        "es-1": {"alg": "es256", "x_hex": h(ES_X), "y_hex": h(ES_Y)},
+        "ed-1": {"alg": "ed25519", "public_hex": h(ED_PUB)},
+    }
+
+    def vin(rj, now=1700000000, skew=300):
+        return {"request": rj, "keys": keys, "now": now, "skew": skew}
+
+    v.add("cv-grs-verify", "HMAC (clave derivada de una API key GAK-1) válida", vin(G_H))
+    v.add("cv-grs-verify", "ES256 válida (se verifica la firma dada)", vin(G_E))
+    v.add("cv-grs-verify", "Ed25519 válida", vin(G_D))
+    v.add("cv-grs-verify", "ts en el borde de la skew", vin(G_H, now=1700000300))
+    v.add("cv-grs-verify", "ts un segundo fuera de la skew", vin(G_H, now=1700000301), neg=True)
+    v.add("cv-grs-verify", "skew del servidor de 60 s", vin(G_H, now=1700000100, skew=60), neg=True)
+    alt = ("A" if G_H["signature"][0] != "A" else "B") + G_H["signature"][1:]
+    v.add("cv-grs-verify", "firma HMAC alterada", vin({**G_H, "signature": alt}), neg=True)
+    v.add("cv-grs-verify", "firma de largo incorrecto para el esquema", vin({**G_H, "signature": G_E["signature"]}), neg=True)
+    v.add("cv-grs-verify", "canonical alterado (otra ruta)", vin({**G_H, "canonical": G_H["canonical"].replace("/v1/items", "/v1/admin")}), neg=True)
+    v.add("cv-grs-verify", "canonical alterado (otro ts, misma firma)", vin({**G_H, "canonical": G_H["canonical"].replace(TS, "1700000001")}), neg=True)
+    v.add("cv-grs-verify", "kid desconocido", vin({**G_H, "kid": "nope"}), neg=True)
+    v.add("cv-grs-verify", "esquema asimétrico con kid de una clave HMAC", vin({**G_E, "kid": "gk-1"}), neg=True)
+    v.add("cv-grs-verify", "esquema Ed25519 con el kid de una clave ES256", vin({**G_D, "kid": "es-1", "scheme": "GRS1-ED25519"}), neg=True)
+    v.add("cv-grs-verify", "el tipo debe ser grs1", vin({"type": "api_key", "credential": key}), neg=True)
+    v.add("cv-grs-verify", "pedido inválido: canonical sin host", vin({**G_H, "canonical": G_H["canonical"].replace("host:api.example.com\n", "")}), neg=True)
+    v.add("cv-grs-verify", "el skew se evalúa antes que la firma", vin({**G_H, "signature": alt}, now=1700000301), neg=True)
+
+    # ---- cv-cache-ttl
+    def ttl(t, now=1700000000, cfg=60, exp=None):
+        return {"type": t, "now": now, "configured_ttl": cfg, "exp": exp}
+
+    v.add("cv-cache-ttl", "api_key sin vencimiento: el tope configurado", ttl("api_key"), expect={"cache_ttl": 60})
+    v.add("cv-cache-ttl", "basic con configuración menor que el tope", ttl("basic", cfg=30), expect={"cache_ttl": 30})
+    v.add("cv-cache-ttl", "configuración mayor que 60: se acota a 60", ttl("api_key", cfg=300), expect={"cache_ttl": 60})
+    v.add("cv-cache-ttl", "exp a 10 s: se acota al vencimiento", ttl("api_key", exp=1700000010), expect={"cache_ttl": 10})
+    v.add("cv-cache-ttl", "exp lejano: no alarga el tope", ttl("basic", exp=1700086400), expect={"cache_ttl": 60})
+    v.add("cv-cache-ttl", "exp ya pasado: no se cachea", ttl("api_key", exp=1699999999), expect={"cache_ttl": 0})
+    v.add("cv-cache-ttl", "exp igual a now: no se cachea", ttl("api_key", exp=1700000000), expect={"cache_ttl": 0})
+    v.add("cv-cache-ttl", "grs1 nunca se cachea", ttl("grs1"), expect={"cache_ttl": 0})
+    v.add("cv-cache-ttl", "configuración 0 desactiva la caché", ttl("basic", cfg=0), expect={"cache_ttl": 0})
+    v.add("cv-cache-ttl", "tipo desconocido", ttl("bearer"), neg=True)
+
+    # ---- cv-cache-key
+    v.add("cv-cache-key", "clave de una api_key", {"type": "api_key", "credential": key})
+    v.add("cv-cache-key", "clave de una basic", {"type": "basic", "credential": basic})
+    v.add("cv-cache-key", "el tipo separa dominios (mismo material)", {"type": "basic", "credential": key})
+    v.add("cv-cache-key", "credencial con unicode", {"type": "basic", "credential": "ñandú-日本"})
+    v.add("cv-cache-key", "grs1 no es cacheable", {"type": "grs1", "credential": "x"}, neg=True)
+    v.add("cv-cache-key", "tipo desconocido", {"type": "bearer", "credential": "x"}, neg=True)
+    return v.doc()
+
+
 BUILDERS = {
     "hkdf.json": hkdf_vectors,
     "gkd1.json": gkd_vectors,
@@ -1160,6 +1301,7 @@ BUILDERS = {
     "tokens.json": tokens_vectors,
     "audit-chain.json": audit_chain_vectors,
     "remote-verifier.json": rv_vectors,
+    "credential-verify.json": cv_vectors,
 }
 
 
