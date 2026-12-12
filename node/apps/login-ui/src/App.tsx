@@ -1,10 +1,13 @@
 // Composición de la UI: proveedores (i18n, branding), estado de ruta y selección de pantalla.
 // La URL es el único estado: `interaction_id` por query, sin almacenamiento del navegador.
+import { GuardianHttp } from "@josepanz/guardian-react";
 import { useCallback, useMemo, useState } from "react";
+import { AccountApi } from "./api/account";
 import { GuardianApi } from "./api/client";
 import { BrandingProvider } from "./branding/BrandingProvider";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { interactionIdFrom, queryParam, resolveRoute } from "./router";
+import { AccountScreen } from "./screens/AccountScreen";
 import { ConsentScreen } from "./screens/ConsentScreen";
 import { EnrollScreen } from "./screens/EnrollScreen";
 import { ErrorScreen } from "./screens/ErrorScreen";
@@ -22,6 +25,8 @@ interface Location {
 
 export function App(props: {
   readonly api?: GuardianApi;
+  /** Cliente de "Mi cuenta" (inyectable en tests); por defecto, sesión BFF con `GuardianHttp`. */
+  readonly accountApi?: AccountApi;
   readonly initial?: Location;
   /** Navegación de salida (inyectable en tests); por defecto, `location.assign`. */
   readonly go?: (url: string) => void;
@@ -59,6 +64,7 @@ export function App(props: {
           api={api}
           navigate={navigate}
           go={go}
+          accountApi={props.accountApi}
         />
       </BrandingProvider>
     </I18nProvider>
@@ -72,11 +78,20 @@ function Screen(props: {
   readonly api: GuardianApi;
   readonly navigate: (path: string) => void;
   readonly go: (url: string) => void;
+  readonly accountApi: AccountApi | undefined;
 }) {
   const { route, interactionId, api, navigate, go } = props;
   const tenant = queryParam(props.search, "tenant");
   const token = queryParam(props.search, "token");
   switch (route) {
+    case "account":
+      return (
+        <AccountRoute
+          search={props.search}
+          go={go}
+          {...(props.accountApi === undefined ? {} : { accountApi: props.accountApi })}
+        />
+      );
     case "login":
       return interactionId === undefined ? (
         <ErrorScreen />
@@ -121,4 +136,30 @@ function Screen(props: {
     case "error":
       return <ErrorScreen search={props.search} />;
   }
+}
+
+/** Cliente BFF por defecto de "Mi cuenta" (ver seed: `guardian-account`). */
+const DEFAULT_ACCOUNT_CLIENT = "guardian-account";
+
+function AccountRoute(props: {
+  readonly search: string;
+  readonly go: (url: string) => void;
+  readonly accountApi?: AccountApi;
+}) {
+  const clientId = queryParam(props.search, "client_id") ?? DEFAULT_ACCOUNT_CLIENT;
+  const { accountApi } = props;
+  const api = useMemo(() => {
+    if (accountApi !== undefined) return accountApi;
+    // Cookies HttpOnly + CSRF + renovación contra el token endpoint; sin almacenamiento del navegador.
+    const http = new GuardianHttp({ storage: null, refreshClientId: clientId });
+    return new AccountApi((path, init) => http.fetch(path, init));
+  }, [accountApi, clientId]);
+  return (
+    <AccountScreen
+      api={api}
+      clientId={clientId}
+      go={props.go}
+      loginFailed={new URLSearchParams(props.search).get("login") === "failed"}
+    />
+  );
 }

@@ -9,7 +9,16 @@ export interface GuardianHttpOptions {
   /** Origen del BFF (default: mismo origen). */
   readonly baseUrl?: string;
   readonly csrfPath?: string;
+  /**
+   * Ruta de renovación. Por defecto `/v1/session/refresh` (BFF genérico, POST sin cuerpo); con
+   * `refreshClientId` es el endpoint de token del auth-server (`/oauth2/token`).
+   */
   readonly refreshPath?: string;
+  /**
+   * `client_id` del cliente BFF (público, con `cookieSession`): renueva contra el endpoint de token
+   * del auth-server con el refresh token de la cookie (que JS nunca ve) y CSRF firmado.
+   */
+  readonly refreshClientId?: string;
   readonly fetch?: FetchFn;
   readonly locks?: RefreshCoordinatorOptions["locks"];
   readonly storage?: RefreshCoordinatorOptions["storage"];
@@ -43,11 +52,18 @@ export class GuardianHttp {
   }
 
   async #doRefresh(): Promise<boolean> {
-    const res = await this.send(
-      this.o.refreshPath ?? "/v1/session/refresh",
-      { method: "POST" },
-      false,
-    );
+    const clientId = this.o.refreshClientId;
+    let res: Response;
+    if (clientId === undefined) {
+      res = await this.send(this.o.refreshPath ?? "/v1/session/refresh", { method: "POST" }, false);
+    } else {
+      // Refresh por cookie contra el token endpoint: exige CSRF (de la sesión vigente) y Origin.
+      res = await this.send(this.o.refreshPath ?? "/oauth2/token", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ grant_type: "refresh_token", client_id: clientId }).toString(),
+      });
+    }
     this.#csrf = undefined; // el token CSRF va ligado a la sesión: se vuelve a pedir
     return res.ok;
   }

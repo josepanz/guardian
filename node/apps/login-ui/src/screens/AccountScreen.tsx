@@ -1,0 +1,566 @@
+// "Mi cuenta": autoservicio sobre la sesión BFF (cookies HttpOnly, CSRF automático). Cubre perfil,
+// factores (TOTP, código por correo o SMS, passkey), códigos de recuperación, sesiones y cambio de
+// contraseña. Resuelve el MFA `optional` sin factores: el usuario enrola desde acá. Reglas:
+//  - sin sesión, la pantalla inicia el login BFF del servidor (una sola vez; con `?login=failed`
+//    muestra el error y un botón, para no entrar en un bucle);
+//  - una operación sensible que el servidor rechaza con `insufficient_user_authentication` (RFC 9470)
+//    muestra el aviso y un botón que reautentica pidiendo el `acr` y el `max_age` indicados;
+//  - los códigos de recuperación se muestran una sola vez al recibirlos y no se conservan.
+import { browserSupportsWebAuthn, startRegistration } from "@simplewebauthn/browser";
+import { useEffect, useState, type SyntheticEvent } from "react";
+import {
+  AccountError,
+  StepUpRequiredError,
+  type AccountApi,
+  type AccountFactor,
+  type AccountSession,
+  type Me,
+  type StepUpChallenge,
+  type TotpSetup,
+} from "../api/account";
+import { Alert } from "../components/Alert";
+import { Field } from "../components/Field";
+import { Layout } from "../components/Layout";
+import { QrCode } from "../components/QrCode";
+import { useI18n } from "../i18n/I18nProvider";
+import type { MessageKey } from "../i18n";
+import { CodeForm } from "./CodeForm";
+import { reasonKeys } from "./PasswordFields";
+
+type Wizard =
+  | { readonly kind: "none" }
+  | { readonly kind: "totp"; readonly setup: TotpSetup }
+  | {
+      readonly kind: "otp";
+      readonly type: "email" | "sms";
+      readonly factorId?: string;
+      readonly destination?: string | null;
+    }
+  | { readonly kind: "passkey" };
+
+type Phase = "loading" | "anonymous" | "failed" | "ready";
+
+/** URL del login BFF del servidor; con `stepUp` pide `acr_values` y `max_age` (RFC 9470). */
+export function bffLoginUrl(clientId: string, returnTo: string, stepUp?: StepUpChallenge): string {
+  const q = new URLSearchParams({ client_id: clientId, return_to: returnTo });
+  if (stepUp?.acr !== undefined) q.set("acr_values", stepUp.acr);
+  if (stepUp?.maxAge !== undefined) q.set("max_age", String(stepUp.maxAge));
+  return `/v1/bff/login?${q.toString()}`;
+}
+
+const FACTOR_LABEL: Readonly<Record<AccountFactor["type"], MessageKey>> = {
+  totp: "account.factor.totp",
+  email: "account.factor.email",
+  sms: "account.factor.sms",
+  webauthn: "account.factor.webauthn",
+};
+
+const ADD_LABEL: Readonly<Record<AccountFactor["type"], MessageKey>> = {
+  totp: "enroll.choose.totp",
+  email: "enroll.choose.email",
+  sms: "enroll.choose.sms",
+  webauthn: "enroll.choose.webauthn",
+};
+
+function when(iso: string, lang: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(lang);
+}
+
+export function AccountScreen(props: {
+  readonly api: AccountApi;
+  readonly clientId: string;
+  readonly go: (url: string) => void;
+  readonly loginFailed: boolean;
+}) {
+  const { api, clientId, go, loginFailed } = props;
+  const { t, lang } = useI18n();
+  const [phase, setPhase] = useState<Phase>("loading");
+  const [me, setMe] = useState<Me | undefined>(undefined);
+  const [sessions, setSessions] = useState<readonly AccountSession[]>([]);
+  const [wizard, setWizard] = useState<Wizard>({ kind: "none" });
+  const [codes, setCodes] = useState<readonly string[] | undefined>(undefined);
+  const [stepUp, setStepUp] = useState<StepUpChallenge | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [notice, setNotice] = useState<string | undefined>(undefined);
+  const [passwordErrors, setPasswordErrors] = useState<readonly string[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([api.me(), api.sessions()])
+      .then(([profile, list]) => {
+        if (cancelled) return;
+        setMe(profile);
+        setSessions(list);
+        setPhase("ready");
+      })
+      .catch((e: unknown) => {
+        if (!cancelled)
+          setPhase(e instanceof AccountError && e.status === 401 ? "anonymous" : "failed");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+
+  useEffect(() => {
+    // Sin sesión: se inicia el login BFF una sola vez (con `login=failed` no, para no hacer bucle).
+    if (phase === "anonymous" && !loginFailed) go(bffLoginUrl(clientId, "/account"));
+  }, [phase, loginFailed, clientId, go]);
+
+  /** Ejecuta una acción; traduce step-up, sesión perdida y errores a mensajes genéricos. */
+  async function run(action: () => Promise<void>): Promise<void> {
+    setBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    setPasswordErrors([]);
+    try {
+      await action();
+    } catch (e) {
+      if (e instanceof StepUpRequiredError) setStepUp(e.challenge);
+      else if (e instanceof AccountError && e.status === 401) setPhase("anonymous");
+      else if (e instanceof AccountError && e.status === 409) setError(t("account.error.conflict"));
+      else if (e instanceof AccountError && e.status === 403) setError(t("account.error.denied"));
+      else if (e instanceof AccountError && e.status === 429) setError(t("mfa.error.rateLimited"));
+      else setError(t("account.error.generic"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function refresh(): Promise<void> {
+    const [profile, list] = await Promise.all([api.me(), api.sessions()]);
+    setMe(profile);
+    setSessions(list);
+  }
+
+  /** Cierra un alta de factor: refresca y muestra los códigos de recuperación si llegaron. */
+  async function enrolled(newCodes: readonly string[]): Promise<void> {
+    setWizard({ kind: "none" });
+    setStepUp(undefined);
+    setNotice(t("account.factor.added"));
+    if (newCodes.length > 0) setCodes(newCodes);
+    await refresh();
+  }
+
+  function beginAdd(type: AccountFactor["type"]): void {
+    void run(async () => {
+      setStepUp(undefined);
+      if (type === "totp") setWizard({ kind: "totp", setup: await api.beginTotp() });
+      else if (type === "webauthn") setWizard({ kind: "passkey" });
+      else setWizard({ kind: "otp", type });
+    });
+  }
+
+  function sendOtp(event: SyntheticEvent<HTMLFormElement>, type: "email" | "sms"): void {
+    event.preventDefault();
+    const phone = new FormData(event.currentTarget).get("phone");
+    void run(async () => {
+      const sent = await api.beginOtp(
+        type,
+        type === "sms" && typeof phone === "string" ? phone.trim() : undefined,
+      );
+      setWizard({ kind: "otp", type, factorId: sent.factorId, destination: sent.destination });
+    });
+  }
+
+  function addPasskey(event: SyntheticEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    const label = new FormData(event.currentTarget).get("label");
+    void run(async () => {
+      const options = await api.webauthnOptions();
+      let response;
+      try {
+        response = await startRegistration({
+          optionsJSON: options as Parameters<typeof startRegistration>[0]["optionsJSON"],
+        });
+      } catch {
+        setError(t("enroll.error"));
+        return;
+      }
+      const trimmed = typeof label === "string" ? label.trim() : "";
+      await enrolled(await api.webauthnVerify(response, trimmed === "" ? undefined : trimmed));
+    });
+  }
+
+  function changePassword(event: SyntheticEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const current = data.get("current");
+    const next = data.get("next");
+    if (typeof current !== "string" || typeof next !== "string") return;
+    void (async () => {
+      setBusy(true);
+      setError(undefined);
+      setNotice(undefined);
+      setPasswordErrors([]);
+      try {
+        await api.changePassword(current, next);
+        form.reset();
+        setStepUp(undefined);
+        setNotice(t("account.password.done"));
+        await refresh();
+      } catch (e) {
+        if (e instanceof StepUpRequiredError) setStepUp(e.challenge);
+        else if (e instanceof AccountError && e.status === 401) setPhase("anonymous");
+        else if (e instanceof AccountError && e.status === 422) {
+          setPasswordErrors(reasonKeys(e.reasons).map((k) => t(k)));
+        } else if (e instanceof AccountError && e.status === 403) {
+          setError(t("account.password.wrong"));
+        } else setError(t("account.error.generic"));
+      } finally {
+        setBusy(false);
+      }
+    })();
+  }
+
+  if (phase === "loading") {
+    return (
+      <Layout title={t("account.title")}>
+        <p>{t("common.loading")}</p>
+      </Layout>
+    );
+  }
+  if (phase === "anonymous" || phase === "failed" || me === undefined) {
+    return (
+      <Layout title={t("account.title")}>
+        <Alert message={loginFailed || phase === "failed" ? t("account.error.login") : undefined} />
+        {phase === "anonymous" && (
+          <button
+            type="button"
+            onClick={() => {
+              go(bffLoginUrl(clientId, "/account"));
+            }}
+          >
+            {t("account.login")}
+          </button>
+        )}
+      </Layout>
+    );
+  }
+
+  const usable = me.mfa.factors.filter((f) => f.usable);
+  const back = (
+    <button
+      type="button"
+      className="secondary"
+      onClick={() => {
+        setWizard({ kind: "none" });
+        setError(undefined);
+      }}
+    >
+      {t("enroll.back")}
+    </button>
+  );
+
+  return (
+    <Layout title={t("account.title")} wide>
+      <Alert message={error} />
+      {notice !== undefined && (
+        <p role="status" className="notice">
+          {notice}
+        </p>
+      )}
+      {stepUp !== undefined && (
+        <section aria-label={t("account.stepup.title")} className="stepup">
+          <p>{t("account.stepup.body")}</p>
+          <button
+            type="button"
+            onClick={() => {
+              go(bffLoginUrl(clientId, "/account", stepUp));
+            }}
+          >
+            {t("account.stepup.action")}
+          </button>
+        </section>
+      )}
+      {codes !== undefined && (
+        <section aria-label={t("recovery.title")}>
+          <h2>{t("recovery.title")}</h2>
+          <p>{t("recovery.body")}</p>
+          <ul className="recovery-codes" aria-label={t("recovery.list")}>
+            {codes.map((code) => (
+              <li key={code}>
+                <code>{code}</code>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={() => {
+              setCodes(undefined);
+            }}
+          >
+            {t("recovery.continue")}
+          </button>
+        </section>
+      )}
+
+      <section aria-labelledby="account-profile">
+        <h2 id="account-profile">{t("account.profile")}</h2>
+        <dl className="profile">
+          <dt>{t("login.email")}</dt>
+          <dd>{me.email}</dd>
+          {me.displayName !== null && (
+            <>
+              <dt>{t("account.name")}</dt>
+              <dd>{me.displayName}</dd>
+            </>
+          )}
+          <dt>{t("account.tenant")}</dt>
+          <dd>{me.tenant.name}</dd>
+        </dl>
+      </section>
+
+      <section aria-labelledby="account-security">
+        <h2 id="account-security">{t("account.security")}</h2>
+        <p className="hint">{t(`account.mfa.mode.${me.mfa.mode}`)}</p>
+        {me.mfa.passkeyLogin && <p className="hint">{t("account.passkeyLogin")}</p>}
+        {me.mfa.factors.length === 0 ? (
+          <p>{t("account.factors.none")}</p>
+        ) : (
+          <ul className="items" aria-label={t("account.factors")}>
+            {me.mfa.factors.map((f) => (
+              <li key={f.id}>
+                <span>
+                  {t(FACTOR_LABEL[f.type])}
+                  {(f.label ?? f.destination) !== null && ` · ${f.label ?? f.destination ?? ""}`}
+                  {!f.usable && ` · ${t("account.factor.disabled")}`}
+                </span>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    void run(async () => {
+                      await api.removeFactor(f.id);
+                      setStepUp(undefined);
+                      setNotice(t("account.factor.removed"));
+                      await refresh();
+                    });
+                  }}
+                >
+                  {t("account.factor.remove")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {wizard.kind === "none" && me.mfa.mode !== "off" && (
+          <>
+            <h3>{t("account.factor.add")}</h3>
+            <ul className="methods" aria-label={t("enroll.choose")}>
+              {me.mfa.allowedFactors.map((type) => (
+                <li key={type}>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      beginAdd(type);
+                    }}
+                  >
+                    {t(ADD_LABEL[type])}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {wizard.kind === "totp" && (
+          <div>
+            <p>{t("enroll.totp.scan")}</p>
+            <QrCode value={wizard.setup.otpauthUri} label={t("enroll.totp.qr")} />
+            <p className="hint">
+              {t("enroll.totp.manual")} <code>{wizard.setup.secret}</code>
+            </p>
+            <p>{t("enroll.totp.confirm")}</p>
+            <CodeForm
+              label={t("mfa.code")}
+              hint={t("mfa.code.hint")}
+              submitLabel={t("enroll.confirm")}
+              busyLabel={t("enroll.confirming")}
+              numeric
+              busy={busy}
+              onSubmit={(code) => {
+                void run(async () => {
+                  await enrolled(await api.confirm("totp", wizard.setup.factorId, code));
+                });
+              }}
+            />
+            {back}
+          </div>
+        )}
+        {wizard.kind === "otp" && wizard.factorId === undefined && (
+          <form
+            onSubmit={(e) => {
+              sendOtp(e, wizard.type);
+            }}
+            noValidate
+            aria-busy={busy}
+          >
+            {wizard.type === "sms" && (
+              <Field
+                label={t("enroll.phone")}
+                name="phone"
+                type="tel"
+                autoComplete="tel"
+                required
+              />
+            )}
+            <button type="submit" disabled={busy}>
+              {t("enroll.otp.send")}
+            </button>
+            {back}
+          </form>
+        )}
+        {wizard.kind === "otp" && wizard.factorId !== undefined && (
+          <div>
+            <p>{t("enroll.otp.sent", { destination: wizard.destination ?? "" })}</p>
+            <CodeForm
+              label={t("mfa.code")}
+              hint={t("mfa.code.hint")}
+              submitLabel={t("enroll.confirm")}
+              busyLabel={t("enroll.confirming")}
+              numeric
+              busy={busy}
+              onSubmit={(code) => {
+                const factorId = wizard.factorId;
+                if (factorId === undefined) return;
+                void run(async () => {
+                  await enrolled(await api.confirm("otp", factorId, code));
+                });
+              }}
+            />
+            {back}
+          </div>
+        )}
+        {wizard.kind === "passkey" && (
+          <form onSubmit={addPasskey} aria-busy={busy}>
+            <p>
+              {browserSupportsWebAuthn()
+                ? t("enroll.webauthn.intro")
+                : t("mfa.webauthn.unsupported")}
+            </p>
+            <Field label={t("enroll.webauthn.label")} name="label" type="text" maxLength={50} />
+            <button type="submit" disabled={busy || !browserSupportsWebAuthn()}>
+              {t("enroll.webauthn.start")}
+            </button>
+            {back}
+          </form>
+        )}
+      </section>
+
+      <section aria-labelledby="account-recovery">
+        <h2 id="account-recovery">{t("account.recovery")}</h2>
+        <p>{t("account.recovery.remaining", { count: String(me.mfa.recoveryRemaining) })}</p>
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy || usable.length === 0}
+          onClick={() => {
+            void run(async () => {
+              setCodes(await api.regenerateRecovery());
+              setStepUp(undefined);
+              await refresh();
+            });
+          }}
+        >
+          {t("account.recovery.regenerate")}
+        </button>
+      </section>
+
+      <section aria-labelledby="account-sessions">
+        <h2 id="account-sessions">{t("account.sessions")}</h2>
+        <ul className="items" aria-label={t("account.sessions")}>
+          {sessions.map((s) => (
+            <li key={s.id}>
+              <span>
+                {s.client ?? t("account.session.unknown")}
+                {s.current && ` · ${t("account.session.current")}`}
+                {` · ${when(s.lastSeenAt, lang)}`}
+              </span>
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => {
+                  void run(async () => {
+                    await api.revokeSession(s.id);
+                    if (s.current) {
+                      go("/logout"); // revocar la sesión actual es cerrar sesión
+                      return;
+                    }
+                    setNotice(t("account.session.revoked"));
+                    await refresh();
+                  });
+                }}
+              >
+                {t("account.session.revoke")}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {sessions.length > 1 && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => {
+              void run(async () => {
+                await api.revokeOthers();
+                setNotice(t("account.session.revoked"));
+                await refresh();
+              });
+            }}
+          >
+            {t("account.session.revokeOthers")}
+          </button>
+        )}
+      </section>
+
+      {me.hasPassword && (
+        <section aria-labelledby="account-password">
+          <h2 id="account-password">{t("account.password")}</h2>
+          <form onSubmit={changePassword} noValidate aria-busy={busy}>
+            <Field
+              label={t("account.password.current")}
+              name="current"
+              type="password"
+              autoComplete="current-password"
+              required
+            />
+            <Field
+              label={t("reset.new.password")}
+              name="next"
+              type="password"
+              autoComplete="new-password"
+              required
+              error={passwordErrors.length > 0 ? passwordErrors.join(" ") : undefined}
+            />
+            <p className="hint">{t("password.hint")}</p>
+            <button type="submit" disabled={busy}>
+              {t("reset.new.submit")}
+            </button>
+          </form>
+        </section>
+      )}
+
+      <button
+        type="button"
+        className="secondary"
+        disabled={busy}
+        onClick={() => {
+          void run(async () => {
+            await api.logout();
+            go("/logout");
+          });
+        }}
+      >
+        {t("account.logout")}
+      </button>
+    </Layout>
+  );
+}

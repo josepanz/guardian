@@ -276,6 +276,9 @@ importers:
       '@josepanz/guardian-captcha-widget':
         specifier: workspace:*
         version: link:../../packages/captcha-widget
+      '@josepanz/guardian-react':
+        specifier: workspace:*
+        version: link:../../packages/react
       '@simplewebauthn/browser':
         specifier: ^14.2.0
         version: 14.2.0
