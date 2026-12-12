@@ -12,7 +12,9 @@ public enum Grs1Scheme {
   /** ECDSA P-256 con SHA-256. */
   ES256("GRS1-ES256"),
   /** Ed25519 puro. */
-  ED25519("GRS1-ED25519");
+  ED25519("GRS1-ED25519"),
+  /** ML-DSA-65 con contexto {@code GRS1-MLDSA65} (spec/PQ-PROFILES §8). */
+  MLDSA65("GRS1-MLDSA65");
 
   private final String wire;
 
@@ -35,7 +37,10 @@ public enum Grs1Scheme {
    * @return 32 para HMAC, 64 para los asimétricos
    */
   public int signatureLength() {
-    return this == HMAC_SHA256 ? 32 : 64;
+    if (this == HMAC_SHA256) {
+      return 32;
+    }
+    return this == MLDSA65 ? 3309 : 64;
   }
 
   /**

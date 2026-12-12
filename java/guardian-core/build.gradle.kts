@@ -28,6 +28,6 @@ tasks.jar {
 tasks.withType<Test>().configureEach {
     // Los vectores se resuelven relativos al módulo: ../../spec/vectors desde java/guardian-core.
     systemProperty("guardian.vectors.dir", rootProject.projectDir.resolve("../spec/vectors").canonicalPath)
-    inputs.files(fileTree(rootProject.projectDir.resolve("../spec/vectors")) { include("*.json") })
+    inputs.files(fileTree(rootProject.projectDir.resolve("../spec/vectors")) { include("**/*.json") })
         .withPropertyName("specVectors")
 }
