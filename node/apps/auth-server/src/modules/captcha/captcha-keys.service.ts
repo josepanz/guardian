@@ -15,7 +15,7 @@ import {
   type VersionOperation,
 } from "@josepanz/guardian-core";
 import { KeyRingService } from "../../core/crypto/key-ring.service";
-import { isRecord, type JsonRecord, type KindServices } from "./captcha.types";
+import { isRecord, type KindServices } from "./captcha.types";
 
 export type SealScope = "challenge" | "ticket";
 const SEAL_PREFIX: Readonly<Record<SealScope, string>> = { challenge: "gch1", ticket: "gtk1" };
@@ -84,7 +84,7 @@ export class CaptchaKeysService {
     };
   }
 
-  seal(siteId: string, scope: SealScope, payload: JsonRecord): string {
+  seal(siteId: string, scope: SealScope, payload: Readonly<Record<string, unknown>>): string {
     const version = this.activeVersion();
     const body = b64uEncode(Buffer.from(JSON.stringify({ v: version, ...payload }), "utf8"));
     const tag = b64uEncode(this.mac(siteId, version, scope, "issue", Buffer.from(body, "ascii")));

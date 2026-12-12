@@ -11,9 +11,8 @@ export const ACTION_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 export const DEFAULT_ACTION = "default";
 
 export type JsonPrimitive = string | number | boolean | null;
-export type JsonValue =
-  JsonPrimitive | readonly JsonValue[] | { readonly [key: string]: JsonValue };
-export type JsonRecord = { readonly [key: string]: JsonValue };
+/** Objeto plano de primitivos: lo que un desafío expone (`params`) y recuerda (`state`). */
+export type JsonRecord = Readonly<Record<string, JsonPrimitive>>;
 
 export const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === "object" && v !== null && !Array.isArray(v);

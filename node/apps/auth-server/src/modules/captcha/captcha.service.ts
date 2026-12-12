@@ -244,7 +244,7 @@ export class CaptchaService {
     const opened = this.keys.open(site.id, "challenge", req.challenge);
     const env = opened === undefined ? undefined : readEnvelope(opened.payload);
     const nowMs = this.clock.nowDate().getTime();
-    if (opened === undefined || env === undefined || env.sid !== site.id) {
+    if (env?.sid !== site.id || opened === undefined) {
       return { success: false };
     }
     if (Math.floor(nowMs / 1000) >= env.exp || !hostAllowed(env.host, site.allowedHosts)) {
@@ -378,8 +378,7 @@ export class CaptchaService {
     const now = this.clock.nowSeconds();
     if (
       opened === undefined ||
-      env === undefined ||
-      env.sid !== site.id ||
+      env?.sid !== site.id ||
       now >= env.exp ||
       !this.ipMatches(opened, env, ip)
     ) {

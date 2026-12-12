@@ -3,15 +3,18 @@
 // proveedor solo aporta su URL y la regla de aceptación. La salida pasa por `OutboundService`
 // (timeout, tope de tamaño, sin redirecciones, circuit breaker por destino). Jamás se reenvía ni se
 // registra el texto del proveedor; cualquier anomalía es `unavailable` (permite el failover).
-import { jsonObjectOf, OutboundError, type OutboundService } from "../../outbound/outbound.service";
+import { Injectable } from "@nestjs/common";
+import { jsonObjectOf, OutboundError, OutboundService } from "../../outbound/outbound.service";
 import type { GatewayProviderId } from "../captcha.types";
 import type { GatewayAdapter, GatewayVerdict, GatewayVerifyInput } from "./gateway.types";
 
+@Injectable()
 export abstract class FormGatewayAdapter implements GatewayAdapter {
   abstract readonly provider: GatewayProviderId;
   protected abstract readonly url: string;
 
-  constructor(private readonly outbound: Pick<OutboundService, "request">) {}
+  // Con `@Injectable()` en la base, los adapters concretos heredan sus tipos de inyección.
+  constructor(private readonly outbound: OutboundService) {}
 
   /** Regla de aceptación sobre el JSON del proveedor ya parseado. */
   protected accepts(body: Readonly<Record<string, unknown>>): boolean {
