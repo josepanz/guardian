@@ -5,7 +5,7 @@
   "description": "Servidor de autorización OAuth 2.1 / OIDC de guardian.",
   "license": "Apache-2.0",
   "engines": {
-    "node": ">=22"
+    "node": "^22.24.0 || >=24.24.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

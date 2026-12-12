@@ -25,7 +25,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=18"
+    "node": "^22.24.0 || >=24.24.0"
   },
   "publishConfig": {
     "registry": "https://npm.pkg.github.com",
@@ -45,7 +45,7 @@
   "dependencies": {
     "@noble/post-quantum": "^0.8.0",
     "@node-rs/argon2": "^2.2.2",
-    "jose": "^5.10.0"
+    "jose": "^6.0.0"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "5.1.2",

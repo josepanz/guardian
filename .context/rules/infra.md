@@ -6,7 +6,7 @@ Se implementa en la oleada 11; estas reglas valen desde ya para todo cambio.
 
 - Multi-stage `deps` -> `build` -> `prune` -> `runtime`.
 - `pnpm fetch` y `pnpm install --offline --frozen-lockfile` con caché de BuildKit (`--mount=type=cache`); `pnpm deploy --prod` para aislar la app.
-- Runtime `gcr.io/distroless/nodejs22-debian12:nonroot` (o alpine con usuario no-root, configurable).
+- Runtime `gcr.io/distroless/nodejs24-debian12:nonroot` (Node 24.24.0, fijado por digest; o alpine con usuario no-root, configurable).
 - `prisma generate` en build; **migraciones como Job separado**, nunca en el arranque.
 - Labels OCI, `HEALTHCHECK`, compatible con filesystem de solo lectura, `.dockerignore` estricto.
 - Tags por versión y por SHA; **nunca `latest` en prod**. Imágenes base fijadas por versión (idealmente digest).
@@ -25,7 +25,7 @@ Se implementa en la oleada 11; estas reglas valen desde ya para todo cambio.
 
 - **GitHub Actions** (`.github/workflows/`) y **GitLab CI** (`.gitlab-ci.yml` más `ci/gitlab/*.yml`) con las mismas etapas `lint -> test -> build -> security -> release -> deploy`. **Ninguna depende de la otra.**
 - Fail fast: lint antes de build; caché de pnpm, Gradle y capas Docker; `paths` o `rules:changes` por área.
-- Matrices: Node 18/20/22/24 para `packages` (22 para `apps`); JDK 8/11/17/18/21 según la tabla de compatibilidad.
+- Matrices: Node 22 y 24, siempre en la última versión de seguridad de cada línea; JDK 8/11/17/18/21 según la tabla de compatibilidad.
 - Seguridad: CodeQL, Semgrep, gitleaks (con regla del prefijo GAK-1), OWASP Dependency-Check, `pnpm audit`, Trivy, Scorecard y dependency-review.
 - Release: semantic-release lockstep, publicación en GitHub Packages (npm y Maven) y en el registry de contenedores, SBOM CycloneDX, firma cosign keyless y attestation de provenance.
 - Deploy: solo si existe el secreto `KUBE_CONFIG_B64`; si no, se omite sin fallar.

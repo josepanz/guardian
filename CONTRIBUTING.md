@@ -8,7 +8,7 @@ Al participar aceptás el [Código de Conducta](CODE_OF_CONDUCT.md). Las vulnera
 
 Requisitos:
 
-- Node 22 y pnpm 10 (para `node/`).
+- Node `^22.24.0 || >=24.24.0` (`.nvmrc` fija 24.24.0) y pnpm 10 (para `node/`).
 - JDK 8 o superior (para `java/`). No hace falta instalar Gradle: se usa `./gradlew`.
 - Python 3.11 o superior con `cryptography` (para el generador de vectores de `spec/reference/`, a partir de la oleada 1).
 

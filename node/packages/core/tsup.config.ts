@@ -7,7 +7,7 @@ export default defineConfig({
   dts: true,
   clean: true,
   sourcemap: true,
-  target: "node18",
+  target: "node22",
   platform: "node",
   shims: true, // `import.meta.url` en el build CJS (carga perezosa del backend PQ)
 });
