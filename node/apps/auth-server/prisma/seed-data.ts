@@ -65,7 +65,7 @@ export interface ClientProfileSeed {
   readonly maxExpiryDays: number | null;
 }
 
-/** Los 3 perfiles de ejemplo del WORKPLAN §3 (la lógica de herencia llega en la oleada 7). */
+/** Los 3 perfiles de ejemplo del WORKPLAN §3; la herencia (endurecer, nunca relajar) vive en `profile.policy.ts`. */
 export const CLIENT_PROFILE_SEEDS: readonly ClientProfileSeed[] = [
   {
     name: "bff",
