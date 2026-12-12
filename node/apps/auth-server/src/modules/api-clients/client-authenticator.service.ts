@@ -10,6 +10,7 @@
 //   - GRS-1: primero la firma, después la política (IP, rate limit) y recién entonces se consume el
 //     nonce; sin store de nonces responde 503. Una firma inválida nunca quema nonces.
 // Las cachés de `basic` y `api_key` (≤ 60 s) se invalidan con el feed de revocaciones.
+// `verifyPresented` reutiliza TODA la cadena para `POST /v1/credentials/verify` (sin duplicarla).
 import {
   Inject,
   Injectable,
@@ -21,7 +22,9 @@ import {
   GuardianError,
   parseAuthorization,
   validateApiKey,
+  verifyCanonicalSignature,
   verifyRequestSignature,
+  type GrsKeyResolver,
   type GrsRequest,
   type NonceStore,
   type VerifiedRequest,
@@ -53,6 +56,18 @@ const BEARER = /^Bearer ([A-Za-z0-9._~+/=-]{20,4096})$/;
 const MAX_ID_LENGTH = 128;
 /** Id inexistente para las consultas señuelo (mismo costo que un cliente sin secretos). */
 const DECOY_ID = "00000000-0000-7000-8000-000000000000";
+
+/** Credencial que presenta un tercero al endpoint de verificación remota. */
+export type PresentedCredential =
+  | { readonly mode: "basic"; readonly token: string }
+  | { readonly mode: "api_key"; readonly key: string }
+  | {
+      readonly mode: "signed";
+      readonly kid: string;
+      readonly scheme: string;
+      readonly canonical: string;
+      readonly signature: string;
+    };
 
 const header = (v: string | string[] | undefined): string | undefined =>
   typeof v === "string" ? v : undefined;
@@ -94,11 +109,45 @@ export class ClientAuthenticator {
       return this.deny(mode, "MODE_NOT_ACCEPTED_BY_ROUTE");
     }
     const identity = await this.identify(mode, req);
-    const ctx = { mode, ip: req.ip, requiredProfile: opts.profile };
-    await this.access.assertAccess(identity, ctx);
+    const principal = await this.complete(identity, mode, req.ip, opts.profile);
+    req[CLIENT_PRINCIPAL_KEY] = principal;
+    return principal;
+  }
+
+  /**
+   * Verifica una credencial que presenta un TERCERO (`POST /v1/credentials/verify`): la misma cadena
+   * que `authenticate` (identidad por modo, política, nonce, `lastUsedAt`), sin request propia. El
+   * cliente verificado MUST ser del tenant del llamador; si no, es el rechazo genérico (401).
+   * Devuelve el principal y `exp` (segundos Unix en que la credencial deja de valer, o `null`).
+   */
+  async verifyPresented(
+    presented: PresentedCredential,
+    ctx: { readonly ip: string | undefined; readonly callerTenantId: string },
+  ): Promise<{ principal: ClientPrincipal; exp: number | null }> {
+    const identity = await this.identifyPresented(presented);
+    if (identity.apiClient.tenantId !== ctx.callerTenantId) {
+      return this.deny(presented.mode, "TENANT_MISMATCH");
+    }
+    const principal = await this.complete(identity, presented.mode, ctx.ip, undefined);
+    const clientExp = identity.apiClient.expiresAt;
+    const exps = [
+      identity.validUntil,
+      clientExp === null ? null : Math.floor(clientExp.getTime() / 1000),
+    ].filter((n): n is number => n !== null);
+    return { principal, exp: exps.length === 0 ? null : Math.min(...exps) };
+  }
+
+  /** Política de acceso, nonce de GRS-1 y `lastUsedAt`; arma el principal. */
+  private async complete(
+    identity: Identity,
+    mode: ClientAuthMode,
+    ip: string | undefined,
+    requiredProfile: string | undefined,
+  ): Promise<ClientPrincipal> {
+    await this.access.assertAccess(identity, { mode, ip, requiredProfile });
     if (mode === "signed") await this.consumeNonce(identity.signature);
     await this.lastUsed.touch(identity.apiClient.id);
-    const principal: ClientPrincipal = {
+    return {
       apiClientId: identity.apiClient.id,
       publicId: identity.apiClient.publicId,
       clientId: identity.apiClient.clientId,
@@ -109,8 +158,27 @@ export class ClientAuthenticator {
       profile: identity.profile?.name,
       kid: identity.kid,
     };
-    req[CLIENT_PRINCIPAL_KEY] = principal;
-    return principal;
+  }
+
+  private identifyPresented(p: PresentedCredential): Promise<Identity> {
+    switch (p.mode) {
+      case "basic":
+        return this.identifyBasic(`Basic ${p.token}`);
+      case "api_key":
+        return this.identifyApiKey(p.key);
+      case "signed":
+        return this.verifySigned(p.kid, (keys) =>
+          verifyCanonicalSignature({
+            scheme: p.scheme,
+            kid: p.kid,
+            canonical: p.canonical,
+            signature: p.signature,
+            keys,
+            now: this.clock.nowSeconds(),
+            skewSeconds: this.config.clientApi.grsSkewSeconds,
+          }),
+        );
+    }
   }
 
   // ------------------------------------------------------------------ modo
@@ -133,9 +201,9 @@ export class ClientAuthenticator {
   private identify(mode: ClientAuthMode, req: ClientAuthRequest): Promise<Identity> {
     switch (mode) {
       case "basic":
-        return this.identifyBasic(req);
+        return this.identifyBasic(header(req.headers.authorization) ?? "");
       case "api_key":
-        return this.identifyApiKey(req);
+        return this.identifyApiKey(header(req.headers["x-api-key"]) ?? "");
       case "client_credentials":
         return this.identifyBearer(req);
       case "signed":
@@ -145,8 +213,7 @@ export class ClientAuthenticator {
 
   // ------------------------------------------------------------------ basic
 
-  private async identifyBasic(req: ClientAuthRequest): Promise<Identity> {
-    const raw = header(req.headers.authorization) ?? "";
+  private async identifyBasic(raw: string): Promise<Identity> {
     const cacheKey = VerificationCache.keyOf("basic", raw);
     const cached = this.fromCache(cacheKey);
     if (cached !== undefined) return cached;
@@ -170,8 +237,7 @@ export class ClientAuthenticator {
 
   // ------------------------------------------------------------------ api_key
 
-  private async identifyApiKey(req: ClientAuthRequest): Promise<Identity> {
-    const key = header(req.headers["x-api-key"]) ?? "";
+  private async identifyApiKey(key: string): Promise<Identity> {
     const cacheKey = VerificationCache.keyOf("api_key", key);
     const cached = this.fromCache(cacheKey);
     if (cached !== undefined) return cached;
@@ -253,20 +319,31 @@ export class ClientAuthenticator {
     } catch (e) {
       return this.deny("signed", e instanceof GuardianError ? e.code : "BAD_AUTHORIZATION");
     }
-    const candidate = await this.signed.resolve(kid);
     const request = this.grsRequest(req);
-    const now = this.clock.nowSeconds();
-    const skewSeconds = this.config.clientApi.grsSkewSeconds;
+    return this.verifySigned(kid, (keys) =>
+      verifyRequestSignature({
+        request,
+        authorization,
+        keys,
+        now: this.clock.nowSeconds(),
+        skewSeconds: this.config.clientApi.grsSkewSeconds,
+      }),
+    );
+  }
+
+  /**
+   * GRS-1 con la verificación que aporte quien llama (request completa o canonical ya armado):
+   * el `kid` se resuelve, se prueba cada clave vigente y el nonce se consume después de la política.
+   */
+  private async verifySigned(
+    kid: string,
+    check: (keys: GrsKeyResolver) => VerifiedRequest,
+  ): Promise<Identity> {
+    const candidate = await this.signed.resolve(kid);
     if (candidate === undefined) {
       // Señuelo: misma verificación contra una clave inexistente (anti-enumeración de kid).
       try {
-        verifyRequestSignature({
-          request,
-          authorization,
-          keys: () => ({ alg: "hmac", key: Buffer.alloc(32) }),
-          now,
-          skewSeconds,
-        });
+        check(() => ({ alg: "hmac", key: Buffer.alloc(32) }));
       } catch {
         // siempre falla: solo importa el costo
       }
@@ -276,13 +353,7 @@ export class ClientAuthenticator {
     let failure = "INVALID_SIGNATURE";
     for (const key of candidate.keys) {
       try {
-        verified = verifyRequestSignature({
-          request,
-          authorization,
-          keys: () => key,
-          now,
-          skewSeconds,
-        });
+        verified = check(() => key);
         break;
       } catch (e) {
         failure = e instanceof GuardianError ? e.code : failure;

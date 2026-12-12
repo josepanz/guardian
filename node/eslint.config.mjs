@@ -22,8 +22,15 @@ const adapterBoundaries = {
   ],
   patterns: [
     {
-      group: ["@josepanz/guardian-core/*", "**/core/src/**", "**/core/dist/**"],
-      message: "Solo se importa la API pública: '@josepanz/guardian-core' (sin rutas internas).",
+      // `/access` es el subpath público apto para navegador (sin `node:crypto`).
+      group: [
+        "@josepanz/guardian-core/*",
+        "!@josepanz/guardian-core/access",
+        "**/core/src/**",
+        "**/core/dist/**",
+      ],
+      message:
+        "Solo se importa la API pública: '@josepanz/guardian-core' o su subpath '/access' (sin rutas internas).",
     },
   ],
 };

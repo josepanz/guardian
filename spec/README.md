@@ -6,21 +6,22 @@ MUST, SHOULD y MAY se interpretan según RFC 2119 / RFC 8174.
 
 ## Documentos
 
-| Spec                                  | Qué define                                                                                                     |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| [GKD-1](GKD-1.md)                     | Derivación jerárquica de claves desde la master key; convenciones comunes (`LP`, `b64u`, `b62`, HKDF, errores) |
-| [GAK-1](GAK-1.md)                     | Formato de API key derivada, modo importado, validación en capas, rotación y revocación                        |
-| [GRS-1](GRS-1.md)                     | Firma de requests HTTP (HMAC, ES256, Ed25519) con anti-replay                                                  |
-| [GEE-1](GEE-1.md)                     | Cifrado en reposo con contexto y recordId                                                                      |
-| [GCT-1](GCT-1.md)                     | Token de captcha de un solo uso                                                                                |
-| [GKB-1](GKB-1.md)                     | Key block con atributos ligados, KCV y huellas                                                                 |
-| [SSS-1](SSS-1.md)                     | Shamir k-de-n sobre GF(256) y componentes XOR                                                                  |
-| [GHE-1](GHE-1.md)                     | Envelope híbrido (X-Wing) y post-cuántico (ML-KEM-1024) con HKDF y AES-256-GCM                                 |
-| [PQ-PROFILES](PQ-PROFILES.md)         | Perfiles `classic`, `hybrid` y `pq`; JWS híbrido, JWK `AKP`, `GRS1-MLDSA65`, SLH-DSA                           |
-| [OTP](OTP.md)                         | HOTP, TOTP, OTP por email/SMS y códigos de recuperación                                                        |
-| [TOKENS](TOKENS.md)                   | JWT de acceso, refresh, cookies BFF, CSRF y CORS                                                               |
-| [REMOTE-VERIFIER](REMOTE-VERIFIER.md) | Contrato del verificador remoto de un integrador: ida y vuelta firmadas con GRS-1 y respuesta ligada al pedido |
-| [AUDIT-CHAIN](AUDIT-CHAIN.md)         | Cadena de auditoría con hash encadenado (MAC con clave por ámbito); Java pendiente                             |
+| Spec                                      | Qué define                                                                                                           |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| [GKD-1](GKD-1.md)                         | Derivación jerárquica de claves desde la master key; convenciones comunes (`LP`, `b64u`, `b62`, HKDF, errores)       |
+| [GAK-1](GAK-1.md)                         | Formato de API key derivada, modo importado, validación en capas, rotación y revocación                              |
+| [GRS-1](GRS-1.md)                         | Firma de requests HTTP (HMAC, ES256, Ed25519) con anti-replay                                                        |
+| [GEE-1](GEE-1.md)                         | Cifrado en reposo con contexto y recordId                                                                            |
+| [GCT-1](GCT-1.md)                         | Token de captcha de un solo uso                                                                                      |
+| [GKB-1](GKB-1.md)                         | Key block con atributos ligados, KCV y huellas                                                                       |
+| [SSS-1](SSS-1.md)                         | Shamir k-de-n sobre GF(256) y componentes XOR                                                                        |
+| [GHE-1](GHE-1.md)                         | Envelope híbrido (X-Wing) y post-cuántico (ML-KEM-1024) con HKDF y AES-256-GCM                                       |
+| [PQ-PROFILES](PQ-PROFILES.md)             | Perfiles `classic`, `hybrid` y `pq`; JWS híbrido, JWK `AKP`, `GRS1-MLDSA65`, SLH-DSA                                 |
+| [OTP](OTP.md)                             | HOTP, TOTP, OTP por email/SMS y códigos de recuperación                                                              |
+| [TOKENS](TOKENS.md)                       | JWT de acceso, refresh, cookies BFF, CSRF y CORS                                                                     |
+| [REMOTE-VERIFIER](REMOTE-VERIFIER.md)     | Contrato del verificador remoto de un integrador: ida y vuelta firmadas con GRS-1 y respuesta ligada al pedido       |
+| [CREDENTIAL-VERIFY](CREDENTIAL-VERIFY.md) | Verificación remota de credenciales de API Clients (`POST /v1/credentials/verify`), caché, feed SSE y ligadura `cnf` |
+| [AUDIT-CHAIN](AUDIT-CHAIN.md)             | Cadena de auditoría con hash encadenado (MAC con clave por ámbito); Java pendiente                                   |
 
 GHE-1 y los perfiles post-cuánticos (`spec/vectors/pq/`) son de la oleada 3b. **Advertencia:** PQC se estandarizó en 2024, las librerías son nuevas y JOSE para ML-DSA sigue en draft; por eso el perfil por defecto es `classic` y `hybrid` se recomienda para datos de larga vida.
 
@@ -28,20 +29,21 @@ GHE-1 y los perfiles post-cuánticos (`spec/vectors/pq/`) son de la oleada 3b. *
 
 `spec/vectors/*.json` los genera `spec/reference/generate.py`: una implementación de referencia independiente (Python 3.11 o superior, solo stdlib y `cryptography`) que no comparte código con Node ni con Java. **Nunca se editan a mano.**
 
-| Archivo                | Algoritmo                                                                          | Vectores | Negativos |
-| ---------------------- | ---------------------------------------------------------------------------------- | -------- | --------- |
-| `hkdf.json`            | HKDF-SHA256 (sanidad del generador)                                                | 8        | 1         |
-| `gkd1.json`            | GKD-1                                                                              | 29       | 15        |
-| `gak1.json`            | GAK-1                                                                              | 39       | 23        |
-| `grs1.json`            | GRS-1                                                                              | 57       | 26        |
-| `gee1.json`            | GEE-1                                                                              | 27       | 17        |
-| `gct1.json`            | GCT-1                                                                              | 28       | 17        |
-| `gkb1.json`            | GKB-1                                                                              | 43       | 24        |
-| `sss1.json`            | SSS-1                                                                              | 44       | 19        |
-| `otp.json`             | OTP (HOTP, TOTP, OTP de email/SMS, códigos de recuperación)                        | 69       | 19        |
-| `tokens.json`          | TOKENS (refresh, CSRF, cookies, CORS, JWT de acceso)                               | 58       | 37        |
-| `remote-verifier.json` | REMOTE-VERIFIER (claves por dirección, firma y verificación de pedido y respuesta) | 36       | 21        |
-| `audit-chain.json`     | AUDIT-CHAIN (hash encadenado; solo Node por ahora)                                 | 34       | 24        |
+| Archivo                  | Algoritmo                                                                                     | Vectores | Negativos |
+| ------------------------ | --------------------------------------------------------------------------------------------- | -------- | --------- |
+| `hkdf.json`              | HKDF-SHA256 (sanidad del generador)                                                           | 8        | 1         |
+| `gkd1.json`              | GKD-1                                                                                         | 29       | 15        |
+| `gak1.json`              | GAK-1                                                                                         | 39       | 23        |
+| `grs1.json`              | GRS-1                                                                                         | 57       | 26        |
+| `gee1.json`              | GEE-1                                                                                         | 27       | 17        |
+| `gct1.json`              | GCT-1                                                                                         | 28       | 17        |
+| `gkb1.json`              | GKB-1                                                                                         | 43       | 24        |
+| `sss1.json`              | SSS-1                                                                                         | 44       | 19        |
+| `otp.json`               | OTP (HOTP, TOTP, OTP de email/SMS, códigos de recuperación)                                   | 69       | 19        |
+| `tokens.json`            | TOKENS (refresh, CSRF, cookies, CORS, JWT de acceso)                                          | 58       | 37        |
+| `remote-verifier.json`   | REMOTE-VERIFIER (claves por dirección, firma y verificación de pedido y respuesta)            | 36       | 21        |
+| `credential-verify.json` | CREDENTIAL-VERIFY (validación del pedido, canonical, GRS-1 por insumos, TTL y clave de caché) | 70       | 43        |
+| `audit-chain.json`       | AUDIT-CHAIN (hash encadenado; solo Node por ahora)                                            | 34       | 24        |
 
 Los vectores post-cuánticos viven en `spec/vectors/pq/` (procedencia en `pq/SOURCES.md`):
 

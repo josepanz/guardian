@@ -1,4 +1,4 @@
-// API pública de @josepanz/guardian-nestjs. Los subpaths `/captcha`, `/mfa` y `/passport` NO se
+// API pública de @josepanz/guardian-nestjs. Los subpaths `/captcha`, `/mfa`, `/passport` y `/bff` NO se
 // importan desde acá: sus peers son opcionales.
 export * from "./decorators.js";
 export { GuardianGuard, toHttpException } from "./guardian.guard.js";
@@ -11,6 +11,7 @@ export { GUARDIAN_PIPELINE } from "./tokens.js";
 // Credenciales del core, para armar `credentials` sin otra dependencia.
 export {
   GuardianPipeline,
+  RemoteCredentialClient,
   RevocationFeed,
   apiKeyCredential,
   basicCredential,
@@ -20,5 +21,13 @@ export {
   introspectionCredential,
   jwtCredential,
   rawBodySaver,
+  remoteApiKeyCredential,
+  remoteBasicCredential,
+  remoteGrsCredential,
 } from "@josepanz/guardian-core";
-export type { Principal, RegisteredCredential } from "@josepanz/guardian-core";
+export type {
+  ConfirmationOptions,
+  Principal,
+  RegisteredCredential,
+  RemoteCredentialOptions,
+} from "@josepanz/guardian-core";

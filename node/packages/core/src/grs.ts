@@ -58,6 +58,9 @@ const SCHEME_OF_ALG: Readonly<Record<GrsAlg, GrsScheme>> = {
 
 export const DEFAULT_SKEW_SECONDS = 300;
 
+/** `true` si es uno de los esquemas de `Authorization` de GRS-1 (§3). */
+export const isGrsScheme = (s: string): s is GrsScheme => Object.hasOwn(SCHEMES, s);
+
 export interface GrsRequest {
   readonly method: string;
   /** Request-target tal como llega: `/ruta?query`. */
@@ -372,17 +375,115 @@ function verifyWithKey(key: GrsVerifyKey, msg: Buffer, sig: Buffer): boolean {
   }
 }
 
-/** Pasos 1-4 de §5 (sin tocar el store de nonces). */
-export function verifyRequestSignature(opts: VerifyRequestOptions): VerifiedRequest {
-  const p = parseAuthorization(opts.authorization);
+/**
+ * Pasos 2-4 de §5. El canonical es un thunk: se arma recién después del kid, el esquema y el skew,
+ * así un header firmado ausente no se adelanta a `UNKNOWN_KID` (orden obligatorio).
+ */
+function checkSignature(
+  p: Pick<ParsedAuthorization, "alg" | "kid" | "ts" | "nonce" | "signature">,
+  canonical: () => string,
+  opts: Pick<VerifyRequestOptions, "keys" | "now" | "skewSeconds">,
+): VerifiedRequest {
   const key = opts.keys(p.kid);
   if (key === undefined) return fail("UNKNOWN_KID");
   if (key.alg !== p.alg) fail("ALG_MISMATCH");
   const skew = opts.skewSeconds ?? DEFAULT_SKEW_SECONDS;
   if (Math.abs(opts.now - Number(p.ts)) > skew) fail("TS_OUT_OF_SKEW");
-  const canonical = canonicalRequest(opts.request, p.headerNames, p.ts, p.nonce);
-  if (!verifyWithKey(key, utf8(canonical), p.signature)) fail("INVALID_SIGNATURE");
+  if (!verifyWithKey(key, utf8(canonical()), p.signature)) fail("INVALID_SIGNATURE");
   return { kid: p.kid, nonce: p.nonce };
+}
+
+/** Pasos 1-4 de §5 (sin tocar el store de nonces). */
+export function verifyRequestSignature(opts: VerifyRequestOptions): VerifiedRequest {
+  const p = parseAuthorization(opts.authorization);
+  return checkSignature(
+    p,
+    () => canonicalRequest(opts.request, p.headerNames, p.ts, p.nonce),
+    opts,
+  );
+}
+
+export interface CanonicalParts {
+  readonly method: string;
+  readonly ts: string;
+  readonly nonce: string;
+  readonly signedHeaders: readonly string[];
+}
+
+/**
+ * Parte un canonical ya armado (CREDENTIAL-VERIFY §3.2): `GRS1`, método, ruta, query, headers
+ * firmados, `ts`, `nonce` y hash del cuerpo. La descomposición es única porque ningún componente
+ * contiene LF (GRS-1 §2). Rechaza con `BAD_CANONICAL`.
+ */
+export function parseGrsCanonical(canonical: string): CanonicalParts {
+  const parts = canonical.split("\n");
+  const method = parts[1] ?? "";
+  const path = parts[2] ?? "";
+  const headers = parts.slice(4, -3);
+  const ts = parts.at(-3) ?? "";
+  const nonce = parts.at(-2) ?? "";
+  const bodyHash = parts.at(-1) ?? "";
+  if (
+    parts.length < 8 ||
+    parts[0] !== "GRS1" ||
+    !/^[A-Z]+$/.test(method) ||
+    !path.startsWith("/")
+  ) {
+    return fail("BAD_CANONICAL");
+  }
+  const names = headers.map((line) => {
+    const colon = line.indexOf(":");
+    const name = colon < 0 ? "" : line.slice(0, colon);
+    return /^[a-z0-9-]+$/.test(name) ? name : fail("BAD_CANONICAL");
+  });
+  if (
+    !names.includes("host") ||
+    !/^(0|[1-9][0-9]{0,11})$/.test(ts) ||
+    !/^[0-9a-f]{64}$/.test(bodyHash)
+  ) {
+    return fail("BAD_CANONICAL");
+  }
+  try {
+    if (b64uDecode(nonce).length !== 16) return fail("BAD_CANONICAL");
+  } catch {
+    return fail("BAD_CANONICAL");
+  }
+  return { method, ts, nonce, signedHeaders: names };
+}
+
+export interface VerifyCanonicalOptions {
+  readonly scheme: string;
+  readonly kid: string;
+  /** Request canónico armado por quien recibió la request (GRS-1 §2). */
+  readonly canonical: string;
+  /** Firma en b64u. */
+  readonly signature: string;
+  readonly keys: GrsKeyResolver;
+  readonly now: number;
+  readonly skewSeconds?: number;
+}
+
+/**
+ * Pasos 1-4 de GRS-1 §5 a partir de los insumos (canonical, kid, esquema y firma) en vez de la
+ * request completa (CREDENTIAL-VERIFY §4). `ts` y `nonce` salen del canonical.
+ */
+export function verifyCanonicalSignature(o: VerifyCanonicalOptions): VerifiedRequest {
+  const parts = parseGrsCanonical(o.canonical);
+  if (!/^[A-Za-z0-9._~-]{1,64}$/.test(o.kid)) fail("BAD_AUTHORIZATION");
+  if (!Object.hasOwn(SCHEMES, o.scheme)) return fail("UNSUPPORTED_SCHEME");
+  const alg = SCHEMES[o.scheme as GrsScheme];
+  let signature: Buffer;
+  try {
+    signature = b64uDecode(o.signature);
+  } catch {
+    return fail("BAD_SIGNATURE_FORMAT");
+  }
+  if (signature.length !== SIGNATURE_LEN[alg]) fail("BAD_SIGNATURE_FORMAT");
+  return checkSignature(
+    { alg, kid: o.kid, ts: parts.ts, nonce: parts.nonce, signature },
+    () => o.canonical,
+    o,
+  );
 }
 
 export interface VerifyAndConsumeOptions extends VerifyRequestOptions {

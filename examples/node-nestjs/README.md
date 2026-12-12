@@ -15,7 +15,7 @@ pnpm --filter example-node-nestjs build
 GUARDIAN_ISSUER=http://localhost:3000 pnpm --filter example-node-nestjs start
 ```
 
-Variables (se leen en `app.module.ts` y `main.ts`, no en la librería): `GUARDIAN_ISSUER`, `GUARDIAN_AUDIENCE` (default `<issuer>/v1/client`) y `PORT` (default 4000).
+Variables (se leen en `app.module.ts` y `main.ts`, no en la librería): `GUARDIAN_ISSUER`, `GUARDIAN_AUDIENCE` (default `<issuer>/v1/client`), `PORT` (default 4000) y, para la API key, `GUARDIAN_VALIDATOR_ID` / `GUARDIAN_VALIDATOR_SECRET` (API Client de este servicio con el scope `credentials:verify`) y `GUARDIAN_API_KEY_PREFIX` (default `gdn`).
 
 ## Rutas
 
@@ -24,7 +24,16 @@ Variables (se leen en `app.module.ts` y `main.ts`, no en la librería): `GUARDIA
 | `GET /health`        | `@Public()`                                                  |
 | `GET /orders`        | permiso `orders:read` (usuario)                              |
 | `GET /reports`       | `anyOf`: permiso `reports:read` o scope `reports:read`       |
+| `GET /exports`       | API key GAK-1 (`x-api-key`) con el scope `exports:read`      |
 | `GET /orders/refund` | step-up `acr` MFA y `max_age` 900 (401 RFC 9470 si no llega) |
+
+### API key GAK-1
+
+El integrador envía su key en `x-api-key`. El servicio no conoce la master key: pregunta al auth-server con `POST /v1/credentials/verify` (caché de hasta 60 s invalidable por el feed de revocaciones; ver `spec/CREDENTIAL-VERIFY.md`). Si el auth-server no responde, la request se rechaza.
+
+```bash
+curl -H "x-api-key: $API_KEY" http://localhost:4000/exports
+```
 
 Una ruta sin declaración responde 403 aunque el token sea válido (fallo cerrado).
 

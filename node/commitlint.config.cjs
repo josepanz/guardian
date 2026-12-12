@@ -12,6 +12,8 @@ module.exports = {
         "node",
         "core",
         "core-node",
+        "examples",
+        "bff",
         "core-java",
         "pq",
         "login-ui",

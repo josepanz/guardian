@@ -49,6 +49,16 @@
         "default": "./dist/passport.cjs"
       }
     },
+    "./bff": {
+      "import": {
+        "types": "./dist/bff.d.ts",
+        "default": "./dist/bff.js"
+      },
+      "require": {
+        "types": "./dist/bff.d.cts",
+        "default": "./dist/bff.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [
