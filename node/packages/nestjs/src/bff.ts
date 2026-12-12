@@ -21,8 +21,8 @@ export type { BffOptions };
 export const GUARDIAN_BFF = Symbol("GUARDIAN_BFF");
 
 /** Subconjunto estructural de la respuesta de Express (sin importar sus tipos). */
-interface Res {
-  status(code: number): Res;
+interface ResLike {
+  status(code: number): ResLike;
   setHeader(name: string, value: string | string[]): unknown;
   json(body: unknown): unknown;
   end(): unknown;
@@ -33,7 +33,7 @@ export class BffController {
   constructor(@Inject(GUARDIAN_BFF) private readonly session: BffSession) {}
 
   /** Respuesta manual (no passthrough): así el estado lo fija el BFF y no el `201` por defecto de POST. */
-  private async run(route: string, req: BffRequest, res: Res): Promise<void> {
+  private async run(route: string, req: BffRequest, res: ResLike): Promise<void> {
     const r = await this.session.handle(req, route);
     res.setHeader("Cache-Control", "no-store");
     if (r.setCookie.length > 0) res.setHeader("Set-Cookie", [...r.setCookie]);
@@ -44,25 +44,25 @@ export class BffController {
 
   @Get()
   @Public()
-  get(@Req() req: BffRequest, @Res() res: Res): Promise<void> {
+  get(@Req() req: BffRequest, @Res() res: ResLike): Promise<void> {
     return this.run("/", req, res);
   }
 
   @Get("csrf")
   @Public()
-  csrf(@Req() req: BffRequest, @Res() res: Res): Promise<void> {
+  csrf(@Req() req: BffRequest, @Res() res: ResLike): Promise<void> {
     return this.run("/csrf", req, res);
   }
 
   @Post("refresh")
   @Public()
-  refresh(@Req() req: BffRequest, @Res() res: Res): Promise<void> {
+  refresh(@Req() req: BffRequest, @Res() res: ResLike): Promise<void> {
     return this.run("/refresh", req, res);
   }
 
   @Post("logout")
   @Public()
-  logout(@Req() req: BffRequest, @Res() res: Res): Promise<void> {
+  logout(@Req() req: BffRequest, @Res() res: ResLike): Promise<void> {
     return this.run("/logout", req, res);
   }
 }
