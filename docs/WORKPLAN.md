@@ -190,6 +190,71 @@ ipH     = b64u(HMAC(SK("captcha", v, ["ip"]), LP(ip) ‖ LP(yyyy-mm-dd))[0..16])
   - **sin vencimiento periódico** salvo que la config lo active.
 - **Lockout progresivo** por cuenta y por IP, con backoff exponencial. Ante un usuario inexistente se compara contra un hash señuelo para que el tiempo de respuesta no revele si la cuenta existe.
 
+### 2.9 Prácticas tomadas de los HSM, sin funciones de pago (GKB-1 y ceremonia de claves)
+
+Toma conceptos de los HSM de pago y de propósito general, pero **sin** implementar nada de pagos: nada de PIN, DUKPT, ZPK ni TR-31 de pagos. Eso queda para una etapa posterior y aparte. El repo `hsm-thales-client` no se toca.
+
+- **GKB-1 — Key block con atributos ligados** (idea de TR-31, generalizada). Toda clave que guardian guarda o exporta viaja envuelta con un header autenticado:
+
+  ```
+  header  = "GKB1" ‖ LP(alg) ‖ LP(usage) ‖ LP(mode) ‖ LP(exportability) ‖ LP(dec(v)) ‖ LP(kid) ‖ LP(notAfter ISO-8601 | "")
+            usage ∈ {sign, verify, encrypt, decrypt, wrap, unwrap, derive, mac}; mode ∈ {both, generate-only, verify-only}
+            exportability ∈ {none, trusted, any}
+  KBPK    = SK("kek", v, ["ctx:gkb1"])
+  block   = "gkb1." b64u(header) "." b64u(iv12) "." b64u(AES-256-GCM(KBPK, iv, keyBytes, AAD=header))
+  ```
+
+  - El código que desenvuelve una clave **hace cumplir** el uso: una clave `verify-only` no puede firmar, y una con `exportability=none` no se exporta jamás. Cualquier intento lanza un error y queda en la auditoría.
+- **KCV / huella:**
+  - Para claves simétricas: `kcv = hex(HMAC-SHA256(key, "gkb1-kcv"))[0..6]`. No usa AES-ECB de ceros, para no revelar nada útil.
+  - Para claves públicas: el thumbprint JWK de RFC 7638.
+  - Se muestra en importaciones y ceremonias para verificar sin exponer la clave.
+- **Ceremonia de master key con dual control y split knowledge:**
+  - **Modo componentes:** `ROOT = C1 ⊕ C2 ⊕ … ⊕ Cn`. Cada custodio carga su componente con su KCV, y ninguno ve la ROOT.
+  - **Modo Shamir k-de-n:** se usa la construcción de SLIP-0039 sin la capa mnemónica. GF(256) byte a byte, shares con índice y un checksum HMAC del secreto, en `spec/SSS-1.md`.
+  - CLI `guardian-keyceremony` (Node y Java) con los comandos `generate`, `split`, `combine` y `verify-kcv`. Imprime los shares una sola vez y nunca los escribe a disco salvo con `--out` explícito.
+- **Higiene de material de claves:**
+  - borrado best-effort de los buffers sensibles (`fill(0)` / `Arrays.fill`);
+  - nunca se usan `String` para secretos en Java (solo `byte[]`/`char[]`);
+  - ni `toString` ni `toJSON` exponen material de claves (se sobrescriben y enmascaran).
+- **Auditoría de operaciones con claves:** se registra cada generate, import, export, rotate y destroy, con actor, KCV y motivo, en la cadena `audit-chain`.
+- **Interfaz `MasterKeyProvider` preparada para HSM:** además de `env`, `file` y los KMS, deja declarado un provider `pkcs11` (Luna o cualquier HSM PKCS#11). La implementación real queda para la etapa HSM posterior, y hoy lanza `NotImplemented` con un mensaje claro.
+
+### 2.10 Post-cuántico: modo híbrido y modo PQ completo (GPQ-1)
+
+Aclaraciones de alcance:
+
+- El "cifrado cuántico" de verdad (QKD) necesita hardware óptico, así que queda fuera.
+- Lo que sí se implementa es **criptografía post-cuántica (PQC)** con los estándares NIST FIPS 203 (ML-KEM), FIPS 204 (ML-DSA) y FIPS 205 (SLH-DSA). Se ofrece en dos perfiles: **híbrido** (clásico + PQ) y **PQ completo**.
+- Lo simétrico de guardian ya resiste a un atacante cuántico: AES-256, HMAC-SHA256 y HKDF quedan en una seguridad efectiva de alrededor de 128 bits frente a Grover. Por eso GKD, GAK, GRS-HMAC, GEE, GCT y GKB no cambian. Lo que hay que migrar es lo asimétrico: firmas de tokens, intercambio y transporte de claves, y TLS.
+
+Componentes:
+
+- **Agilidad criptográfica:** todo formato lleva un identificador de algoritmo o versión (ya lo tienen: `gee1`, `gkb1`, `kid`). Hay un registro central de algoritmos permitidos por perfil (`classic`, `hybrid`, `pq`), configurable por tenant y por cliente. Nada queda hardcodeado.
+- **GHE-1 — Envelope híbrido** (cifrado de datos y transporte de claves hacia un destinatario):
+  - **KEM:** `X-Wing`, que combina X25519 y ML-KEM-768 según draft-connolly-cfrg-xwing-kem. No se inventa un combinador: se usa el publicado.
+  - **KEM del perfil `pq`:** ML-KEM-1024 solo.
+  - **KDF:** HKDF-SHA256 con `info = "ghe1" ‖ LP(kemId) ‖ LP(context)`.
+  - **AEAD:** AES-256-GCM.
+  - **Formato:** `ghe1.<kemId>.<b64u(kemCiphertext)>.<b64u(iv)>.<b64u(ct‖tag)>`.
+  - Sigue la estructura de HPKE (RFC 9180) en modo base. Si una librería ofrece HPKE con X-Wing, se usa con el mismo formato exterior.
+  - Usos: exportar claves GKB-1 a otra instancia, cifrar secretos para un integrador y respaldar la master key con shares cifrados por custodio.
+- **Firmas de tokens:**
+  - **Perfil `hybrid`:** el JWS usa la serialización JSON general (RFC 7515 §7.2.1) con **dos** firmas, ES256 y ML-DSA-65. Un verificador que solo conoce lo clásico valida ES256. Uno que conoce PQ exige las dos.
+  - **Header compacto:** para clientes que solo aceptan formato compacto, el token compacto lleva ES256 y además el claim `pqs`, una firma ML-DSA-65 sobre `header.payload`. Es opcional.
+  - **Perfil `pq`:** JWS compacto con `alg: "ML-DSA-65"`, siguiendo el identificador del draft JOSE para ML-DSA. SLH-DSA-SHA2-128s queda para firmas de larga vida (raíz de confianza y firmas de releases).
+  - La JWKS publica claves `kty: "AKP"` (draft JOSE ML-DSA) junto a las EC.
+- **GAK-1A PQ:** un cliente M2M puede registrar una clave pública ML-DSA-65 para `private_key_jwt` y para GRS-1 asimétrico (`GRS1-MLDSA65`).
+- **TLS:** guía y config para el grupo híbrido `X25519MLKEM768`.
+  - Node 22 con OpenSSL 3.5 lo trae si está compilado así: se detecta en runtime y se documenta.
+  - En Java, con BouncyCastle JSSE, o nativo desde JDK 24 cuando esté disponible.
+  - En el ingress de k8s, un ejemplo nginx/envoy con el grupo híbrido.
+- **Librerías:**
+  - **Node:** `@noble/post-quantum`, pura TS. Si `node:crypto` expone ML-KEM o ML-DSA de forma nativa, se usa eso y noble queda de respaldo.
+  - **Java:** BouncyCastle `bcprov-jdk18on` ≥ 1.80, con ML-KEM, ML-DSA y SLH-DSA, compatible con Java 8. Desde JDK 24 se usa el proveedor nativo (JEP 496/497), detectado en runtime.
+- **Vectores:** los KAT oficiales de NIST (ACVP) para ML-KEM y ML-DSA, más los de X-Wing del draft, en `spec/vectors/pq/`. **Las firmas ML-DSA no son deterministas por defecto:** los vectores usan la variante determinista o verifican firmas dadas, en vez de comparar bytes.
+- **Advertencia** en el README: PQC estandarizada en 2024, librerías nuevas y JOSE para ML-DSA todavía en draft. Por eso el perfil por defecto es `classic`, con `hybrid` recomendado para datos de larga vida.
+
 ---
 
 ## 3. auth-server — capacidades
@@ -289,10 +354,15 @@ ipH     = b64u(HMAC(SK("captcha", v, ["ip"]), LP(ip) ‖ LP(yyyy-mm-dd))[0..16])
 5. Todo algoritmo del §2 se implementa **contra los vectores de `spec/vectors`**. Un test que no carga vectores no cuenta como prueba de conformidad.
 6. Cada archivo de mecanismo lleva un comentario de cabecera corto: qué patrón aplica (strategy, adapter, chain, template method…) y por qué. Sin prosa larga. Los comentarios y docs van en español; los identificadores, en inglés.
 7. **Seguridad:** comparaciones en tiempo constante, CSPRNG (`crypto.randomBytes` / `SecureRandom`), nunca loguear secretos, tokens ni PII (enmascarar), validar toda entrada y fallar cerrado.
-8. **Recursos de la PC:** jest/vitest con `--maxWorkers=2` y Gradle con `--max-workers=2`. Nunca build, test y lint en paralelo. No levantar servicios en segundo plano y no reinstalar dependencias ya presentes.
-9. **DoD de cada oleada:** la indicada en la oleada, más `pnpm -r lint && pnpm -r build && pnpm -r test` en lo que toque Node y `./gradlew build` en lo que toque Java. Todo en verde. Si algo previo ya fallaba, se reporta y no se arregla lo ajeno.
-10. **Commits:** conventional commits en español (`feat(core): …`), pocos y lógicos. Sin trailers.
-11. **Reporte final** (máx. 300 palabras, sin código): qué se hizo, archivos clave, dependencias agregadas, env vars nuevas, resultados de DoD con números, y stubs o pendientes.
+8. **Toolchain de la máquina:**
+   - Instalados: Node 22.16, pnpm 10.18, **solo JDK 8** (`C:\Program Files\Java\jdk1.8.0_202`), Python 3.13 con `cryptography` 50 y Docker 29.
+   - No hay Gradle ni Maven instalados. El wrapper se genera con **Gradle 8.14.x**: es la última línea que corre sobre JDK 8; Gradle 9 exige 17. Se baja el zip de la distribución al scratchpad, se corre `gradle wrapper --gradle-version 8.14.3` y el wrapper se commitea.
+   - JDK 11/17/21 se obtienen con Gradle toolchains y auto-provisioning (plugin `org.gradle.toolchains.foojay-resolver-convention`, en `~/.gradle/jdks`). No se instala nada en el sistema.
+   - Maven para los ejemplos: el wrapper `mvnw` de cada ejemplo.
+9. **Recursos de la PC:** jest/vitest con `--maxWorkers=2` y Gradle con `--max-workers=2`. Nunca build, test y lint en paralelo. No levantar servicios en segundo plano y no reinstalar dependencias ya presentes.
+10. **DoD de cada oleada:** la indicada en la oleada, más `pnpm -r lint && pnpm -r build && pnpm -r test` en lo que toque Node y `./gradlew build` en lo que toque Java. Todo en verde. Si algo previo ya fallaba, se reporta y no se arregla lo ajeno.
+11. **Commits:** conventional commits en español (`feat(core): …`), pocos y lógicos. Sin trailers.
+12. **Reporte final** (máx. 300 palabras, sin código): qué se hizo, archivos clave, dependencias agregadas, env vars nuevas, resultados de DoD con números, y stubs o pendientes.
 
 ---
 
@@ -381,7 +451,7 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - **Commits:** `chore: bootstrap del monorepo node y java`, `docs: gobierno del repositorio y licencia apache-2.0`, `docs: capa de contexto para asistentes y openspec`. Merge a `develop`.
 
 ### Oleada 1 — `spec/` y vectores
-- Escribir `spec/GKD-1.md`, `GAK-1.md`, `GRS-1.md`, `GEE-1.md`, `GCT-1.md`, `OTP.md` y `TOKENS.md`, normativos, con MUST/SHOULD (RFC 2119), a partir del §2.
+- Escribir `spec/GKD-1.md`, `GAK-1.md`, `GRS-1.md`, `GEE-1.md`, `GCT-1.md`, `GKB-1.md`, `SSS-1.md`, `OTP.md` y `TOKENS.md` (GHE-1 y PQ van en la oleada 3b), normativos, con MUST/SHOULD (RFC 2119), a partir del §2.
 - `spec/reference/` en Python 3.11 (stdlib más `cryptography`) que genera `spec/vectors/*.json`. Cada vector lleva `description`, `inputs` en hex/utf8 y `expected`. Mínimo 8 vectores por algoritmo, incluidos casos borde: unicode en segmentos, segmentos vacíos (rechazo), body vacío, query repetida, IV fijo (**solo** en los vectores) y CRC inválido.
   - **Vectores negativos:** firmas alteradas, ts fuera de skew, generación vencida.
   - **TOTP:** incluir los vectores del Apéndice B de RFC 6238. **HKDF:** incluir los casos 1 a 3 de RFC 5869 como sanity check.
@@ -390,18 +460,31 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - **Commit:** `docs(spec): especificación normativa y vectores de conformidad`.
 
 ### Oleada 2 — `@josepanz/guardian-core` (Node)
-- Implementa: GKD-1 (con `MasterKeyProvider` y los providers `env`, `file`, más una interfaz para KMS), GAK-1 (encode, parse, validación en capas y modo importado), GRS-1 (sign y verify con interfaz `NonceStore`, con implementaciones memory y redis vía `ioredis` como peer opcional), GEE-1, GCT-1, TOTP/HOTP, OTP de email y SMS, CSRF firmado, Argon2id (`@node-rs/argon2`), base62 y LP, y utilidades JWT sobre `jose` (verify con JWKS remota y caché, sign ES256).
+- Implementa: GKB-1 con enforcement de uso, KCV, SSS-1 (componentes XOR y Shamir), CLI `guardian-keyceremony` y GKD-1 (con `MasterKeyProvider` y los providers `env`, `file`, más una interfaz para KMS), GAK-1 (encode, parse, validación en capas y modo importado), GRS-1 (sign y verify con interfaz `NonceStore`, con implementaciones memory y redis vía `ioredis` como peer opcional), GEE-1, GCT-1, TOTP/HOTP, OTP de email y SMS, CSRF firmado, Argon2id (`@node-rs/argon2`), base62 y LP, y utilidades JWT sobre `jose` (verify con JWKS remota y caché, sign ES256).
 - Tests: carga **todos** los vectores, más property-tests con `fast-check` para encode/parse.
 - **DoD:** cobertura ≥ 90 % en core. Bundle ESM/CJS con `.d.ts`.
 - **Commit:** `feat(core-node): primitivas guardian conformes a spec`.
 
 ### Oleada 3 — `guardian-core` (Java, bytecode 8)
-- La misma API conceptual, con estilo idiomático Java: builders, excepciones checked solo en I/O y `Optional`.
+- La misma API conceptual (incluidos GKB-1, SSS-1 y la CLI de ceremonia como `main` del jar), con estilo idiomático Java: builders, excepciones checked solo en I/O y `Optional`.
 - HKDF propio sobre `Mac`. AES-GCM con JCA. Argon2id con BouncyCastle. JWT con nimbus.
 - Ed25519: nativo si `Runtime.version() >= 15` (por reflexión), y si no, BouncyCastle.
 - JUnit 5 con tests parametrizados que leen `../../spec/vectors`.
 - **DoD:** `./gradlew :guardian-core:build` OK. Workflow local que lo prueba en JDK 8 y 21 (via toolchains) en verde.
 - **Commit:** `feat(core-java): primitivas guardian conformes a spec (java 8+)`.
+
+### Oleada 3b — Post-cuántico en los dos cores (§2.10)
+- `spec/GHE-1.md` y `spec/PQ-PROFILES.md`, con los vectores de `spec/vectors/pq/` (KAT de NIST más X-Wing).
+- En Node y en Java:
+  - registro de algoritmos por perfil;
+  - GHE-1 (X-Wing y ML-KEM-1024);
+  - ML-DSA-65 y SLH-DSA (sign y verify);
+  - JWS híbrido (JSON general y el claim `pqs`);
+  - claves JWK `AKP`;
+  - `GRS1-MLDSA65`;
+  - detección de soporte nativo con fallback a la librería.
+- **DoD:** vectores PQ en verde en los dos lenguajes. El test cruzado es parte de la DoD: un token híbrido firmado en Node se verifica en Java y viceversa, usando archivos de fixtures.
+- **Commit:** `feat(pq): perfiles híbrido y post-cuántico en core node y java`.
 
 ### Oleada 4 — auth-server: fundaciones
 - NestJS 11 en Node 22, con capas `api → modules → core` + `common`, como el starter: config con Joi y `.env.template`, Prisma con PostgreSQL y Redis opcional.
@@ -494,6 +577,7 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - [ ] Oleada 1 — spec y vectores
 - [ ] Oleada 2 — core Node
 - [ ] Oleada 3 — core Java
+- [ ] Oleada 3b — post-cuántico (híbrido y PQ)
 - [ ] Oleada 4 — auth-server: fundaciones
 - [ ] Oleada 5 — grants OAuth 2.1
 - [ ] Oleada 6 — identidad y autorización
@@ -507,7 +591,7 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - [ ] Cierre (Opus)
 
 Orden y paralelismo:
-- 0 → 1 → (2 ∥ 3) → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13.
+- 0 → 1 → (2 ∥ 3) → 3b → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13.
 - Las oleadas 2 y 3 pueden correr en sesiones paralelas porque no comparten archivos.
 - La 11 puede adelantarse después de la 4 si hace falta CI temprana.
 
@@ -520,5 +604,5 @@ Ejecutá la Oleada <N> de C:\workspace\guardian\docs\WORKPLAN.md.
 Leé primero las secciones §0, §1, §2 (si la oleada toca algoritmos), §5 y la sección de la Oleada <N>; no leas el resto salvo que lo necesites.
 No leas ningún otro repo de C:\workspace. Rama: feature/w<N>-<slug> desde develop.
 Cumplí la DoD, commiteá según el plan (sin trailers ni referencias a IA), marcá la casilla en §9, mergeá a develop con --no-ff si la oleada lo indica y pará.
-Respondé con el reporte del §5.11.
+Respondé con el reporte del §5.12.
 ```
