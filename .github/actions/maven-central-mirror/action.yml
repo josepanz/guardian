@@ -1,4 +1,4 @@
-# Antepone el mirror de Maven Central de Google en Gradle, Maven y el Maven Wrapper.
+# Antepone el mirror de Maven Central de Google en Gradle (init script), Maven (MAVEN_ARGS -gs) y mvnw.
 # Los runners compartidos de GitHub reciben 429 (Too Many Requests) de repo.maven.apache.org de forma
 # intermitente. Solo afecta a la CI: los archivos de build del repo siguen usando mavenCentral().
 name: maven-central-mirror
@@ -26,8 +26,8 @@ runs:
             }
         }
         KTS
-        if [ ! -f ~/.m2/settings.xml ]; then
-          cat > ~/.m2/settings.xml <<XML
+        # Settings global aparte: setup-java reescribe ~/.m2/settings.xml y Maven 3.9 lee MAVEN_ARGS.
+        cat > ~/.m2/central-mirror-settings.xml <<XML
         <settings>
           <mirrors>
             <mirror>
@@ -38,5 +38,5 @@ runs:
           </mirrors>
         </settings>
         XML
-        fi
+        echo "MAVEN_ARGS=-gs $HOME/.m2/central-mirror-settings.xml" >> "$GITHUB_ENV"
         echo "MVNW_REPOURL=$MIRROR" >> "$GITHUB_ENV"
