@@ -14,6 +14,34 @@ import { FakePrisma, setFakeNow } from "./fake-prisma";
 import { FakeClock } from "./harness";
 import { testConfig } from "./test-env";
 
+/**
+ * Modo integración (`E2E_REAL_DB=1`): los mismos e2e corren contra PostgreSQL y Redis REALES
+ * (`TEST_DATABASE_URL`, `TEST_REDIS_URL`; migraciones ya aplicadas). La app usa su PrismaService y su
+ * RedisService reales; `TestApp.prisma` apunta al cliente real (misma API que el fake en lo que usan
+ * los fixtures). Las tablas se vacían antes de armar cada app, así que cada spec parte de cero.
+ */
+export const REAL_DB = process.env.E2E_REAL_DB === "1";
+
+async function truncateAll(url: string): Promise<void> {
+  const { PrismaClient } = await import("@prisma/client");
+  const client = new PrismaClient({ datasources: { db: { url } } });
+  try {
+    const rows = await client.$queryRaw<{ tablename: string }[]>`
+      SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
+    if (rows.length > 0) {
+      const list = rows.map((r) => `"public"."${r.tablename}"`).join(", ");
+      // audit_event es append-only (trigger): se desactivan los triggers de usuario solo en esta
+      // transacción (requiere superusuario, que es el usuario del service de CI).
+      await client.$transaction([
+        client.$executeRawUnsafe("SET LOCAL session_replication_role = replica"),
+        client.$executeRawUnsafe(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`),
+      ]);
+    }
+  } finally {
+    await client.$disconnect();
+  }
+}
+
 export interface TestApp {
   readonly app: NestExpressApplication & INestApplication;
   readonly prisma: FakePrisma;
@@ -24,24 +52,39 @@ export interface TestApp {
 export async function createTestApp(
   overrides: Record<string, string> = {},
   extraControllers: Type<unknown>[] = [],
+  /** `reset: false` conserva la base (segunda réplica sobre los mismos datos, solo en modo real). */
+  opts: { readonly reset?: boolean } = {},
 ): Promise<TestApp> {
-  const config = testConfig(overrides);
-  const prisma = new FakePrisma();
-  const clock = new FakeClock();
-  setFakeNow(() => clock.nowDate());
-  const moduleRef = await Test.createTestingModule({
+  const dbUrl = process.env.TEST_DATABASE_URL;
+  const redisUrl = process.env.TEST_REDIS_URL;
+  if (REAL_DB && dbUrl === undefined) throw new Error("E2E_REAL_DB=1 requiere TEST_DATABASE_URL");
+  const config = testConfig({
+    ...(REAL_DB
+      ? { DATABASE_URL: dbUrl ?? "", ...(redisUrl === undefined ? {} : { REDIS_URL: redisUrl }) }
+      : {}),
+    ...overrides,
+  });
+  const fake = new FakePrisma();
+  const clock = new FakeClock(REAL_DB ? Date.now() : undefined);
+  if (REAL_DB && opts.reset !== false) await truncateAll(dbUrl ?? "");
+  else setFakeNow(() => clock.nowDate());
+  let builder = Test.createTestingModule({
     imports: [AppModule],
     controllers: extraControllers,
   })
     .overrideProvider(APP_CONFIG)
     .useValue(config)
-    .overrideProvider(PrismaService)
-    .useValue(prisma)
-    .overrideProvider(RedisService)
-    .useValue({ client: undefined, shared: false, ping: () => Promise.resolve(true) })
     .overrideProvider(ClockService)
-    .useValue(clock)
-    .compile();
+    .useValue(clock);
+  if (!REAL_DB) {
+    builder = builder
+      .overrideProvider(PrismaService)
+      .useValue(fake)
+      .overrideProvider(RedisService)
+      .useValue({ client: undefined, shared: false, ping: () => Promise.resolve(true) });
+  }
+  const moduleRef = await builder.compile();
+  const prisma = REAL_DB ? (moduleRef.get<unknown>(PrismaService) as FakePrisma) : fake;
   const app = moduleRef.createNestApplication<NestExpressApplication>(
     // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- opciones de Nest: clase de datos sin métodos, no exportada
     { bodyParser: false },

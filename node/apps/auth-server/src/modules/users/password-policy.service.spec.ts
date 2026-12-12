@@ -7,7 +7,9 @@ import { OutboundService } from "../outbound/outbound.service";
 import { PasswordPolicyService } from "./password-policy.service";
 
 function policy(env: Record<string, string> = {}) {
-  const config = testConfig(env);
+  // Timeout de salida holgado: bajo la suite completa el primer fetch al servidor local puede
+  // tardar más que los 5 s por defecto (era la causa del fallo intermitente).
+  const config = testConfig({ OUTBOUND_TIMEOUT_MS: "30000", ...env });
   return new PasswordPolicyService(config, new OutboundService(config, new FakeClock()));
 }
 
@@ -40,9 +42,11 @@ describe("PasswordPolicyService (NIST 800-63B)", () => {
     const pwned = "una clave que aparece filtrada";
 
     beforeAll(async () => {
-      const { prefix, suffix } = breachLookupKey(pwned);
+      const { suffix } = breachLookupKey(pwned);
       server = createServer((req, res) => {
         requested.push(req.url ?? "");
+        // La aserción sobre la URL se hace en el test: un `expect` que falla dentro del handler
+        // sería una excepción no capturada del servidor, no un fallo del test.
         if (mode === "down") {
           res.writeHead(503).end();
           return;
@@ -51,7 +55,6 @@ describe("PasswordPolicyService (NIST 800-63B)", () => {
           mode === "hit"
             ? `0018A45C4D1DEF81644B54AB7F969B88D65:0\r\n${suffix}:42\r\n`
             : "0018A45C4D1DEF81644B54AB7F969B88D65:0\r\n";
-        expect(req.url).toBe(`/range/${prefix}`);
         res.writeHead(200, { "Content-Type": "text/plain" }).end(body);
       });
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -68,6 +71,7 @@ describe("PasswordPolicyService (NIST 800-63B)", () => {
       expect(await p.check(pwned)).toEqual({ ok: false, reasons: ["breached"] });
       expect(requested).toHaveLength(1);
       expect(requested[0]).toMatch(/^\/range\/[0-9A-F]{5}$/);
+      expect(requested[0]).toBe(`/range/${breachLookupKey(pwned).prefix}`);
       expect(requested.join()).not.toContain(pwned);
       mode = "miss";
       expect(await p.check(pwned)).toEqual({ ok: true });

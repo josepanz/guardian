@@ -173,4 +173,38 @@ describe(".env.template", () => {
     );
     expect(() => parseEnv({ ...BASE, COOKIE_SAME_SITE: "None" })).toThrow(ConfigError);
   });
+
+  describe("origen de admin-console y audiencia del autoservicio", () => {
+    it("fuera de producción, admin-console y la audiencia propia tienen default", () => {
+      const c = parseEnv(BASE);
+      expect(c.oauth.adminConsoleUrl).toBe("http://localhost:5175");
+      expect(c.selfApi.audience).toBe(`${c.issuer}/v1/me`);
+      expect(
+        parseEnv({ ...BASE, SELF_API_AUDIENCE: "https://api.example.com/me" }).selfApi,
+      ).toEqual({
+        audience: "https://api.example.com/me",
+      });
+    });
+
+    it("en producción no hay default (sin consola no se acepta su origen) y exige https y solo origen", () => {
+      const prod = {
+        ...BASE,
+        NODE_ENV: "production",
+        ISSUER_URL: "https://auth.example.com",
+        LOGIN_UI_URL: "https://login.example.com",
+        MASTER_KEY_ALLOW_ENV_IN_PRODUCTION: "true",
+      };
+      expect(parseEnv(prod).oauth.adminConsoleUrl).toBeUndefined();
+      expect(
+        parseEnv({ ...prod, ADMIN_CONSOLE_URL: "https://admin.example.com/" }).oauth
+          .adminConsoleUrl,
+      ).toBe("https://admin.example.com");
+      expect(() => parseEnv({ ...prod, ADMIN_CONSOLE_URL: "http://admin.example.com" })).toThrow(
+        /ADMIN_CONSOLE_URL/,
+      );
+      expect(() =>
+        parseEnv({ ...prod, ADMIN_CONSOLE_URL: "https://admin.example.com/ui" }),
+      ).toThrow(/ADMIN_CONSOLE_URL/);
+    });
+  });
 });

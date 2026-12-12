@@ -1,0 +1,59 @@
+# Seguridad: plantillas de GitLab (SAST, Secret-Detection, Dependency-Scanning, Container-Scanning) mas los
+# escaneres propios (gitleaks con la regla GAK-1, pnpm audit y OWASP Dependency-Check si hay NVD_API_KEY).
+include:
+  - template: Security/SAST.gitlab-ci.yml
+  - template: Security/Secret-Detection.gitlab-ci.yml
+  - template: Security/Dependency-Scanning.gitlab-ci.yml
+  - template: Security/Container-Scanning.gitlab-ci.yml
+
+variables:
+  SECURE_LOG_LEVEL: info
+  # Container-Scanning: la imagen la construye el job docker:auth-server en la etapa build.
+  CS_IMAGE: $CI_REGISTRY_IMAGE/auth-server:$CI_COMMIT_SHORT_SHA
+  CS_DEFAULT_BRANCH_IMAGE: $CI_REGISTRY_IMAGE/auth-server:$CI_COMMIT_SHORT_SHA
+
+container_scanning:
+  stage: security
+  needs: ["docker:auth-server"]
+  rules:
+    - changes: ["node/**/*", "deploy/docker/**/*", "ci/gitlab/*.yml"]
+
+sast:
+  stage: security
+
+secret_detection:
+  stage: security
+  variables:
+    SECRET_DETECTION_HISTORIC_SCAN: "true"
+
+gitleaks:
+  stage: security
+  image:
+    name: zricethezav/gitleaks:v8.30.1
+    entrypoint: [""]
+  script:
+    - gitleaks git --config .gitleaks.toml --redact --no-banner --verbose .
+  variables:
+    GIT_DEPTH: "0"
+
+pnpm-audit:
+  stage: security
+  image: node:24.24.0-bookworm-slim
+  script:
+    - corepack enable pnpm
+    - cd node && pnpm audit --prod --audit-level high
+
+owasp-dependency-check:
+  stage: security
+  image:
+    name: owasp/dependency-check:12.1.0
+    entrypoint: [""]
+  rules:
+    # Sin clave del NVD la descarga de la base es inviable: se omite sin fallar.
+    - if: $NVD_API_KEY
+      changes: ["java/**/*"]
+  script:
+    - /usr/share/dependency-check/bin/dependency-check.sh --scan java --enableExperimental --format HTML --out dc-report --failOnCVSS 9 --nvdApiKey "$NVD_API_KEY"
+  artifacts:
+    when: always
+    paths: [dc-report]

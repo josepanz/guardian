@@ -10,10 +10,10 @@
     "pnpm": ">=10"
   },
   "scripts": {
-    "build": "turbo run build --concurrency=1",
-    "lint": "turbo run lint --concurrency=1",
-    "test": "turbo run test --concurrency=1",
-    "typecheck": "turbo run typecheck --concurrency=1",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
     "format": "prettier --write . --ignore-path ../.prettierignore",
     "format:check": "prettier --check . --ignore-path ../.prettierignore",
     "prepare": "cd .. && husky"
@@ -22,19 +22,22 @@
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
     "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
-    "@types/jest": "^30.0.0",
     "@types/node": "^22",
     "eslint": "^10.17.0",
     "husky": "^9.1.7",
-    "jest": "^30.5.2",
     "jiti": "^2.7.0",
     "lint-staged": "^17.7.0",
     "prettier": "^3.10.2",
-    "ts-jest": "^29.4.15",
     "tsup": "^9.0.0",
     "turbo": "^2.11.14",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.75.0",
     "vitest": "^5.1.2"
+  },
+  "pnpm": {
+    "overrides": {
+      "effect": "^3.22.1",
+      "deepmerge-ts": "^8.0.0"
+    }
   }
 }

@@ -1,0 +1,49 @@
+# Docker: hadolint, compose y kustomize; build de las imagenes con Kaniko-less buildx (docker-in-docker) y push
+# al Container Registry del proyecto (solo en ramas permanentes).
+deploy:static-checks:
+  stage: lint
+  image: alpine:3.22
+  rules:
+    - changes: ["deploy/**/*", "docker-compose.yml", ".dockerignore", "ci/gitlab/docker.yml"]
+  before_script:
+    - apk add --no-cache curl docker-cli docker-cli-compose kubectl
+  script:
+    - curl -fsSLo /usr/local/bin/hadolint https://github.com/hadolint/hadolint/releases/download/v2.14.0/hadolint-linux-x86_64
+    - chmod +x /usr/local/bin/hadolint
+    - hadolint --failure-threshold error deploy/docker/*.Dockerfile
+    - docker compose --profile full config -q
+    - for env in dev qa prod; do kubectl kustomize deploy/k8s/overlays/$env >/dev/null; done
+
+.docker-build:
+  stage: build
+  image: docker:28
+  services: [docker:28-dind]
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  rules:
+    - changes: ["node/**/*", "deploy/docker/**/*", "ci/gitlab/docker.yml"]
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+
+docker:auth-server:
+  extends: .docker-build
+  script:
+    - docker build -f deploy/docker/auth-server.Dockerfile --target runtime
+      --build-arg REVISION=$CI_COMMIT_SHA -t $CI_REGISTRY_IMAGE/auth-server:$CI_COMMIT_SHORT_SHA .
+    - docker push $CI_REGISTRY_IMAGE/auth-server:$CI_COMMIT_SHORT_SHA
+
+docker:other-images:
+  extends: .docker-build
+  parallel:
+    matrix:
+      - IMAGE: [auth-server-migrate, login-ui, admin-console]
+  script:
+    - |
+      case "$IMAGE" in
+        auth-server-migrate) file=auth-server; target="--target migrate" ;;
+        login-ui) file=login-ui; target="" ;;
+        admin-console) file=admin-console; target="" ;;
+      esac
+      docker build -f deploy/docker/$file.Dockerfile $target --build-arg REVISION=$CI_COMMIT_SHA \
+        -t $CI_REGISTRY_IMAGE/$IMAGE:$CI_COMMIT_SHORT_SHA .
+      docker push $CI_REGISTRY_IMAGE/$IMAGE:$CI_COMMIT_SHORT_SHA

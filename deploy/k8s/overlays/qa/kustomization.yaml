@@ -1,0 +1,49 @@
+# Overlay qa: namespace propio, replicas/recursos y configuracion del ambiente.
+# Los tags los fija el pipeline de deploy (las marcas `# guardian-*` las reescribe deploy.yml).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: guardian-qa
+resources:
+  - namespace.yaml
+  - ../../base
+images:
+  - name: ghcr.io/josepanz/guardian-auth-server
+    newTag: qa # guardian-auth-server
+  - name: ghcr.io/josepanz/guardian-auth-server-migrate
+    newTag: qa # guardian-auth-server-migrate
+  - name: ghcr.io/josepanz/guardian-login-ui
+    newTag: qa # guardian-login-ui
+  - name: ghcr.io/josepanz/guardian-admin-console
+    newTag: qa # guardian-admin-console
+configMapGenerator:
+  - name: guardian-config
+    behavior: merge
+    literals:
+      - LOG_LEVEL=info
+      - ISSUER_URL=https://auth.qa.example.com
+      - LOGIN_UI_URL=https://login.qa.example.com
+      - ADMIN_CONSOLE_URL=https://admin.qa.example.com
+      - CORS_ALLOWED_ORIGINS=https://app.qa.example.com
+      - MASTER_KEY_PROVIDER=env
+      - MASTER_KEY_ALLOW_ENV_IN_PRODUCTION=true
+patches:
+  - target: { kind: Deployment, name: guardian-auth-server }
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 2
+  - target: { kind: HorizontalPodAutoscaler, name: guardian-auth-server }
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 2
+      - op: replace
+        path: /spec/maxReplicas
+        value: 4
+  - target: { kind: Deployment, name: guardian-auth-server }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests: { cpu: 200m, memory: 384Mi }
+          limits: { cpu: "1", memory: 768Mi }

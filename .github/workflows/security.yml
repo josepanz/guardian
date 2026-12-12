@@ -1,0 +1,273 @@
+# Seguridad: CodeQL, Semgrep (perfiles OWASP), gitleaks (con la regla del prefijo GAK-1), OWASP
+# Dependency-Check (Java), pnpm audit, Trivy sobre la imagen, OpenSSF Scorecard y dependency-review.
+# En un repo privado sin GitHub Advanced Security no se pueden subir SARIF a code scanning: los reportes
+# se guardan como artefactos y los pasos que lo exigen se omiten sin fallar (variable GHAS=true para activarlos).
+name: security
+
+on:
+  push:
+    branches:
+      [master, qa, develop, "feature/**", "bugfix/**", "chore/**", "hotfix/**", "release/**"]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 2"
+  workflow_dispatch:
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  HUSKY: "0"
+  # `true` si el repo es publico o tiene GitHub Advanced Security: habilita subir SARIF y dependency-review.
+  CODE_SCANNING: ${{ (github.event.repository.private == false || vars.GHAS == 'true') && 'true' || 'false' }}
+
+jobs:
+  codeql:
+    name: codeql (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: javascript-typescript, build-mode: none }
+          - { language: java-kotlin, build-mode: manual }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: matrix.language == 'java-kotlin'
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        if: matrix.language == 'java-kotlin'
+      - name: Compilar Java para el analisis
+        if: matrix.language == 'java-kotlin'
+        working-directory: java
+        run: |
+          chmod +x gradlew
+          ./gradlew assemble --max-workers=2
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          category: /language:${{ matrix.language }}
+          upload: ${{ env.CODE_SCANNING == 'true' && 'always' || 'never' }}
+          output: sarif-codeql
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.CODE_SCANNING != 'true'
+        with:
+          name: codeql-${{ matrix.language }}
+          path: sarif-codeql
+          if-no-files-found: ignore
+
+  semgrep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    container:
+      image: semgrep/semgrep:1.189.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Semgrep (OWASP Top 10, TypeScript y Java)
+        run: >
+          semgrep scan --metrics=off --error --severity ERROR --sarif-output=semgrep.sarif
+          --config p/owasp-top-ten --config p/typescript --config p/java --config p/nodejs
+          --exclude spec/vectors --exclude '**/*.spec.ts' --exclude '**/*.test.ts'
+          --exclude '**/*.test.tsx' --exclude '**/test/**' --exclude '**/src/test/**'
+          --exclude '**/build/**' --exclude '**/dist/**' --exclude node_modules
+          node java examples deploy
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: semgrep-sarif
+          path: semgrep.sarif
+          if-no-files-found: ignore
+
+  gitleaks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Instalar gitleaks (binario oficial con checksum)
+        run: |
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          curl -fsSLO "${base}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o checksums.txt "${base}/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          grep " gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz\$" checksums.txt | sha256sum -c -
+          tar -xzf "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" gitleaks
+      - name: Escanear historia y arbol (regla GAK-1 en .gitleaks.toml)
+        run: ./gitleaks git --config .gitleaks.toml --redact --no-banner --verbose .
+
+  dependency-check:
+    name: owasp dependency-check (java)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+    steps:
+      - name: Sin NVD_API_KEY se omite (la descarga de la base sin clave es inviable)
+        if: env.NVD_API_KEY == ''
+        run: echo '::notice::NVD_API_KEY ausente, Dependency-Check omitido'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.NVD_API_KEY != ''
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: env.NVD_API_KEY != ''
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: env.NVD_API_KEY != ''
+        with:
+          path: ~/.dependency-check
+          key: dependency-check-${{ github.run_id }}
+          restore-keys: dependency-check-
+      - name: Dependency-Check
+        if: env.NVD_API_KEY != ''
+        env:
+          DC_VERSION: "12.1.0"
+        run: |
+          curl -fsSL -o dc.zip "https://github.com/dependency-check/DependencyCheck/releases/download/v${DC_VERSION}/dependency-check-${DC_VERSION}-release.zip"
+          unzip -q dc.zip
+          ./dependency-check/bin/dependency-check.sh --scan java --enableExperimental \
+            --format HTML --format SARIF --out dc-report --failOnCVSS 9 \
+            --data ~/.dependency-check --nvdApiKey "$NVD_API_KEY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && env.NVD_API_KEY != ''
+        with:
+          name: dependency-check
+          path: dc-report
+          if-no-files-found: ignore
+
+  pnpm-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: corepack enable pnpm
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - name: Auditoria de dependencias de produccion (alta o critica)
+        working-directory: node
+        run: pnpm audit --prod --audit-level high
+
+  trivy-image:
+    name: trivy (imagen auth-server)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Construir la imagen
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/docker/auth-server.Dockerfile
+          target: runtime
+          load: true
+          push: false
+          tags: guardian-auth-server:scan
+          cache-from: type=gha,scope=auth-server
+          cache-to: type=gha,scope=auth-server,mode=max
+      - name: Trivy (HIGH y CRITICAL con parche disponible)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: guardian-auth-server:scan
+          trivyignores: .trivyignore
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Trivy (SARIF)
+        if: always()
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: guardian-auth-server:scan
+          trivyignores: .trivyignore
+          format: sarif
+          output: trivy.sarif
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: trivy-sarif
+          path: trivy.sarif
+          if-no-files-found: ignore
+
+  scorecard:
+    name: openssf scorecard
+    # Scorecard necesita un repo publico para publicar y leer la configuracion de proteccion.
+    # Scorecard solo admite la rama por defecto.
+    if: github.event.repository.private == false && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+      id-token: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: scorecard.sarif
+          results_format: sarif
+          publish_results: true
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          sarif_file: scorecard.sarif
+          category: scorecard
+
+  dependency-review:
+    # Requiere el grafo de dependencias con GHAS en repos privados.
+    if: github.event_name == 'pull_request' && (github.event.repository.private == false || vars.GHAS == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: on-failure

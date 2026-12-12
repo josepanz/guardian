@@ -49,7 +49,7 @@ describe("FailoverSender", () => {
   afterEach(() => {
     sender?.shutdown();
     sender = undefined;
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it("el primer proveedor cae y entra el segundo; el intento fallido queda registrado", async () => {
@@ -75,7 +75,7 @@ describe("FailoverSender", () => {
   });
 
   it("el breaker abre tras fallos repetidos (se salta al proveedor) y cierra con la prueba exitosa", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     let healthy = false;
     const flaky = provider("twilio", () =>
       healthy ? Promise.resolve() : Promise.reject(new Error("caído")),
@@ -98,7 +98,7 @@ describe("FailoverSender", () => {
     expect(skipped.deliveredBy).toBe("infobip");
 
     healthy = true;
-    await jest.advanceTimersByTimeAsync(OPTIONS.resetTimeoutMs + 1);
+    await vi.advanceTimersByTimeAsync(OPTIONS.resetTimeoutMs + 1);
     expect(sender.stateOf("twilio")).toBe("halfOpen");
     const probe = await sender.send(MESSAGE);
     expect(probe.deliveredBy).toBe("twilio");

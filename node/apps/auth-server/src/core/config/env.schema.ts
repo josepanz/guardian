@@ -69,6 +69,10 @@ const schema = Joi.object<Record<string, unknown>>({
   CLOCK_SKEW_SECONDS: Joi.number().integer().min(0).max(300).default(60),
   JWKS_CACHE_SECONDS: Joi.number().integer().min(0).max(86_400).default(300),
   LOGIN_UI_URL: Joi.string().uri({ scheme: ["http", "https"] }),
+  // Origen de admin-console (BFF same-origin); sin valor: localhost solo fuera de producción.
+  ADMIN_CONSOLE_URL: Joi.string()
+    .uri({ scheme: ["http", "https"] })
+    .allow(""),
   INTERACTION_TTL_SECONDS: Joi.number().integer().min(60).max(3600).default(600),
   AUTH_CODE_TTL_SECONDS: Joi.number().integer().min(10).max(300).default(60),
   PAR_TTL_SECONDS: Joi.number().integer().min(10).max(600).default(90),
@@ -100,6 +104,7 @@ const schema = Joi.object<Record<string, unknown>>({
   OUTBOUND_BREAKER_FAILURES: Joi.number().integer().min(1).max(100).default(5),
   OUTBOUND_BREAKER_COOLDOWN_SECONDS: Joi.number().integer().min(1).max(3600).default(30),
   ADMIN_API_AUDIENCE: Joi.string().max(512).allow(""),
+  SELF_API_AUDIENCE: Joi.string().max(512).allow(""),
   MAKER_CHECKER_ENABLED: Joi.boolean().default(false),
   MAKER_CHECKER_TTL_SECONDS: Joi.number().integer().min(300).max(2_592_000).default(86_400),
   CLIENT_API_AUDIENCE: Joi.string().max(512).allow(""),
@@ -178,6 +183,23 @@ function normalizeLoginUiUrl(raw: string | undefined, production: boolean, probl
   return url;
 }
 
+function normalizeAdminConsoleUrl(
+  raw: string | undefined,
+  production: boolean,
+  problems: string[],
+): string | undefined {
+  if (raw === undefined) return production ? undefined : "http://localhost:5175";
+  const url = raw.replace(/\/+$/, "");
+  const parsed = new URL(url);
+  if (production && parsed.protocol !== "https:") {
+    problems.push("ADMIN_CONSOLE_URL debe ser https en producción");
+  }
+  if (parsed.search !== "" || parsed.hash !== "" || parsed.pathname !== "/") {
+    problems.push("ADMIN_CONSOLE_URL: se espera solo el origen (sin path, query ni fragmento)");
+  }
+  return url;
+}
+
 /** Valida y tipa el entorno. Lanza `ConfigError` con las variables inválidas (sin valores). */
 export function parseEnv(raw: RawEnv): AppConfig {
   const result = schema.validate(raw, { abortEarly: false, convert: true });
@@ -237,6 +259,11 @@ export function parseEnv(raw: RawEnv): AppConfig {
   if (env.OTEL_ENABLED === true && str("OTEL_EXPORTER_OTLP_ENDPOINT") === undefined) {
     problems.push("OTEL_ENABLED requiere OTEL_EXPORTER_OTLP_ENDPOINT");
   }
+  const adminConsoleUrl = normalizeAdminConsoleUrl(
+    str("ADMIN_CONSOLE_URL"),
+    isProduction,
+    problems,
+  );
   const mfa = buildMfaConfig(env, loginUiUrl, str, problems);
   const notifications = buildNotificationsConfig(env, str, problems);
   if (problems.length > 0) throw new ConfigError(problems);
@@ -273,6 +300,7 @@ export function parseEnv(raw: RawEnv): AppConfig {
     },
     oauth: {
       loginUiUrl,
+      adminConsoleUrl,
       interactionTtlSeconds: env.INTERACTION_TTL_SECONDS as number,
       authCodeTtlSeconds: env.AUTH_CODE_TTL_SECONDS as number,
       parTtlSeconds: env.PAR_TTL_SECONDS as number,
@@ -312,6 +340,7 @@ export function parseEnv(raw: RawEnv): AppConfig {
       breakerCooldownSeconds: env.OUTBOUND_BREAKER_COOLDOWN_SECONDS as number,
     },
     adminApi: { audience: str("ADMIN_API_AUDIENCE") ?? `${issuer}/v1/admin` },
+    selfApi: { audience: str("SELF_API_AUDIENCE") ?? `${issuer}/v1/me` },
     clientApi: {
       audience: str("CLIENT_API_AUDIENCE") ?? `${issuer}/v1/client`,
       grsSkewSeconds: env.GRS_SKEW_SECONDS as number,

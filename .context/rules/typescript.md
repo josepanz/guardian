@@ -3,7 +3,7 @@
 ## Configuración
 
 - `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` y `verbatimModuleSyntax` activos (ver `node/tsconfig.base.json`). No se relajan por paquete.
-- ESM de origen (`"type": "module"`); las librerías publican **dual ESM/CJS** con tsup y `exports` condicionales con tipos. El `auth-server` compila a CommonJS por compatibilidad con jest y NestJS; es la única excepción documentada.
+- ESM de origen (`"type": "module"`); las librerías publican **dual ESM/CJS** con tsup y `exports` condicionales con tipos. El `auth-server` compila a CommonJS por compatibilidad con NestJS (sus tests corren en vitest con SWC); es la única excepción documentada.
 - Node `^22.24.0 || >=24.24.0` en todo el monorepo; `@types/node` queda en `^22` (el mínimo soportado) para que nadie use APIs exclusivas de 24. Target `es2023` / `node22`.
 - Imports relativos con extensión `.js` en las librerías ESM.
 

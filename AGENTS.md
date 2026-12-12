@@ -58,7 +58,7 @@ pnpm --filter @josepanz/guardian-auth-server prisma:validate
 node scripts/set-version.mjs 1.2.3
 ```
 
-Recursos de la máquina: no correr build, test y lint en paralelo; `--maxWorkers=2` en jest/vitest y `--max-workers=2` en Gradle; no levantar servicios en segundo plano.
+Recursos de la máquina: no correr build, test y lint en paralelo; `--maxWorkers=2` en vitest y `--max-workers=2` en Gradle; no levantar servicios en segundo plano.
 
 ## Definición de hecho
 

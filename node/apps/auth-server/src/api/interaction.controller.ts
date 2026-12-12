@@ -4,14 +4,17 @@
 // y `Origin`/`Sec-Fetch-Site` válidos. Nunca devuelve códigos ni tokens: el final del flujo es
 // una navegación a `/oauth2/authorize/resume`.
 import { Body, Controller, Get, HttpCode, Param, Post, Req, Res, UseGuards } from "@nestjs/common";
-import { IsBoolean, IsEmail, IsString, MaxLength, MinLength } from "class-validator";
+import { Throttle } from "@nestjs/throttler";
+import { IsBoolean, IsEmail, IsObject, IsString, MaxLength, MinLength } from "class-validator";
 import type { Request, Response } from "express";
 import { Public } from "../common/decorators/public.decorator";
 import { CaptchaGuard, RequireCaptcha } from "../modules/captcha/captcha.guard";
 import { FederationService } from "../modules/federation/federation.service";
 import { InteractionService } from "../modules/interaction/interaction.service";
+import { PasskeyLoginService } from "../modules/interaction/passkey-login.service";
 import { InteractionCsrfGuard } from "../modules/session/csrf.guards";
 import { CsrfService } from "../modules/session/csrf.service";
+import { STRICT } from "./strict-throttle";
 
 export class LoginDto {
   @IsEmail()
@@ -31,6 +34,11 @@ export class FederateDto {
   sourceId!: string;
 }
 
+export class PasskeyVerifyDto {
+  @IsObject()
+  response!: Record<string, unknown>;
+}
+
 export class ConsentDto {
   @IsBoolean()
   approve!: boolean;
@@ -45,6 +53,7 @@ export class InteractionController {
     private readonly interactions: InteractionService,
     private readonly csrf: CsrfService,
     private readonly federation: FederationService,
+    private readonly passkeys: PasskeyLoginService,
   ) {}
 
   private guard(req: Request, id: string): void {
@@ -81,6 +90,30 @@ export class InteractionController {
     @Body() dto: LoginDto,
   ): Promise<unknown> {
     const { next, sso } = await this.interactions.login(id, dto.email, dto.password, req.ip);
+    if (sso !== undefined) res.append("Set-Cookie", sso.setCookie);
+    return next;
+  }
+
+  /** Passkey como primer factor: opciones de una credencial descubrible (tenant con passkey). */
+  @Post(":id/passkey/options")
+  @HttpCode(200)
+  @Throttle(STRICT)
+  passkeyOptions(@Req() req: Request, @Param("id") id: string): Promise<unknown> {
+    this.guard(req, id);
+    return this.passkeys.options(id.slice(0, ID_MAX));
+  }
+
+  @Post(":id/passkey/verify")
+  @HttpCode(200)
+  @Throttle(STRICT)
+  async passkeyVerify(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param("id") id: string,
+    @Body() dto: PasskeyVerifyDto,
+  ): Promise<unknown> {
+    this.guard(req, id);
+    const { next, sso } = await this.passkeys.verify(id.slice(0, ID_MAX), dto.response);
     if (sso !== undefined) res.append("Set-Cookie", sso.setCookie);
     return next;
   }

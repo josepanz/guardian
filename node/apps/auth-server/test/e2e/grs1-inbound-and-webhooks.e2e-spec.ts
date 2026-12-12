@@ -94,7 +94,7 @@ describe("GRS-1 de entrada: anti-replay, skew y fallo cerrado (e2e, sin base)", 
 
   it("store de nonces caído: 503 (fallo cerrado) y el request no queda aceptado", async () => {
     const store = t.app.get<NonceStore>(NONCE_STORE);
-    const down = jest.spyOn(store, "consume").mockRejectedValue(new Error("store caído"));
+    const down = vi.spyOn(store, "consume").mockRejectedValue(new Error("store caído"));
     try {
       const headers = grsHeaders(t, g());
       await call(t, "get", target, { headers, ip: IP }).expect(503);
@@ -108,7 +108,7 @@ describe("GRS-1 de entrada: anti-replay, skew y fallo cerrado (e2e, sin base)", 
 
   it("con el store caído, una firma inválida sigue siendo 401 y una IP denegada, 403 (el 503 es solo para firmas válidas)", async () => {
     const store = t.app.get<NonceStore>(NONCE_STORE);
-    const down = jest.spyOn(store, "consume").mockRejectedValue(new Error("store caído"));
+    const down = vi.spyOn(store, "consume").mockRejectedValue(new Error("store caído"));
     try {
       const other = hmacKeyOf(
         String(
@@ -125,7 +125,7 @@ describe("GRS-1 de entrada: anti-replay, skew y fallo cerrado (e2e, sin base)", 
 
   it("una firma inválida no consume el nonce: el request legítimo con ese nonce sigue valiendo", async () => {
     const store = t.app.get<NonceStore>(NONCE_STORE);
-    const consume = jest.spyOn(store, "consume");
+    const consume = vi.spyOn(store, "consume");
     try {
       const headers = grsHeaders(t, g({ target: `${target}?x=1` }));
       // La query alterada invalida la firma: se rechaza sin tocar el store de nonces.
@@ -301,7 +301,7 @@ describe("GRS-1 en webhooks salientes (sin red)", () => {
 
   it("la entrega firma y pasa por el gateway saliente; un host fuera de la allowlist no sale", async () => {
     const outbound = t.app.get(OutboundService);
-    const spy = jest.spyOn(outbound, "request").mockResolvedValue({
+    const spy = vi.spyOn(outbound, "request").mockResolvedValue({
       status: 204,
       headers: new Headers(),
       body: new Uint8Array(),
@@ -354,7 +354,7 @@ describe("GRS-1 en webhooks salientes (sin red)", () => {
 
     it("reintenta 5xx y red, firma cada intento con un nonce nuevo y termina en éxito", async () => {
       const outbound = t.app.get(OutboundService);
-      const spy = jest
+      const spy = vi
         .spyOn(outbound, "request")
         .mockResolvedValueOnce(res(503))
         .mockRejectedValueOnce(new OutboundError("NETWORK"))
@@ -375,7 +375,7 @@ describe("GRS-1 en webhooks salientes (sin red)", () => {
 
     it("agota los reintentos con 429 y respeta Retry-After (acotado por el máximo)", async () => {
       const outbound = t.app.get(OutboundService);
-      const spy = jest
+      const spy = vi
         .spyOn(outbound, "request")
         .mockResolvedValue(res(429, { "retry-after": "60" }));
       const { waits, h } = hooks();
@@ -390,7 +390,7 @@ describe("GRS-1 en webhooks salientes (sin red)", () => {
 
     it("no reintenta 4xx permanentes ni errores no transitorios (allowlist, circuito)", async () => {
       const outbound = t.app.get(OutboundService);
-      const spy = jest.spyOn(outbound, "request").mockResolvedValueOnce(res(404));
+      const spy = vi.spyOn(outbound, "request").mockResolvedValueOnce(res(404));
       const { waits, h } = hooks();
       try {
         expect(await signer.deliverWithRetry(target, {}, policy, h)).toEqual({
@@ -412,7 +412,7 @@ describe("GRS-1 en webhooks salientes (sin red)", () => {
 
     it("deliverToEndpoint: solo activos y suscriptos; usa la política del endpoint", async () => {
       const outbound = t.app.get(OutboundService);
-      const spy = jest.spyOn(outbound, "request").mockResolvedValue(res(200));
+      const spy = vi.spyOn(outbound, "request").mockResolvedValue(res(200));
       const ep = {
         endpointId: "endpoint-1",
         url,

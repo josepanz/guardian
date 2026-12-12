@@ -19,7 +19,7 @@ cd ../java && ./gradlew build --max-workers=2
 
 Los JDK 11, 17 y 21 que necesiten los toolchains los obtiene Gradle con auto-provisioning; no se instalan en el sistema.
 
-Recursos: no corras build, test y lint en paralelo. Usá `--maxWorkers=2` en jest/vitest y `--max-workers=2` en Gradle.
+Recursos: no corras build, test y lint en paralelo. Usá `--maxWorkers=2` en vitest y `--max-workers=2` en Gradle.
 
 ## Flujo de ramas (gitflow)
 
@@ -51,7 +51,20 @@ La versión es lockstep: semantic-release calcula un único número semver para 
 
 Un PR está listo cuando, en lo que toque:
 
-- Node: `pnpm -r lint && pnpm -r build && pnpm -r test` en verde, con cobertura 80/70/80/80 (líneas, ramas, funciones y sentencias; el umbral se aplica desde la oleada 11).
+- Node: `pnpm -r lint && pnpm -r build && pnpm -r test` en verde, cumpliendo el umbral de cobertura de cada paquete (valores de su `vitest.config`, en %):
+
+  | Paquete / app             | Sentencias | Ramas | Funciones | Líneas |
+  | ------------------------- | ---------- | ----- | --------- | ------ |
+  | `packages/core`           | 90         | 90    | 90        | 90     |
+  | `packages/client`         | 90         | 88    | 75        | 95     |
+  | `packages/express`        | 85         | 60    | 90        | 85     |
+  | `packages/nestjs`         | 90         | 80    | 95        | 92     |
+  | `packages/react`          | 85         | 85    | 78        | 90     |
+  | `packages/captcha-widget` | 55         | 50    | 50        | 55     |
+  | `apps/auth-server`        | 80         | 70    | 80        | 80     |
+  | `apps/admin-console`      | 90         | 78    | 90        | 93     |
+  | `apps/login-ui`           | 85         | 75    | 90        | 90     |
+
 - Java: `./gradlew build --max-workers=2` en verde (incluye Spotless y Javadoc).
 - Los tests de conformidad cargan los vectores de `spec/vectors`; un test que no los carga no cuenta como prueba de conformidad.
 - Sin secretos, tokens ni PII en logs, fixtures o mensajes de error.

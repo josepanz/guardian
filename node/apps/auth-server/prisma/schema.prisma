@@ -43,6 +43,15 @@ enum IdentitySourceKind {
   @@map("identity_source_kind")
 }
 
+// Política de MFA para el login federado (oidc_federation): confiar en el `amr` del IdP o exigir el
+// segundo factor local. El default seguro es `require_local_mfa`.
+enum FederatedMfaPolicy {
+  trust_idp_amr
+  require_local_mfa
+
+  @@map("federated_mfa_policy")
+}
+
 enum RuleEffect {
   allow
   deny
@@ -281,19 +290,21 @@ model UserCredential {
 }
 
 model IdentitySource {
-  id               String             @id @default(uuid(7)) @db.Uuid
-  publicId         String             @unique @default(nanoid()) @map("public_id")
-  tenantId         String             @map("tenant_id") @db.Uuid
-  kind             IdentitySourceKind
-  name             String
-  enabled          Boolean            @default(true)
-  priority         Int                @default(100)
+  id                 String             @id @default(uuid(7)) @db.Uuid
+  publicId           String             @unique @default(nanoid()) @map("public_id")
+  tenantId           String             @map("tenant_id") @db.Uuid
+  kind               IdentitySourceKind
+  name               String
+  enabled            Boolean            @default(true)
+  priority           Int                @default(100)
   // Configuración no secreta (hosts, filtros, mapeo de claims).
-  config           Json               @default("{}")
+  config             Json               @default("{}")
   // Secretos de la fuente (bind password, client secret del IdP) como blob GEE-1.
-  secretCiphertext String?            @map("secret_ciphertext")
-  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  secretCiphertext   String?            @map("secret_ciphertext")
+  // Solo aplica a `oidc_federation`: qué hacer con el MFA tras un login federado.
+  federatedMfaPolicy FederatedMfaPolicy @default(require_local_mfa) @map("federated_mfa_policy")
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   tenant                 Tenant                  @relation(fields: [tenantId], references: [id])
   rules                  IdentitySourceRule[]

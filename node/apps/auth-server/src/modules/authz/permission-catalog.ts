@@ -12,6 +12,8 @@ export const ADMIN_PERMISSIONS: readonly string[] = [
   "signing-keys:*",
   "captcha:*",
   "audit:read",
+  "audit:verify",
+  "notifications:read",
   "sessions:*",
   "consumers:*",
   "sources:*",
@@ -21,3 +23,12 @@ export const ADMIN_PERMISSIONS: readonly string[] = [
 ];
 
 export const ADMIN_ROLE_NAME = "admin";
+
+/**
+ * Permisos de operación de la plataforma (recursos globales, no de un tenant): el seed los da al
+ * admin del tenant demo; los tenants nuevos NO los reciben (no deben ver claves de otros tenants).
+ */
+export const PLATFORM_PERMISSIONS: readonly string[] = [
+  "master-keys:read",
+  "notification-providers:read",
+];

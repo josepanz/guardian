@@ -22,7 +22,8 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md"
   ],
   "engines": {
     "node": "^22.24.0 || >=24.24.0"
@@ -40,7 +41,7 @@
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run --maxWorkers=2"
+    "test": "vitest run --maxWorkers=2 --coverage"
   },
   "dependencies": {
     "@josepanz/guardian-core": "workspace:*"
@@ -49,6 +50,7 @@
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@vitest/coverage-v8": "5.1.2",
     "jsdom": "^31.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

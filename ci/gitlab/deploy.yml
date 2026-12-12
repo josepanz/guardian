@@ -1,0 +1,47 @@
+# Deploy con kustomize por ambiente. Solo si existe KUBE_CONFIG_B64 (variable del ambiente); si no, se omite sin fallar.
+.deploy:
+  stage: deploy
+  image:
+    name: alpine/k8s:1.33.4
+    entrypoint: [""]
+  script:
+    - |
+      if [ -z "$KUBE_CONFIG_B64" ]; then echo "KUBE_CONFIG_B64 no definido: despliegue omitido"; exit 0; fi
+      TAG="${DEPLOY_TAG:-sha-$CI_COMMIT_SHORT_SHA}"
+      case "$TAG" in latest|"") echo "tag invalido"; exit 1;; esac
+      echo "$KUBE_CONFIG_B64" | base64 -d > "$CI_PROJECT_DIR/.kubeconfig" && chmod 600 "$CI_PROJECT_DIR/.kubeconfig"
+      export KUBECONFIG="$CI_PROJECT_DIR/.kubeconfig"
+      cd deploy/k8s/overlays/$TARGET
+      for img in guardian-auth-server guardian-auth-server-migrate guardian-login-ui guardian-admin-console; do
+        sed -i "s|newTag: .*# ${img}\$|newTag: ${TAG} # ${img}|" kustomization.yaml
+      done
+      kubectl -n guardian-$TARGET delete job guardian-migrate --ignore-not-found
+      kubectl apply -k .
+      kubectl -n guardian-$TARGET rollout status deploy/guardian-auth-server --timeout=300s
+  after_script:
+    - rm -f "$CI_PROJECT_DIR/.kubeconfig"
+
+deploy:dev:
+  extends: .deploy
+  variables: { TARGET: dev }
+  environment: { name: dev }
+  rules:
+    - if: $CI_COMMIT_BRANCH == "develop"
+      when: manual
+
+deploy:qa:
+  extends: .deploy
+  variables: { TARGET: qa }
+  environment: { name: qa }
+  rules:
+    - if: $CI_COMMIT_BRANCH == "qa"
+      when: manual
+
+deploy:prod:
+  extends: .deploy
+  variables: { TARGET: prod }
+  environment: { name: prod }
+  rules:
+    # Produccion: solo manual, con DEPLOY_TAG explicito.
+    - if: $CI_COMMIT_BRANCH == "master" && $DEPLOY_TAG
+      when: manual

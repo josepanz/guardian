@@ -35,6 +35,10 @@ import { AuthorizeRequestService } from "../interaction/authorize-request.servic
 import { AuthorizeService } from "../interaction/authorize.service";
 import { InteractionService } from "../interaction/interaction.service";
 import { MfaFlowService } from "../interaction/mfa-flow.service";
+import { PasskeyLoginService } from "../interaction/passkey-login.service";
+import { WebauthnChallengeService } from "../mfa/webauthn-challenge.service";
+import { BffLoginService } from "../session/bff-login.service";
+import { SelfServiceService } from "../users/self-service.service";
 import { ParService } from "../interaction/par.service";
 import { CsrfService } from "../session/csrf.service";
 import { SessionCookiesService } from "../session/session-cookies.service";
@@ -104,6 +108,10 @@ const GRANTS = [
     ParService,
     InteractionService,
     MfaFlowService,
+    PasskeyLoginService,
+    WebauthnChallengeService,
+    BffLoginService,
+    SelfServiceService,
     AuthorizeService,
     AuthorizationCodeIssuer,
     IntrospectionService,
@@ -131,6 +139,9 @@ const GRANTS = [
     ParService,
     InteractionService,
     MfaFlowService,
+    PasskeyLoginService,
+    BffLoginService,
+    SelfServiceService,
     IntrospectionService,
     RevocationService,
     UserinfoService,

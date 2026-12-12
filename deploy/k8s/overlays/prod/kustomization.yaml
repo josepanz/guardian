@@ -1,0 +1,71 @@
+# Overlay prod: namespace propio, replicas/recursos y configuracion del ambiente.
+# Los tags los fija el pipeline de deploy (las marcas `# guardian-*` las reescribe deploy.yml).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: guardian-prod
+resources:
+  - namespace.yaml
+  - ../../base
+images:
+  - name: ghcr.io/josepanz/guardian-auth-server
+    newTag: 0.0.0-set-by-deploy # guardian-auth-server
+  - name: ghcr.io/josepanz/guardian-auth-server-migrate
+    newTag: 0.0.0-set-by-deploy # guardian-auth-server-migrate
+  - name: ghcr.io/josepanz/guardian-login-ui
+    newTag: 0.0.0-set-by-deploy # guardian-login-ui
+  - name: ghcr.io/josepanz/guardian-admin-console
+    newTag: 0.0.0-set-by-deploy # guardian-admin-console
+configMapGenerator:
+  - name: guardian-config
+    behavior: merge
+    literals:
+      - LOG_LEVEL=info
+      - ISSUER_URL=https://auth.example.com
+      - LOGIN_UI_URL=https://login.example.com
+      - ADMIN_CONSOLE_URL=https://admin.example.com
+      - CORS_ALLOWED_ORIGINS=https://app.example.com
+      - MASTER_KEY_PROVIDER=file
+      - MASTER_KEY_ALLOW_ENV_IN_PRODUCTION=false
+      - MASTER_KEY_FILES=1:/run/secrets/master/v1
+patches:
+  - target: { kind: Deployment, name: guardian-auth-server }
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3
+  - target: { kind: HorizontalPodAutoscaler, name: guardian-auth-server }
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+      - op: replace
+        path: /spec/maxReplicas
+        value: 10
+  - target: { kind: Deployment, name: guardian-auth-server }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests: { cpu: 500m, memory: 512Mi }
+          limits: { cpu: "2", memory: 1Gi }
+  # Master key como ARCHIVO montado desde un Secret (nunca por variable de entorno en prod).
+  - target: { kind: Deployment, name: guardian-auth-server }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value:
+          name: master-keys
+          secret: { secretName: guardian-master-keys, defaultMode: 0440 }
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value: { name: master-keys, mountPath: /run/secrets/master, readOnly: true }
+  - target: { kind: CronJob }
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/volumes/-
+        value:
+          name: master-keys
+          secret: { secretName: guardian-master-keys, defaultMode: 0440 }
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/volumeMounts/-
+        value: { name: master-keys, mountPath: /run/secrets/master, readOnly: true }

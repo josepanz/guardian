@@ -10,6 +10,8 @@ export interface IdpCode {
   readonly sub: string;
   readonly email?: string;
   readonly emailVerified?: boolean;
+  /** `amr` que el IdP declara en el id_token (RFC 8176). */
+  readonly amr?: readonly string[];
   readonly nonce: string;
   readonly challenge: string;
   readonly redirectUri: string;
@@ -45,6 +47,7 @@ export async function startFakeIdp(clock: () => number): Promise<FakeIdp> {
       nonce: spec.tamper === "nonce" ? "otro-nonce" : spec.nonce,
       ...(spec.email === undefined ? {} : { email: spec.email }),
       ...(spec.emailVerified === undefined ? {} : { email_verified: spec.emailVerified }),
+      ...(spec.amr === undefined ? {} : { amr: spec.amr }),
     };
     const jwt = new SignJWT(claims)
       .setProtectedHeader({ alg: "ES256", kid: "idp-1", typ: "JWT" })

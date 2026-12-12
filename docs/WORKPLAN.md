@@ -383,7 +383,7 @@ Componentes:
 
 1. Repo: `C:\workspace\guardian`. Rama de trabajo: `feature/w<N>-<slug>` creada desde `develop`. Al cerrar, merge `--no-ff` a `develop` **solo si la oleada lo indica**. No pushear.
 2. **No leer otros repos de `C:\workspace`.** Todo el diseño está en este WORKPLAN y en `spec/`. Si algo falta, se elige la opción más simple y segura y se anota en el reporte.
-3. Genericidad y cero referencias a IA (§0). Tampoco se usan `merchant`, nombres de bancos, países ni dominios reales; en ejemplos, `example.com`/`example.org`. Chequeo exacto: `git grep -n -i -w -E "claude|anthropic|bepsa|dinelco|merchant" -- . ':!docs/WORKPLAN.md' ':!LICENSE'` debe salir vacío. El `-w` evita el falso positivo `MERCHANTABILITY` del texto oficial de Apache.
+3. Genericidad y cero referencias a IA (§0). Tampoco se usan `merchant`, nombres de las empresas de origen (se chequean con una lista local no versionada), nombres de bancos, países ni dominios reales; en ejemplos, `example.com`/`example.org`. Chequeo exacto: `git grep -n -i -w -E "claude|anthropic|merchant" -- . ':!docs/WORKPLAN.md' ':!LICENSE'` debe salir vacío. El `-w` evita el falso positivo `MERCHANTABILITY` del texto oficial de Apache.
 4. **TypeScript:** strict, sin `any` (se usa `unknown` con narrowing), ESM con exports dual ESM/CJS para las librerías (tsup) y Node `^22.24.0 || >=24.24.0` en todo el monorepo (`@types/node` en `^22`, el mínimo soportado; target `es2023`/`node22`). **Java:** sin dependencias más allá de las listadas en §1; `Optional` y streams sí; nada de `var`, records ni APIs posteriores a 8 en los módulos `--release 8`.
 5. Todo algoritmo del §2 se implementa **contra los vectores de `spec/vectors`**. Un test que no carga vectores no cuenta como prueba de conformidad.
 6. Cada archivo de mecanismo lleva un comentario de cabecera corto: qué patrón aplica (strategy, adapter, chain, template method…) y por qué. Sin prosa larga. Los comentarios y docs van en español; los identificadores, en inglés.
@@ -483,7 +483,7 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
   - `skills/`: `feature-delivery/SKILL.md`, `openspec-workflow/SKILL.md` y `spec-vector-update/SKILL.md`;
   - `documentation/`: `SDD_template.md` y `manual-tdd-sdd.md`.
 - **Otros:** `openspec/` con README, `config.yaml` y templates (proposal, design, spec, tasks). Copiar `docs/WORKPLAN.md` tal cual (ya existe).
-- **DoD:** `pnpm install && pnpm -r build` OK. `cd java && ./gradlew build --max-workers=2` OK. `commitlint` funciona. `grep -riE "claude|anthropic|bepsa|dinelco|merchant"` sin resultados, salvo esta línea del WORKPLAN.
+- **DoD:** `pnpm install && pnpm -r build` OK. `cd java && ./gradlew build --max-workers=2` OK. `commitlint` funciona. `grep -riE "claude|anthropic|merchant"` sin resultados, salvo esta línea del WORKPLAN.
 - **Commits:** `chore: bootstrap del monorepo node y java`, `docs: gobierno del repositorio y licencia apache-2.0`, `docs: capa de contexto para asistentes y openspec`. Merge a `develop`.
 
 ### Oleada 1 — `spec/` y vectores
@@ -676,9 +676,9 @@ Pendientes que dejó la oleada 10, en Node y Java con paridad:
 - [x] Oleada 9 — captcha
 - [x] Oleada 10 — adapters Node y Java
 - [x] Oleada 10b — verificación remota de credenciales y paridad
-- [ ] Oleada 11 — DevOps
-- [ ] Oleada 12 — admin-console y hardening
-- [ ] Oleada 13 — docs (Haiku)
+- [x] Oleada 11 — DevOps (pendiente: Trivy HIGH en base distroless cc-debian12, decisión del dueño)
+- [x] Oleada 12 — admin-console y hardening
+- [x] Oleada 13 — docs (Haiku)
 - [ ] Cierre (Opus)
 
 Orden y paralelismo:

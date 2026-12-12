@@ -53,6 +53,8 @@ export interface AppConfig {
   readonly oauth: {
     /** URL base de login-ui (sin barra final); el servidor redirige ahí con `interaction_id`. */
     readonly loginUiUrl: string;
+    /** Origen de admin-console (BFF same-origin); `undefined` en producción si no se configuró. */
+    readonly adminConsoleUrl: string | undefined;
     readonly interactionTtlSeconds: number;
     readonly authCodeTtlSeconds: number;
     readonly parTtlSeconds: number;
@@ -105,6 +107,10 @@ export interface AppConfig {
   };
   readonly adminApi: {
     /** `aud` que debe llevar el access token para usar la API de administración. */
+    readonly audience: string;
+  };
+  readonly selfApi: {
+    /** `aud` que debe llevar el access token para el autoservicio de cuenta (`/v1/me`). */
     readonly audience: string;
   };
   /** API Client unificado: modos basic, api_key, client_credentials y signed (oleada 7). */

@@ -1,0 +1,79 @@
+# Despliegue con kustomize por ambiente. Solo corre si existe el secreto KUBE_CONFIG_B64 del environment;
+# si no existe, se omite sin fallar (el repo no tiene cluster por defecto). Manual o tras un release en
+# develop (dev) o qa (qa). Produccion: solo manual y con la aprobacion del environment `prod`.
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Ambiente destino
+        type: choice
+        options: [dev, qa, prod]
+        required: true
+      tag:
+        description: Tag de las imagenes (version o sha-<corto>); obligatorio en prod
+        type: string
+        required: false
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+    branches: [develop, qa]
+
+concurrency:
+  group: deploy-${{ github.event.inputs.environment || github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    environment: ${{ github.event.inputs.environment || (github.event.workflow_run.head_branch == 'qa' && 'qa' || 'dev') }}
+    env:
+      KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_B64 }}
+      TARGET: ${{ github.event.inputs.environment || (github.event.workflow_run.head_branch == 'qa' && 'qa' || 'dev') }}
+      INPUT_TAG: ${{ github.event.inputs.tag }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Sin KUBE_CONFIG_B64 se omite
+        if: env.KUBE_CONFIG_B64 == ''
+        run: echo '::notice::KUBE_CONFIG_B64 no definido en el environment, despliegue omitido'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.KUBE_CONFIG_B64 != ''
+        with:
+          persist-credentials: false
+      - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+        if: env.KUBE_CONFIG_B64 != ''
+      - name: Validar el tag (prod exige uno explicito, nunca latest)
+        if: env.KUBE_CONFIG_B64 != ''
+        run: |
+          if [ "$TARGET" = "prod" ] && [ -z "$INPUT_TAG" ]; then
+            echo "::error::prod exige un tag explicito"; exit 1
+          fi
+          IMAGE_TAG="${INPUT_TAG:-sha-${HEAD_SHA:0:7}}"
+          echo "IMAGE_TAG=$IMAGE_TAG" >> "$GITHUB_ENV"
+          case "$IMAGE_TAG" in latest|"") echo "::error::tag invalido"; exit 1;; esac
+      - name: Aplicar kustomize
+        if: env.KUBE_CONFIG_B64 != ''
+        run: |
+          install -m 600 /dev/null "$RUNNER_TEMP/kubeconfig"
+          printf '%s' "$KUBE_CONFIG_B64" | base64 -d > "$RUNNER_TEMP/kubeconfig"
+          export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
+          cd "deploy/k8s/overlays/$TARGET"
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          for img in guardian-auth-server guardian-auth-server-migrate guardian-login-ui guardian-admin-console; do
+            sed -i "s|newTag: .*# ${img}\$|newTag: ${IMAGE_TAG} # ${img}|" kustomization.yaml
+          done
+          # El Job de migraciones es inmutable: se recrea en cada despliegue.
+          kubectl -n "guardian-$TARGET" delete job guardian-migrate --ignore-not-found
+          kubectl apply -k .
+          kubectl -n "guardian-$TARGET" rollout status deploy/guardian-auth-server --timeout=300s
+          echo "Imagenes: ghcr.io/${owner}/guardian-*:${IMAGE_TAG}"
+      - name: Limpiar el kubeconfig
+        if: always() && env.KUBE_CONFIG_B64 != ''
+        run: rm -f "$RUNNER_TEMP/kubeconfig"

@@ -6,6 +6,15 @@ import { SigningKeysModule } from "../modules/signing-keys/signing-keys.module";
 import { CaptchaModule } from "../modules/captcha/captcha.module";
 import { AdminModule } from "../modules/admin/admin.module";
 import { ApiClientsModule } from "../modules/api-clients/api-clients.module";
+import {
+  AdminAuditController,
+  AdminMasterKeysController,
+  AdminNotificationProvidersController,
+  AdminNotificationsController,
+} from "./admin/admin-platform.controller";
+import { AuthzModule } from "../modules/authz/authz.module";
+import { BffController } from "./bff.controller";
+import { MeController } from "./me.controller";
 import { AdminCaptchaController } from "./admin/admin-captcha.controller";
 import { CaptchaController, TenantCaptchaController } from "./captcha.controller";
 import { AccountController } from "./account.controller";
@@ -47,6 +56,7 @@ import { UserinfoController } from "./userinfo.controller";
     AdminModule,
     ApiClientsModule,
     CaptchaModule,
+    AuthzModule,
   ],
   controllers: [
     DiscoveryController,
@@ -58,6 +68,8 @@ import { UserinfoController } from "./userinfo.controller";
     MfaInteractionController,
     TenantBrandingController,
     SessionController,
+    BffController,
+    MeController,
     AccountController,
     FederationController,
     AdminTenantsController,
@@ -72,6 +84,10 @@ import { UserinfoController } from "./userinfo.controller";
     AdminClientProfilesController,
     AdminApiClientsController,
     AdminCaptchaController,
+    AdminMasterKeysController,
+    AdminNotificationProvidersController,
+    AdminNotificationsController,
+    AdminAuditController,
     CaptchaController,
     TenantCaptchaController,
     ClientController,

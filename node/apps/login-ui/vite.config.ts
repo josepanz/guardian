@@ -16,10 +16,12 @@ export default defineConfig({
   plugins: [react(), cspPlugin],
   server: {
     port: 5174,
+    // `changeOrigin: false` conserva el Host de la UI: el BFF del servidor elige el `redirect_uri`
+    // registrado por el host de la request (como el nginx de producción con `$http_host`).
     proxy: {
-      "/oauth2": AUTH_SERVER,
-      "/v1": AUTH_SERVER,
-      "/.well-known": AUTH_SERVER,
+      "/oauth2": { target: AUTH_SERVER, changeOrigin: false },
+      "/v1": { target: AUTH_SERVER, changeOrigin: false },
+      "/.well-known": { target: AUTH_SERVER, changeOrigin: false },
     },
   },
   build: { sourcemap: false, target: "es2023" },

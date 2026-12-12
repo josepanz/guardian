@@ -1,0 +1,38 @@
+# CI de la especificacion: el generador de referencia (Python) regenera los vectores y falla si difieren
+# de los commiteados. `--require-pq` exige las librerias post-cuanticas: la verificacion PQ no se omite.
+name: ci-spec
+
+on:
+  push:
+    branches:
+      [master, qa, develop, "feature/**", "bugfix/**", "chore/**", "hotfix/**", "release/**"]
+    paths: ["spec/**", ".github/workflows/ci-spec.yml"]
+  pull_request:
+    paths: ["spec/**", ".github/workflows/ci-spec.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-spec-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  vectors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: spec/reference/requirements-pq.txt
+      - name: Dependencias del generador (incluye las PQ)
+        run: python -m pip install -r spec/reference/requirements-pq.txt
+      - name: Vectores commiteados == vectores generados
+        run: python spec/reference/generate.py --check --require-pq

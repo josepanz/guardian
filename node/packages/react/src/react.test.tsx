@@ -197,6 +197,33 @@ describe("GuardianHttp", () => {
     expect(hdr(log.at(-1)?.init ?? {}, "x-csrf-token")).toBe("nuevo");
   });
 
+  it("con refreshClientId renueva contra el token endpoint: formulario, CSRF y cookies, sin tokens en JS", async () => {
+    let refreshed = false;
+    const log: { url: string; init: RequestInit }[] = [];
+    const fetch: FetchFn = (url, init = {}) => {
+      log.push({ url, init });
+      if (url.endsWith("/v1/session/csrf")) return Promise.resolve(json({ csrfToken: "csrf-1" }));
+      if (url.endsWith("/oauth2/token")) {
+        refreshed = true;
+        return Promise.resolve(json({ token_type: "Bearer" }));
+      }
+      return Promise.resolve(refreshed ? json({ ok: true }) : new Response(null, { status: 401 }));
+    };
+    const http = new GuardianHttp({
+      fetch,
+      locks: null,
+      storage: null,
+      refreshClientId: "guardian-console",
+    });
+    expect((await http.fetch("/v1/me")).status).toBe(200);
+    const call = log.find((l) => l.url === "/oauth2/token");
+    expect(call?.init.method).toBe("POST");
+    expect(call?.init.credentials).toBe("include");
+    expect(hdr(call?.init ?? {}, "x-csrf-token")).toBe("csrf-1");
+    expect(hdr(call?.init ?? {}, "content-type")).toBe("application/x-www-form-urlencoded");
+    expect(call?.init.body).toBe("grant_type=refresh_token&client_id=guardian-console");
+  });
+
   it("si el refresh falla, la sesión se da por perdida y se devuelve el 401", async () => {
     let lost = 0;
     const { http } = mk(
