@@ -1,0 +1,42 @@
+# Antepone el mirror de Maven Central de Google en Gradle, Maven y el Maven Wrapper.
+# Los runners compartidos de GitHub reciben 429 (Too Many Requests) de repo.maven.apache.org de forma
+# intermitente. Solo afecta a la CI: los archivos de build del repo siguen usando mavenCentral().
+name: maven-central-mirror
+description: Mirror de Maven Central para Gradle, Maven y mvnw
+runs:
+  using: composite
+  steps:
+    - name: Configurar el mirror de Maven Central
+      shell: bash
+      env:
+        MIRROR: https://maven-central.storage-download.googleapis.com/maven2
+      run: |
+        mkdir -p ~/.gradle/init.d ~/.m2
+        cat > ~/.gradle/init.d/maven-central-mirror.init.gradle.kts <<KTS
+        val mirror = "$MIRROR/"
+        beforeSettings {
+            pluginManagement.repositories {
+                maven(mirror)
+                gradlePluginPortal()
+            }
+        }
+        allprojects {
+            repositories {
+                maven(mirror)
+            }
+        }
+        KTS
+        if [ ! -f ~/.m2/settings.xml ]; then
+          cat > ~/.m2/settings.xml <<XML
+        <settings>
+          <mirrors>
+            <mirror>
+              <id>central-mirror</id>
+              <mirrorOf>central</mirrorOf>
+              <url>$MIRROR</url>
+            </mirror>
+          </mirrors>
+        </settings>
+        XML
+        fi
+        echo "MVNW_REPOURL=$MIRROR" >> "$GITHUB_ENV"
