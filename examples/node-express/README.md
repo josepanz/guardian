@@ -29,3 +29,7 @@ Express no tiene deny por defecto global: cada ruta protegida monta su middlewar
 ## Fuera del monorepo
 
 Reemplazar `workspace:*` por la versión publicada y configurar GitHub Packages (ver `docs/install-node.md`).
+
+## Producción
+
+Este ejemplo es mínimo a propósito. En producción, agregá rate limiting delante de las rutas protegidas (por ejemplo, `express-rate-limit` o el límite del API gateway o ingress), además de TLS y los proxies de confianza (`trust proxy`).
