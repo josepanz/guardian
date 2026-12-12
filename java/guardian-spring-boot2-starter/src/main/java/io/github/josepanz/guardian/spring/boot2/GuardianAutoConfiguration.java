@@ -1,6 +1,11 @@
 package io.github.josepanz.guardian.spring.boot2;
 
 import io.github.josepanz.guardian.core.GuardianException;
+import io.github.josepanz.guardian.core.confirm.Confirmation;
+import io.github.josepanz.guardian.core.confirm.MtlsThumbprintProvider;
+import io.github.josepanz.guardian.core.credverify.RemoteCredentialClient;
+import io.github.josepanz.guardian.core.credverify.RemoteCredentialVerifier;
+import io.github.josepanz.guardian.core.feed.RevocationFeed;
 import io.github.josepanz.guardian.core.gkd.Keyring;
 import io.github.josepanz.guardian.core.gkd.VersionState;
 import io.github.josepanz.guardian.core.grs.MemoryNonceStore;
@@ -45,10 +50,14 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.type.AnnotatedTypeMetadata;
 
 /**
- * Autoconfiguración del pipeline de credenciales (extractor → verifier → resolver). Cada modo se
- * activa solo si está configurado; con {@code guardian.enabled=true} y ningún verificador el
- * arranque falla (fallo cerrado): un servicio "protegido" que no verifica nada es peor que uno que
- * no arranca. Los verificadores y extractores adicionales se registran como beans (OCP).
+ * Autoconfiguración del pipeline de credenciales (extractor → verifier → resolver). Las
+ * credenciales de API Clients (api_key, basic y grs1) se verifican por defecto en el auth-server
+ * ({@code guardian.credentials.mode=remote}, CREDENTIAL-VERIFY) y el modo local (master keys,
+ * registros propios) es opt-in con {@code mode=local}. Los tokens con {@code cnf} se verifican
+ * (DPoP y mTLS) si están configurados. Cada modo se activa solo si está configurado; con {@code
+ * guardian.enabled=true} y ningún verificador el arranque falla (fallo cerrado): un servicio
+ * "protegido" que no verifica nada es peor que uno que no arranca. Los verificadores y extractores
+ * adicionales se registran como beans (OCP).
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(prefix = "guardian", name = "enabled", matchIfMissing = true)
@@ -66,6 +75,38 @@ public class GuardianAutoConfiguration {
           .map(p -> !p.getMasterKeys().isEmpty())
           .orElse(false);
     }
+  }
+
+  /** Condición: modo remoto (default) y {@code verify-url} configurada. */
+  static final class RemoteConfigured implements Condition {
+    @Override
+    public boolean matches(ConditionContext ctx, AnnotatedTypeMetadata md) {
+      return Binder.get(ctx.getEnvironment())
+          .bind("guardian", GuardianProperties.class)
+          .map(
+              p ->
+                  isRemote(p)
+                      && p.getCredentials().getVerifyUrl() != null
+                      && !p.getCredentials().getVerifyUrl().isEmpty())
+          .orElse(false);
+    }
+  }
+
+  /**
+   * Modo de verificación de credenciales de API Clients.
+   *
+   * @param p propiedades
+   * @return {@code true} si es remoto
+   */
+  static boolean isRemote(GuardianProperties p) {
+    String mode = p.getCredentials().getMode();
+    if ("remote".equals(mode)) {
+      return true;
+    }
+    if ("local".equals(mode)) {
+      return false;
+    }
+    throw new IllegalStateException("guardian.credentials.mode debe ser remote o local");
   }
 
   @Bean
@@ -129,11 +170,124 @@ public class GuardianAutoConfiguration {
         clock);
   }
 
+  /**
+   * Cliente remoto de {@code credentials/verify}: sin redirecciones, timeouts y tope de 256 KiB.
+   */
+  @Bean
+  @Conditional(RemoteConfigured.class)
+  @ConditionalOnMissingBean
+  public RemoteCredentialClient guardianRemoteCredentialClient(GuardianProperties p, Clock clock) {
+    GuardianProperties.Credentials c = p.getCredentials();
+    return new RemoteCredentialClient(
+        new UrlConnectionTransport(5000, 5000, 256 * 1024, p.isAllowInsecureHttp()),
+        URI.create(c.getVerifyUrl()),
+        basicHeader(c.getValidatorClientId(), c.getValidatorClientSecret()),
+        c.getCacheSeconds(),
+        p.isAllowInsecureHttp(),
+        clock);
+  }
+
+  @Bean
+  @Conditional(RemoteConfigured.class)
+  public CredentialVerifier guardianRemoteApiKeyVerifier(
+      GuardianProperties p, RemoteCredentialClient client) {
+    return RemoteCredentialVerifier.apiKey(client, p.getApiKey().getPrefix());
+  }
+
+  @Bean
+  @Conditional(RemoteConfigured.class)
+  public CredentialVerifier guardianRemoteBasicVerifier(RemoteCredentialClient client) {
+    return RemoteCredentialVerifier.basic(client);
+  }
+
+  @Bean
+  @Conditional(RemoteConfigured.class)
+  public CredentialVerifier guardianRemoteGrs1Verifier(RemoteCredentialClient client) {
+    return RemoteCredentialVerifier.grs1(client);
+  }
+
+  /** Feed de revocaciones (SSE con polling de respaldo) que invalida la caché del cliente. */
+  @Bean(initMethod = "start", destroyMethod = "close")
+  @ConditionalOnProperty(
+      prefix = "guardian.credentials.feed",
+      name = "enabled",
+      havingValue = "true")
+  public RevocationFeed guardianRevocationFeed(
+      GuardianProperties p, ObjectProvider<RemoteCredentialClient> client) {
+    GuardianProperties.Credentials c = p.getCredentials();
+    if (client.getIfAvailable() == null) {
+      throw new IllegalStateException(
+          "guardian.credentials.feed.enabled exige el modo remoto con verify-url (fallo cerrado)");
+    }
+    String base = c.getVerifyUrl().replaceFirst("/verify/?$", "");
+    String feedUrl = c.getFeed().getUrl() != null ? c.getFeed().getUrl() : base + "/revocations";
+    RevocationFeed.Builder b =
+        RevocationFeed.builder(
+                URI.create(feedUrl),
+                basicHeader(c.getValidatorClientId(), c.getValidatorClientSecret()))
+            .target(client.getIfAvailable())
+            .transport(new UrlConnectionTransport(5000, 5000, 1 << 20, p.isAllowInsecureHttp()))
+            .allowInsecureHttp(p.isAllowInsecureHttp())
+            .pollIntervalMillis(c.getFeed().getPollIntervalSeconds() * 1000L)
+            .onError(
+                e ->
+                    LOG.warning("guardian: feed de revocaciones: " + e.getClass().getSimpleName()));
+    if (c.getFeed().isStreamEnabled()) {
+      b.streamUrl(
+          URI.create(
+              c.getFeed().getStreamUrl() != null
+                  ? c.getFeed().getStreamUrl()
+                  : feedUrl + "/stream"));
+    }
+    return b.build();
+  }
+
+  /** DPoP y mTLS para tokens con {@code cnf}; {@code null} si no hay nada configurado. */
+  private static Confirmation.Options confirmation(
+      GuardianProperties p,
+      ObjectProvider<NonceStore> nonces,
+      ObjectProvider<MtlsThumbprintProvider> mtls) {
+    GuardianProperties.Confirmation c = p.getConfirmation();
+    Confirmation.DpopConfig dpop = null;
+    if (c.getDpop().isEnabled()) {
+      NonceStore store = nonces.getIfAvailable();
+      if (store == null && c.getDpop().isMemoryStore()) {
+        LOG.warning(
+            "guardian.confirmation.dpop: store de jti en memoria; no apto para varios nodos");
+        store = new MemoryNonceStore();
+      }
+      if (store != null) {
+        final String base = c.getDpop().getPublicBaseUrl();
+        dpop =
+            new Confirmation.DpopConfig(
+                store,
+                c.getDpop().getMaxAgeSeconds(),
+                base == null
+                    ? null
+                    : r -> {
+                      String t = r.target();
+                      int q = t.indexOf('?');
+                      return base.replaceFirst("/+$", "") + (q < 0 ? t : t.substring(0, q));
+                    });
+      }
+    }
+    MtlsThumbprintProvider provider = null;
+    if (c.getMtls().isEnabled()) {
+      provider =
+          mtls.getIfAvailable() != null
+              ? mtls.getIfAvailable()
+              : MtlsThumbprintProvider.fromContainer();
+    }
+    return dpop == null && provider == null ? null : new Confirmation.Options(dpop, provider);
+  }
+
   @Bean
   public CredentialVerifier guardianBearerVerifier(
       GuardianProperties p,
       ObjectProvider<RemoteJwkSource> jwks,
-      ObjectProvider<IntrospectionClient> introspection) {
+      ObjectProvider<IntrospectionClient> introspection,
+      ObjectProvider<NonceStore> nonces,
+      ObjectProvider<MtlsThumbprintProvider> mtls) {
     if (jwks.getIfAvailable() == null && introspection.getIfAvailable() == null) {
       return NoBearer.INSTANCE;
     }
@@ -142,13 +296,15 @@ public class GuardianAutoConfiguration {
         p.getIssuer(),
         p.getAudience(),
         p.getLeewaySeconds(),
-        introspection.getIfAvailable());
+        introspection.getIfAvailable(),
+        confirmation(p, nonces, mtls));
   }
 
   @Bean
   @ConditionalOnProperty(prefix = "guardian.api-key", name = "enabled", havingValue = "true")
   public CredentialVerifier guardianApiKeyVerifier(
       GuardianProperties p, ObjectProvider<Keyring> keyring, HttpTransport t, Clock clock) {
+    requireLocal(p, "guardian.api-key.enabled");
     GuardianProperties.ApiKey a = p.getApiKey();
     if (keyring.getIfAvailable() == null || a.getTenant() == null || a.getStatusUrl() == null) {
       throw new IllegalStateException(
@@ -167,9 +323,11 @@ public class GuardianAutoConfiguration {
 
   @Bean
   public CredentialVerifier guardianBasicVerifier(
-      ObjectProvider<Keyring> keyring, ObjectProvider<ClientSecretRegistry> registry) {
-    if (keyring.getIfAvailable() == null || registry.getIfAvailable() == null) {
-      return NoBearer.INSTANCE; // sin Keyring y registro no hay modo basic
+      GuardianProperties p,
+      ObjectProvider<Keyring> keyring,
+      ObjectProvider<ClientSecretRegistry> registry) {
+    if (isRemote(p) || keyring.getIfAvailable() == null || registry.getIfAvailable() == null) {
+      return NoBearer.INSTANCE; // en modo remoto, o sin Keyring y registro, no hay basic local
     }
     return new BasicCredentialVerifier(keyring.getIfAvailable(), registry.getIfAvailable());
   }
@@ -180,6 +338,7 @@ public class GuardianAutoConfiguration {
       GuardianProperties p,
       ObjectProvider<Grs1KeyRegistry> registry,
       ObjectProvider<NonceStore> nonces) {
+    requireLocal(p, "guardian.grs1.enabled");
     NonceStore store = nonces.getIfAvailable();
     if (store == null && p.getGrs1().isMemoryNonceStore()) {
       LOG.warning("guardian.grs1: store de nonces en memoria; no apto para varios nodos");
@@ -191,6 +350,16 @@ public class GuardianAutoConfiguration {
     }
     return new Grs1CredentialVerifier(
         registry.getIfAvailable(), p.getGrs1().getSkewSeconds(), store);
+  }
+
+  private static void requireLocal(GuardianProperties p, String property) {
+    if (isRemote(p)) {
+      throw new IllegalStateException(
+          property
+              + " solo aplica con guardian.credentials.mode=local; en modo remoto (default) las"
+              + " credenciales de API Clients las verifica el auth-server"
+              + " (guardian.credentials.verify-url)");
+    }
   }
 
   @Bean
@@ -205,6 +374,12 @@ public class GuardianAutoConfiguration {
     for (CredentialVerifier v : all) {
       if (v == NoBearer.INSTANCE) {
         continue;
+      }
+      for (CredentialVerifier already : verifiers) {
+        if (already.type().equals(v.type())) {
+          throw new IllegalStateException(
+              "hay dos verificadores para el tipo " + v.type() + " (fallo cerrado)");
+        }
       }
       verifiers.add(v);
       if (CredentialType.BEARER.equals(v.type())) {
@@ -224,7 +399,8 @@ public class GuardianAutoConfiguration {
     if (verifiers.isEmpty()) {
       throw new IllegalStateException(
           "guardian está habilitado pero no hay ningún modo configurado (jwks, introspection,"
-              + " api-key, basic o grs1). Fallo cerrado: configurá uno o poné guardian.enabled=false");
+              + " credentials.verify-url, api-key, basic o grs1). Fallo cerrado: configurá uno o"
+              + " poné guardian.enabled=false");
     }
     LOG.info("guardian: modos de credencial activos = " + types(verifiers));
     return new CredentialPipeline(extractors, verifiers, resolver);

@@ -19,6 +19,7 @@ public final class CredentialRequest {
   private final List<String[]> headers;
   private final Supplier<byte[]> body;
   private final String remoteAddress;
+  private final Supplier<String> peerCertificate;
 
   /**
    * Crea la vista.
@@ -35,6 +36,28 @@ public final class CredentialRequest {
       List<String[]> headers,
       Supplier<byte[]> body,
       String remoteAddress) {
+    this(method, target, headers, body, remoteAddress, null);
+  }
+
+  /**
+   * Crea la vista con el certificado cliente de la conexión (mTLS).
+   *
+   * @param method método HTTP
+   * @param target {@code path?query} tal como llegó (codificado)
+   * @param headers pares {@code [nombre, valor]} en el orden recibido
+   * @param body proveedor del cuerpo crudo (se invoca solo si hace falta)
+   * @param remoteAddress IP del peer o {@code null}
+   * @param peerCertificate proveedor perezoso de {@code b64u(SHA-256(DER))} del certificado cliente
+   *     que el contenedor validó, o {@code null} si no hay TLS mutuo
+   */
+  public CredentialRequest(
+      String method,
+      String target,
+      List<String[]> headers,
+      Supplier<byte[]> body,
+      String remoteAddress,
+      Supplier<String> peerCertificate) {
+    this.peerCertificate = peerCertificate;
     this.method = method;
     this.target = target;
     List<String[]> copy = new ArrayList<String[]>();
@@ -44,6 +67,15 @@ public final class CredentialRequest {
     this.headers = Collections.unmodifiableList(copy);
     this.body = body;
     this.remoteAddress = remoteAddress;
+  }
+
+  /**
+   * Thumbprint del certificado cliente de la conexión.
+   *
+   * @return {@code b64u(SHA-256(DER))} o {@code null} si no hay certificado
+   */
+  public String peerCertificateThumbprint() {
+    return peerCertificate == null ? null : peerCertificate.get();
   }
 
   /**

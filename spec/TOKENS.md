@@ -86,6 +86,7 @@ La cookie `__Host-gdn_sso` es la sesión de navegador del servidor de autorizaci
 - `SameSite=Lax` es configurable; `None` MUST rechazarse (`INVALID_PARAMS`).
 - El valor MUST cumplir `[A-Za-z0-9._~-]*` (`INVALID_COOKIE_VALUE`); vacío solo con `Max-Age=0` (borrado).
 - `__Host-` exige `Path=/`, `Secure` y ausencia de `Domain`; por eso el refresh, con path acotado, usa `__Secure-`.
+- **Path del refresh en un BFF:** el default `/oauth2/token` vale cuando el BFF expone ese endpoint. Un BFF que atiende el refresh en otra ruta (el helper de guardian: `/v1/session`) MAY acotar el path de la cookie de refresh a esa ruta (nunca `/`, nunca la de acceso). Es una opción de la implementación; el default y los vectores `cookie` no cambian.
 
 ## 4. CSRF y Origin
 

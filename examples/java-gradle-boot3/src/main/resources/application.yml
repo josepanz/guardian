@@ -4,6 +4,20 @@ guardian:
   audience: ${GUARDIAN_AUDIENCE:api://example}
   jwks:
     uri: ${GUARDIAN_JWKS_URI:http://localhost:3000/.well-known/jwks.json}
+  # API key GAK-1 verificada por el auth-server (modo remoto, el default): el servicio no conoce la master key.
+  # El validador es un API Client de este servicio con el scope credentials:verify (y credentials:read para el feed).
+  credentials:
+    verify-url: ${GUARDIAN_VERIFY_URL:http://localhost:3000/v1/credentials/verify}
+    validator-client-id: ${GUARDIAN_VALIDATOR_ID}
+    validator-client-secret: ${GUARDIAN_VALIDATOR_SECRET}
+    feed:
+      enabled: true
+  api-key:
+    prefix: ${GUARDIAN_API_KEY_PREFIX:gdn}
+  # Tokens ligados por cnf (DPoP): store de jti en memoria, solo para un nodo.
+  confirmation:
+    dpop:
+      memory-store: true
   security:
     public-paths: /actuator/health
 server:

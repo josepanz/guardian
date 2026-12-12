@@ -675,7 +675,7 @@ Pendientes que dejó la oleada 10, en Node y Java con paridad:
 - [x] Oleada 8 — MFA y notificaciones
 - [x] Oleada 9 — captcha
 - [x] Oleada 10 — adapters Node y Java
-- [ ] Oleada 10b — verificación remota de credenciales y paridad
+- [x] Oleada 10b — verificación remota de credenciales y paridad
 - [ ] Oleada 11 — DevOps
 - [ ] Oleada 12 — admin-console y hardening
 - [ ] Oleada 13 — docs (Haiku)

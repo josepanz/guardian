@@ -1609,6 +1609,157 @@ def ev_rv_verify_response(i):
     return r
 
 
+# ---------------------------------------------------------------- CREDENTIAL-VERIFY
+
+CV_TYPES = ("api_key", "basic", "grs1")
+CV_FIELDS = {
+    "api_key": {"credential"},
+    "basic": {"credential"},
+    "grs1": {"kid", "scheme", "canonical", "signature"},
+}
+CV_MAX_CACHE_TTL = 60
+
+
+def _cv_ctrl(s: str) -> bool:
+    return any(ord(c) < 0x20 or ord(c) == 0x7F for c in s)
+
+
+def _cv_ip_ok(ip) -> bool:
+    import ipaddress
+
+    if not isinstance(ip, str) or not 1 <= len(ip) <= 45 or "%" in ip or "/" in ip:
+        return False
+    try:
+        ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return True
+
+
+def cv_parse_canonical(canonical: str) -> dict:
+    parts = canonical.split("\n")
+    if len(parts) < 8 or parts[0] != "GRS1":
+        raise GErr("BAD_CANONICAL")
+    method, path, _query = parts[1], parts[2], parts[3]
+    headers, ts, nonce, body = parts[4:-3], parts[-3], parts[-2], parts[-1]
+    if not re.fullmatch(r"[A-Z]+", method) or not method.isascii() or not path.startswith("/"):
+        raise GErr("BAD_CANONICAL")
+    names = []
+    for line in headers:
+        name, colon, _value = line.partition(":")
+        if not colon or not re.fullmatch(r"[a-z0-9-]+", name):
+            raise GErr("BAD_CANONICAL")
+        names.append(name)
+    if "host" not in names or not re.fullmatch(r"0|[1-9][0-9]{0,11}", ts):
+        raise GErr("BAD_CANONICAL")
+    if not re.fullmatch(r"[0-9a-f]{64}", body):
+        raise GErr("BAD_CANONICAL")
+    try:
+        if len(b64u_dec(nonce)) != 16:
+            raise GErr("BAD_CANONICAL")
+    except GErr:
+        raise GErr("BAD_CANONICAL")
+    return {"method": method, "ts": ts, "nonce": nonce, "signed_headers": names}
+
+
+def cv_check_request(req) -> dict:
+    t = req.get("type") if isinstance(req, dict) else None
+    if t not in CV_TYPES:
+        raise GErr("BAD_TYPE")
+    allowed = CV_FIELDS[t] | {"type", "client_ip"}
+    if any(k not in allowed for k in req):
+        raise GErr("UNKNOWN_FIELD")
+    if any(not isinstance(req.get(k), str) for k in CV_FIELDS[t]):
+        raise GErr("MISSING_FIELD")
+    if t in ("api_key", "basic"):
+        c = req["credential"]
+        if not 1 <= len(c) <= 4096 or _cv_ctrl(c):
+            raise GErr("BAD_CREDENTIAL")
+    else:
+        if not re.fullmatch(r"[A-Za-z0-9._~-]{1,64}", req["kid"]):
+            raise GErr("BAD_KID")
+        if req["scheme"] not in SCHEMES:
+            raise GErr("BAD_SCHEME")
+        sig = req["signature"]
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,4500}", sig) or len(sig) % 4 == 1:
+            raise GErr("BAD_SIGNATURE")
+        if not 1 <= len(req["canonical"]) <= 8192:
+            raise GErr("BAD_CANONICAL")
+        cv_parse_canonical(req["canonical"])
+    if "client_ip" in req and not _cv_ip_ok(req["client_ip"]):
+        raise GErr("BAD_CLIENT_IP")
+    return {"valid": True, "type": t}
+
+
+def ev_cv_request_check(i):
+    return cv_check_request(i["request"])
+
+
+def ev_cv_canonical_parse(i):
+    return cv_parse_canonical(i["canonical"])
+
+
+def ev_cv_grs_verify(i):
+    req = i["request"]
+    cv_check_request(req)
+    if req["type"] != "grs1":
+        raise GErr("BAD_TYPE")
+    c = cv_parse_canonical(req["canonical"])
+    try:
+        sig = b64u_dec(req["signature"])
+    except GErr:
+        raise GErr("BAD_SIGNATURE_FORMAT")
+    alg = SCHEMES[req["scheme"]]
+    if len(sig) != SIG_LEN[alg]:
+        raise GErr("BAD_SIGNATURE_FORMAT")
+    key = i["keys"].get(req["kid"])
+    if key is None:
+        raise GErr("UNKNOWN_KID")
+    if key["alg"] != alg:
+        raise GErr("ALG_MISMATCH")
+    if abs(i["now"] - int(c["ts"])) > i["skew"]:
+        raise GErr("TS_OUT_OF_SKEW")
+    msg = req["canonical"].encode("utf-8")
+    if alg == "mldsa65":
+        raise GErr("UNSUPPORTED_IN_REF")  # ML-DSA: vectores en spec/vectors/pq
+    if alg == "hmac":
+        ok = ct_eq(hmac256(unhex(key["key_hex"]), msg), sig)
+    else:
+        try:
+            if alg == "ed25519":
+                ed25519.Ed25519PublicKey.from_public_bytes(unhex(key["public_hex"])).verify(sig, msg)
+            else:
+                pub = _ec_pub(unhex(key["x_hex"]), unhex(key["y_hex"]))
+                pub.verify(
+                    encode_dss_signature(int.from_bytes(sig[:32], "big"), int.from_bytes(sig[32:], "big")),
+                    msg,
+                    ec.ECDSA(hashes.SHA256()),
+                )
+            ok = True
+        except (InvalidSignature, ValueError):
+            ok = False
+    if not ok:
+        raise GErr("INVALID_SIGNATURE")
+    return {"valid": True, "kid": req["kid"], "nonce": c["nonce"]}
+
+
+def ev_cv_cache_ttl(i):
+    if i["type"] not in CV_TYPES:
+        raise GErr("BAD_TYPE")
+    ttl = 0 if i["type"] == "grs1" else min(max(i["configured_ttl"], 0), CV_MAX_CACHE_TTL)
+    if i["exp"] is not None:
+        ttl = min(ttl, max(0, i["exp"] - i["now"]))
+    return {"cache_ttl": ttl}
+
+
+def ev_cv_cache_key(i):
+    if i["type"] == "grs1":
+        raise GErr("NOT_CACHEABLE")
+    if i["type"] not in CV_TYPES:
+        raise GErr("BAD_TYPE")
+    return {"key": b64u(sha256(b"cv1" + lp(i["type"]) + lp(i["credential"])))}
+
+
 # ---------------------------------------------------------------- registro
 
 OPS = {}

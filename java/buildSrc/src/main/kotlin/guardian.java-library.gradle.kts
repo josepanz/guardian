@@ -10,6 +10,7 @@ plugins {
 
 val guardian = extensions.create<GuardianJavaExtension>("guardian")
 guardian.release.convention(8)
+guardian.matrixJdk18.convention(true)
 
 repositories {
     mavenCentral()
@@ -66,9 +67,11 @@ afterEvaluate {
     val release = guardian.release.get()
     val matrix = tasks.register("testJdkMatrix") {
         group = "verification"
-        description = "Corre los tests del módulo en cada JDK de la matriz (8, 11, 17, 21)."
+        description = "Corre los tests del módulo en cada JDK de la matriz (8, 11, 17, 18, 21)."
     }
-    listOf(8, 11, 17, 21).filter { it >= release }.forEach { jdk ->
+    // El 18 no es LTS: solo lo prueban los módulos que lo declaran (los de la línea javax/Boot 2 quedan sin él).
+    val jdks = if (guardian.matrixJdk18.get()) listOf(8, 11, 17, 18, 21) else listOf(8, 11, 17, 21)
+    jdks.filter { it >= release }.forEach { jdk ->
         val task = tasks.register<Test>("testJdk$jdk") {
             group = "verification"
             description = "Tests del módulo ejecutados con JDK $jdk."

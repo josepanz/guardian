@@ -16,6 +16,11 @@ export interface CookieOptions {
   readonly maxAge: number;
   /** `Strict` por defecto; `None` se rechaza. */
   readonly sameSite?: string;
+  /**
+   * Path de la cookie de refresh (default `/oauth2/token`). Un BFF que atiende el refresh en otra
+   * ruta lo acota a esa ruta; `access` es `__Host-` y su path es siempre `/`.
+   */
+  readonly path?: string;
 }
 
 export function serializeCookie(o: CookieOptions): string {
@@ -32,7 +37,14 @@ export function serializeCookie(o: CookieOptions): string {
   if (!/^[A-Za-z0-9._~-]*$/.test(o.value) || (o.value === "" && o.maxAge !== 0)) {
     return fail("INVALID_COOKIE_VALUE");
   }
-  return `${spec.name}=${o.value}; Path=${spec.path}; Max-Age=${String(o.maxAge)}; Secure; HttpOnly; SameSite=${sameSite}`;
+  const path = o.path ?? spec.path;
+  if (
+    path !== spec.path &&
+    (o.kind === "access" || path === "/" || !/^\/[A-Za-z0-9._~/-]*$/.test(path))
+  ) {
+    return fail("INVALID_PARAMS");
+  }
+  return `${spec.name}=${o.value}; Path=${path}; Max-Age=${String(o.maxAge)}; Secure; HttpOnly; SameSite=${sameSite}`;
 }
 
 const ORIGIN_RE = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;

@@ -62,19 +62,19 @@ Sin publicar todavía (desarrollo local): desde `java/`, `./gradlew publishToMav
 | Spring Boot 2.7                                         | 8, 11, 17         | `guardian-spring-boot2-starter` | 8        |
 | Spring Boot 3.x                                         | 17, 18, 21        | `guardian-spring-boot3-starter` | 17       |
 | Servlet `javax` (Tomcat 9, Jetty 9, Boot 2 sin starter) | 8, 11, 17         | `guardian-servlet-javax`        | 8        |
-| Servlet `jakarta` (Tomcat 10+, Jetty 11+)               | 11, 17, 21        | `guardian-servlet-jakarta`      | 11       |
+| Servlet `jakarta` (Tomcat 10+, Jetty 11+)               | 11, 17, 18, 21    | `guardian-servlet-jakarta`      | 11       |
 | Java plano, sin servlet                                 | 8, 11, 17, 18, 21 | `guardian-core`                 | 8        |
 | Llamar a un servicio protegido (cualquier framework)    | 8, 11, 17, 18, 21 | `guardian-client`               | 8        |
 
-Por versión de Java:
+Por versión de Java ("sí" = la matriz `testJdkMatrix` ejecuta los tests del módulo en ese JDK; el 18, no LTS, lo prueban core, client, servlet-jakarta y boot3):
 
-| Java | Boot 2            | Boot 3 | Servlet javax     | Servlet jakarta   | core y client |
-| ---- | ----------------- | ------ | ----------------- | ----------------- | ------------- |
-| 8    | sí                | no     | sí                | no                | sí            |
-| 11   | sí                | no     | sí                | sí                | sí            |
-| 17   | sí                | sí     | sí                | sí                | sí            |
-| 18   | sin matriz propia | sí     | sin matriz propia | sin matriz propia | sí            |
-| 21   | sin matriz propia | sí     | sin matriz propia | sí                | sí            |
+| Java | Boot 2            | Boot 3 | Servlet javax     | Servlet jakarta | core y client |
+| ---- | ----------------- | ------ | ----------------- | --------------- | ------------- |
+| 8    | sí                | no     | sí                | no              | sí            |
+| 11   | sí                | no     | sí                | sí              | sí            |
+| 17   | sí                | sí     | sí                | sí              | sí            |
+| 18   | sin matriz propia | sí     | sin matriz propia | sí              | sí            |
+| 21   | sin matriz propia | sí     | sin matriz propia | sí              | sí            |
 
 El starter arrastra `guardian-core` y el filtro servlet que le corresponde; no hace falta declararlos. Spring, Spring Security y el contenedor servlet son `compileOnly` en las librerías: los aporta tu aplicación. `guardian-client` usa `HttpURLConnection` y, si ya usás OkHttp, trae un interceptor opcional (OkHttp no es dependencia transitiva).
 
@@ -174,12 +174,29 @@ guardian:
     client-id: ${GUARDIAN_INTROSPECTION_ID}
     client-secret: ${GUARDIAN_INTROSPECTION_SECRET}
     cache-seconds: 30
-  master-keys: # para API keys derivadas y secretos gcs1_
+  credentials: # api_key, basic y grs1 de API Clients: modo remoto por defecto (CREDENTIAL-VERIFY)
+    mode: remote # remote (default) | local (master keys, registros y claves propias)
+    verify-url: https://auth.example.com/v1/credentials/verify
+    validator-client-id: ${GUARDIAN_VALIDATOR_ID} # API Client del servicio, scope credentials:verify
+    validator-client-secret: ${GUARDIAN_VALIDATOR_SECRET}
+    cache-seconds: 60 # api_key y basic; máximo 60; grs1 nunca se cachea
+    feed: # revocaciones: SSE con polling de respaldo; invalida la caché (scope credentials:read)
+      enabled: true
+      stream-enabled: true # false = solo polling
+      poll-interval-seconds: 5
+  confirmation: # tokens con cnf (antes se rechazaban)
+    dpop:
+      memory-store: false # true solo con un nodo; o un bean NonceStore compartido para el jti
+      max-age-seconds: 60
+      public-base-url: https://api.example.com # base para htu detrás de un proxy
+    mtls:
+      enabled: false # thumbprint x5t#S256 del bean MtlsThumbprintProvider o del certificado del contenedor
+  master-keys: # modo local: API keys derivadas y secretos gcs1_
     - version: 1
       root-base64: ${GUARDIAN_MASTER_KEY_1} # 32 bytes en base64; solo por entorno
       state: verify-only # o active
-  api-key: # GAK-1 validada con credentials/status
-    enabled: true
+  api-key: # prefix y header de la API key; en modo local (enabled: true) se valida con credentials/status
+    enabled: true # solo mode=local
     prefix: gdn
     env: live
     header: x-api-key
@@ -188,7 +205,7 @@ guardian:
     cache-seconds: 60 # máximo 60
     validator-client-id: ${GUARDIAN_VALIDATOR_ID} # scope credentials:read
     validator-client-secret: ${GUARDIAN_VALIDATOR_SECRET}
-  grs1: # firma de requests; exige beans Grs1KeyRegistry y NonceStore
+  grs1: # solo mode=local; exige beans Grs1KeyRegistry y NonceStore
     enabled: true
     skew-seconds: 300
     memory-nonce-store: false # true solo con un nodo
@@ -219,7 +236,8 @@ El provider convierte permisos y scopes del token en authorities `PERM_recurso:a
 - `@RequireStepUp(acr = "urn:guardian:acr:2", maxAge = 300)`: si el token no alcanza responde `401` con `WWW-Authenticate: Bearer error="insufficient_user_authentication"` (RFC 9470).
 - `@RequireCaptcha(action = "login")`: canjea el token del header por `siteverify`; sin token o inválido, `403`; captcha caído, `503`.
 - Para sumar un tipo de credencial propio, declará un bean `CredentialVerifier` y otro `CredentialExtractor`: el pipeline los registra solo.
-- Modos `basic` (`gcs1_`) y `grs1` necesitan que la aplicación aporte un bean `ClientSecretRegistry` o `Grs1KeyRegistry`: guardian no asume dónde guardás los lookups ni las claves.
+- `api_key`, `basic` (`gcs1_`) y `grs1` se verifican por defecto en el auth-server (`guardian.credentials.verify-url`): el servicio no necesita master key, registros ni claves. En `mode: local`, `basic` y `grs1` necesitan que la aplicación aporte un bean `ClientSecretRegistry` o `Grs1KeyRegistry`: guardian no asume dónde guardás los lookups ni las claves. `api-key.enabled` y `grs1.enabled` solo aplican en `mode: local` (en remoto hacen fallar el arranque).
+- Tokens con `cnf`: DPoP (RFC 9449) se verifica con `Authorization: DPoP <token>` y la cabecera `DPoP` (firma ES256/EdDSA, `htm`, `htu`, `iat`, `ath` y `jti` de un solo uso); mTLS (RFC 8705) compara `x5t#S256` con el thumbprint que provee la aplicación. Sin la prueba configurada, el token se rechaza.
 
 ### Servlet plano
 
@@ -230,7 +248,7 @@ GuardianFilter filter = GuardianFilter.builder(pipeline)
     .build();
 ```
 
-Con éxito la request lleva el atributo `GuardianAttributes.PRINCIPAL` (más `SCOPES` y `PERMISSIONS`); `getUserPrincipal()` y `isUserInRole(scope)` también responden. Ver `examples/java-plain-java8`.
+Para el modo remoto, armá un `RemoteCredentialClient` (URL de `credentials/verify` y credencial del resource server) y registrá `RemoteCredentialVerifier.apiKey(client, "gdn")`, `.basic(client)` y `.grs1(client)` junto a sus extractores; un `RevocationFeed` con el cliente como `target` invalida la caché. Con éxito la request lleva el atributo `GuardianAttributes.PRINCIPAL` (más `SCOPES` y `PERMISSIONS`); `getUserPrincipal()` y `isUserInRole(scope)` también responden. Ver `examples/java-plain-java8`.
 
 ### Cliente saliente
 

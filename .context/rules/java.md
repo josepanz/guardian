@@ -28,7 +28,7 @@ El build corre con Gradle y cada módulo declara su `--release` en `guardian { r
 
 ## Matriz de pruebas
 
-`-PtestJdk=<N>` ejecuta los tests con el JDK N (8, 11, 17, 18, 21) usando toolchains. `./gradlew testJdkMatrix` corre los tests de cada módulo en los JDK 8, 11, 17 y 21 (solo los >= al release del módulo). La CI cubre la matriz de la tabla de compatibilidad del README; un módulo no se promueve a un JDK nuevo sin pasar la matriz completa.
+`-PtestJdk=<N>` ejecuta los tests con el JDK N (8, 11, 17, 18, 21) usando toolchains. `./gradlew testJdkMatrix` corre los tests de cada módulo en los JDK 8, 11, 17, 18 y 21 (solo los >= al release del módulo; el 18 solo en core, client, servlet-jakarta y boot3). La CI cubre la matriz de la tabla de compatibilidad del README; un módulo no se promueve a un JDK nuevo sin pasar la matriz completa.
 
 ## Toolchains
 

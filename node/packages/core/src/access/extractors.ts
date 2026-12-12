@@ -8,7 +8,8 @@ export function singleHeader(req: GuardianRequest, name: string): string | undef
   return typeof v === "string" ? v : undefined;
 }
 
-const BEARER = /^Bearer ([A-Za-z0-9._~+/=-]{20,4096})$/;
+// `DPoP` (RFC 9449) es el esquema de un token ligado; la prueba va aparte, en la cabecera `DPoP`.
+const BEARER = /^(?:Bearer|DPoP) ([A-Za-z0-9._~+/=-]{20,4096})$/;
 
 export const bearerExtractor: CredentialExtractor = {
   type: "bearer",

@@ -19,6 +19,16 @@
         "default": "./dist/index.cjs"
       }
     },
+    "./access": {
+      "import": {
+        "types": "./dist/access.d.ts",
+        "default": "./dist/access.js"
+      },
+      "require": {
+        "types": "./dist/access.d.cts",
+        "default": "./dist/access.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [

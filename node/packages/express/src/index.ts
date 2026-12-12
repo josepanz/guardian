@@ -1,10 +1,11 @@
-// API pública de @josepanz/guardian-express. Los subpaths `/captcha`, `/mfa` y `/passport` no se
+// API pública de @josepanz/guardian-express. Los subpaths `/captcha`, `/mfa`, `/passport` y `/bff` no se
 // importan desde acá (peers opcionales).
 export { createGuardian, type Alternative, type Guardian } from "./guardian.js";
 export { currentPrincipal, getPrincipal, setPrincipal } from "./principal.js";
 export { deny } from "./respond.js";
 export {
   GuardianPipeline,
+  RemoteCredentialClient,
   RevocationFeed,
   apiKeyCredential,
   basicCredential,
@@ -14,5 +15,13 @@ export {
   introspectionCredential,
   jwtCredential,
   rawBodySaver,
+  remoteApiKeyCredential,
+  remoteBasicCredential,
+  remoteGrsCredential,
 } from "@josepanz/guardian-core";
-export type { Principal, RegisteredCredential } from "@josepanz/guardian-core";
+export type {
+  ConfirmationOptions,
+  Principal,
+  RegisteredCredential,
+  RemoteCredentialOptions,
+} from "@josepanz/guardian-core";

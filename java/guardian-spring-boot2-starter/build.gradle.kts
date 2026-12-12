@@ -4,6 +4,7 @@ plugins {
 
 guardian {
     release.set(8)
+    matrixJdk18.set(false) // JDK 18: sin matriz propia en la línea javax / Boot 2
     description.set("Starter de Spring Boot 2.7 para guardian (Java 8+).")
 }
 

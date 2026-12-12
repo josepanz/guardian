@@ -32,6 +32,8 @@ public class GuardianProperties {
   /** Tope del cuerpo leído para firmas GRS-1. */
   private int maxBodyBytes = 1 << 20;
 
+  private final Credentials credentials = new Credentials();
+  private final Confirmation confirmation = new Confirmation();
   private final Jwks jwks = new Jwks();
   private final Introspection introspection = new Introspection();
   private final ApiKey apiKey = new ApiKey();
@@ -39,6 +41,213 @@ public class GuardianProperties {
   private final Captcha captcha = new Captcha();
   private final Security security = new Security();
   private List<MasterKey> masterKeys = new ArrayList<MasterKey>();
+
+  /**
+   * Verificación de credenciales de API Clients (api_key, basic y grs1). Por defecto es remota:
+   * {@code POST /v1/credentials/verify} contra el auth-server (CREDENTIAL-VERIFY).
+   */
+  public static class Credentials {
+    /**
+     * {@code remote} (default): el auth-server verifica y el resource server no conoce secretos;
+     * {@code local}: modo de baja latencia con master keys, registro de secretos y claves GRS-1
+     * propias.
+     */
+    private String mode = "remote";
+
+    /** URL de {@code /v1/credentials/verify}. Con modo remoto, sin ella no hay verificadores. */
+    private String verifyUrl;
+
+    /** API Client del resource server con scope {@code credentials:verify} (y {@code read}). */
+    private String validatorClientId;
+
+    /** Secreto del API Client del resource server. */
+    private String validatorClientSecret;
+
+    /** TTL máximo de la caché positiva (api_key y basic) en segundos; tope 60. */
+    private long cacheSeconds = 60;
+
+    private final Feed feed = new Feed();
+
+    /** Feed de revocaciones que invalida la caché (SSE con polling de respaldo). */
+    public static class Feed {
+      /** Activa el feed. Exige {@code verify-url} (las URL se derivan de ella). */
+      private boolean enabled = false;
+
+      /** URL de polling; por defecto {@code .../v1/credentials/revocations}. */
+      private String url;
+
+      /** URL del push SSE; por defecto {@code .../revocations/stream}. */
+      private String streamUrl;
+
+      /** Si es {@code false}, solo polling. */
+      private boolean streamEnabled = true;
+
+      /** Intervalo del polling mientras el stream no está conectado. */
+      private long pollIntervalSeconds = 5;
+
+      public boolean isEnabled() {
+        return enabled;
+      }
+
+      public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+      }
+
+      public String getUrl() {
+        return url;
+      }
+
+      public void setUrl(String url) {
+        this.url = url;
+      }
+
+      public String getStreamUrl() {
+        return streamUrl;
+      }
+
+      public void setStreamUrl(String streamUrl) {
+        this.streamUrl = streamUrl;
+      }
+
+      public boolean isStreamEnabled() {
+        return streamEnabled;
+      }
+
+      public void setStreamEnabled(boolean streamEnabled) {
+        this.streamEnabled = streamEnabled;
+      }
+
+      public long getPollIntervalSeconds() {
+        return pollIntervalSeconds;
+      }
+
+      public void setPollIntervalSeconds(long pollIntervalSeconds) {
+        this.pollIntervalSeconds = pollIntervalSeconds;
+      }
+    }
+
+    public String getMode() {
+      return mode;
+    }
+
+    public void setMode(String mode) {
+      this.mode = mode;
+    }
+
+    public String getVerifyUrl() {
+      return verifyUrl;
+    }
+
+    public void setVerifyUrl(String verifyUrl) {
+      this.verifyUrl = verifyUrl;
+    }
+
+    public String getValidatorClientId() {
+      return validatorClientId;
+    }
+
+    public void setValidatorClientId(String validatorClientId) {
+      this.validatorClientId = validatorClientId;
+    }
+
+    public String getValidatorClientSecret() {
+      return validatorClientSecret;
+    }
+
+    public void setValidatorClientSecret(String validatorClientSecret) {
+      this.validatorClientSecret = validatorClientSecret;
+    }
+
+    public long getCacheSeconds() {
+      return cacheSeconds;
+    }
+
+    public void setCacheSeconds(long cacheSeconds) {
+      this.cacheSeconds = cacheSeconds;
+    }
+
+    public Feed getFeed() {
+      return feed;
+    }
+  }
+
+  /** Verificación de {@code cnf} (prueba de posesión) de los access tokens. */
+  public static class Confirmation {
+    private final Dpop dpop = new Dpop();
+    private final Mtls mtls = new Mtls();
+
+    /** DPoP (RFC 9449). */
+    public static class Dpop {
+      /** Habilita la verificación (hace falta un store de {@code jti}: ver {@code memoryStore}). */
+      private boolean enabled = true;
+
+      /** Usa un store de {@code jti} en memoria (explícito: solo un nodo). */
+      private boolean memoryStore = false;
+
+      /** Antigüedad máxima y tolerancia a futuro de {@code iat}, en segundos. */
+      private long maxAgeSeconds = 60;
+
+      /** URL pública base (p. ej. {@code https://api.example.com}) para {@code htu}. */
+      private String publicBaseUrl;
+
+      public boolean isEnabled() {
+        return enabled;
+      }
+
+      public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+      }
+
+      public boolean isMemoryStore() {
+        return memoryStore;
+      }
+
+      public void setMemoryStore(boolean memoryStore) {
+        this.memoryStore = memoryStore;
+      }
+
+      public long getMaxAgeSeconds() {
+        return maxAgeSeconds;
+      }
+
+      public void setMaxAgeSeconds(long maxAgeSeconds) {
+        this.maxAgeSeconds = maxAgeSeconds;
+      }
+
+      public String getPublicBaseUrl() {
+        return publicBaseUrl;
+      }
+
+      public void setPublicBaseUrl(String publicBaseUrl) {
+        this.publicBaseUrl = publicBaseUrl;
+      }
+    }
+
+    /** mTLS (RFC 8705). */
+    public static class Mtls {
+      /**
+       * Habilita la verificación. El thumbprint sale de un bean {@code MtlsThumbprintProvider} de
+       * la aplicación o, si no hay, del certificado que valida el contenedor.
+       */
+      private boolean enabled = false;
+
+      public boolean isEnabled() {
+        return enabled;
+      }
+
+      public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+      }
+    }
+
+    public Dpop getDpop() {
+      return dpop;
+    }
+
+    public Mtls getMtls() {
+      return mtls;
+    }
+  }
 
   /** JWKS remota. */
   public static class Jwks {
@@ -159,7 +368,7 @@ public class GuardianProperties {
     }
   }
 
-  /** API keys GAK-1 validadas con {@code credentials/status}. */
+  /** API keys GAK-1 validadas con {@code credentials/status} (solo {@code mode=local}). */
   public static class ApiKey {
     /** Habilita el modo. Exige master keys, tenant y statusUrl. */
     private boolean enabled = false;
@@ -261,7 +470,10 @@ public class GuardianProperties {
     }
   }
 
-  /** Requests firmados GRS-1. Requiere beans {@code Grs1KeyRegistry} y {@code NonceStore}. */
+  /**
+   * Requests firmados GRS-1 en modo local ({@code mode=local}); requiere beans {@code
+   * Grs1KeyRegistry} y {@code NonceStore}.
+   */
   public static class Grs1 {
     /** Habilita el modo. */
     private boolean enabled = false;
@@ -404,6 +616,14 @@ public class GuardianProperties {
 
   public void setMaxBodyBytes(int maxBodyBytes) {
     this.maxBodyBytes = maxBodyBytes;
+  }
+
+  public Credentials getCredentials() {
+    return credentials;
+  }
+
+  public Confirmation getConfirmation() {
+    return confirmation;
   }
 
   public Jwks getJwks() {
