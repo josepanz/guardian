@@ -1,0 +1,91 @@
+# CI de despliegue: hadolint, docker compose config, kustomize de los 3 overlays y build de las 4 imagenes;
+# ademas levanta el stack con compose (perfil full) y espera los healthchecks (humo extremo a extremo).
+name: ci-deploy
+
+on:
+  push:
+    branches:
+      [master, qa, develop, "feature/**", "bugfix/**", "chore/**", "hotfix/**", "release/**"]
+    paths:
+      [
+        "deploy/**",
+        "docker-compose.yml",
+        ".dockerignore",
+        "node/**",
+        ".github/workflows/ci-deploy.yml",
+      ]
+  pull_request:
+    paths:
+      [
+        "deploy/**",
+        "docker-compose.yml",
+        ".dockerignore",
+        "node/**",
+        ".github/workflows/ci-deploy.yml",
+      ]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  static:
+    name: hadolint, compose y kustomize
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      HADOLINT_VERSION: "2.14.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: hadolint (binario oficial con checksum)
+        run: |
+          base="https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}"
+          curl -fsSLO "${base}/hadolint-linux-x86_64"
+          curl -fsSL "${base}/hadolint-linux-x86_64.sha256" | sha256sum -c -
+          chmod +x hadolint-linux-x86_64
+          ./hadolint-linux-x86_64 --failure-threshold error deploy/docker/*.Dockerfile
+      - name: docker compose config (core y full)
+        run: |
+          docker compose --profile core config -q
+          docker compose --profile full config -q
+      - name: kustomize de los 3 overlays
+        run: |
+          for env in dev qa prod; do
+            kubectl kustomize "deploy/k8s/overlays/$env" > "/tmp/$env.yaml"
+            echo "$env: $(grep -c '^kind:' "/tmp/$env.yaml") recursos"
+          done
+
+  images:
+    name: build de imagenes y humo con compose
+    needs: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Levantar el stack completo (build incluido)
+        run: docker compose --profile full up -d --build --wait --wait-timeout 300
+      - name: Humo
+        run: |
+          curl -fsS http://127.0.0.1:3000/health/ready
+          curl -fsS -o /dev/null http://127.0.0.1:5174/
+          curl -fsS http://127.0.0.1:5174/.well-known/jwks.json | head -c 120
+          curl -fsSI http://127.0.0.1:5174/ | grep -i '^content-security-policy'
+          docker compose run --rm --no-deps --entrypoint /nodejs/bin/node auth-server dist/cli/maintenance.js purge
+      - name: Logs si falla
+        if: failure()
+        run: docker compose --profile full logs --no-color --tail 100
+      - name: Bajar el stack
+        if: always()
+        run: docker compose --profile full down -v

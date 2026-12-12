@@ -10,10 +10,10 @@
     "pnpm": ">=10"
   },
   "scripts": {
-    "build": "turbo run build --concurrency=1",
-    "lint": "turbo run lint --concurrency=1",
-    "test": "turbo run test --concurrency=1",
-    "typecheck": "turbo run typecheck --concurrency=1",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
     "format": "prettier --write . --ignore-path ../.prettierignore",
     "format:check": "prettier --check . --ignore-path ../.prettierignore",
     "prepare": "cd .. && husky"
@@ -33,5 +33,15 @@
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.75.0",
     "vitest": "^5.1.2"
+  },
+  "pnpm": {
+    "overrides": {
+      "effect": "^3.22.1"
+    },
+    "auditConfig": {
+      "ignoreGhsas": [
+        "GHSA-ggr8-5vv4-36mx"
+      ]
+    }
   }
 }

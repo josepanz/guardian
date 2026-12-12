@@ -1,0 +1,24 @@
+# Ejemplo (NO activo) de Ingress con cert-manager. Copiar a ingress.yaml y descomentar en kustomization.yaml.
+# TLS hibrido post-cuantico (X25519MLKEM768): se habilita en el controlador/LB si lo soporta
+# (p. ej. ssl-ecdh-curve del ingress-nginx con OpenSSL 3.5+); no es parte de este manifiesto.
+#
+# apiVersion: networking.k8s.io/v1
+# kind: Ingress
+# metadata:
+#   name: guardian
+#   annotations:
+#     cert-manager.io/cluster-issuer: letsencrypt
+# spec:
+#   ingressClassName: nginx
+#   tls:
+#     - hosts: [auth.example.com, login.example.com]
+#       secretName: guardian-tls
+#   rules:
+#     - host: auth.example.com
+#       http:
+#         paths:
+#           - { path: /, pathType: Prefix, backend: { service: { name: guardian-auth-server, port: { name: http } } } }
+#     - host: login.example.com
+#       http:
+#         paths:
+#           - { path: /, pathType: Prefix, backend: { service: { name: guardian-login-ui, port: { name: http } } } }
