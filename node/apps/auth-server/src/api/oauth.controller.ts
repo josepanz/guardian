@@ -1,0 +1,129 @@
+// Endpoints OAuth 2.1 (`/oauth2/*`). Capa `api`: solo traduce HTTP; la lógica vive en modules/.
+// Todas son @Public (la autenticación es la del protocolo: cliente, PKCE, token) — el test
+// anti-BFLA exige la declaración explícita.
+import { Controller, Get, HttpCode, Post, Query, Req, Res, Body } from "@nestjs/common";
+import type { Request, Response } from "express";
+import { OAuthError } from "../common/oauth/oauth-error";
+import { Public } from "../common/decorators/public.decorator";
+import { ClientAuthService } from "../modules/clients/client-auth.service";
+import { TokenEndpointService } from "../modules/grants/token-endpoint.service";
+import { TokenResponseService } from "../modules/grants/token-response.service";
+import { AuthorizationCodeIssuer } from "../modules/interaction/authorization-code.issuer";
+import { AuthorizeService } from "../modules/interaction/authorize.service";
+import { ParService } from "../modules/interaction/par.service";
+import { IntrospectionService } from "../modules/oauth/introspection.service";
+import { LogoutService } from "../modules/oauth/logout.service";
+import { OAuthParams } from "../modules/oauth/params";
+import { RevocationService } from "../modules/oauth/revocation.service";
+import { SessionCookiesService } from "../modules/session/session-cookies.service";
+import { TenantService } from "../modules/tenants/tenant.service";
+
+/** Cabecera de valor único; si llegó repetida se trata como ausente (nunca se elige una). */
+function one(v: string | string[] | undefined): string | undefined {
+  return typeof v === "string" ? v : undefined;
+}
+
+@Public()
+@Controller("oauth2")
+export class OAuthController {
+  constructor(
+    private readonly authorizeService: AuthorizeService,
+    private readonly codeIssuer: AuthorizationCodeIssuer,
+    private readonly tokenEndpoint: TokenEndpointService,
+    private readonly tokenResponse: TokenResponseService,
+    private readonly clients: ClientAuthService,
+    private readonly tenants: TenantService,
+    private readonly introspection: IntrospectionService,
+    private readonly revocation: RevocationService,
+    private readonly par: ParService,
+    private readonly logoutService: LogoutService,
+    private readonly cookies: SessionCookiesService,
+  ) {}
+
+  @Get("authorize")
+  async authorize(@Query() query: unknown, @Res() res: Response): Promise<void> {
+    res.redirect(302, await this.authorizeService.authorize(query));
+  }
+
+  @Get("authorize/resume")
+  async resume(@Query() query: unknown, @Res() res: Response): Promise<void> {
+    const id = OAuthParams.from(query).require("interaction_id");
+    res.redirect(302, await this.codeIssuer.resume(id));
+  }
+
+  @Post("token")
+  @HttpCode(200)
+  async token(@Req() req: Request, @Body() body: unknown, @Res() res: Response): Promise<void> {
+    const outcome = await this.tokenEndpoint.execute({
+      body,
+      authorization: one(req.headers.authorization),
+      apiKey: one(req.headers["x-api-key"]),
+      dpopHeader: req.headers.dpop,
+      cookieHeader: one(req.headers.cookie),
+      csrfToken: one(req.headers["x-csrf-token"]),
+      origin: one(req.headers.origin),
+      secFetchSite: one(req.headers["sec-fetch-site"]),
+    });
+    this.tokenResponse.write(req, res, outcome.client, outcome.result);
+  }
+
+  /** Introspección y revocación exigen autenticación del cliente. */
+  private async confidentialCaller(req: Request, params: OAuthParams) {
+    const { client, method } = await this.clients.authenticate({
+      authorization: one(req.headers.authorization),
+      apiKey: one(req.headers["x-api-key"]),
+      params,
+    });
+    const tenant = await this.tenants.findActiveById(client.tenantId);
+    if (tenant === null) throw new OAuthError("invalid_client", { reason: "TENANT_INACTIVE" });
+    return { client, method, tenant };
+  }
+
+  @Post("introspect")
+  @HttpCode(200)
+  async introspect(@Req() req: Request, @Body() body: unknown): Promise<unknown> {
+    const params = OAuthParams.from(body);
+    const { method, tenant } = await this.confidentialCaller(req, params);
+    if (method === "none") throw new OAuthError("invalid_client", { reason: "PUBLIC_INTROSPECT" });
+    return this.introspection.introspect(tenant, params.require("token"));
+  }
+
+  @Post("revoke")
+  @HttpCode(200)
+  async revoke(@Req() req: Request, @Body() body: unknown): Promise<Record<string, never>> {
+    const params = OAuthParams.from(body);
+    const { client } = await this.confidentialCaller(req, params);
+    await this.revocation.revoke(client, params.require("token"));
+    return {};
+  }
+
+  @Post("par")
+  @HttpCode(201)
+  async pushAuthorization(@Req() req: Request, @Body() body: unknown): Promise<unknown> {
+    const params = OAuthParams.from(body);
+    const { client } = await this.confidentialCaller(req, params);
+    const pushed = await this.par.push(client, params);
+    return { request_uri: pushed.requestUri, expires_in: pushed.expiresIn };
+  }
+
+  @Get("logout")
+  async rpLogout(@Query() query: unknown, @Res() res: Response): Promise<void> {
+    res.redirect(302, await this.logoutService.rpInitiated(OAuthParams.from(query)));
+  }
+
+  @Post("logout")
+  @HttpCode(204)
+  async bffLogout(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
+    await this.logoutService.bff(
+      one(req.headers.cookie),
+      {
+        csrfToken: one(req.headers["x-csrf-token"]),
+        origin: one(req.headers.origin),
+        secFetchSite: one(req.headers["sec-fetch-site"]),
+      },
+      () => {
+        this.cookies.clear(res);
+      },
+    );
+  }
+}

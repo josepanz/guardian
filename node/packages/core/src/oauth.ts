@@ -2,7 +2,7 @@
 // (HMAC con clave, WORKPLAN §3), firma y verificación genérica de JWT con JWK (private_key_jwt,
 // jwt-bearer, token exchange, id_token). Patrón: funciones puras sobre `node:crypto`/`jose`;
 // el servidor no toca criptografía propia: todo pasa por acá.
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { SignJWT } from "jose";
 import type { KeyObject } from "node:crypto";
 import { b64uDecode, b64uEncode, ctEqual, lp, utf8, wipe } from "./bytes.js";
@@ -21,6 +21,11 @@ export function sha256B64u(input: string): string {
 export function randomToken(bytes = 32): string {
   if (!Number.isInteger(bytes) || bytes < 16 || bytes > 128) return fail("INVALID_PARAMS");
   return b64uEncode(randomBytes(bytes));
+}
+
+/** UUID v4 aleatorio (CSPRNG): ids de familia de refresh y `jti`. */
+export function randomUuid(): string {
+  return randomUUID();
 }
 
 const PKCE_VERIFIER_RE = /^[A-Za-z0-9\-._~]{43,128}$/;

@@ -12,6 +12,7 @@ import {
   pkceS256Challenge,
   pkceS256Verify,
   randomToken,
+  randomUuid,
   sha256B64u,
   signJwt,
   verifyJwtWithJwks,
@@ -37,6 +38,9 @@ describe("PKCE S256", () => {
   it("sha256B64u y randomToken", () => {
     expect(sha256B64u("abc")).toBe("ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0");
     expect(randomToken()).not.toBe(randomToken());
+    expect(randomUuid()).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
     expect(() => randomToken(4)).toThrow(code("INVALID_PARAMS"));
   });
 });

@@ -1,0 +1,71 @@
+// API de interacción que consume login-ui (`/v1/interactions/:id`). Capa `api`.
+// El `interaction_id` opaco es la credencial de la pantalla: sin él, 404 (no se distingue
+// inexistente de vencido). Las operaciones que cambian estado exigen CSRF firmado (ligado al id)
+// y `Origin`/`Sec-Fetch-Site` válidos. Nunca devuelve códigos ni tokens: el final del flujo es
+// una navegación a `/oauth2/authorize/resume`.
+import { Body, Controller, Get, HttpCode, Param, Post, Req } from "@nestjs/common";
+import { IsBoolean, IsEmail, IsString, MaxLength, MinLength } from "class-validator";
+import type { Request } from "express";
+import { Public } from "../common/decorators/public.decorator";
+import { InteractionService } from "../modules/interaction/interaction.service";
+import { CsrfService } from "../modules/session/csrf.service";
+
+export class LoginDto {
+  @IsEmail()
+  @MaxLength(254)
+  email!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  password!: string;
+}
+
+export class ConsentDto {
+  @IsBoolean()
+  approve!: boolean;
+}
+
+const ID_MAX = 128;
+
+@Public()
+@Controller("v1/interactions")
+export class InteractionController {
+  constructor(
+    private readonly interactions: InteractionService,
+    private readonly csrf: CsrfService,
+  ) {}
+
+  private guard(req: Request, id: string): void {
+    const h = req.headers;
+    this.csrf.assertRequest(
+      {
+        csrfToken: typeof h["x-csrf-token"] === "string" ? h["x-csrf-token"] : undefined,
+        origin: typeof h.origin === "string" ? h.origin : undefined,
+        secFetchSite: typeof h["sec-fetch-site"] === "string" ? h["sec-fetch-site"] : undefined,
+      },
+      id,
+      this.csrf.interactionOrigins(),
+    );
+  }
+
+  @Get(":id")
+  async describe(@Param("id") id: string): Promise<unknown> {
+    const loaded = await this.interactions.load(id.slice(0, ID_MAX));
+    return { ...this.interactions.view(loaded), csrfToken: this.csrf.issue(id.slice(0, ID_MAX)) };
+  }
+
+  @Post(":id/login")
+  @HttpCode(200)
+  login(@Req() req: Request, @Param("id") id: string, @Body() dto: LoginDto): Promise<unknown> {
+    this.guard(req, id);
+    return this.interactions.login(id, dto.email, dto.password);
+  }
+
+  @Post(":id/consent")
+  @HttpCode(200)
+  consent(@Req() req: Request, @Param("id") id: string, @Body() dto: ConsentDto): Promise<unknown> {
+    this.guard(req, id);
+    return this.interactions.consent(id, dto.approve);
+  }
+}

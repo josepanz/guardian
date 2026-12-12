@@ -240,6 +240,7 @@ export {
   pkceS256Challenge,
   pkceS256Verify,
   randomToken,
+  randomUuid,
   sha256B64u,
   signJwt,
   verifyJwtWithJwks,
