@@ -197,3 +197,24 @@ describe("NonceStore y anti-replay", () => {
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
   });
 });
+
+describe("canonicalRequest: recorte de OWS en tiempo lineal", () => {
+  it("recorta SP y HTAB de los extremos y tolera valores enormes sin retroceso", async () => {
+    const { canonicalRequest } = await import("../src/grs.js");
+    const pad = " ".repeat(100_000);
+    const req: GrsRequest = {
+      method: "post",
+      target: "/v1/x",
+      headers: [
+        ["Host", "api.example.com"],
+        ["X-Big", `\t${pad}a${pad}b${pad}\t`],
+      ],
+      body: new Uint8Array(),
+    };
+    const started = performance.now();
+    const canonical = canonicalRequest(req, ["host", "x-big"], "1700000000", "n");
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(canonical).toContain(`x-big:a${pad}b`);
+    expect(canonical).toContain("host:api.example.com");
+  });
+});
