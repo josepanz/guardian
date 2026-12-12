@@ -38,3 +38,6 @@ graphify-out/
 # Python (generador de referencia)
 __pycache__/
 *.pyc
+
+# Maven (ejemplos)
+target/
