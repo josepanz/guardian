@@ -1,0 +1,439 @@
+{
+  "algorithm": "GKD-1",
+  "spec": "spec/GKD-1.md",
+  "format": 1,
+  "vectors": [
+    {
+      "id": "gkd1-001",
+      "operation": "gkd1-prk",
+      "description": "PRK de una ROOT de 32 bytes",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      },
+      "expected": {
+        "prk_hex": "e68a3281a6acddb8183a9ffbadee807639722433ef8590a722d2d666c155229a"
+      }
+    },
+    {
+      "id": "gkd1-002",
+      "operation": "gkd1-prk",
+      "description": "PRK de una ROOT de 64 bytes",
+      "inputs": {
+        "root_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f"
+      },
+      "expected": {
+        "prk_hex": "6ffcff6493cefe25ecd7317ac0c89912b8c74ec7d5810caa4c62dbf97c09a68c"
+      }
+    },
+    {
+      "id": "gkd1-003",
+      "operation": "gkd1-derive",
+      "description": "K(kek, 1) sin segmentos",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "purpose": "kek",
+        "version": 1,
+        "segments": []
+      },
+      "expected": {
+        "k_hex": "49ec600aa4e182fb9682902a040c86dba924ae361e1201ac0b18a60f0cc9ae39",
+        "key_hex": "49ec600aa4e182fb9682902a040c86dba924ae361e1201ac0b18a60f0cc9ae39"
+      }
+    },
+    {
+      "id": "gkd1-004",
+      "operation": "gkd1-derive",
+      "description": "K(kek, 2): otra versión, otra clave",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "purpose": "kek",
+        "version": 2,
+        "segments": []
+      },
+      "expected": {
+        "k_hex": "c14ebe6c237b33c53d72977b4a05c052ede1dec906d146e47b88ff0d09e8953f",
+        "key_hex": "c14ebe6c237b33c53d72977b4a05c052ede1dec906d146e47b88ff0d09e8953f"
+      }
+    },
+    {
+      "id": "gkd1-005",
+      "operation": "gkd1-all-purposes",
+      "description": "las 10 claves K(purpose, 1) de la lista cerrada",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1
+      },
+      "expected": {
+        "keys_hex": {
+          "kek": "49ec600aa4e182fb9682902a040c86dba924ae361e1201ac0b18a60f0cc9ae39",
+          "apikey": "e91f6225ebc35745d408a7535d0986635ccf24ee80d33224a9b9ff1f429e542f",
+          "apikey-lookup": "5e4004158f73f9dc48dfd01ff947857c4de281df9f2aa1f6acc9b2b25493a969",
+          "refresh": "66be39d3238e0b8a867d004bf3cfc4b64cb78f0dab9a1dda69b206966670615a",
+          "captcha": "a0e829657402bcba8e1520a4bf815a4dfb505601efce992191084e7282241e7f",
+          "csrf": "fa6abc7494186a2d8c2a29e72cc8ed665baca1147dbe682d6925da74a2fd7454",
+          "otp": "3bbb1fbae7b68b65b83ddf9fe8dd85c3701ce1935203d9a3135c68375678a094",
+          "webhook": "cc2a951cea3adaa3a2ba027caa301569428830d09ca6078c94bbd45711804790",
+          "session": "315779262999c576e18bdf287412ea2422c44a26839f5c194b80e8db3cce7ce5",
+          "audit-chain": "93d38ff527ac6de442138a3f3091e565d780603d8379249f21eb953c2dd750c3"
+        }
+      }
+    },
+    {
+      "id": "gkd1-006",
+      "operation": "gkd1-derive",
+      "description": "SK(apikey, 1, [tenant, client, gen])",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "purpose": "apikey",
+        "version": 1,
+        "segments": [
+          "tenant:acme",
+          "client:9fK2xQ",
+          "gen:3"
+        ]
+      },
+      "expected": {
+        "k_hex": "e91f6225ebc35745d408a7535d0986635ccf24ee80d33224a9b9ff1f429e542f",
+        "key_hex": "2372b9529f417f3b1e3e2004afaae702499654f6545f1d14c1e92858983e7b23"
+      }
+    },
+    {
+      "id": "gkd1-007",
+      "operation": "gkd1-derive",
+      "description": "el orden de los segmentos importa (invertido)",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "purpose": "apikey",
+        "version": 1,
+        "segments": [
+          "client:9fK2xQ",
+          "tenant:acme",
+          "gen:3"
+        ]
+      },
+      "expected": {
+        "k_hex": "e91f6225ebc35745d408a7535d0986635ccf24ee80d33224a9b9ff1f429e542f",
+        "key_hex": "6a7c11bd4c30621ddcfe286f64221be957ed07e00de5002763addb400f70df6c"
+      }
+    },
+    {
+      "id": "gkd1-008",
+      "operation": "gkd1-derive",
+      "description": "segmento con unicode (UTF-8, sin normalizar)",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "purpose": "apikey",
+        "version": 1,
+        "segments": [
+          "tenant:ñandú-日本"
+        ]
+      },
+      "expected": {
+        "k_hex": "e91f6225ebc35745d408a7535d0986635ccf24ee80d33224a9b9ff1f429e542f",
+        "key_hex": "94a1bc8e74079ba6f2e8cb57f358a9ec586d31f09bae5fa43cd07f8d255997ee"
+      }
+    },
+    {
+      "id": "gkd1-009",
+      "operation": "gkd1-derive",
+      "description": "ROOT de 64 bytes",
+      "inputs": {
+        "root_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "purpose": "webhook",
+        "version": 7,
+        "segments": [
+          "tenant:t1",
+          "endpoint:e1"
+        ]
+      },
+      "expected": {
+        "k_hex": "75529dc6d9a4c10f9eba4468db6c5dd1c40a489e7d73cc4270951a1d5a31e29f",
+        "key_hex": "55a465bd9b6d0049ab0d96fae5c5a817a9e0d4f7b7e6f0e2b6294eb6ef358ad9"
+      }
+    },
+    {
+      "id": "gkd1-010",
+      "operation": "gkd1-derive",
+      "description": "valor de segmento que contiene ':' es válido",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "purpose": "session",
+        "version": 1,
+        "segments": [
+          "client:a:b:c"
+        ]
+      },
+      "expected": {
+        "k_hex": "315779262999c576e18bdf287412ea2422c44a26839f5c194b80e8db3cce7ce5",
+        "key_hex": "cf954a56c3de02f7fc583f6dabdbbc2cdd039d45d1ec180dc80a7c562e0d785a"
+      }
+    },
+    {
+      "id": "gkd1-011",
+      "operation": "gkd1-child",
+      "description": "delegación de subárbol: desde SK del tenant se llega a la clave del cliente sin ROOT",
+      "inputs": {
+        "key_hex": "03057a47089057659cd6f450f7a21c03df7d9f0e28b80b57b45760925ce16309",
+        "segments": [
+          "client:9fK2xQ",
+          "gen:3"
+        ]
+      },
+      "expected": {
+        "key_hex": "2372b9529f417f3b1e3e2004afaae702499654f6545f1d14c1e92858983e7b23"
+      }
+    },
+    {
+      "id": "gkd1-012",
+      "operation": "gkd1-version-policy",
+      "description": "versión active: operación issue",
+      "inputs": {
+        "state": "active",
+        "operation": "issue"
+      },
+      "expected": {
+        "allowed": true
+      }
+    },
+    {
+      "id": "gkd1-013",
+      "operation": "gkd1-version-policy",
+      "description": "versión active: operación validate",
+      "inputs": {
+        "state": "active",
+        "operation": "validate"
+      },
+      "expected": {
+        "allowed": true
+      }
+    },
+    {
+      "id": "gkd1-014",
+      "operation": "gkd1-version-policy",
+      "description": "versión verify-only: operación validate",
+      "inputs": {
+        "state": "verify-only",
+        "operation": "validate"
+      },
+      "expected": {
+        "allowed": true
+      }
+    },
+    {
+      "id": "gkd1-015",
+      "operation": "gkd1-version-policy",
+      "description": "versión verify-only: operación issue",
+      "inputs": {
+        "state": "verify-only",
+        "operation": "issue"
+      },
+      "expected": {
+        "error": "VERSION_NOT_ACTIVE"
+      }
+    },
+    {
+      "id": "gkd1-016",
+      "operation": "gkd1-version-policy",
+      "description": "versión retired: operación validate",
+      "inputs": {
+        "state": "retired",
+        "operation": "validate"
+      },
+      "expected": {
+        "error": "VERSION_RETIRED"
+      }
+    },
+    {
+      "id": "gkd1-017",
+      "operation": "gkd1-version-policy",
+      "description": "versión retired: operación issue",
+      "inputs": {
+        "state": "retired",
+        "operation": "issue"
+      },
+      "expected": {
+        "error": "VERSION_RETIRED"
+      }
+    },
+    {
+      "id": "gkd1-018",
+      "operation": "gkd1-derive",
+      "description": "ROOT de 31 bytes se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e",
+        "purpose": "kek",
+        "version": 1,
+        "segments": []
+      },
+      "expected": {
+        "error": "ROOT_TOO_SHORT"
+      }
+    },
+    {
+      "id": "gkd1-019",
+      "operation": "gkd1-derive",
+      "description": "ROOT vacía se rechaza",
+      "inputs": {
+        "root_hex": "",
+        "purpose": "kek",
+        "version": 1,
+        "segments": []
+      },
+      "expected": {
+        "error": "ROOT_TOO_SHORT"
+      }
+    },
+    {
+      "id": "gkd1-020",
+      "operation": "gkd1-derive",
+      "description": "purpose fuera de la lista cerrada",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "purpose": "invent",
+        "version": 1,
+        "segments": []
+      },
+      "expected": {
+        "error": "UNKNOWN_PURPOSE"
+      }
+    },
+    {
+      "id": "gkd1-021",
+      "operation": "gkd1-derive",
+      "description": "versión 0 se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "purpose": "kek",
+        "version": 0,
+        "segments": []
+      },
+      "expected": {
+        "error": "INVALID_VERSION"
+      }
+    },
+    {
+      "id": "gkd1-022",
+      "operation": "gkd1-derive",
+      "description": "versión negativa se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "purpose": "kek",
+        "version": -1,
+        "segments": []
+      },
+      "expected": {
+        "error": "INVALID_VERSION"
+      }
+    },
+    {
+      "id": "gkd1-023",
+      "operation": "gkd1-derive",
+      "description": "versión 2^32 se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "purpose": "kek",
+        "version": 4294967296,
+        "segments": []
+      },
+      "expected": {
+        "error": "INVALID_VERSION"
+      }
+    },
+    {
+      "id": "gkd1-024",
+      "operation": "gkd1-derive",
+      "description": "segmento vacío se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "purpose": "apikey",
+        "version": 1,
+        "segments": [
+          ""
+        ]
+      },
+      "expected": {
+        "error": "INVALID_SEGMENT"
+      }
+    },
+    {
+      "id": "gkd1-025",
+      "operation": "gkd1-derive",
+      "description": "segmento con valor vacío ('tenant:') se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "purpose": "apikey",
+        "version": 1,
+        "segments": [
+          "tenant:"
+        ]
+      },
+      "expected": {
+        "error": "INVALID_SEGMENT"
+      }
+    },
+    {
+      "id": "gkd1-026",
+      "operation": "gkd1-derive",
+      "description": "segmento sin 'tipo:' se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "purpose": "apikey",
+        "version": 1,
+        "segments": [
+          "acme"
+        ]
+      },
+      "expected": {
+        "error": "INVALID_SEGMENT"
+      }
+    },
+    {
+      "id": "gkd1-027",
+      "operation": "gkd1-derive",
+      "description": "tipo con mayúsculas se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "purpose": "apikey",
+        "version": 1,
+        "segments": [
+          "Tenant:acme"
+        ]
+      },
+      "expected": {
+        "error": "INVALID_SEGMENT"
+      }
+    },
+    {
+      "id": "gkd1-028",
+      "operation": "gkd1-derive",
+      "description": "carácter de control en el valor se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "purpose": "apikey",
+        "version": 1,
+        "segments": [
+          "tenant:a\nb"
+        ]
+      },
+      "expected": {
+        "error": "INVALID_SEGMENT"
+      }
+    },
+    {
+      "id": "gkd1-029",
+      "operation": "gkd1-derive",
+      "description": "segmento de más de 255 bytes se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "purpose": "apikey",
+        "version": 1,
+        "segments": [
+          "tenant:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      },
+      "expected": {
+        "error": "INVALID_SEGMENT"
+      }
+    }
+  ]
+}

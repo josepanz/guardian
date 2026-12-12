@@ -1,0 +1,795 @@
+{
+  "algorithm": "SSS-1",
+  "spec": "spec/SSS-1.md",
+  "format": 1,
+  "vectors": [
+    {
+      "id": "sss1-001",
+      "operation": "gf-mul",
+      "description": "0x53 * 0xCA = 1 (par inverso clásico de AES)",
+      "inputs": {
+        "a": 83,
+        "b": 202
+      },
+      "expected": {
+        "product": 1
+      }
+    },
+    {
+      "id": "sss1-002",
+      "operation": "gf-mul",
+      "description": "0x57 * 0x83 = 0xC1 (ejemplo de FIPS 197)",
+      "inputs": {
+        "a": 87,
+        "b": 131
+      },
+      "expected": {
+        "product": 193
+      }
+    },
+    {
+      "id": "sss1-003",
+      "operation": "gf-mul",
+      "description": "0x57 * 0x13 = 0xFE (FIPS 197)",
+      "inputs": {
+        "a": 87,
+        "b": 19
+      },
+      "expected": {
+        "product": 254
+      }
+    },
+    {
+      "id": "sss1-004",
+      "operation": "gf-mul",
+      "description": "0 es absorbente",
+      "inputs": {
+        "a": 0,
+        "b": 255
+      },
+      "expected": {
+        "product": 0
+      }
+    },
+    {
+      "id": "sss1-005",
+      "operation": "gf-mul",
+      "description": "0xFF * 0xFF con reducción 0x11B",
+      "inputs": {
+        "a": 255,
+        "b": 255
+      },
+      "expected": {
+        "product": 19
+      }
+    },
+    {
+      "id": "sss1-006",
+      "operation": "gf-inv",
+      "description": "inverso de 1",
+      "inputs": {
+        "a": 1
+      },
+      "expected": {
+        "inverse": 1
+      }
+    },
+    {
+      "id": "sss1-007",
+      "operation": "gf-inv",
+      "description": "inverso de 0x53",
+      "inputs": {
+        "a": 83
+      },
+      "expected": {
+        "inverse": 202
+      }
+    },
+    {
+      "id": "sss1-008",
+      "operation": "gf-inv",
+      "description": "inverso de 0 se rechaza",
+      "inputs": {
+        "a": 0
+      },
+      "expected": {
+        "error": "DIVISION_BY_ZERO"
+      }
+    },
+    {
+      "id": "sss1-009",
+      "operation": "sss1-split",
+      "description": "k=2, n=3, secreto de 32 bytes",
+      "inputs": {
+        "secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "k": 2,
+        "n": 3,
+        "set_id_hex": "a1b2c3d4",
+        "coefficients_hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186"
+      },
+      "expected": {
+        "checksum_hex": "51fb6f36",
+        "shares": [
+          {
+            "index": 1,
+            "share": "sss1.AaGyw9QCAwFR-282CzFXeZvB7wk7UXepy-EfOUuRt9n7AS9Jm7HX6Qshf5k"
+          },
+          {
+            "index": 2,
+            "share": "sss1.AaGyw9QCAwJR-282FmGo9yGWzxtuufBUmc4sY6YKQ5zRPWSrBVKb5DJl3Ag"
+          },
+          {
+            "index": 3,
+            "share": "sss1.AaGyw9QCAwNR-282HVH9jb5SJhVd4Y32XiI9Vf2K5lY-KV31hvpWFiVZvY4"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sss1-010",
+      "operation": "sss1-split",
+      "description": "k=3, n=5, secreto de 32 bytes",
+      "inputs": {
+        "secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "k": 3,
+        "n": 5,
+        "set_id_hex": "a1b2c3d4",
+        "coefficients_hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc0126"
+      },
+      "expected": {
+        "checksum_hex": "51fb6f36",
+        "shares": [
+          {
+            "index": 1,
+            "share": "sss1.AaGyw9QDBQFR-282Oy5Z5G_aLSDTZvFsJzIl6Gv-STQ_Sv1wwzYhPHfidTg"
+          },
+          {
+            "index": 2,
+            "share": "sss1.AaGyw9QDBQJR-2821lga8hlBDv2IXZ8ah2nQ4zCI55RkPN4bdSD5Z2G5NoU"
+          },
+          {
+            "index": 3,
+            "share": "sss1.AaGyw9QDBQNR-2827XdBFXKeJdpTMmR9rFb7BEtnvLNPYzV8rg_CQApGXaI"
+          },
+          {
+            "index": 4,
+            "share": "sss1.AaGyw9QDBQRR-282Aa-8aj8kdQ6nv8B4WK2_KCVT9A9sLYkq7-ylK3xRm00"
+          },
+          {
+            "index": 5,
+            "share": "sss1.AaGyw9QDBQVR-282OoDnjVT7Xil80Dsfc5KUz168ryhHcmJNNMOeDBeu8Go"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sss1-011",
+      "operation": "sss1-split",
+      "description": "k=n=2 (todos los shares necesarios)",
+      "inputs": {
+        "secret_hex": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+        "k": 2,
+        "n": 2,
+        "set_id_hex": "a1b2c3d4",
+        "coefficients_hex": "0b30557a9fc4e90e33587da2c7ec1136"
+      },
+      "expected": {
+        "checksum_hex": "e89896d5",
+        "shares": [
+          {
+            "index": 1,
+            "share": "sss1.AaGyw9QCAgHomJbV-8GniWsxH_nLoYdZOxHvyQ"
+          },
+          {
+            "index": 2,
+            "share": "sss1.AaGyw9QCAgLomJbV5pFYB9FmP-ueSQCkaT7ckw"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sss1-012",
+      "operation": "sss1-split",
+      "description": "secreto mínimo de 16 bytes, k=2, n=3",
+      "inputs": {
+        "secret_hex": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+        "k": 2,
+        "n": 3,
+        "set_id_hex": "a1b2c3d4",
+        "coefficients_hex": "0b30557a9fc4e90e33587da2c7ec1136"
+      },
+      "expected": {
+        "checksum_hex": "e89896d5",
+        "shares": [
+          {
+            "index": 1,
+            "share": "sss1.AaGyw9QCAwHomJbV-8GniWsxH_nLoYdZOxHvyQ"
+          },
+          {
+            "index": 2,
+            "share": "sss1.AaGyw9QCAwLomJbV5pFYB9FmP-ueSQCkaT7ckw"
+          },
+          {
+            "index": 3,
+            "share": "sss1.AaGyw9QCAwPomJbV7aENfU6i1uWtEX0GrtLNpQ"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sss1-013",
+      "operation": "sss1-split",
+      "description": "n=255: índices altos (se emiten solo 1, 2, 254 y 255)",
+      "inputs": {
+        "secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "k": 2,
+        "n": 255,
+        "set_id_hex": "a1b2c3d4",
+        "coefficients_hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186",
+        "emit": [
+          1,
+          2,
+          254,
+          255
+        ]
+      },
+      "expected": {
+        "checksum_hex": "51fb6f36",
+        "shares": [
+          {
+            "index": 1,
+            "share": "sss1.AaGyw9QC_wFR-282CzFXeZvB7wk7UXepy-EfOUuRt9n7AS9Jm7HX6Qshf5k"
+          },
+          {
+            "index": 2,
+            "share": "sss1.AaGyw9QC_wJR-282FmGo9yGWzxtuufBUmc4sY6YKQ5zRPWSrBVKb5DJl3Ag"
+          },
+          {
+            "index": 254,
+            "share": "sss1.AaGyw9QC__5R-282qIqvIeXKoYSaPuT72oGJtj70Ll-BudIS5L-abany7cg"
+          },
+          {
+            "index": 255,
+            "share": "sss1.AaGyw9QC__9R-282o7r6W3oOSIqpZplZHW2YgGV0i5VuretMZxdXn77OjE4"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sss1-014",
+      "operation": "sss1-split",
+      "description": "k=5, n=7, secreto de 64 bytes",
+      "inputs": {
+        "secret_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "k": 5,
+        "n": 7,
+        "set_id_hex": "a1b2c3d4",
+        "coefficients_hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc01264b7095badf04294e7398bde2072c51769bc0e50a2f54799ec3e80d32577ca1c6eb10355a7fa4c9ee13385d82a7ccf1163b6085aacff4193e6388add2f71c41668bb0d5fa1f44698eb3d8fd22476c91b6db00254a6f94b9de03284d7297bce1062b50759abfe4092e53789dc2e70c31567ba0c5ea0f34597ea3c8ed12375c81a6cbf0153a5f84a9cef3183d6287acd1f61b40658aafd4f91e43688db2d7fc21466b90b5daff24496e93b8dd02274c7196bbe0052a4f7499bee3082d52779cc1e6"
+      },
+      "expected": {
+        "checksum_hex": "9d0d8ca9",
+        "shares": [
+          {
+            "index": 1,
+            "share": "sss1.AaGyw9QFBwGdDYypVP32T_DZUovcNT7HuFHaA0Tt5l_gyUIbzKWu1yhBypN03dZv0Plyq_wVHueYcfojZM3Gf8DpYjvshY73CGHqsw"
+          },
+          {
+            "index": 2,
+            "share": "sss1.AaGyw9QFBwKdDYyp6bBUjo-URgQ6lp6zxUWVOYw733KdhiO5sXG6obsgHt5QCe03Ni3_vYMvJwp8_CyANYJmyyQ_mgAIyAMYApmnZw"
+          },
+          {
+            "index": 3,
+            "share": "sss1.AaGyw9QFBwOdDYypGEz15MieypWm8aS0tLl0c8txyINBFxkemw2bPfxqSY-M2GFwXApeATJlMCAgLeDnX-VcF9WDjYoPmQ-paP7dGw"
+          },
+          {
+            "index": 4,
+            "share": "sss1.AaGyw9QFBwSdDYypTzVfoH7-_LAxdJ8pct-CnXv2nBgxscir8voIZnDrQRPjmfMM0lJQHJ3YM4Xecy4x11owtJ0dZAdeVqTK3Eftvw"
+          },
+          {
+            "index": 5,
+            "share": "sss1.AaGyw9QFBwWdDYypMxKV49Y7lamVUlSytbUzxZ5IzyzuAzirzys0iq4YabxxUNehlHnX69cQFvD393GH3AqNbqxBeumNaXbI7For_g"
+          },
+          {
+            "index": 6,
+            "share": "sss1.AaGyw9QFBwadDYypj_LhcGzzUC0Dcw3lv5bc2wltfpCVCtZcnL4aHBQQQxbJtKc2KrUWa0U1S6P50JqdTys41tNMkBra-FxaUlYFUA"
+          },
+          {
+            "index": 7,
+            "share": "sss1.AaGyw9QFBwedDYypFpU-VTegoWmvToj1_RwYhb8ljlkitQi3H-_z4Pm1qCSTELvQsiUk7CrLDXB4mZ0AOqAL3KcwjTKaanZlfDAtoQ"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sss1-015",
+      "operation": "sss1-split",
+      "description": "coeficientes de ceros (polinomio constante): los shares repiten el secreto",
+      "inputs": {
+        "secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "k": 2,
+        "n": 3,
+        "set_id_hex": "a1b2c3d4",
+        "coefficients_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "expected": {
+        "checksum_hex": "51fb6f36",
+        "shares": [
+          {
+            "index": 1,
+            "share": "sss1.AaGyw9QCAwFR-282AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+          },
+          {
+            "index": 2,
+            "share": "sss1.AaGyw9QCAwJR-282AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+          },
+          {
+            "index": 3,
+            "share": "sss1.AaGyw9QCAwNR-282AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sss1-016",
+      "operation": "sss1-split",
+      "description": "k=1 se rechaza",
+      "inputs": {
+        "secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "k": 1,
+        "n": 3,
+        "set_id_hex": "a1b2c3d4",
+        "coefficients_hex": ""
+      },
+      "expected": {
+        "error": "INVALID_PARAMS"
+      }
+    },
+    {
+      "id": "sss1-017",
+      "operation": "sss1-split",
+      "description": "k mayor que n se rechaza",
+      "inputs": {
+        "secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "k": 4,
+        "n": 3,
+        "set_id_hex": "a1b2c3d4",
+        "coefficients_hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc01264b7095badf04294e7398bde2072c51769bc0e50a2f54799ec3e80d32577ca1c6"
+      },
+      "expected": {
+        "error": "INVALID_PARAMS"
+      }
+    },
+    {
+      "id": "sss1-018",
+      "operation": "sss1-split",
+      "description": "n=256 se rechaza",
+      "inputs": {
+        "secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "k": 2,
+        "n": 256,
+        "set_id_hex": "a1b2c3d4",
+        "coefficients_hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186"
+      },
+      "expected": {
+        "error": "INVALID_PARAMS"
+      }
+    },
+    {
+      "id": "sss1-019",
+      "operation": "sss1-split",
+      "description": "secreto de 15 bytes se rechaza",
+      "inputs": {
+        "secret_hex": "000102030405060708090a0b0c0d0e",
+        "k": 2,
+        "n": 3,
+        "set_id_hex": "a1b2c3d4",
+        "coefficients_hex": "0b30557a9fc4e90e33587da2c7ec11"
+      },
+      "expected": {
+        "error": "INVALID_PARAMS"
+      }
+    },
+    {
+      "id": "sss1-020",
+      "operation": "sss1-split",
+      "description": "cantidad de coeficientes incorrecta",
+      "inputs": {
+        "secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "k": 2,
+        "n": 3,
+        "set_id_hex": "a1b2c3d4",
+        "coefficients_hex": "00000000000000000000000000000000000000000000000000000000000000"
+      },
+      "expected": {
+        "error": "INVALID_PARAMS"
+      }
+    },
+    {
+      "id": "sss1-021",
+      "operation": "sss1-combine",
+      "description": "k=2: shares 1 y 2",
+      "inputs": {
+        "shares": [
+          "sss1.AaGyw9QCAwFR-282CzFXeZvB7wk7UXepy-EfOUuRt9n7AS9Jm7HX6Qshf5k",
+          "sss1.AaGyw9QCAwJR-282FmGo9yGWzxtuufBUmc4sY6YKQ5zRPWSrBVKb5DJl3Ag"
+        ]
+      },
+      "expected": {
+        "secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "kcv": "abced4"
+      }
+    },
+    {
+      "id": "sss1-022",
+      "operation": "sss1-combine",
+      "description": "k=2: shares 1 y 3 (otro subconjunto, mismo secreto)",
+      "inputs": {
+        "shares": [
+          "sss1.AaGyw9QCAwFR-282CzFXeZvB7wk7UXepy-EfOUuRt9n7AS9Jm7HX6Qshf5k",
+          "sss1.AaGyw9QCAwNR-282HVH9jb5SJhVd4Y32XiI9Vf2K5lY-KV31hvpWFiVZvY4"
+        ]
+      },
+      "expected": {
+        "secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "kcv": "abced4"
+      }
+    },
+    {
+      "id": "sss1-023",
+      "operation": "sss1-combine",
+      "description": "k=2: shares 3 y 2 (el orden de entrada no importa)",
+      "inputs": {
+        "shares": [
+          "sss1.AaGyw9QCAwNR-282HVH9jb5SJhVd4Y32XiI9Vf2K5lY-KV31hvpWFiVZvY4",
+          "sss1.AaGyw9QCAwJR-282FmGo9yGWzxtuufBUmc4sY6YKQ5zRPWSrBVKb5DJl3Ag"
+        ]
+      },
+      "expected": {
+        "secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "kcv": "abced4"
+      }
+    },
+    {
+      "id": "sss1-024",
+      "operation": "sss1-combine",
+      "description": "k=3: shares 2, 4 y 5",
+      "inputs": {
+        "shares": [
+          "sss1.AaGyw9QDBQJR-2821lga8hlBDv2IXZ8ah2nQ4zCI55RkPN4bdSD5Z2G5NoU",
+          "sss1.AaGyw9QDBQRR-282Aa-8aj8kdQ6nv8B4WK2_KCVT9A9sLYkq7-ylK3xRm00",
+          "sss1.AaGyw9QDBQVR-282OoDnjVT7Xil80Dsfc5KUz168ryhHcmJNNMOeDBeu8Go"
+        ]
+      },
+      "expected": {
+        "secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "kcv": "abced4"
+      }
+    },
+    {
+      "id": "sss1-025",
+      "operation": "sss1-combine",
+      "description": "k=3 con 5 shares: se usan los 3 de menor índice",
+      "inputs": {
+        "shares": [
+          "sss1.AaGyw9QDBQFR-282Oy5Z5G_aLSDTZvFsJzIl6Gv-STQ_Sv1wwzYhPHfidTg",
+          "sss1.AaGyw9QDBQJR-2821lga8hlBDv2IXZ8ah2nQ4zCI55RkPN4bdSD5Z2G5NoU",
+          "sss1.AaGyw9QDBQNR-2827XdBFXKeJdpTMmR9rFb7BEtnvLNPYzV8rg_CQApGXaI",
+          "sss1.AaGyw9QDBQRR-282Aa-8aj8kdQ6nv8B4WK2_KCVT9A9sLYkq7-ylK3xRm00",
+          "sss1.AaGyw9QDBQVR-282OoDnjVT7Xil80Dsfc5KUz168ryhHcmJNNMOeDBeu8Go"
+        ]
+      },
+      "expected": {
+        "secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "kcv": "abced4"
+      }
+    },
+    {
+      "id": "sss1-026",
+      "operation": "sss1-combine",
+      "description": "secreto de 16 bytes",
+      "inputs": {
+        "shares": [
+          "sss1.AaGyw9QCAwLomJbV5pFYB9FmP-ueSQCkaT7ckw",
+          "sss1.AaGyw9QCAwPomJbV7aENfU6i1uWtEX0GrtLNpQ"
+        ]
+      },
+      "expected": {
+        "secret_hex": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+        "kcv": "e0514c"
+      }
+    },
+    {
+      "id": "sss1-027",
+      "operation": "sss1-combine",
+      "description": "k-1 shares: insuficientes",
+      "inputs": {
+        "shares": [
+          "sss1.AaGyw9QDBQFR-282Oy5Z5G_aLSDTZvFsJzIl6Gv-STQ_Sv1wwzYhPHfidTg",
+          "sss1.AaGyw9QDBQJR-2821lga8hlBDv2IXZ8ah2nQ4zCI55RkPN4bdSD5Z2G5NoU"
+        ]
+      },
+      "expected": {
+        "error": "INSUFFICIENT_SHARES"
+      }
+    },
+    {
+      "id": "sss1-028",
+      "operation": "sss1-combine",
+      "description": "índice duplicado",
+      "inputs": {
+        "shares": [
+          "sss1.AaGyw9QCAwFR-282CzFXeZvB7wk7UXepy-EfOUuRt9n7AS9Jm7HX6Qshf5k",
+          "sss1.AaGyw9QCAwFR-282CzFXeZvB7wk7UXepy-EfOUuRt9n7AS9Jm7HX6Qshf5k"
+        ]
+      },
+      "expected": {
+        "error": "DUPLICATE_INDEX"
+      }
+    },
+    {
+      "id": "sss1-029",
+      "operation": "sss1-combine",
+      "description": "shares de conjuntos distintos (set_id)",
+      "inputs": {
+        "shares": [
+          "sss1.AaGyw9QCAwFR-282CzFXeZvB7wk7UXepy-EfOUuRt9n7AS9Jm7HX6Qshf5k",
+          "sss1.AQAAAAACAwJR-282FmGo9yGWzxtuufBUmc4sY6YKQ5zRPWSrBVKb5DJl3Ag"
+        ]
+      },
+      "expected": {
+        "error": "SET_MISMATCH"
+      }
+    },
+    {
+      "id": "sss1-030",
+      "operation": "sss1-combine",
+      "description": "shares de secretos de largo distinto",
+      "inputs": {
+        "shares": [
+          "sss1.AaGyw9QCAwFR-282CzFXeZvB7wk7UXepy-EfOUuRt9n7AS9Jm7HX6Qshf5k",
+          "sss1.AaGyw9QCAwLomJbV5pFYB9FmP-ueSQCkaT7ckw"
+        ]
+      },
+      "expected": {
+        "error": "SET_MISMATCH"
+      }
+    },
+    {
+      "id": "sss1-031",
+      "operation": "sss1-combine",
+      "description": "un byte alterado en y: falla el checksum HMAC",
+      "inputs": {
+        "shares": [
+          "sss1.AaGyw9QCAwFR-282CzFXeZvB7wk7UXepy-EfOUuRt9n7AS9Jm7HX6Qshf5k",
+          "sss1.AaGyw9QCAwJR-282FmGo9yGWzxtuufBUmc4sY6YKQ5zRPWSrBVKb5DJl3Ak"
+        ]
+      },
+      "expected": {
+        "error": "CHECKSUM_MISMATCH"
+      }
+    },
+    {
+      "id": "sss1-032",
+      "operation": "sss1-combine",
+      "description": "versión de share desconocida",
+      "inputs": {
+        "shares": [
+          "sss1.AaGyw9QCAwFR-282CzFXeZvB7wk7UXepy-EfOUuRt9n7AS9Jm7HX6Qshf5k",
+          "sss1.AqGyw9QCAwJR-282FmGo9yGWzxtuufBUmc4sY6YKQ5zRPWSrBVKb5DJl3Ag"
+        ]
+      },
+      "expected": {
+        "error": "INVALID_SHARE"
+      }
+    },
+    {
+      "id": "sss1-033",
+      "operation": "sss1-combine",
+      "description": "índice 0 se rechaza",
+      "inputs": {
+        "shares": [
+          "sss1.AaGyw9QCAwFR-282CzFXeZvB7wk7UXepy-EfOUuRt9n7AS9Jm7HX6Qshf5k",
+          "sss1.AaGyw9QCAwBR-282FmGo9yGWzxtuufBUmc4sY6YKQ5zRPWSrBVKb5DJl3Ag"
+        ]
+      },
+      "expected": {
+        "error": "INVALID_SHARE"
+      }
+    },
+    {
+      "id": "sss1-034",
+      "operation": "sss1-combine",
+      "description": "share truncado",
+      "inputs": {
+        "shares": [
+          "sss1.AaGyw9QCAwFR-282CzFXeZvB7wk7UXepy-EfOUuRt9n7AS9Jm7HX6Qshf5k",
+          "sss1.AaGyw9QCAwJR-282FmGo9yGWzxs"
+        ]
+      },
+      "expected": {
+        "error": "INVALID_SHARE"
+      }
+    },
+    {
+      "id": "sss1-035",
+      "operation": "sss1-combine",
+      "description": "prefijo incorrecto",
+      "inputs": {
+        "shares": [
+          "sss1.AaGyw9QCAwFR-282CzFXeZvB7wk7UXepy-EfOUuRt9n7AS9Jm7HX6Qshf5k",
+          "sss2.AaGyw9QCAwJR-282FmGo9yGWzxtuufBUmc4sY6YKQ5zRPWSrBVKb5DJl3Ag"
+        ]
+      },
+      "expected": {
+        "error": "INVALID_SHARE"
+      }
+    },
+    {
+      "id": "sss1-036",
+      "operation": "sss1-parse",
+      "description": "campos de un share",
+      "inputs": {
+        "share": "sss1.AaGyw9QCAwFR-282CzFXeZvB7wk7UXepy-EfOUuRt9n7AS9Jm7HX6Qshf5k"
+      },
+      "expected": {
+        "set_id_hex": "a1b2c3d4",
+        "k": 2,
+        "n": 3,
+        "index": 1,
+        "checksum_hex": "51fb6f36",
+        "y_hex": "0b3157799bc1ef093b5177a9cbe11f394b91b7d9fb012f499bb1d7e90b217f99"
+      }
+    },
+    {
+      "id": "sss1-037",
+      "operation": "xor-split",
+      "description": "n=3 componentes con KCV",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "n": 3,
+        "random_components_hex": [
+          "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+          "505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f"
+        ]
+      },
+      "expected": {
+        "components": [
+          {
+            "index": 1,
+            "component": "xor1.AQMBEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+            "kcv": "5ac33c"
+          },
+          {
+            "index": 2,
+            "component": "xor1.AQMCUFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm8",
+            "kcv": "5178e8"
+          },
+          {
+            "index": 3,
+            "component": "xor1.AQMDQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+            "kcv": "b8376e"
+          }
+        ],
+        "root_kcv": "abced4"
+      }
+    },
+    {
+      "id": "sss1-038",
+      "operation": "xor-split",
+      "description": "n=2 componentes",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "n": 2,
+        "random_components_hex": [
+          "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f"
+        ]
+      },
+      "expected": {
+        "components": [
+          {
+            "index": 1,
+            "component": "xor1.AQIBEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+            "kcv": "5ac33c"
+          },
+          {
+            "index": 2,
+            "component": "xor1.AQICEBAQEBAQEBAQEBAQEBAQEDAwMDAwMDAwMDAwMDAwMDA",
+            "kcv": "8734de"
+          }
+        ],
+        "root_kcv": "abced4"
+      }
+    },
+    {
+      "id": "sss1-039",
+      "operation": "xor-split",
+      "description": "n=1 se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "n": 1,
+        "random_components_hex": []
+      },
+      "expected": {
+        "error": "INVALID_PARAMS"
+      }
+    },
+    {
+      "id": "sss1-040",
+      "operation": "xor-combine",
+      "description": "los 3 componentes recuperan la ROOT",
+      "inputs": {
+        "components": [
+          "xor1.AQMBEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "xor1.AQMCUFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm8",
+          "xor1.AQMDQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8"
+        ],
+        "expected_kcv": "abced4"
+      },
+      "expected": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "root_kcv": "abced4"
+      }
+    },
+    {
+      "id": "sss1-041",
+      "operation": "xor-combine",
+      "description": "el orden no importa",
+      "inputs": {
+        "components": [
+          "xor1.AQMDQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+          "xor1.AQMBEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "xor1.AQMCUFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm8"
+        ]
+      },
+      "expected": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "root_kcv": "abced4"
+      }
+    },
+    {
+      "id": "sss1-042",
+      "operation": "xor-combine",
+      "description": "falta un componente",
+      "inputs": {
+        "components": [
+          "xor1.AQMBEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "xor1.AQMCUFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm8"
+        ]
+      },
+      "expected": {
+        "error": "INSUFFICIENT_COMPONENTS"
+      }
+    },
+    {
+      "id": "sss1-043",
+      "operation": "xor-combine",
+      "description": "KCV esperado incorrecto",
+      "inputs": {
+        "components": [
+          "xor1.AQMBEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "xor1.AQMCUFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm8",
+          "xor1.AQMDQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8"
+        ],
+        "expected_kcv": "000000"
+      },
+      "expected": {
+        "error": "KCV_MISMATCH"
+      }
+    },
+    {
+      "id": "sss1-044",
+      "operation": "xor-combine",
+      "description": "componente repetido",
+      "inputs": {
+        "components": [
+          "xor1.AQMBEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "xor1.AQMBEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+          "xor1.AQMCUFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm8"
+        ]
+      },
+      "expected": {
+        "error": "DUPLICATE_INDEX"
+      }
+    }
+  ]
+}
