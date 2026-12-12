@@ -1,8 +1,5 @@
-# Excepciones temporales de Trivy. Cada entrada lleva motivo y vencimiento (exp:): al vencer,
+# Excepciones temporales de Trivy. Cada entrada lleva motivo y vencimiento (exp:YYYY-MM-DD): al vencer,
 # Trivy vuelve a reportarla y el job falla, forzando a revisarla de nuevo.
 #
-# Base gcr.io/distroless/cc-debian12:nonroot. Debian ya publicó los paquetes corregidos, pero
-# distroless aún no reconstruyó la imagen. La imagen no expone binarios setuid (AT_SECURE) ni
-# usa la capa compat de OpenSSL. Al salir el nuevo digest: actualizar el pin y borrar estas líneas.
-CVE-2026-136270 exp:2027-01-15
-CVE-2026-84782 exp:2027-01-15
+# Sin excepciones vigentes. Historial: CVE-2026-136270 (libc6) y CVE-2026-84782 (libssl3) de la base
+# distroless cc-debian12 se resolvieron migrando el runtime a cc-debian13 (trixie).
