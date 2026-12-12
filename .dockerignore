@@ -20,6 +20,9 @@
 !node/apps/login-ui/vite.config.ts
 !node/apps/login-ui/tsconfig.json
 !node/apps/admin-console/src/**
+!node/apps/admin-console/index.html
+!node/apps/admin-console/csp.ts
+!node/apps/admin-console/vite.config.ts
 !node/apps/admin-console/tsconfig.json
 !examples/node-*/package.json
 !examples/react-spa/package.json

@@ -30,9 +30,10 @@ FROM deps AS build
 COPY node/tsconfig.base.json ./
 COPY node/packages/core packages/core
 COPY node/packages/captcha-widget packages/captcha-widget
+COPY node/packages/react packages/react
 COPY node/apps/login-ui apps/login-ui
 # `vite build` inyecta la CSP como meta (csp.ts); no se hace `tsc` aparte: el CI ya tipa.
-RUN pnpm --filter "@josepanz/guardian-captcha-widget..." --filter "!@josepanz/guardian-login-ui" run build \
+RUN pnpm --filter "@josepanz/guardian-login-ui^..." run build \
     && pnpm --filter @josepanz/guardian-login-ui exec vite build
 
 FROM ${NGINX_IMAGE} AS runtime

@@ -1,0 +1,120 @@
+// Composición de la consola: sesión BFF (cookies HttpOnly, CSRF automático), router y pantallas. La
+// URL es el único estado de navegación; ningún token ni dato pasa por el almacenamiento del
+// navegador. Cada pantalla se muestra solo si el usuario tiene el permiso (la autoridad es el
+// servidor: sin permiso la API responde 403 y la pantalla lo informa).
+import { GuardianHttp } from "@josepanz/guardian-react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { ConsoleApi } from "./api/http";
+import { Layout } from "./components/Layout";
+import { ApprovalsPage } from "./pages/ApprovalsPage";
+import { AuditPage } from "./pages/AuditPage";
+import { CaptchaPage } from "./pages/CaptchaPage";
+import { ClientsPage } from "./pages/ClientsPage";
+import { ConsumersPage } from "./pages/ConsumersPage";
+import { HomePage } from "./pages/HomePage";
+import { MasterKeysPage } from "./pages/MasterKeysPage";
+import { ProvidersPage } from "./pages/ProvidersPage";
+import { RolesPage } from "./pages/RolesPage";
+import { SourcesPage } from "./pages/SourcesPage";
+import { TenantsPage } from "./pages/TenantsPage";
+import { UsersPage } from "./pages/UsersPage";
+import { ROUTES, resolveRoute, type RouteName } from "./router";
+import { SessionProvider, useSession } from "./state/session";
+
+/** Cliente BFF de la consola (ver seed: `guardian-console`). */
+export const CONSOLE_CLIENT = "guardian-console";
+
+interface Location {
+  readonly pathname: string;
+  readonly search: string;
+}
+
+export function App(props: {
+  readonly api?: ConsoleApi;
+  readonly initial?: Location;
+  /** Navegación de salida (inyectable en tests); por defecto, `location.assign`. */
+  readonly go?: (url: string) => void;
+}) {
+  const api = useMemo(() => {
+    if (props.api !== undefined) return props.api;
+    // Cookies HttpOnly + CSRF + renovación contra el token endpoint; sin almacenamiento del navegador.
+    const http = new GuardianHttp({ storage: null, refreshClientId: CONSOLE_CLIENT });
+    return new ConsoleApi((path, init) => http.fetch(path, init));
+  }, [props.api]);
+  const [location, setLocation] = useState<Location>(
+    props.initial ?? { pathname: window.location.pathname, search: window.location.search },
+  );
+  const navigate = useCallback((path: string) => {
+    window.history.pushState(null, "", path);
+    setLocation({ pathname: path.split("?")[0] ?? path, search: "" });
+  }, []);
+  const { go: injectedGo } = props;
+  const go = useCallback(
+    (url: string) => {
+      if (injectedGo === undefined) window.location.assign(url);
+      else injectedGo(url);
+    },
+    [injectedGo],
+  );
+  return (
+    <SessionProvider
+      api={api}
+      clientId={CONSOLE_CLIENT}
+      go={go}
+      loginFailed={new URLSearchParams(location.search).get("login") === "failed"}
+    >
+      <Routes location={location} navigate={navigate} />
+    </SessionProvider>
+  );
+}
+
+function Routes(props: { readonly location: Location; readonly navigate: (path: string) => void }) {
+  const { can } = useSession();
+  const route = resolveRoute(props.location.pathname);
+  const def = ROUTES.find((r) => r.name === route);
+  const allowed = def !== undefined && (def.permission === undefined || can(def.permission));
+  return (
+    <Layout route={route} title={def?.title ?? "No encontrado"} navigate={props.navigate}>
+      {allowed ? (
+        <Screen route={route} />
+      ) : (
+        <p>
+          {def === undefined
+            ? "La pantalla no existe."
+            : "No tenés permiso para ver esta pantalla."}
+        </p>
+      )}
+    </Layout>
+  );
+}
+
+function Screen(props: { readonly route: RouteName }): ReactNode {
+  switch (props.route) {
+    case "home":
+      return <HomePage />;
+    case "tenants":
+      return <TenantsPage />;
+    case "users":
+      return <UsersPage />;
+    case "roles":
+      return <RolesPage />;
+    case "clients":
+      return <ClientsPage />;
+    case "consumers":
+      return <ConsumersPage />;
+    case "sources":
+      return <SourcesPage />;
+    case "captcha":
+      return <CaptchaPage />;
+    case "providers":
+      return <ProvidersPage />;
+    case "master-keys":
+      return <MasterKeysPage />;
+    case "audit":
+      return <AuditPage />;
+    case "approvals":
+      return <ApprovalsPage />;
+    case "not-found":
+      return null;
+  }
+}

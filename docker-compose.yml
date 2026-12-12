@@ -84,6 +84,7 @@ services:
       REDIS_URL: redis://redis:6379
       ISSUER_URL: ${ISSUER_URL:-http://localhost:3000}
       LOGIN_UI_URL: ${LOGIN_UI_URL:-http://localhost:5174}
+      ADMIN_CONSOLE_URL: ${ADMIN_CONSOLE_URL:-http://localhost:5175}
       # PLACEHOLDER de desarrollo (32 bytes en hex): generar la propia con `openssl rand -hex 32`.
       GUARDIAN_ROOT_V1: ${GUARDIAN_ROOT_V1:-a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90}
       NOTIFY_EMAIL_PROVIDERS: smtp
