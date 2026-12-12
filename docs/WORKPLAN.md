@@ -295,6 +295,39 @@ Componentes:
 
 **M2M e integradores:** se modelan como `Source` (sistema que expone APIs) y `Consumer` (sistema que llama), más las credenciales del consumer: GAK-1, GAK-1A, secret o mTLS. Cada consumer tiene scopes, IP allowlist, rate limit propio y vencimiento. El alta y la rotación se hacen por API y por consola. **El secreto se muestra una sola vez.**
 
+**API Client unificado.** El consumer se presenta con una de 4 formas de autenticación, que se habilitan por cliente:
+
+| Modo | Cómo viaja | Qué valida guardian |
+|---|---|---|
+| `basic` | `Authorization: Basic base64(client_id:secret)` en cada request, sin emitir token | Hash con clave del secreto, estado, scopes, IP y rate limit |
+| `api_key` | `x-api-key: <GAK-1>` | Validación en capas de GAK-1 |
+| `client_credentials` | OAuth `POST /oauth2/token` y después `Bearer <JWT>` (5 a 15 min) | La credencial en el token endpoint; después solo el JWT (JWKS o introspección) |
+| `signed` | GRS-1, HMAC o asimétrico | Firma, ts, nonce y scopes |
+
+- **Configuración compartida por los 4 modos:**
+  - scopes `dominio:acción`, con comodín `dominio:*`, hasta 50 por cliente;
+  - `allowedIps` en CIDR, hasta 50, evaluados contra la IP real según los proxies de confianza;
+  - `rateLimitPerMinute` y `burst`;
+  - `expiresAt`;
+  - `status` (`active`, `suspended`, `revoked`), con `statusReason` y actor;
+  - `lastUsedAt`, que se actualiza como mucho una vez por minuto;
+  - `allowedAuthModes`.
+- **Perfiles de cliente (`ClientProfile`):** son políticas con nombre y configurables por tenant, que el cliente hereda y puede endurecer pero nunca relajar. Ejemplos de seed:
+  - `bff`: scope `portal:*`, `basic` o `client_credentials`, IP opcional;
+  - `backoffice`: IP obligatoria, solo `signed` o `client_credentials` con `private_key_jwt`, 60 requests por minuto;
+  - `integrator`: `api_key` o `signed`, vencimiento obligatorio de 365 días como máximo.
+- **Secreto de `basic` y `client_secret_*`:**
+  - 32 bytes de CSPRNG en formato `gcs1_<b64u>`, mostrado una sola vez;
+  - se guarda `HMAC-SHA256(SK("apikey-lookup", v, []), secret)`, **no bcrypt ni Argon2**: un secreto de 256 bits no necesita un hash lento, y en `basic` el hash se calcula en cada request;
+  - caché de verificación positiva de 60 s, con clave igual a un hash del header, invalidada por el feed de revocaciones;
+  - **regeneración** con período de gracia opcional: el secreto anterior sigue válido hasta `graceUntil`, 0 por defecto.
+- **Anti-enumeración:** si el `client_id` no existe, se calcula igual el HMAC contra un valor señuelo y se responde el mismo 401 genérico, con el mismo tiempo.
+- **Guards y decorators:**
+  - `@ClientAuth({ modes?, profile? })`, `@RequireScopes('dominio:acción', …)` (any o all) y `@CurrentClient()`;
+  - en Java, `@PreAuthorize("hasAuthority('SCOPE_dominio:acción')")`.
+  - Un endpoint puede aceptar varias identidades con `anyOf(userJwt, client)`.
+- **Ciclo de vida:** create, regenerate secret, toggle status con motivo, update settings, delete lógico y listado paginado. Todo queda en la auditoría y la consola lo expone.
+
 **MFA y step-up:** TOTP, OTP por email y SMS, WebAuthn y códigos de recuperación. La política MFA es por tenant y por rol. Un endpoint sensible puede exigir `acr` mínimo o `max_age`; si el token no alcanza, se responde `401` con `WWW-Authenticate: error="insufficient_user_authentication"` (RFC 9470).
 
 **Notificaciones** (strategy con cadena de failover y circuit breaker por proveedor):
@@ -524,10 +557,11 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - **Commit(s):** `feat(auth-server): fuentes de identidad, rbac/abac y administración`.
 
 ### Oleada 7 — M2M, API keys y firma de requests
+- **API Client unificado** (§3): los modos `basic`, `api_key`, `client_credentials` y `signed`, `ClientProfile` con seeds, secreto `gcs1_` con hash HMAC con clave, regeneración con gracia, anti-enumeración, guards y decorators, y endpoints de ciclo de vida.
 - Sources/Consumers/credenciales GAK-1 y GAK-1A: alta, rotación con gracia, revocación con push SSE y feed de polling, scopes, IP allowlist y rate limit por credencial.
 - GRS-1 en la entrada (guard) y en webhooks salientes.
 - Endpoint `credentials/status` para validadores remotos.
-- **DoD:** e2e de rotación (generaciones g y g-1 dentro de la gracia; g-1 rechazada después de la gracia) y de revocación (latencia del push < 2 s en test).
+- **DoD:** e2e por modo de API Client, incluidos los negativos: IP fuera de la lista, scope faltante, cliente suspendido, perfil que exige IP y modo no permitido; rate limit por cliente; regeneración con y sin gracia. Además, e2e de rotación (generaciones g y g-1 dentro de la gracia; g-1 rechazada después de la gracia) y de revocación (latencia del push < 2 s en test).
 - **Commit:** `feat(auth-server): credenciales m2m rotables y firma grs-1`.
 
 ### Oleada 8 — MFA, step-up y notificaciones
