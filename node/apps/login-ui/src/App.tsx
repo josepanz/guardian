@@ -4,11 +4,14 @@ import { useCallback, useMemo, useState } from "react";
 import { GuardianApi } from "./api/client";
 import { BrandingProvider } from "./branding/BrandingProvider";
 import { I18nProvider } from "./i18n/I18nProvider";
-import { interactionIdFrom, resolveRoute } from "./router";
+import { interactionIdFrom, queryParam, resolveRoute } from "./router";
 import { ConsentScreen } from "./screens/ConsentScreen";
 import { ErrorScreen } from "./screens/ErrorScreen";
 import { LoginScreen } from "./screens/LoginScreen";
 import { LogoutScreen } from "./screens/LogoutScreen";
+import { RegisterScreen } from "./screens/RegisterScreen";
+import { ResetScreen } from "./screens/ResetScreen";
+import { VerifyEmailScreen } from "./screens/VerifyEmailScreen";
 import { StubScreen } from "./screens/StubScreen";
 
 interface Location {
@@ -70,6 +73,8 @@ function Screen(props: {
   readonly go: (url: string) => void;
 }) {
   const { route, interactionId, api, navigate, go } = props;
+  const tenant = queryParam(props.search, "tenant");
+  const token = queryParam(props.search, "token");
   switch (route) {
     case "login":
       return interactionId === undefined ? (
@@ -86,7 +91,13 @@ function Screen(props: {
     case "logout":
       return <LogoutScreen api={api} />;
     case "reset":
+      return <ResetScreen api={api} tenant={tenant} token={token} interactionId={interactionId} />;
     case "register":
+      return <RegisterScreen api={api} tenant={tenant} interactionId={interactionId} />;
+    case "verify-email":
+      return (
+        <VerifyEmailScreen api={api} tenant={tenant} token={token} interactionId={interactionId} />
+      );
     case "mfa":
       return <StubScreen kind={route} />;
     case "error":

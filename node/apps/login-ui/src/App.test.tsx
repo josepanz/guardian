@@ -221,21 +221,18 @@ describe("error genérico, rutas reservadas y logout", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Algo salió mal" })).toBeInTheDocument();
   });
 
-  it.each(["reset", "register", "mfa"])(
-    "/%s es una ruta reservada con aviso y sin llamadas al servidor",
-    (route) => {
-      const { calls } = setup({ pathname: `/${route}` }, () => undefined);
-      expect(screen.getByText("Esta función todavía no está disponible.")).toHaveAttribute(
-        "data-stub",
-        route,
-      );
-      expect(screen.getByRole("link", { name: "Volver a iniciar sesión" })).toHaveAttribute(
-        "href",
-        "/login",
-      );
-      expect(calls).toHaveLength(0);
-    },
-  );
+  it.each(["mfa"])("/%s es una ruta reservada con aviso y sin llamadas al servidor", (route) => {
+    const { calls } = setup({ pathname: `/${route}` }, () => undefined);
+    expect(screen.getByText("Esta función todavía no está disponible.")).toHaveAttribute(
+      "data-stub",
+      route,
+    );
+    expect(screen.getByRole("link", { name: "Volver a iniciar sesión" })).toHaveAttribute(
+      "href",
+      "/login",
+    );
+    expect(calls).toHaveLength(0);
+  });
 
   it("logout con sesión: confirma y hace POST con el CSRF de la sesión", async () => {
     const user = userEvent.setup();

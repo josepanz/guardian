@@ -9,6 +9,8 @@ export interface InteractionView {
   readonly client: { readonly name: string };
   readonly scopes: readonly string[];
   readonly csrfToken: string;
+  /** Fuentes de federación habilitadas (botones "continuar con..."). */
+  readonly federation: readonly { readonly id: string; readonly name: string }[];
 }
 
 export type NextStep =
@@ -30,6 +32,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly traceId?: string,
+    /** Razones de política de contraseña (conjunto cerrado del servidor), si las hay. */
+    readonly reasons: readonly string[] = [],
   ) {
     super(`HTTP ${String(status)}`);
     this.name = "ApiError";
@@ -55,7 +59,21 @@ function parseView(v: unknown): InteractionView | undefined {
   if (typeof slug !== "string" || typeof name !== "string" || typeof v.client.name !== "string") {
     return undefined;
   }
-  return { step, csrfToken, scopes, tenant: { slug, name }, client: { name: v.client.name } };
+  const federation = Array.isArray(v.federation)
+    ? (v.federation as unknown[]).flatMap((f) =>
+        isRecord(f) && typeof f.id === "string" && typeof f.name === "string"
+          ? [{ id: f.id, name: f.name }]
+          : [],
+      )
+    : [];
+  return {
+    step,
+    csrfToken,
+    scopes,
+    tenant: { slug, name },
+    client: { name: v.client.name },
+    federation,
+  };
 }
 
 function parseNext(v: unknown): NextStep | undefined {
@@ -115,7 +133,15 @@ export class GuardianApi {
     }
     if (!res.ok) {
       const trace = isRecord(body) && typeof body.traceId === "string" ? body.traceId : undefined;
-      throw new ApiError(res.status, trace !== undefined && TRACE.test(trace) ? trace : undefined);
+      const reasons =
+        isRecord(body) && strings(body.reasons)
+          ? body.reasons.filter((r) => /^[a-z_]{1,40}$/.test(r))
+          : [];
+      throw new ApiError(
+        res.status,
+        trace !== undefined && TRACE.test(trace) ? trace : undefined,
+        reasons,
+      );
     }
     return { status: res.status, body };
   }
@@ -130,7 +156,11 @@ export class GuardianApi {
     return view;
   }
 
-  async #post(id: string, step: "login" | "consent", payload: unknown): Promise<NextStep> {
+  async #post(
+    id: string,
+    step: "login" | "consent" | "federate",
+    payload: unknown,
+  ): Promise<NextStep> {
     const path = `/v1/interactions/${encodeURIComponent(id)}/${step}`;
     const send = async (): Promise<unknown> => {
       const csrf = this.#csrf.get(id) ?? (await this.getInteraction(id)).csrfToken;
@@ -162,6 +192,10 @@ export class GuardianApi {
     return this.#post(id, "login", { email, password });
   }
 
+  federate(id: string, sourceId: string): Promise<NextStep> {
+    return this.#post(id, "federate", { sourceId });
+  }
+
   consent(id: string, approve: boolean): Promise<NextStep> {
     return this.#post(id, "consent", { approve });
   }
@@ -188,5 +222,34 @@ export class GuardianApi {
 
   async logout(csrf: string): Promise<void> {
     await this.#request("/oauth2/logout", { method: "POST", headers: { "X-CSRF-Token": csrf } });
+  }
+
+  /** Formularios públicos del tenant (sin sesión ni CSRF: el navegador envía `Origin`). */
+  async #form(tenant: string, path: string, payload: unknown): Promise<void> {
+    await this.#request(`/v1/tenants/${encodeURIComponent(tenant)}/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  register(tenant: string, email: string, password: string, displayName?: string): Promise<void> {
+    return this.#form(tenant, "register", {
+      email,
+      password,
+      ...(displayName === undefined || displayName === "" ? {} : { displayName }),
+    });
+  }
+
+  verifyEmail(tenant: string, token: string): Promise<void> {
+    return this.#form(tenant, "verify-email", { token });
+  }
+
+  requestReset(tenant: string, email: string): Promise<void> {
+    return this.#form(tenant, "password-reset/request", { email });
+  }
+
+  confirmReset(tenant: string, token: string, password: string): Promise<void> {
+    return this.#form(tenant, "password-reset/confirm", { token, password });
   }
 }
