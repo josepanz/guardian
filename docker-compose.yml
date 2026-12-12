@@ -1,0 +1,163 @@
+# Entorno local de guardian. Perfiles:
+#   core -> postgres, redis, mailpit, migrate (one-shot) y auth-server.
+#   full -> core + login-ui y admin-console.
+#   docker compose --profile core up -d     |     docker compose --profile full up -d
+# Todos los secretos son PLACEHOLDERS de desarrollo: se pisan con un .env (ver .env.example). Nunca usar en
+# produccion (alli: ExternalSecrets/Vault, ver deploy/k8s y docs/OPERATIONS.md).
+name: guardian
+
+x-build-args: &build-args
+  VERSION: ${GUARDIAN_VERSION:-0.0.0-dev}
+
+services:
+  postgres:
+    image: postgres:17.6-alpine
+    profiles: [core, full]
+    environment:
+      POSTGRES_USER: guardian
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-dev-only}
+      POSTGRES_DB: guardian
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U guardian -d guardian"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    profiles: [core, full]
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    profiles: [core, full]
+    networks: [internal]
+    ports:
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # Migraciones de Prisma: one-shot, nunca en el arranque del server.
+  migrate:
+    build:
+      context: .
+      dockerfile: deploy/docker/auth-server.Dockerfile
+      target: migrate
+      args: *build-args
+    image: guardian-auth-server-migrate:local
+    profiles: [core, full]
+    environment:
+      DATABASE_URL: postgresql://guardian:${POSTGRES_PASSWORD:-change-me-dev-only}@postgres:5432/guardian?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [internal]
+    restart: "no"
+
+  auth-server:
+    build:
+      context: .
+      dockerfile: deploy/docker/auth-server.Dockerfile
+      target: runtime
+      args: *build-args
+    image: guardian-auth-server:local
+    profiles: [core, full]
+    environment:
+      NODE_ENV: development
+      PORT: "3000"
+      DATABASE_URL: postgresql://guardian:${POSTGRES_PASSWORD:-change-me-dev-only}@postgres:5432/guardian?schema=public
+      REDIS_URL: redis://redis:6379
+      ISSUER_URL: ${ISSUER_URL:-http://localhost:3000}
+      LOGIN_UI_URL: ${LOGIN_UI_URL:-http://localhost:5174}
+      # PLACEHOLDER de desarrollo (32 bytes en hex): generar la propia con `openssl rand -hex 32`.
+      GUARDIAN_ROOT_V1: ${GUARDIAN_ROOT_V1:-a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90}
+      NOTIFY_EMAIL_PROVIDERS: smtp
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      NOTIFY_EMAIL_FROM: guardian@example.com
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks: [internal]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  login-ui:
+    build:
+      context: .
+      dockerfile: deploy/docker/login-ui.Dockerfile
+      args: *build-args
+    image: guardian-login-ui:local
+    profiles: [full]
+    environment:
+      AUTH_SERVER_UPSTREAM: http://auth-server:3000
+    depends_on:
+      auth-server:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5174:8080"
+    networks: [internal]
+    read_only: true
+    tmpfs:
+      [
+        "/tmp:uid=101,gid=101",
+        "/etc/nginx/conf.d:uid=101,gid=101",
+        "/var/cache/nginx:uid=101,gid=101",
+      ]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  admin-console:
+    build:
+      context: .
+      dockerfile: deploy/docker/admin-console.Dockerfile
+      args: *build-args
+    image: guardian-admin-console:local
+    profiles: [full]
+    environment:
+      AUTH_SERVER_UPSTREAM: http://auth-server:3000
+    depends_on:
+      auth-server:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5175:8080"
+    networks: [internal]
+    read_only: true
+    tmpfs:
+      [
+        "/tmp:uid=101,gid=101",
+        "/etc/nginx/conf.d:uid=101,gid=101",
+        "/var/cache/nginx:uid=101,gid=101",
+      ]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  pgdata:
