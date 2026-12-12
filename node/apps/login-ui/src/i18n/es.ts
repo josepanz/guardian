@@ -127,6 +127,7 @@ export const es = {
     "Cada código sirve una sola vez si perdés acceso a tu segundo factor. Guardalos en un lugar seguro: no los vamos a mostrar de nuevo.",
   "recovery.list": "Códigos de recuperación",
   "recovery.continue": "Ya los guardé, continuar",
+  "captcha.required": "Completá la verificación antes de continuar.",
   "stub.back": "Volver a iniciar sesión",
   "footer.default": "Protegido por Guardian",
 } as const;

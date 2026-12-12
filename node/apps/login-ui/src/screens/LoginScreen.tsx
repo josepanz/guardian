@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 import { ApiError, type GuardianApi, type InteractionView } from "../api/client";
 import { useBranding } from "../branding/BrandingProvider";
 import { Alert } from "../components/Alert";
-import { CaptchaSlot } from "../components/CaptchaSlot";
+import { CaptchaSlot, NO_CAPTCHA, type CaptchaState } from "../components/CaptchaSlot";
 import { Field } from "../components/Field";
 import { Layout } from "../components/Layout";
 import { useI18n } from "../i18n/I18nProvider";
@@ -25,6 +25,8 @@ export function LoginScreen(props: {
   const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const [captcha, setCaptcha] = useState<CaptchaState>(NO_CAPTCHA);
+  const [captchaNonce, setCaptchaNonce] = useState(0);
   const email = useRef<HTMLInputElement>(null);
   const failed = new URLSearchParams(window.location.search).get("error") === "federation_failed";
 
@@ -61,10 +63,14 @@ export function LoginScreen(props: {
     const emailValue = form.get("email");
     const passwordValue = form.get("password");
     if (typeof emailValue !== "string" || typeof passwordValue !== "string") return;
+    if (captcha.required && captcha.token === undefined) {
+      setError(t("captcha.required"));
+      return;
+    }
     setBusy(true);
     setError(undefined);
     try {
-      const next = await api.login(interactionId, emailValue.trim(), passwordValue);
+      const next = await api.login(interactionId, emailValue.trim(), passwordValue, captcha.token);
       if (next.next === "consent" || next.next === "mfa") {
         navigate(`/${next.next}?interaction_id=${encodeURIComponent(interactionId)}`);
         return;
@@ -86,6 +92,9 @@ export function LoginScreen(props: {
       email.current?.focus();
     } finally {
       setBusy(false);
+      // El token es de un solo uso: el intento (bueno o malo) lo consumió.
+      setCaptcha((c) => ({ ...c, token: undefined }));
+      setCaptchaNonce((n) => n + 1);
     }
   }
 
@@ -131,8 +140,14 @@ export function LoginScreen(props: {
           autoComplete="current-password"
           required
         />
-        <CaptchaSlot action="login" />
-        <button type="submit" disabled={busy}>
+        <CaptchaSlot
+          api={api}
+          tenant={view.tenant.slug}
+          action="login"
+          resetNonce={captchaNonce}
+          onChange={setCaptcha}
+        />
+        <button type="submit" disabled={busy || (captcha.required && captcha.token === undefined)}>
           {busy ? t("login.submitting") : t("login.submit")}
         </button>
       </form>

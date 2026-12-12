@@ -127,6 +127,7 @@ export const en: Messages = {
     "Each code works only once if you lose access to your second factor. Keep them somewhere safe: we will not show them again.",
   "recovery.list": "Recovery codes",
   "recovery.continue": "I saved them, continue",
+  "captcha.required": "Complete the verification before continuing.",
   "stub.back": "Back to sign in",
   "footer.default": "Protected by Guardian",
 };

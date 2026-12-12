@@ -12,6 +12,8 @@ export function buildCsp(): string {
     "img-src": ["'self'", "https:", "data:"],
     "font-src": ["'self'"],
     "connect-src": ["'self'"],
+    // El widget de captcha vive en un iframe aislado del propio servidor (mismo origen).
+    "frame-src": ["'self'"],
     "form-action": ["'self'"],
     "base-uri": ["'none'"],
     "object-src": ["'none'"],

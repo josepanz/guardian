@@ -58,6 +58,11 @@ export interface Branding {
   readonly texts?: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
+/** Acciones del tenant que exigen captcha y la sitekey pública que debe usar cada una. */
+export interface CaptchaPolicy {
+  readonly actions: Readonly<Record<string, { readonly siteKey: string }>>;
+}
+
 /** Error HTTP genérico: solo estado y `traceId` de soporte; nunca el cuerpo del servidor. */
 export class ApiError extends Error {
   constructor(
@@ -181,6 +186,25 @@ function parseBranding(v: unknown): Branding | undefined {
   };
 }
 
+function parseCaptchaPolicy(v: unknown): CaptchaPolicy {
+  const actions: Record<string, { siteKey: string }> = {};
+  if (isRecord(v) && isRecord(v.actions)) {
+    for (const [action, entry] of Object.entries(v.actions)) {
+      if (
+        isRecord(entry) &&
+        typeof entry.siteKey === "string" &&
+        /^[a-z][a-z0-9_-]{0,31}$/.test(action)
+      ) {
+        actions[action] = { siteKey: entry.siteKey };
+      }
+    }
+  }
+  return { actions };
+}
+
+/** Cabecera con el token de captcha de un solo uso (GCT-1); el servidor lo consume en el acto. */
+const CAPTCHA_HEADER = "X-Captcha-Token";
+
 const TRACE = /^[0-9a-f]{32}$/;
 
 export class GuardianApi {
@@ -229,7 +253,12 @@ export class GuardianApi {
   }
 
   /** POST con CSRF automático (se renueva una sola vez ante 403); devuelve el cuerpo crudo. */
-  async #postRaw(id: string, step: string, payload: unknown): Promise<unknown> {
+  async #postRaw(
+    id: string,
+    step: string,
+    payload: unknown,
+    extra: Readonly<Record<string, string>> = {},
+  ): Promise<unknown> {
     const path = `/v1/interactions/${encodeURIComponent(id)}/${step}`;
     const send = async (): Promise<unknown> => {
       const csrf = this.#csrf.get(id) ?? (await this.getInteraction(id)).csrfToken;
@@ -239,6 +268,7 @@ export class GuardianApi {
           "Content-Type": "application/json",
           Accept: "application/json",
           "X-CSRF-Token": csrf,
+          ...extra,
         },
         body: JSON.stringify(payload),
       });
@@ -257,8 +287,9 @@ export class GuardianApi {
     id: string,
     step: "login" | "consent" | "federate",
     payload: unknown,
+    extra: Readonly<Record<string, string>> = {},
   ): Promise<NextStep> {
-    const next = parseNext(await this.#postRaw(id, step, payload));
+    const next = parseNext(await this.#postRaw(id, step, payload, extra));
     if (next === undefined) throw new ApiError(502);
     return next;
   }
@@ -354,8 +385,13 @@ export class GuardianApi {
     });
   }
 
-  login(id: string, email: string, password: string): Promise<NextStep> {
-    return this.#post(id, "login", { email, password });
+  login(id: string, email: string, password: string, captchaToken?: string): Promise<NextStep> {
+    return this.#post(
+      id,
+      "login",
+      { email, password },
+      captchaToken === undefined ? {} : { [CAPTCHA_HEADER]: captchaToken },
+    );
   }
 
   federate(id: string, sourceId: string): Promise<NextStep> {
@@ -371,6 +407,18 @@ export class GuardianApi {
       headers: { Accept: "application/json" },
     });
     return parseBranding(body);
+  }
+
+  /** Política de captcha del tenant. Si no se puede leer, se asume sin captcha: el servidor decide. */
+  async getCaptchaPolicy(slug: string): Promise<CaptchaPolicy> {
+    try {
+      const { body } = await this.#request(`/v1/tenants/${encodeURIComponent(slug)}/captcha`, {
+        headers: { Accept: "application/json" },
+      });
+      return parseCaptchaPolicy(body);
+    } catch {
+      return { actions: {} };
+    }
   }
 
   /** Token CSRF de la sesión BFF actual, o `undefined` si no hay sesión. */
@@ -391,28 +439,48 @@ export class GuardianApi {
   }
 
   /** Formularios públicos del tenant (sin sesión ni CSRF: el navegador envía `Origin`). */
-  async #form(tenant: string, path: string, payload: unknown): Promise<void> {
+  async #form(
+    tenant: string,
+    path: string,
+    payload: unknown,
+    captchaToken?: string,
+  ): Promise<void> {
     await this.#request(`/v1/tenants/${encodeURIComponent(tenant)}/${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        ...(captchaToken === undefined ? {} : { [CAPTCHA_HEADER]: captchaToken }),
+      },
       body: JSON.stringify(payload),
     });
   }
 
-  register(tenant: string, email: string, password: string, displayName?: string): Promise<void> {
-    return this.#form(tenant, "register", {
-      email,
-      password,
-      ...(displayName === undefined || displayName === "" ? {} : { displayName }),
-    });
+  register(
+    tenant: string,
+    email: string,
+    password: string,
+    displayName?: string,
+    captchaToken?: string,
+  ): Promise<void> {
+    return this.#form(
+      tenant,
+      "register",
+      {
+        email,
+        password,
+        ...(displayName === undefined || displayName === "" ? {} : { displayName }),
+      },
+      captchaToken,
+    );
   }
 
   verifyEmail(tenant: string, token: string): Promise<void> {
     return this.#form(tenant, "verify-email", { token });
   }
 
-  requestReset(tenant: string, email: string): Promise<void> {
-    return this.#form(tenant, "password-reset/request", { email });
+  requestReset(tenant: string, email: string, captchaToken?: string): Promise<void> {
+    return this.#form(tenant, "password-reset/request", { email }, captchaToken);
   }
 
   confirmReset(tenant: string, token: string, password: string): Promise<void> {
