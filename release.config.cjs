@@ -41,9 +41,12 @@ module.exports = {
           ],
         ]
       : []),
-    [
-      "@semantic-release/github",
-      { successComment: false, failComment: false, releasedLabels: false },
-    ],
+    // Cada forja publica su propio release (las dos CI son independientes).
+    process.env.GITLAB_CI === "true"
+      ? "@semantic-release/gitlab"
+      : [
+          "@semantic-release/github",
+          { successComment: false, failComment: false, releasedLabels: false },
+        ],
   ],
 };

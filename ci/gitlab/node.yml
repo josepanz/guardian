@@ -1,0 +1,107 @@
+# Node: formato, build, lint, tipos y tests con matriz 22.24 y 24.24 (fail fast: needs encadenados).
+.node-base:
+  image: node:${NODE_VERSION}-bookworm-slim
+  before_script:
+    - corepack enable pnpm
+    - cd node
+    - pnpm config set store-dir "$PNPM_STORE"
+    - pnpm install --frozen-lockfile
+  cache:
+    key:
+      files: [node/pnpm-lock.yaml]
+    paths: [.pnpm-store]
+  variables:
+    NODE_VERSION: "24.24.0"
+
+.node-rules:
+  rules:
+    - changes: ["node/**/*", "spec/**/*", "scripts/**/*", "ci/gitlab/node.yml", ".gitlab-ci.yml"]
+
+node:lint:
+  extends: [.node-base, .node-rules]
+  stage: lint
+  script:
+    - pnpm format:check
+    # El lint con tipos necesita el dist de los paquetes.
+    - pnpm build
+    - pnpm lint
+    - pnpm typecheck
+  artifacts:
+    expire_in: 1 hour
+    paths: [node/packages/*/dist, node/apps/*/dist]
+
+node:test:
+  extends: [.node-base, .node-rules]
+  stage: test
+  image: node:${NODE_VERSION}-bookworm-slim
+  needs: ["node:lint"]
+  parallel:
+    matrix:
+      - NODE_VERSION: ["22.24.0", "24.24.0"]
+  script:
+    - pnpm build
+    - pnpm test
+
+node:integration:
+  extends: [.node-base, .node-rules]
+  stage: test
+  needs: ["node:lint"]
+  services:
+    - name: postgres:17.6-alpine
+      alias: postgres
+      variables:
+        POSTGRES_USER: guardian
+        POSTGRES_PASSWORD: ci-only-placeholder
+        POSTGRES_DB: guardian
+    - name: redis:7.4-alpine
+      alias: redis
+  variables:
+    NODE_VERSION: "24.24.0"
+    DATABASE_URL: postgresql://guardian:ci-only-placeholder@postgres:5432/guardian
+    TEST_DATABASE_URL: postgresql://guardian:ci-only-placeholder@postgres:5432/guardian
+    TEST_REDIS_URL: redis://redis:6379
+  script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl ca-certificates >/dev/null
+    - pnpm --filter "@josepanz/guardian-auth-server^..." build
+    - pnpm --filter @josepanz/guardian-auth-server exec prisma migrate deploy
+    - pnpm --filter @josepanz/guardian-auth-server test:integration
+
+node:e2e-browser:
+  extends: [.node-base, .node-rules]
+  stage: test
+  needs: ["node:lint"]
+  image: mcr.microsoft.com/playwright:v1.57.0-noble
+  services:
+    - name: postgres:17.6-alpine
+      alias: postgres
+      variables:
+        POSTGRES_USER: guardian
+        POSTGRES_PASSWORD: ci-only-placeholder
+        POSTGRES_DB: guardian
+    - name: redis:7.4-alpine
+      alias: redis
+  variables:
+    DATABASE_URL: postgresql://guardian:ci-only-placeholder@postgres:5432/guardian
+    REDIS_URL: redis://redis:6379
+    GUARDIAN_ROOT_V1: a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+    CI: "true"
+  script:
+    - pnpm --filter @josepanz/guardian-auth-server... build
+    - pnpm --filter @josepanz/guardian-login-ui build
+    - pnpm --filter @josepanz/guardian-auth-server exec prisma migrate deploy
+    - pnpm --filter @josepanz/guardian-auth-server db:seed
+    - node apps/auth-server/scripts/e2e-bootstrap.cjs
+    - cd e2e && pnpm test:e2e
+  artifacts:
+    when: on_failure
+    expire_in: 1 week
+    paths: [node/e2e/playwright-report, node/e2e/test-results]
+
+node:security-release-watch:
+  stage: lint
+  image: node:${NODE_VERSION}-bookworm-slim
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+  script:
+    # Avisa si hay un release de seguridad de Node mas nuevo que el minimo de engines (no falla el pipeline).
+    - node scripts/check-node-security.mjs

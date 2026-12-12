@@ -1,0 +1,54 @@
+# Java: build completo en JDK 21, matriz de JDK 8/11/17/18/21 segun el release de cada modulo y los 5 ejemplos.
+.java-base:
+  image: eclipse-temurin:21-jdk
+  cache:
+    key: gradle-$CI_COMMIT_REF_SLUG
+    paths: [.gradle-home/caches, .gradle-home/wrapper, .gradle-home/jdks]
+  rules:
+    - changes:
+        ["java/**/*", "spec/**/*", "examples/java-*/**/*", "ci/gitlab/java.yml", ".gitlab-ci.yml"]
+
+java:build:
+  extends: .java-base
+  stage: test
+  script:
+    - cd java && chmod +x gradlew
+    - ./gradlew build --max-workers=2 --stacktrace
+
+java:jdk-matrix:
+  extends: .java-base
+  stage: test
+  needs: ["java:build"]
+  parallel:
+    matrix:
+      - JDK: ["8", "11", "17", "18", "21"]
+  script:
+    - cd java && chmod +x gradlew
+    # `testJdk<N>` existe solo en los modulos que declaran ese JDK.
+    - ./gradlew testJdk${JDK} --max-workers=2 --stacktrace
+
+java:examples:
+  extends: .java-base
+  stage: build
+  needs: ["java:build"]
+  parallel:
+    matrix:
+      - EXAMPLE: java-plain-java8
+        TOOL: gradle
+      - EXAMPLE: java-gradle-boot2
+        TOOL: gradle
+      - EXAMPLE: java-maven-boot2
+        TOOL: maven
+      - EXAMPLE: java-gradle-boot3
+        TOOL: gradle
+      - EXAMPLE: java-maven-boot3
+        TOOL: maven
+  script:
+    - (cd java && chmod +x gradlew && ./gradlew publishToMavenLocal --max-workers=2)
+    - cd examples/$EXAMPLE
+    - |
+      if [ "$TOOL" = "maven" ]; then
+        chmod +x mvnw && ./mvnw -B -ntp -q package
+      else
+        chmod +x gradlew && ./gradlew build --max-workers=2 --no-daemon
+      fi

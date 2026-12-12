@@ -1,0 +1,64 @@
+# Release lockstep con semantic-release. develop -> -develop.N, qa -> -qa.N (prereleases). El estable en master
+# esta DESHABILITADO (solo manual y con STABLE_RELEASE_ENABLED=true) hasta el cierre del proyecto (1.0.0).
+# Publica npm y Maven en el Package Registry y las imagenes con tag de version en el Container Registry.
+.release-rules:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "qa"
+    # master: solo manual y con la variable habilitada
+    - if: $CI_COMMIT_BRANCH == "master" && $STABLE_RELEASE_ENABLED == "true"
+      when: manual
+
+release:version:
+  extends: .release-rules
+  stage: release
+  image: node:24.24.0-bookworm-slim
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - apt-get update -qq && apt-get install -y -qq git >/dev/null
+    - >
+      npx --yes -p semantic-release@25.0.9 -p @semantic-release/commit-analyzer@13.0.1
+      -p @semantic-release/release-notes-generator@14.1.1 -p @semantic-release/changelog@7.0.0
+      -p @semantic-release/exec@7.1.0 -p @semantic-release/git@11.0.1 -p @semantic-release/gitlab@13.3.5
+      -p conventional-changelog-conventionalcommits@10.4.1 semantic-release
+  # GL_TOKEN (variable protegida) con permiso de escritura para crear tags y releases.
+
+release:npm:
+  extends: .release-rules
+  stage: release
+  needs: ["release:version"]
+  image: node:24.24.0-bookworm-slim
+  script:
+    - VERSION="$(git describe --tags --abbrev=0 | sed 's/^v//')"
+    - corepack enable pnpm
+    - node scripts/set-version.mjs "$VERSION"
+    - cd node && pnpm install --frozen-lockfile && pnpm --filter "./packages/*" build
+    - echo "@josepanz:registry=${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/npm/" > .npmrc
+    - echo "${CI_API_V4_URL#https:}/projects/${CI_PROJECT_ID}/packages/npm/:_authToken=${CI_JOB_TOKEN}" >> .npmrc
+    - pnpm --filter "./packages/*" publish --no-git-checks --tag "${CI_COMMIT_BRANCH:-latest}"
+
+release:maven:
+  extends: .release-rules
+  stage: release
+  needs: ["release:version"]
+  image: eclipse-temurin:21-jdk
+  script:
+    - VERSION="$(git describe --tags --abbrev=0 | sed 's/^v//')"
+    - cd java && chmod +x gradlew
+    - ./gradlew publish -Pversion="$VERSION" --max-workers=2
+
+release:images:
+  extends: .release-rules
+  stage: release
+  needs: ["release:version"]
+  image: docker:28
+  services: [docker:28-dind]
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script:
+    - VERSION="$(git describe --tags --abbrev=0 | sed 's/^v//')"
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - docker buildx create --use
+    - docker buildx build --platform linux/amd64,linux/arm64 -f deploy/docker/auth-server.Dockerfile --target runtime
+      --build-arg VERSION=$VERSION --build-arg REVISION=$CI_COMMIT_SHA
+      -t $CI_REGISTRY_IMAGE/auth-server:$VERSION --push .
