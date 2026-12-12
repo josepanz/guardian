@@ -13,6 +13,7 @@ async function bootstrap(): Promise<void> {
   const config = loadAppConfig();
   const logger = new JsonLogger(config.logLevel);
   const telemetry = await startTelemetry(config);
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- Nest tipa sus opciones como clase de datos sin métodos y no la exporta; el body parser se registra en configureApp
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bodyParser: false,
     logger,
@@ -20,7 +21,10 @@ async function bootstrap(): Promise<void> {
   configureApp(app, config);
   for (const warning of collectStartupWarnings(config)) logger.warn(warning, "Startup");
   await app.listen(config.http.port, config.http.host);
-  logger.log(`auth-server escuchando en ${config.http.host}:${config.http.port}`, "Startup");
+  logger.log(
+    `auth-server escuchando en ${config.http.host}:${String(config.http.port)}`,
+    "Startup",
+  );
   if (telemetry !== undefined) {
     process.once("SIGTERM", () => void telemetry.shutdown());
   }

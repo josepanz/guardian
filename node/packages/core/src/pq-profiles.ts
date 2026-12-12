@@ -67,14 +67,18 @@ function checkProfiles(map: unknown): void {
 }
 
 /** Valida una política al cargarla (fallo cerrado: un perfil desconocido no llega al primer uso). */
-export function validatePolicy(policy: PqPolicy): PqPolicy {
+export function validatePolicy(policy: unknown): PqPolicy {
   if (typeof policy !== "object" || policy === null) return fail("INVALID_POLICY");
-  if (policy.default !== undefined && !isPqProfile(policy.default)) fail("UNKNOWN_PROFILE");
-  if (policy.tenants !== undefined) checkProfiles(policy.tenants);
-  if (policy.clients !== undefined) {
-    if (typeof policy.clients !== "object" || policy.clients === null) fail("INVALID_POLICY");
-    for (const perTenant of Object.values(policy.clients)) checkProfiles(perTenant);
+  const def: unknown = Reflect.get(policy, "default");
+  const tenants: unknown = Reflect.get(policy, "tenants");
+  const clients: unknown = Reflect.get(policy, "clients");
+  if (def !== undefined && !isPqProfile(def)) fail("UNKNOWN_PROFILE");
+  if (tenants !== undefined) checkProfiles(tenants);
+  if (clients !== undefined) {
+    if (typeof clients !== "object" || clients === null) fail("INVALID_POLICY");
+    for (const perTenant of Object.values(clients)) checkProfiles(perTenant);
   }
+  // Cada campo ya se validó arriba: la forma coincide con PqPolicy.
   return policy;
 }
 

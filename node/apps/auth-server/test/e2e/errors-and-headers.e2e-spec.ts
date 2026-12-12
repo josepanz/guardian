@@ -2,6 +2,7 @@ import { Controller, Get, HttpException } from "@nestjs/common";
 import request from "supertest";
 import { Public } from "../../src/common/decorators/public.decorator";
 import { createTestApp, type TestApp } from "../support/app";
+import { bodyOf } from "../support/http";
 
 const SECRET = "postgres://admin:hunter2@db.internal:5432/prod SELECT * FROM user";
 
@@ -45,8 +46,8 @@ describe("filtro de errores, headers y CORS (e2e, sin base)", () => {
     const res = await request(t.app.getHttpServer()).get("/boom/internal").expect(500);
     expect(res.headers["content-type"]).toMatch(/application\/problem\+json/);
     expect(res.body).toMatchObject({ type: "about:blank", status: 500, title: "Error interno" });
-    expect(res.body.traceId).toMatch(/^[0-9a-f]{32}$/);
-    expect(res.headers["x-trace-id"]).toBe(res.body.traceId);
+    expect(bodyOf(res).traceId).toMatch(/^[0-9a-f]{32}$/);
+    expect(res.headers["x-trace-id"]).toBe(bodyOf(res).traceId);
     const text = JSON.stringify(res.body) + JSON.stringify(res.headers) + res.text;
     expect(text).not.toMatch(/hunter2|postgres|SELECT|at \w+\.|node_modules/);
   });
@@ -59,7 +60,7 @@ describe("filtro de errores, headers y CORS (e2e, sin base)", () => {
 
   it("un 403 conserva el estado pero no el mensaje original", async () => {
     const res = await request(t.app.getHttpServer()).get("/boom/forbidden").expect(403);
-    expect(res.body.title).toBe("Acceso denegado");
+    expect(bodyOf(res).title).toBe("Acceso denegado");
     expect(res.text).not.toContain("hunter2");
   });
 
@@ -81,7 +82,7 @@ describe("filtro de errores, headers y CORS (e2e, sin base)", () => {
       .post("/no-existe")
       .send({ x: "a".repeat(4096) })
       .expect(413);
-    expect(res.body.title).toBe("Cuerpo demasiado grande");
+    expect(bodyOf(res).title).toBe("Cuerpo demasiado grande");
   });
 
   it("un JSON malformado responde 400 genérico, sin reflejar la entrada", async () => {
@@ -116,7 +117,7 @@ describe("filtro de errores, headers y CORS (e2e, sin base)", () => {
       .set("Origin", "https://app.example.com");
     expect(ok.headers["access-control-allow-origin"]).toBe("https://app.example.com");
     expect(ok.headers["access-control-allow-credentials"]).toBe("true");
-    expect(ok.headers["vary"]).toMatch(/Origin/);
+    expect(ok.headers.vary).toMatch(/Origin/);
 
     for (const origin of ["https://evil.example.org", "null"]) {
       const bad = await request(t.app.getHttpServer()).get("/health/live").set("Origin", origin);

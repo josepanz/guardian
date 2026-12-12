@@ -21,7 +21,8 @@ export interface HotpOptions {
 }
 
 export function hotp(secret: Uint8Array, counter: number, opts: HotpOptions): string {
-  const { digits, algorithm } = opts;
+  const { algorithm } = opts;
+  const digits: number = opts.digits; // ancho: la guarda protege también a llamadas desde JS
   if (
     (digits !== 6 && digits !== 8) ||
     !Object.hasOwn(HMAC_NAME, algorithm) ||
@@ -80,7 +81,8 @@ export interface TotpValidateOptions extends TotpOptions {
  * persistir `step` como `lastUsedStep` de forma atómica con la aceptación.
  */
 export function validateTotp(secret: Uint8Array, opts: TotpValidateOptions): { step: number } {
-  if (!new RegExp(`^[0-9]{${opts.digits}}$`).test(opts.code)) return fail("INVALID_CODE_FORMAT");
+  if (!new RegExp(`^[0-9]{${String(opts.digits)}}$`).test(opts.code))
+    return fail("INVALID_CODE_FORMAT");
   const cur = totpStep(opts.now, opts.period ?? 30);
   const window = opts.window ?? 1;
   let matched: number | undefined;

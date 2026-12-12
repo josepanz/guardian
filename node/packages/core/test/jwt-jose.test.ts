@@ -46,7 +46,7 @@ beforeAll(async () => {
     res.end(JSON.stringify({ keys: serveJwks }));
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/jwks.json`;
+  url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/jwks.json`;
 });
 afterAll(() => {
   server.close();
@@ -67,8 +67,8 @@ describe("signAccessToken", () => {
       now,
     });
     expect(v.sub).toBe("user-1");
-    expect(v.claims["tid"]).toBe("t1"); // los claims extra no pisan los estándar
-    expect(v.claims["scope"]).toBe("orders:read");
+    expect(v.claims.tid).toBe("t1"); // los claims extra no pisan los estándar
+    expect(v.claims.scope).toBe("orders:read");
   });
 
   it("exige TTL de 5 a 15 minutos", async () => {
@@ -116,13 +116,13 @@ describe("createRemoteJwksVerifier", () => {
   it("rechaza URIs inseguras y algoritmos no soportados", () => {
     expect(() =>
       createRemoteJwksVerifier({ ...opts, jwksUri: url, allowInsecureHttp: false }),
-    ).toThrowError(code("INSECURE_JWKS_URI"));
+    ).toThrow(code("INSECURE_JWKS_URI"));
     expect(() =>
       createRemoteJwksVerifier({ ...opts, jwksUri: url, algorithms: ["HS256"] }),
-    ).toThrowError(code("UNSUPPORTED_ALG"));
-    expect(() =>
-      createRemoteJwksVerifier({ ...opts, jwksUri: "ftp://x.example.com/j" }),
-    ).toThrowError(code("INSECURE_JWKS_URI"));
+    ).toThrow(code("UNSUPPORTED_ALG"));
+    expect(() => createRemoteJwksVerifier({ ...opts, jwksUri: "ftp://x.example.com/j" })).toThrow(
+      code("INSECURE_JWKS_URI"),
+    );
   });
 
   it("con la JWKS inaccesible o vacía rechaza todo", async () => {

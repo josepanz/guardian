@@ -24,7 +24,8 @@ Thumbs.db
 .env.*
 !.env.example
 !.env.template
-!node/apps/auth-server/prisma/.env
+# La DATABASE_URL de placeholder la inyecta scripts/prisma-placeholder-env.mjs; nunca un archivo.
+node/apps/auth-server/prisma/.env
 *.pem
 *.key
 *.p12

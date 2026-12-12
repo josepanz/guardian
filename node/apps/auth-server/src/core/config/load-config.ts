@@ -6,7 +6,7 @@ import { parseEnv, type RawEnv } from "./env.schema";
 
 /** Carga `.env` solo fuera de producción (no pisa variables ya definidas) y valida el entorno. */
 export function loadAppConfig(): AppConfig {
-  if (process.env["NODE_ENV"] !== "production" && existsSync(".env")) {
+  if (process.env.NODE_ENV !== "production" && existsSync(".env")) {
     process.loadEnvFile(".env");
   }
   return parseEnv(process.env);

@@ -122,7 +122,7 @@ describe("guardian-keyceremony", () => {
     const g = harness(key);
     expect(await runCeremony(["verify-kcv", "--kcv", "000000"], g.io)).toBe(1);
     expect(g.out).toContain("kcv=mismatch");
-    const real = g.err.join("\n").match(/"kcv":"([0-9a-f]{6})"/)?.[1] ?? "";
+    const real = /"kcv":"([0-9a-f]{6})"/.exec(g.err.join("\n"))?.[1] ?? "";
     expect(real).toMatch(/^[0-9a-f]{6}$/);
     const ok = harness();
     expect(await runCeremony(["verify-kcv", "--kcv", real, "--key-hex", key], ok.io)).toBe(0);

@@ -49,7 +49,11 @@ export class EnvMasterKeyProvider implements MasterKeyProvider {
   readonly name = "env";
   constructor(private readonly opts: EnvProviderOptions) {}
 
-  async load(): Promise<MasterKeyMaterial[]> {
+  load(): Promise<MasterKeyMaterial[]> {
+    return Promise.resolve().then(() => this.loadSync());
+  }
+
+  private loadSync(): MasterKeyMaterial[] {
     const prefix = this.opts.prefix ?? "GUARDIAN_ROOT_V";
     this.opts.onWarn("MasterKeyProvider `env` es solo para desarrollo; usar un KMS o `file`");
     const found: { version: number; root: Buffer }[] = [];
@@ -60,7 +64,7 @@ export class EnvMasterKeyProvider implements MasterKeyProvider {
     }
     if (found.length === 0) fail("MASTER_KEY_MISSING");
     const states = parseStates(
-      this.opts.env["GUARDIAN_ROOT_STATES"],
+      this.opts.env.GUARDIAN_ROOT_STATES,
       found.map((f) => f.version),
     );
     return found.map((f) => ({ ...f, state: states.get(f.version) ?? ("retired" as const) }));

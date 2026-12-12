@@ -40,7 +40,7 @@ describe("createCorsMiddleware", () => {
     const r = run(ALLOWED, { headers: { origin: "https://app.example.com" } });
     expect(r.headers["Access-Control-Allow-Origin"]).toBe("https://app.example.com");
     expect(r.headers["Access-Control-Allow-Credentials"]).toBe("true");
-    expect(r.headers["Vary"]).toBe("Origin");
+    expect(r.headers.Vary).toBe("Origin");
     expect(r.nexted).toBe(true);
   });
 
@@ -49,7 +49,7 @@ describe("createCorsMiddleware", () => {
       const r = run(ALLOWED, { headers: { origin } });
       expect(r.headers["Access-Control-Allow-Origin"]).toBeUndefined();
       expect(r.headers["Access-Control-Allow-Credentials"]).toBeUndefined();
-      expect(r.headers["Vary"]).toBe("Origin");
+      expect(r.headers.Vary).toBe("Origin");
     }
   });
 

@@ -11,9 +11,9 @@ Toolkit de seguridad genérico y multi-lenguaje en un monorepo: `auth-server` (N
 | Capa           | Ruta                                                                                             | Regla central                                                  |
 | -------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
 | Especificación | `spec/*.md`, `spec/vectors/*.json`, `spec/reference/`                                            | Fuente de verdad. Los vectores se generan, no se editan a mano |
-| Core Node      | `node/packages/core`                                                                             | Cero dependencias salvo `jose`; Node >= 18                     |
+| Core Node      | `node/packages/core`                                                                             | Cero dependencias salvo `jose`; Node >= 22.24                  |
 | Adapters Node  | `node/packages/{nestjs,express,client,captcha-widget,react}`                                     | Delgados: sin criptografía propia, usan `core`                 |
-| Servidor       | `node/apps/auth-server`                                                                          | NestJS 11, Prisma, PostgreSQL, Redis opcional; Node >= 22      |
+| Servidor       | `node/apps/auth-server`                                                                          | NestJS 11, Prisma, PostgreSQL, Redis opcional; Node >= 22.24   |
 | Consola        | `node/apps/admin-console`                                                                        | React y Vite, sin tokens en `localStorage`                     |
 | Core Java      | `java/guardian-core`                                                                             | `--release 8`; deps: nimbus-jose-jwt y bcprov                  |
 | Adapters Java  | `java/guardian-{servlet-javax,servlet-jakarta,client,spring-boot2-starter,spring-boot3-starter}` | Delgados sobre el core                                         |
@@ -45,6 +45,9 @@ Dependencia permitida: adapters -> core -> (nada propio). Nunca al revés. `spec
 pnpm install
 pnpm -r lint && pnpm -r build && pnpm -r test
 pnpm format:check
+# prisma validate y generate no necesitan .env: el wrapper inyecta una DATABASE_URL de placeholder
+# (una real del entorno tiene precedencia)
+pnpm --filter @josepanz/guardian-auth-server prisma:validate
 
 # Java (desde java/)
 ./gradlew build --max-workers=2

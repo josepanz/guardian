@@ -52,7 +52,9 @@ export class KeyRingService implements OnModuleInit {
       case "env":
         return new EnvMasterKeyProvider({
           env: mk.env,
-          onWarn: (message) => this.logger.warn(message),
+          onWarn: (message) => {
+            this.logger.warn(message);
+          },
         });
       case "file":
         return new FileMasterKeyProvider({ files: mk.files, states: parseStates(mk.states) });
@@ -69,7 +71,7 @@ export class KeyRingService implements OnModuleInit {
     this.keyRing = new KeyRing(materials);
     for (const m of materials) wipe(m.root);
     this.logger.log(
-      `Master keys cargadas: ${this.info.map((i) => `v${i.version}=${i.state}(kcv ${i.kcv})`).join(", ")}`,
+      `Master keys cargadas: ${this.info.map((i) => `v${String(i.version)}=${i.state}(kcv ${i.kcv})`).join(", ")}`,
     );
   }
 

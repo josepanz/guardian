@@ -96,15 +96,15 @@ export function verifyAccessTokenStrict(opts: VerifyAccessTokenOptions): Verifie
   }
   if (!isJsonObject(header) || !isJsonObject(payload)) return fail("BAD_FORMAT");
   if (Object.hasOwn(header, "crit")) fail("UNSUPPORTED_CRIT");
-  const key = opts.jwks.find((k) => k.kid === header["kid"]);
+  const key = opts.jwks.find((k) => k.kid === header.kid);
   if (key === undefined) return fail("UNKNOWN_KID");
-  if (header["alg"] !== key.alg || !SUPPORTED_ALGS.includes(key.alg)) fail("ALG_MISMATCH");
-  if (header["typ"] !== ACCESS_TOKEN_TYP) fail("BAD_TYP");
+  if (header.alg !== key.alg || !SUPPORTED_ALGS.includes(key.alg)) fail("ALG_MISMATCH");
+  if (header.typ !== ACCESS_TOKEN_TYP) fail("BAD_TYP");
   if (!verifySignature(key, utf8(`${hB64}.${pB64}`), sig)) fail("INVALID_SIGNATURE");
 
   for (const c of REQUIRED_CLAIMS) if (!Object.hasOwn(payload, c)) fail("MISSING_CLAIM");
-  if (payload["iss"] !== opts.issuer) fail("BAD_ISSUER");
-  const aud = Array.isArray(payload["aud"]) ? payload["aud"] : [payload["aud"]];
+  if (payload.iss !== opts.issuer) fail("BAD_ISSUER");
+  const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
   if (!aud.includes(opts.audience)) fail("BAD_AUDIENCE");
   const { exp, iat, nbf } = payload;
   if (!isInt(exp) || !isInt(iat) || !isInt(nbf)) return fail("BAD_CLAIM_TYPE");
@@ -112,7 +112,9 @@ export function verifyAccessTokenStrict(opts: VerifyAccessTokenOptions): Verifie
   if (opts.now >= exp + lw) fail("EXPIRED");
   if (opts.now < nbf - lw) fail("NOT_YET_VALID");
   if (iat > opts.now + lw) fail("IAT_IN_FUTURE");
-  return { sub: String(payload["sub"]), jti: String(payload["jti"]), claims: payload };
+  const { sub, jti } = payload;
+  if (typeof sub !== "string" || typeof jti !== "string") return fail("BAD_CLAIM_TYPE");
+  return { sub, jti, claims: payload };
 }
 
 // ------------------------------------------------------------------ jose: firma

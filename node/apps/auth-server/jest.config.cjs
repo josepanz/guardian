@@ -8,5 +8,13 @@ module.exports = {
     "<rootDir>/test/**/*.e2e-spec.ts",
   ],
   setupFiles: ["<rootDir>/test/support/silence-logs.ts"],
-  transform: { "^.+\\.ts$": ["ts-jest", { tsconfig: "<rootDir>/tsconfig.json" }] },
+  // jose 6 es solo ESM: jest corre en CommonJS y no hace `require(esm)` en Node 22, así que se transpila.
+  transform: {
+    "^.+\\.ts$": ["ts-jest", { tsconfig: "<rootDir>/tsconfig.json" }],
+    "[\\\\/]jose[\\\\/].+\\.js$": [
+      "ts-jest",
+      { tsconfig: { allowJs: true, module: "CommonJS", target: "ES2023", esModuleInterop: true } },
+    ],
+  },
+  transformIgnorePatterns: ["[\\\\/]node_modules[\\\\/](?!\\.pnpm[\\\\/]jose@|jose[\\\\/])"],
 };

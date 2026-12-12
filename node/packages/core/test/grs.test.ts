@@ -82,10 +82,10 @@ describe("GRS-1 asimétrico", () => {
     const v = { request, now: opts.ts };
     expect(() =>
       verifyRequestSignature({ ...v, authorization: s1.authorization, keys: badEc }),
-    ).toThrowError(code("INVALID_SIGNATURE"));
+    ).toThrow(code("INVALID_SIGNATURE"));
     expect(() =>
       verifyRequestSignature({ ...v, authorization: s2.authorization, keys: badEd }),
-    ).toThrowError(code("INVALID_SIGNATURE"));
+    ).toThrow(code("INVALID_SIGNATURE"));
   });
 });
 
@@ -98,8 +98,8 @@ describe("GRS-1 verificación", () => {
         ...v,
         keys: () => ({ alg: "ed25519", publicKey: Buffer.alloc(32) }),
       }),
-    ).toThrowError(code("ALG_MISMATCH"));
-    expect(() => verifyRequestSignature({ ...v, keys: () => undefined })).toThrowError(
+    ).toThrow(code("ALG_MISMATCH"));
+    expect(() => verifyRequestSignature({ ...v, keys: () => undefined })).toThrow(
       code("UNKNOWN_KID"),
     );
   });
@@ -114,7 +114,7 @@ describe("GRS-1 verificación", () => {
         .join(",")}`;
     };
     expect(parseAuthorization(mk({})).kid).toBe("k");
-    const cases: Array<[string, string]> = [
+    const cases: [string, string][] = [
       [mk({ kid: "a b" }), "BAD_AUTHORIZATION"],
       [mk({ ts: "01" }), "BAD_TS"],
       [mk({ nonce: "AA" }), "BAD_NONCE"],
@@ -131,15 +131,13 @@ describe("GRS-1 verificación", () => {
       [mk({}) + ",kid=x", "BAD_AUTHORIZATION"],
       [mk({}) + ",extra=x", "BAD_AUTHORIZATION"],
     ];
-    for (const [h, c] of cases) expect(() => parseAuthorization(h), h).toThrowError(code(c));
+    for (const [h, c] of cases) expect(() => parseAuthorization(h), h).toThrow(code(c));
   });
 
   it("firmar valida kid y ts", () => {
     const key = { alg: "hmac", key: Buffer.alloc(32) } as const;
-    expect(() => signRequest({ ...opts, kid: "mal kid", key })).toThrowError(
-      code("BAD_AUTHORIZATION"),
-    );
-    expect(() => signRequest({ ...opts, kid: "k", key, ts: -1 })).toThrowError(code("BAD_TS"));
+    expect(() => signRequest({ ...opts, kid: "mal kid", key })).toThrow(code("BAD_AUTHORIZATION"));
+    expect(() => signRequest({ ...opts, kid: "k", key, ts: -1 })).toThrow(code("BAD_TS"));
   });
 });
 

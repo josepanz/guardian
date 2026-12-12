@@ -1,13 +1,11 @@
 // Backend post-cuántico (spec/PQ-PROFILES §10). Patrón: strategy con detección en runtime.
 // Por qué: node:crypto trae ML-KEM/ML-DSA nativos solo desde Node 24.7 (OpenSSL >= 3.5); en Node 22
-// se usa @noble/post-quantum, cargado de forma perezosa con `require(esm)` para que el core
-// siga importándose en Node 18 (solo falla, con PQ_UNAVAILABLE, quien use PQ ahí).
+// se usa @noble/post-quantum, cargado de forma perezosa con `require(esm)` (sin flag desde 22.12).
 import * as nodeCrypto from "node:crypto";
 import { createRequire } from "node:module";
 import type * as MlDsaMod from "@noble/post-quantum/ml-dsa.js";
 import type * as MlKemMod from "@noble/post-quantum/ml-kem.js";
 import type * as SlhDsaMod from "@noble/post-quantum/slh-dsa.js";
-import { GuardianError } from "./errors.js";
 
 export interface NativePqSupport {
   readonly mlKem: boolean;
@@ -52,19 +50,16 @@ let noble: NobleBackend | undefined;
 /** Carga perezosa de @noble/post-quantum (fallback y backend de referencia). */
 export function pqBackend(): NobleBackend {
   if (noble !== undefined) return noble;
-  try {
-    const req = createRequire(import.meta.url);
-    const kem: typeof MlKemMod = req("@noble/post-quantum/ml-kem.js");
-    const dsa: typeof MlDsaMod = req("@noble/post-quantum/ml-dsa.js");
-    const slh: typeof SlhDsaMod = req("@noble/post-quantum/slh-dsa.js");
-    noble = {
-      mlKem768: kem.ml_kem768,
-      mlKem1024: kem.ml_kem1024,
-      mlDsa65: dsa.ml_dsa65,
-      slhDsaSha2128s: slh.slh_dsa_sha2_128s,
-    };
-    return noble;
-  } catch (cause) {
-    throw new GuardianError("PQ_UNAVAILABLE", { cause });
-  }
+  // `require` devuelve `any`; los módulos son los tipados arriba y su forma la fija la versión pineada.
+  const req = createRequire(import.meta.url);
+  const kem = req("@noble/post-quantum/ml-kem.js") as typeof MlKemMod;
+  const dsa = req("@noble/post-quantum/ml-dsa.js") as typeof MlDsaMod;
+  const slh = req("@noble/post-quantum/slh-dsa.js") as typeof SlhDsaMod;
+  noble = {
+    mlKem768: kem.ml_kem768,
+    mlKem1024: kem.ml_kem1024,
+    mlDsa65: dsa.ml_dsa65,
+    slhDsaSha2128s: slh.slh_dsa_sha2_128s,
+  };
+  return noble;
 }

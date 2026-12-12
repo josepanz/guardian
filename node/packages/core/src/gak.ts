@@ -175,7 +175,7 @@ export interface ApiKeyValidation {
 export async function validateApiKey(opts: ValidateApiKeyOptions): Promise<ApiKeyValidation> {
   const parts = parseApiKey(opts.key, opts.prefix ?? DEFAULT_API_KEY_PREFIX);
   const rec = await opts.registry.find(parts.kid);
-  if (rec === undefined || rec.kid !== parts.kid) {
+  if (rec?.kid !== parts.kid) {
     return fail("KID_NOT_FOUND");
   }
   if (parts.env !== rec.env) fail("ENV_MISMATCH");

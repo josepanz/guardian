@@ -75,7 +75,14 @@ const schema = Joi.object<Record<string, unknown>>({
   .unknown(true);
 
 /** Variables que la validación conoce (sin las `GUARDIAN_ROOT_V<n>`, que son un patrón). */
-export const KNOWN_ENV_VARS: readonly string[] = Object.keys(schema.describe().keys ?? {});
+export const KNOWN_ENV_VARS: readonly string[] = describedKeys();
+
+function describedKeys(): string[] {
+  const described: unknown = schema.describe();
+  if (typeof described !== "object" || described === null) return [];
+  const keys: unknown = Reflect.get(described, "keys");
+  return typeof keys === "object" && keys !== null ? Object.keys(keys) : [];
+}
 
 function parseFiles(raw: string, problems: string[]): Record<number, string> {
   const files: Record<number, string> = {};
@@ -106,20 +113,20 @@ function normalizeIssuer(raw: string | undefined, production: boolean, problems:
 
 /** Valida y tipa el entorno. Lanza `ConfigError` con las variables inválidas (sin valores). */
 export function parseEnv(raw: RawEnv): AppConfig {
-  const { error, value } = schema.validate(raw, { abortEarly: false, convert: true });
-  if (error !== undefined) {
-    throw new ConfigError(error.details.map((d) => `${d.path.join(".")} (${d.type})`));
+  const result = schema.validate(raw, { abortEarly: false, convert: true });
+  if (result.error !== undefined) {
+    throw new ConfigError(result.error.details.map((d) => `${d.path.join(".")} (${d.type})`));
   }
-  const env = value as Record<string, unknown>;
+  const env = result.value;
   const problems: string[] = [];
   const str = (k: string): string | undefined => {
     const v = env[k];
     return typeof v === "string" && v !== "" ? v : undefined;
   };
 
-  const nodeEnv = env["NODE_ENV"] as NodeEnv;
+  const nodeEnv = env.NODE_ENV as NodeEnv;
   const isProduction = nodeEnv === "production";
-  const provider = env["MASTER_KEY_PROVIDER"] as MasterKeyProviderName;
+  const provider = env.MASTER_KEY_PROVIDER as MasterKeyProviderName;
 
   const trustedProxies = csv(str("TRUSTED_PROXIES") ?? "");
   if (!trustedProxies.every(validCidrOrIp)) problems.push("TRUSTED_PROXIES: IP o CIDR inválido");
@@ -136,7 +143,7 @@ export function parseEnv(raw: RawEnv): AppConfig {
     if (ROOT_VAR.test(name) && typeof v === "string") rootEnv[name] = v;
   }
   const rootStates = str("GUARDIAN_ROOT_STATES");
-  if (rootStates !== undefined) rootEnv["GUARDIAN_ROOT_STATES"] = rootStates;
+  if (rootStates !== undefined) rootEnv.GUARDIAN_ROOT_STATES = rootStates;
 
   const files = parseFiles(str("MASTER_KEY_FILES") ?? "", problems);
   if (provider === "env" && Object.keys(rootEnv).every((k) => !k.startsWith(ROOT_VAR_PREFIX))) {
@@ -145,12 +152,12 @@ export function parseEnv(raw: RawEnv): AppConfig {
   if (provider === "file" && Object.keys(files).length === 0) {
     problems.push("MASTER_KEY_PROVIDER=file requiere MASTER_KEY_FILES");
   }
-  if (provider === "env" && isProduction && env["MASTER_KEY_ALLOW_ENV_IN_PRODUCTION"] !== true) {
+  if (provider === "env" && isProduction && env.MASTER_KEY_ALLOW_ENV_IN_PRODUCTION !== true) {
     problems.push("MASTER_KEY_PROVIDER=env no se permite en producción");
   }
 
   const issuer = normalizeIssuer(str("ISSUER_URL"), isProduction, problems);
-  if (env["OTEL_ENABLED"] === true && str("OTEL_EXPORTER_OTLP_ENDPOINT") === undefined) {
+  if (env.OTEL_ENABLED === true && str("OTEL_EXPORTER_OTLP_ENDPOINT") === undefined) {
     problems.push("OTEL_ENABLED requiere OTEL_EXPORTER_OTLP_ENDPOINT");
   }
   if (problems.length > 0) throw new ConfigError(problems);
@@ -158,35 +165,35 @@ export function parseEnv(raw: RawEnv): AppConfig {
   return {
     nodeEnv,
     isProduction,
-    logLevel: env["LOG_LEVEL"] as AppConfig["logLevel"],
+    logLevel: env.LOG_LEVEL as AppConfig["logLevel"],
     issuer,
-    databaseUrl: env["DATABASE_URL"] as string,
+    databaseUrl: env.DATABASE_URL as string,
     redisUrl: str("REDIS_URL"),
     http: {
-      host: env["HOST"] as string,
-      port: env["PORT"] as number,
-      bodyLimitBytes: env["BODY_LIMIT_BYTES"] as number,
+      host: env.HOST as string,
+      port: env.PORT as number,
+      bodyLimitBytes: env.BODY_LIMIT_BYTES as number,
       trustedProxies,
       corsAllowedOrigins,
       hsts: isProduction,
     },
     throttle: {
-      ttlSeconds: env["THROTTLE_TTL_SECONDS"] as number,
-      limit: env["THROTTLE_LIMIT"] as number,
+      ttlSeconds: env.THROTTLE_TTL_SECONDS as number,
+      limit: env.THROTTLE_LIMIT as number,
     },
     masterKey: { provider, env: rootEnv, files, states: rootStates },
     signing: {
-      alg: env["SIGNING_ALG"] as SigningAlgorithm,
-      rotationEnabled: env["SIGNING_ROTATION_ENABLED"] as boolean,
-      rotationDays: env["SIGNING_KEY_ROTATION_DAYS"] as number,
-      rotationCheckSeconds: env["SIGNING_ROTATION_CHECK_SECONDS"] as number,
-      accessTokenMaxTtlSeconds: env["ACCESS_TOKEN_MAX_TTL_SECONDS"] as number,
-      clockSkewSeconds: env["CLOCK_SKEW_SECONDS"] as number,
-      jwksCacheSeconds: env["JWKS_CACHE_SECONDS"] as number,
+      alg: env.SIGNING_ALG as SigningAlgorithm,
+      rotationEnabled: env.SIGNING_ROTATION_ENABLED as boolean,
+      rotationDays: env.SIGNING_KEY_ROTATION_DAYS as number,
+      rotationCheckSeconds: env.SIGNING_ROTATION_CHECK_SECONDS as number,
+      accessTokenMaxTtlSeconds: env.ACCESS_TOKEN_MAX_TTL_SECONDS as number,
+      clockSkewSeconds: env.CLOCK_SKEW_SECONDS as number,
+      jwksCacheSeconds: env.JWKS_CACHE_SECONDS as number,
     },
     telemetry: {
-      enabled: env["OTEL_ENABLED"] as boolean,
-      serviceName: env["OTEL_SERVICE_NAME"] as string,
+      enabled: env.OTEL_ENABLED as boolean,
+      serviceName: env.OTEL_SERVICE_NAME as string,
       otlpEndpoint: str("OTEL_EXPORTER_OTLP_ENDPOINT"),
     },
   };

@@ -10,7 +10,7 @@ JWT firmado (RFC 7519, serialización compacta JWS de RFC 7515), con `typ: "at+j
 
 - **Algoritmos:** ES256 por defecto; EdDSA y RS256 configurables por cliente o audience. Los vectores cubren ES256 y EdDSA.
 - **Header:** `alg`, `kid` y `typ`. El header MUST NOT incluir `crit` (`UNSUPPORTED_CRIT`).
-- **JWKS:** contiene la clave activa más las retiradas mientras siga vivo algún token firmado con ellas.
+- **JWKS:** contiene la clave activa, la siguiente en estado `pending` (pre-publicada) y las retiradas mientras siga vivo algún token firmado con ellas.
 - **Claims:**
 
 | Claim                                     | Obligatorio | Notas                                                             |
@@ -79,7 +79,12 @@ Serialización exacta del `Set-Cookie` (atributos en este orden):
 
 - **Confusión de algoritmos:** el `alg` lo decide la clave registrada; ES256/EdDSA no comparten material con HS*.
 - **Confusión de tipos:** `typ: at+jwt` evita aceptar un ID token como access token; `aud` y `iss` obligatorios evitan el uso entre servicios.
-- **Rotación de claves de firma:** automática; una clave retirada sigue en la JWKS hasta que expire su último token. No se firma con claves retiradas.
+- **Rotación de claves de firma:** automática y en dos tiempos. Ciclo de vida de una clave: `pending` -> `active` -> `retired`.
+  - **Pre-publicación:** la clave siguiente se genera y se publica en la JWKS como `pending` al menos `JWKS_CACHE_SECONDS x 2` antes de activarse, para que los verificadores con la JWKS en caché ya la conozcan cuando empiece a firmar. Ese margen se respeta aun si la clave ya estaba vencida (por ejemplo, tras un cambio de algoritmo).
+  - **Nunca se firma con una clave `pending` ni con una `retired`.** Solo la `active` firma.
+  - **Activación:** cumplido el margen y llegada la hora, la `pending` pasa a `active` y la anterior a `retired` en una sola transacción; a lo sumo una `active` y una `pending` a la vez.
+  - Una clave retirada sigue en la JWKS hasta que expire su último token (`retiredAt` + TTL máximo + skew).
+  - La primera clave del sistema entra directamente como `active`: aún no hay verificadores con caché.
 - **Refresh:** el reuso es señal de robo; revocar la familia limita el daño. El hash con clave evita que una filtración de la base entregue tokens válidos.
 - **Cookies:** los prefijos `__Host-`/`__Secure-` impiden que un subdominio o un canal inseguro las fije; `HttpOnly` aleja los tokens de XSS. Sin tokens en `localStorage`.
 - **CSRF:** el token ligado a `sid` impide su reutilización entre sesiones; la comprobación de `Origin` es defensa en profundidad.

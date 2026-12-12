@@ -23,8 +23,8 @@ describe("anti-BFLA: cada ruta declara @Public o @RequirePermissions", () => {
     let routes = 0;
 
     for (const wrapper of discovery.getControllers()) {
-      const { instance } = wrapper;
-      if (instance === null || instance === undefined) continue;
+      const instance: unknown = wrapper.instance;
+      if (typeof instance !== "object" || instance === null) continue;
       const proto = Object.getPrototypeOf(instance) as Record<string, unknown>;
       const klass = instance.constructor;
       for (const name of Object.getOwnPropertyNames(proto)) {
@@ -54,7 +54,7 @@ describe("anti-BFLA: cada ruta declara @Public o @RequirePermissions", () => {
       }
     }
     const reflector = t.app.get(Reflector);
-    const handler = Undeclared.prototype.x;
+    const handler = Reflect.get(Undeclared.prototype, "x");
     const declared = [IS_PUBLIC_KEY, REQUIRED_PERMISSIONS_KEY].some(
       (key) => reflector.getAllAndOverride(key, [handler, Undeclared]) !== undefined,
     );

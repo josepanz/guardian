@@ -136,9 +136,7 @@ export class FakePrisma {
   $queryRaw(query: unknown): Promise<unknown[]> {
     if (this.databaseDown) return Promise.reject(new Error("connection refused"));
     const text =
-      typeof query === "object" && query !== null && "sql" in query
-        ? String((query as { sql: unknown }).sql)
-        : "";
+      typeof query === "object" && query !== null && "sql" in query ? String(query.sql) : "";
     if (text.includes("pg_try_advisory_xact_lock")) {
       this.lockAttempts.tried += 1;
       if (this.lockHeld) return Promise.resolve([{ locked: false }]);

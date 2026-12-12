@@ -23,9 +23,9 @@ export class JsonLogger implements LoggerService {
       level,
       msg: typeof message === "string" ? message : "[objeto omitido]",
     };
-    if (typeof context === "string") entry["context"] = context;
+    if (typeof context === "string") entry.context = context;
     const traceId = currentTraceId();
-    if (traceId !== undefined) entry["traceId"] = traceId;
+    if (traceId !== undefined) entry.traceId = traceId;
     this.write(JSON.stringify(entry));
   }
 

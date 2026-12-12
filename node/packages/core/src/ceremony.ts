@@ -80,7 +80,9 @@ function intFlag(args: Args, name: string, def?: number): number {
 
 function audit(io: CeremonyIo): AuditSink {
   return {
-    record: (e) => io.err(JSON.stringify({ audit: e })),
+    record: (e) => {
+      io.err(JSON.stringify({ audit: e }));
+    },
   };
 }
 
@@ -123,7 +125,7 @@ async function cmdSplit(args: Args, io: CeremonyIo): Promise<void> {
   const secret = generate ? randomBytes(intFlag(args, "bytes", 32)) : await secretFromHexStdin(io);
   try {
     const rootKcv = kcv(secret);
-    const pieces: Array<{ index: number; text: string; kcv?: string }> =
+    const pieces: { index: number; text: string; kcv?: string }[] =
       mode === "shamir"
         ? splitSecret(secret, intFlag(args, "k"), n).map((s) => ({ index: s.index, text: s.share }))
         : xorSplit(secret, n).components.map((c) => ({
@@ -134,15 +136,15 @@ async function cmdSplit(args: Args, io: CeremonyIo): Promise<void> {
     const dir = args.flags.get("out-dir");
     for (const p of pieces) {
       if (dir !== undefined) {
-        const path = `${dir}/${mode}-${p.index}.txt`;
+        const path = `${dir}/${mode}-${String(p.index)}.txt`;
         await io.writeFile(path, p.text + "\n");
-        io.out(`${mode}[${p.index}] written=${path}${p.kcv ? ` kcv=${p.kcv}` : ""}`);
+        io.out(`${mode}[${String(p.index)}] written=${path}${p.kcv ? ` kcv=${p.kcv}` : ""}`);
       } else {
-        io.out(`${mode}[${p.index}]=${p.text}${p.kcv ? ` kcv=${p.kcv}` : ""}`);
+        io.out(`${mode}[${String(p.index)}]=${p.text}${p.kcv ? ` kcv=${p.kcv}` : ""}`);
       }
     }
     io.out(`root_kcv=${rootKcv}`);
-    record(io, "split", rootKcv, `${mode}-n${n}`);
+    record(io, "split", rootKcv, `${mode}-n${String(n)}`);
   } finally {
     wipe(secret);
   }

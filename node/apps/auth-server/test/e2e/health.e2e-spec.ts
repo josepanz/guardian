@@ -1,5 +1,6 @@
 import request from "supertest";
 import { createTestApp, type TestApp } from "../support/app";
+import { bodyOf } from "../support/http";
 
 describe("health (e2e, sin base)", () => {
   let t: TestApp;
@@ -31,8 +32,9 @@ describe("health (e2e, sin base)", () => {
   it("GET /health/ready responde 503 (fail-closed) con la base caída, sin detalles internos", async () => {
     t.prisma.databaseDown = true;
     const res = await request(t.app.getHttpServer()).get("/health/ready").expect(503);
-    expect(res.body.status).toBe("unavailable");
-    expect(res.body.checks.database).toBe("down");
+    const body = bodyOf(res);
+    expect(body.status).toBe("unavailable");
+    expect(body.checks).toMatchObject({ database: "down" });
     expect(JSON.stringify(res.body)).not.toMatch(/refused|localhost|postgres/i);
   });
 

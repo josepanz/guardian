@@ -18,10 +18,10 @@ export interface SeedSettings {
 /** Resuelve las variables SEED_* con validación (política NIST 800-63B: 12 a 128 caracteres). */
 export function resolveSeedSettings(env: RawEnv): SeedSettings {
   const warnings: string[] = [];
-  const email = (env["SEED_ADMIN_EMAIL"] ?? "").trim() || DEFAULT_ADMIN_EMAIL;
+  const email = (env.SEED_ADMIN_EMAIL ?? "").trim() || DEFAULT_ADMIN_EMAIL;
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("SEED_ADMIN_EMAIL inválido");
-  const provided = env["SEED_ADMIN_PASSWORD"];
-  const production = env["NODE_ENV"] === "production";
+  const provided = env.SEED_ADMIN_PASSWORD;
+  const production = env.NODE_ENV === "production";
   let password: string;
   if (provided === undefined || provided === "") {
     if (production) throw new Error("SEED_ADMIN_PASSWORD es obligatoria en producción");

@@ -35,6 +35,7 @@ function toRecord(row: SigningKey): SigningKeyRecord {
     privateKeyBlock: row.privateKeyBlock,
     masterKeyVersion: row.masterKeyVersion,
     activatedAt: row.activatedAt,
+    publishedAt: row.publishedAt,
     retiredAt: row.retiredAt,
     verifyUntil: row.verifyUntil,
   };
@@ -49,19 +50,30 @@ function storeOver(db: Db): SigningKeyStore {
       });
       return row === null ? null : toRecord(row);
     },
-    async insertActive(key: NewSigningKey) {
+    async findPending() {
+      const row = await db.signingKey.findFirst({
+        where: { state: "pending" },
+        orderBy: { activatedAt: "desc" },
+      });
+      return row === null ? null : toRecord(row);
+    },
+    async insert(key: NewSigningKey) {
       const row = await db.signingKey.create({
         data: {
           kid: key.kid,
           alg: key.alg,
-          state: "active",
-          publicJwk: key.publicJwk as unknown as Prisma.InputJsonObject,
+          state: key.state,
+          publicJwk: key.publicJwk,
           privateKeyBlock: key.privateKeyBlock,
           masterKeyVersion: key.masterKeyVersion,
           activatedAt: key.activatedAt,
+          publishedAt: key.publishedAt,
         },
       });
       return toRecord(row);
+    },
+    async activate(id, activatedAt) {
+      await db.signingKey.update({ where: { id }, data: { state: "active", activatedAt } });
     },
     async retire(id, retiredAt, verifyUntil) {
       await db.signingKey.update({
@@ -82,8 +94,16 @@ export class PrismaSigningKeyRepository extends SigningKeyRepository {
     return storeOver(this.prisma).findActive();
   }
 
-  insertActive(key: NewSigningKey): Promise<SigningKeyRecord> {
-    return storeOver(this.prisma).insertActive(key);
+  findPending(): Promise<SigningKeyRecord | null> {
+    return storeOver(this.prisma).findPending();
+  }
+
+  insert(key: NewSigningKey): Promise<SigningKeyRecord> {
+    return storeOver(this.prisma).insert(key);
+  }
+
+  activate(id: string, activatedAt: Date): Promise<void> {
+    return storeOver(this.prisma).activate(id, activatedAt);
   }
 
   retire(id: string, retiredAt: Date, verifyUntil: Date): Promise<void> {
@@ -92,10 +112,18 @@ export class PrismaSigningKeyRepository extends SigningKeyRepository {
 
   async listPublishable(now: Date): Promise<SigningKeyRecord[]> {
     const rows = await this.prisma.signingKey.findMany({
-      where: { OR: [{ state: "active" }, { state: "retired", verifyUntil: { gt: now } }] },
-      orderBy: [{ state: "asc" }, { activatedAt: "desc" }],
+      where: {
+        OR: [
+          { state: "active" },
+          { state: "pending" },
+          { state: "retired", verifyUntil: { gt: now } },
+        ],
+      },
+      orderBy: { activatedAt: "desc" },
     });
-    return rows.map(toRecord);
+    // Activa primero, después la pendiente y al final las retiradas (más nuevas primero).
+    const rank = { active: 0, pending: 1, retired: 2 } as const;
+    return rows.map(toRecord).sort((a, b) => rank[a.state] - rank[b.state]);
   }
 
   async withRotationLock<T>(fn: (store: SigningKeyStore) => Promise<T>): Promise<LockResult<T>> {

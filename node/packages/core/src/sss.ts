@@ -228,7 +228,7 @@ export function xorCombine(
   components: readonly string[],
   expectedKcv?: string,
 ): { root: Buffer; kcv: string } {
-  const ps: Array<{ n: number; idx: number; data: Buffer }> = [];
+  const ps: { n: number; idx: number; data: Buffer }[] = [];
   for (const s of components) {
     if (!s.startsWith("xor1.")) return fail("INVALID_COMPONENT");
     let raw: Buffer;

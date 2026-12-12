@@ -142,10 +142,10 @@ function parseProtected(protectedB64: unknown): {
   const h = jsonOf(raw);
   if (!isJsonObject(h)) return fail("BAD_JWS");
   if (Object.hasOwn(h, "crit")) return fail("UNSUPPORTED_CRIT");
-  const alg = h["alg"];
+  const alg = h.alg;
   if (!isJwsAlg(alg)) return fail("UNSUPPORTED_ALG");
-  const kid = h["kid"];
-  const typ = h["typ"];
+  const kid = h.kid;
+  const typ = h.typ;
   if (typeof kid !== "string" || typeof typ !== "string") return fail("BAD_JWS");
   return { h, alg, kid, typ, raw };
 }
@@ -178,8 +178,8 @@ export function verifyJws(opts: VerifyJwsOptions): VerifiedJws {
     const doc = jsonOf(utf8(token));
     if (!isJsonObject(doc)) return fail("BAD_JWS");
     const keys = Object.keys(doc);
-    const sigs = doc["signatures"];
-    const payload = doc["payload"];
+    const sigs = doc.signatures;
+    const payload = doc.payload;
     if (
       keys.length !== 2 ||
       typeof payload !== "string" ||
@@ -194,13 +194,13 @@ export function verifyJws(opts: VerifyJwsOptions): VerifiedJws {
     const typs = new Set<string>();
     for (const s of sigs) {
       if (!isJsonObject(s) || Object.keys(s).length !== 2) return fail("BAD_JWS");
-      const protectedB64 = s["protected"];
-      const sigText = s["signature"];
-      if (protectedB64 === undefined || sigText === undefined) return fail("BAD_JWS");
+      const protectedB64 = s.protected;
+      const sigText = s.signature;
+      if (typeof protectedB64 !== "string" || typeof sigText !== "string") return fail("BAD_JWS");
       const p = parseProtected(protectedB64);
       const sig = b64(sigText);
       typs.add(p.typ);
-      entries.push({ alg: p.alg, kid: p.kid, protectedB64: String(protectedB64), sig });
+      entries.push({ alg: p.alg, kid: p.kid, protectedB64, sig });
     }
     if (typs.size !== 1 || new Set(entries.map((e) => e.alg)).size !== entries.length) {
       return fail("BAD_JWS");
@@ -217,7 +217,7 @@ export function verifyJws(opts: VerifyJwsOptions): VerifiedJws {
     entries.push({ alg: p.alg, kid: p.kid, protectedB64: h64, sig: b64(s64) });
     if (Object.hasOwn(p.h, "pqs")) {
       const m = PQS_TAIL.exec(p.raw.toString("utf8"));
-      const pqk = p.h["pqk"];
+      const pqk = p.h.pqk;
       if (m === null || typeof pqk !== "string" || p.alg !== "ES256") return fail("BAD_JWS");
       pqs = { kid: pqk, h0B64: b64uEncode(utf8(`${m[1] ?? ""}}`)), sig: b64(m[2]) };
     }

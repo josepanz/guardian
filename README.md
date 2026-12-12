@@ -54,7 +54,7 @@ El repo se construye con Gradle y publica artefactos Maven estándar (`pom`, `ja
 
 ## Puesta en marcha para desarrollo
 
-Requisitos: Node 22 y pnpm 10 para `node/`; JDK 8 o superior para `java/` (no hace falta instalar Gradle: se usa el wrapper).
+Requisitos: Node `^22.24.0 || >=24.24.0` (ver `.nvmrc`) y pnpm 10 para `node/`; JDK 8 o superior para `java/` (no hace falta instalar Gradle: se usa el wrapper).
 
 ```bash
 # Node

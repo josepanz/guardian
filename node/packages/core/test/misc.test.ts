@@ -28,29 +28,29 @@ describe("bytes", () => {
   });
 
   it("hex y b64u estrictos", () => {
-    expect(() => fromHex("abc")).toThrowError(code("BAD_ENCODING"));
-    expect(() => fromHex("zz")).toThrowError(code("BAD_ENCODING"));
+    expect(() => fromHex("abc")).toThrow(code("BAD_ENCODING"));
+    expect(() => fromHex("zz")).toThrow(code("BAD_ENCODING"));
     expect(toHex(fromHex("00ff"))).toBe("00ff");
     for (const s of ["a", "ab=", "a+b/", "AB", "AAAA\n"]) {
       if (s === "AB") continue; // 'AB' decodifica a 1 byte pero no es canónico
-      expect(() => b64uDecode(s), s).toThrowError(code("BAD_ENCODING"));
+      expect(() => b64uDecode(s), s).toThrow(code("BAD_ENCODING"));
     }
-    expect(() => b64uDecode("AB")).toThrowError(code("BAD_ENCODING"));
-    expect(() => b64uDecode(5 as unknown as string)).toThrowError(code("BAD_ENCODING"));
+    expect(() => b64uDecode("AB")).toThrow(code("BAD_ENCODING"));
+    expect(() => b64uDecode(5 as unknown as string)).toThrow(code("BAD_ENCODING"));
   });
 
   it("LP rechaza más de 65535 bytes y lpRead valida límites", () => {
-    expect(() => lp(Buffer.alloc(65536))).toThrowError(code("LP_TOO_LONG"));
+    expect(() => lp(Buffer.alloc(65536))).toThrow(code("LP_TOO_LONG"));
     expect(lp(Buffer.alloc(65535))).toHaveLength(65537);
-    expect(() => lpRead(Buffer.from([0, 5, 1]), 0)).toThrowError(code("BAD_HEADER"));
-    expect(() => lpRead(Buffer.from([0]), 0)).toThrowError(code("BAD_HEADER"));
+    expect(() => lpRead(Buffer.from([0, 5, 1]), 0)).toThrow(code("BAD_HEADER"));
+    expect(() => lpRead(Buffer.from([0]), 0)).toThrow(code("BAD_HEADER"));
   });
 
   it("b62: overflow, entrada vacía y alfabeto", () => {
-    expect(() => b62Encode(Buffer.alloc(32, 255), 6)).toThrowError(code("B62_OVERFLOW"));
+    expect(() => b62Encode(Buffer.alloc(32, 255), 6)).toThrow(code("B62_OVERFLOW"));
     expect(b62Encode(Buffer.alloc(0), 3)).toBe("000");
-    expect(() => b62ToBigInt("a_b")).toThrowError(code("BAD_ENCODING"));
-    expect(() => b62ToBytes("zzzzzzzzzzzz", 4)).toThrowError(code("B62_OVERFLOW"));
+    expect(() => b62ToBigInt("a_b")).toThrow(code("BAD_ENCODING"));
+    expect(() => b62ToBytes("zzzzzzzzzzzz", 4)).toThrow(code("B62_OVERFLOW"));
   });
 
   it("ctEqual y wipe", () => {
@@ -66,12 +66,8 @@ describe("bytes", () => {
   });
 
   it("HKDF valida el largo", () => {
-    expect(() => hkdfExpand(Buffer.alloc(32), Buffer.alloc(0), 8161)).toThrowError(
-      code("HKDF_LENGTH"),
-    );
-    expect(() => hkdfExpand(Buffer.alloc(32), Buffer.alloc(0), -1)).toThrowError(
-      code("HKDF_LENGTH"),
-    );
+    expect(() => hkdfExpand(Buffer.alloc(32), Buffer.alloc(0), 8161)).toThrow(code("HKDF_LENGTH"));
+    expect(() => hkdfExpand(Buffer.alloc(32), Buffer.alloc(0), -1)).toThrow(code("HKDF_LENGTH"));
     expect(hkdfExpand(Buffer.alloc(32), Buffer.alloc(0), 0)).toHaveLength(0);
   });
 });
@@ -88,8 +84,8 @@ describe("GF(256)", () => {
 
 describe("JSON estricto", () => {
   it("rechaza duplicados (también anidados), basura, profundidad y UTF-8 inválido", () => {
-    expect(() => parseStrictJson('{"a":1,"a":2}')).toThrowError(code("BAD_JSON"));
-    expect(() => parseStrictJson('{"x":{"a":1,"a":2}}')).toThrowError(code("BAD_JSON"));
+    expect(() => parseStrictJson('{"a":1,"a":2}')).toThrow(code("BAD_JSON"));
+    expect(() => parseStrictJson('{"x":{"a":1,"a":2}}')).toThrow(code("BAD_JSON"));
     for (const s of [
       "",
       "{",
@@ -107,10 +103,10 @@ describe("JSON estricto", () => {
       "{1:2}",
       "[}",
     ]) {
-      expect(() => parseStrictJson(s), s).toThrowError(code("BAD_JSON"));
+      expect(() => parseStrictJson(s), s).toThrow(code("BAD_JSON"));
     }
-    expect(() => parseStrictJson("[".repeat(100) + "]".repeat(100))).toThrowError(code("BAD_JSON"));
-    expect(() => parseStrictJsonBytes(Buffer.from([0xff, 0xfe]))).toThrowError(code("BAD_JSON"));
+    expect(() => parseStrictJson("[".repeat(100) + "]".repeat(100))).toThrow(code("BAD_JSON"));
+    expect(() => parseStrictJsonBytes(Buffer.from([0xff, 0xfe]))).toThrow(code("BAD_JSON"));
   });
 
   it("distingue enteros, flotantes y enteros no seguros", () => {
@@ -119,18 +115,18 @@ describe("JSON estricto", () => {
     );
     expect(isJsonObject(v)).toBe(true);
     if (!isJsonObject(v)) return;
-    expect(v["i"]).toBe(5);
-    expect(v["f"]).toBeInstanceOf(JsonFloat);
-    expect(v["e"]).toBeInstanceOf(JsonFloat);
-    expect(v["big"]).toBeInstanceOf(JsonFloat);
-    expect(v["s"]).toBe("á");
-    expect(isJsonObject(v["f"])).toBe(false);
+    expect(v.i).toBe(5);
+    expect(v.f).toBeInstanceOf(JsonFloat);
+    expect(v.e).toBeInstanceOf(JsonFloat);
+    expect(v.big).toBeInstanceOf(JsonFloat);
+    expect(v.s).toBe("á");
+    expect(isJsonObject(v.f)).toBe(false);
     expect(isJsonObject([])).toBe(false);
   });
 
   it("__proto__ es una clave más y no contamina el prototipo", () => {
     const v = parseStrictJson('{"__proto__":{"polluted":true}}');
-    expect(({} as Record<string, unknown>)["polluted"]).toBeUndefined();
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     expect(isJsonObject(v) && Object.hasOwn(v, "__proto__")).toBe(true);
   });
 });
@@ -139,7 +135,7 @@ describe("errores y auditoría", () => {
   it("GuardianError lleva solo el código; NotImplementedError describe el faltante", () => {
     const e = new GuardianError("X");
     expect(e.message).toBe("X");
-    expect(() => fail("Y")).toThrowError(code("Y"));
+    expect(() => fail("Y")).toThrow(code("Y"));
     const n = new NotImplementedError("pkcs11");
     expect(n.code).toBe("NOT_IMPLEMENTED");
     expect(n.detail).toContain("pkcs11");
@@ -149,6 +145,8 @@ describe("errores y auditoría", () => {
     const s = new MemoryAuditSink();
     s.record({ action: "generate", actor: "a", at: 1 });
     expect(s.events).toHaveLength(1);
-    expect(() => NULL_AUDIT.record({ action: "generate", actor: "a", at: 1 })).not.toThrow();
+    expect(() => {
+      NULL_AUDIT.record({ action: "generate", actor: "a", at: 1 });
+    }).not.toThrow();
   });
 });

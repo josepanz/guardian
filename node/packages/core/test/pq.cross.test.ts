@@ -78,36 +78,35 @@ function generate(): Record<string, unknown> {
 }
 
 function verifyFixture(fx: Record<string, unknown>): number {
-  const keys = rec(fx["keys"]);
-  const esK = rec(keys["es"]);
-  const pqK = rec(keys["pq"]);
+  const keys = rec(fx.keys);
+  const esK = rec(keys.es);
+  const pqK = rec(keys.pq);
   const resolveKey = (kid: string): JwsVerifyKey | undefined => {
-    if (kid === str(esK["kid"]))
-      return { alg: "ES256", x: hex(esK["x_hex"]), y: hex(esK["y_hex"]) };
-    if (kid === str(pqK["kid"])) return { alg: "ML-DSA-65", publicKey: hex(pqK["public_hex"]) };
+    if (kid === str(esK.kid)) return { alg: "ES256", x: hex(esK.x_hex), y: hex(esK.y_hex) };
+    if (kid === str(pqK.kid)) return { alg: "ML-DSA-65", publicKey: hex(pqK.public_hex) };
     return undefined;
   };
   let n = 0;
-  for (const t of arr(fx["tokens"]).map(rec)) {
-    const r = verifyJws({ token: str(t["token"]), profile: str(t["profile"]), keys: resolveKey });
-    expect(r.payloadB64).toBe(str(fx["payload_b64u"]));
+  for (const t of arr(fx.tokens).map(rec)) {
+    const r = verifyJws({ token: str(t.token), profile: str(t.profile), keys: resolveKey });
+    expect(r.payloadB64).toBe(str(fx.payload_b64u));
     n++;
   }
   // un token híbrido válido exige las dos firmas: el mismo token bajo `hybrid` verifica ambas
-  const json = arr(fx["tokens"])
+  const json = arr(fx.tokens)
     .map(rec)
-    .find((t) => t["form"] === "json");
+    .find((t) => t.form === "json");
   if (json !== undefined) {
-    const r = verifyJws({ token: str(json["token"]), profile: "hybrid", keys: resolveKey });
+    const r = verifyJws({ token: str(json.token), profile: "hybrid", keys: resolveKey });
     expect(r.algorithms).toEqual(["ES256", "ML-DSA-65"]);
   }
-  for (const g of arr(fx["ghe1"]).map(rec)) {
+  for (const g of arr(fx.ghe1).map(rec)) {
     const pt = gheOpen({
-      envelope: str(g["envelope"]),
-      recipientPrivateKey: hex(g["private_key_hex"]),
-      context: str(g["context"]),
+      envelope: str(g.envelope),
+      recipientPrivateKey: hex(g.private_key_hex),
+      context: str(g.context),
     });
-    expect(toHexStr(pt)).toBe(str(g["plaintext_hex"]));
+    expect(toHexStr(pt)).toBe(str(g.plaintext_hex));
     n++;
   }
   return n;
@@ -118,7 +117,7 @@ function load(name: string): Record<string, unknown> {
 }
 
 describe("interop Node <-> Java (spec/vectors/pq/cross)", () => {
-  if (process.env["GUARDIAN_WRITE_CROSS"] === "1") {
+  if (process.env.GUARDIAN_WRITE_CROSS === "1") {
     it("escribe node.json", () => {
       mkdirSync(CROSS, { recursive: true });
       const fx = generate();
@@ -131,7 +130,7 @@ describe("interop Node <-> Java (spec/vectors/pq/cross)", () => {
     it(`verifica y abre ${name}`, () => {
       expect(existsSync(resolve(CROSS, name)), `falta ${name}`).toBe(true);
       const fx = load(name);
-      expect(fx["generator"]).toBe(name.replace(".json", ""));
+      expect(fx.generator).toBe(name.replace(".json", ""));
       expect(verifyFixture(fx)).toBe(6); // 4 tokens + 2 sobres
     });
   }

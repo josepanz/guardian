@@ -22,7 +22,9 @@ export class RedisService implements OnModuleDestroy {
       enableOfflineQueue: false,
     });
     // Un error de conexión no debe tumbar el proceso: se refleja en /health/ready.
-    this.client.on("error", () => this.logger.error("Error de conexión con Redis"));
+    this.client.on("error", () => {
+      this.logger.error("Error de conexión con Redis");
+    });
   }
 
   get shared(): boolean {
@@ -33,13 +35,14 @@ export class RedisService implements OnModuleDestroy {
   async ping(): Promise<boolean> {
     if (this.client === undefined) return true;
     try {
-      return (await this.client.ping()) === "PONG";
+      await this.client.ping();
+      return true;
     } catch {
       return false;
     }
   }
 
-  async onModuleDestroy(): Promise<void> {
+  onModuleDestroy(): void {
     this.client?.disconnect();
   }
 }

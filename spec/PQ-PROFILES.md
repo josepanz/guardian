@@ -105,7 +105,7 @@ FIPS 204 firma por defecto de forma **hedged** (aleatoria): dos firmas del mismo
 
 ## 10. Detección de soporte nativo y librerías
 
-- **Node:** se sondea `node:crypto` en tiempo de ejecución (claves `ml-kem-*` / `ml-dsa-*`; Node ≥ 24.7 con OpenSSL ≥ 3.5). Si no está, o si no sirve para la operación pedida (semilla, aleatoriedad inyectada), se usa `@noble/post-quantum`. En Node 22.16 no hay soporte nativo y se usa noble. noble es solo ESM y se carga de forma perezosa con `require(esm)` (Node ≥ 20.19 o ≥ 22.12): el resto del core sigue importándose en Node 18, y las operaciones PQ lanzan `PQ_UNAVAILABLE` si el backend no carga.
+- **Node:** se sondea `node:crypto` en tiempo de ejecución (claves `ml-kem-*` / `ml-dsa-*`; Node ≥ 24.7 con OpenSSL ≥ 3.5). Si no está, o si no sirve para la operación pedida (semilla, aleatoriedad inyectada), se usa `@noble/post-quantum`. En Node 22.16 no hay soporte nativo y se usa noble. noble es solo ESM y se carga de forma perezosa con `require(esm)`, disponible sin flag en todo el rango soportado (Node ≥ 22.12).
 - **Java:** se sondea el proveedor nativo del JDK (JEP 496 y 497, JDK 24 o superior) por reflexión; si no está se usa BouncyCastle `bcprov-jdk18on` ≥ 1.80 (compatible con Java 8). Hoy se ejecuta el camino BouncyCastle en todos los JDK probados (8, 11, 17, 21).
 - Detectar el soporte no cambia los bytes: la salida es la de la spec.
 - **TLS:** grupo híbrido `X25519MLKEM768`. Node 22 con OpenSSL 3.5 lo trae si está compilado así (se detecta en runtime y se documenta); en Java, BouncyCastle JSSE o nativo desde JDK 24; en el ingress de k8s, un ejemplo nginx/envoy con ese grupo (oleada de DevOps).
