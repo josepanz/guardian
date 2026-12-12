@@ -115,7 +115,8 @@ public final class Grs1Verifier {
     return new Result(p.kid, p.nonce);
   }
 
-  private static final class Parsed {
+  /** Campos de un header {@code Authorization: GRS1-*} ya parseado. */
+  public static final class Parsed {
     private Grs1Scheme scheme;
     private String kid;
     private long ts;
@@ -123,6 +124,124 @@ public final class Grs1Verifier {
     private String nonce;
     private List<String> headers;
     private byte[] signature;
+
+    /**
+     * Esquema.
+     *
+     * @return esquema de firma
+     */
+    public Grs1Scheme scheme() {
+      return scheme;
+    }
+
+    /**
+     * Kid.
+     *
+     * @return kid
+     */
+    public String kid() {
+      return kid;
+    }
+
+    /**
+     * Timestamp.
+     *
+     * @return segundos Unix en decimal
+     */
+    public String ts() {
+      return tsText;
+    }
+
+    /**
+     * Nonce.
+     *
+     * @return b64u de 16 bytes
+     */
+    public String nonce() {
+      return nonce;
+    }
+
+    /**
+     * Nombres de headers firmados.
+     *
+     * @return lista en el orden declarado
+     */
+    public List<String> headerNames() {
+      return java.util.Collections.unmodifiableList(headers);
+    }
+
+    /**
+     * Firma.
+     *
+     * @return copia de los bytes
+     */
+    public byte[] signature() {
+      return signature.clone();
+    }
+  }
+
+  /**
+   * Parsea un header {@code Authorization: GRS1-*} con las mismas reglas que {@link #verify}.
+   *
+   * @param header valor completo del header
+   * @return campos parseados
+   * @throws GuardianException {@code UNSUPPORTED_SCHEME}, {@code BAD_AUTHORIZATION}, {@code
+   *     BAD_TS}, {@code BAD_NONCE}, {@code BAD_SIGNED_HEADERS} o {@code BAD_SIGNATURE_FORMAT}
+   */
+  public static Parsed parseAuthorization(String header) {
+    return parse(header);
+  }
+
+  /**
+   * Verifica los insumos de GRS-1 que llegan ya armados (CREDENTIAL-VERIFY §4, pasos 1 a 4): kid,
+   * esquema, skew y firma sobre el canonical. NO consume el nonce.
+   *
+   * @param scheme nombre del esquema
+   * @param kid kid
+   * @param canonical request canónico
+   * @param signature firma en b64u
+   * @param keys resolución de claves por kid ({@code null} si no existe)
+   * @param now segundos Unix actuales
+   * @param skew tolerancia de reloj en segundos
+   * @return kid y nonce
+   * @throws GuardianException con el código del primer paso que falla
+   */
+  public static Result verifyCanonical(
+      String scheme,
+      String kid,
+      String canonical,
+      String signature,
+      Map<String, Grs1Key> keys,
+      long now,
+      long skew) {
+    Grs1.CanonicalParts parts = Grs1.parseCanonical(canonical);
+    if (!KID.matcher(kid).matches()) {
+      throw new GuardianException("BAD_AUTHORIZATION");
+    }
+    Grs1Scheme sch = Grs1Scheme.parse(scheme);
+    byte[] sig;
+    try {
+      sig = B64u.decode(signature);
+    } catch (GuardianException e) {
+      throw new GuardianException("BAD_SIGNATURE_FORMAT");
+    }
+    if (sig.length != sch.signatureLength()) {
+      throw new GuardianException("BAD_SIGNATURE_FORMAT");
+    }
+    Grs1Key key = keys.get(kid);
+    if (key == null) {
+      throw new GuardianException("UNKNOWN_KID");
+    }
+    if (key.scheme() != sch) {
+      throw new GuardianException("ALG_MISMATCH");
+    }
+    if (Math.abs(now - Long.parseLong(parts.ts())) > skew) {
+      throw new GuardianException("TS_OUT_OF_SKEW");
+    }
+    if (!key.verify(canonical.getBytes(StandardCharsets.UTF_8), sig)) {
+      throw new GuardianException("INVALID_SIGNATURE");
+    }
+    return new Result(kid, parts.nonce());
   }
 
   private static Parsed parse(String header) {

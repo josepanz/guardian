@@ -29,3 +29,16 @@ curl -i http://localhost:8081/items -H "Authorization: Bearer <access_token>"
 ```
 
 Sin token responde 401; con un token sin el scope `items:read`, 403; `/transfers` exige `acr` 2 y responde 401 con `WWW-Authenticate` (RFC 9470) si el token no lo tiene.
+
+## API key GAK-1 verificada en el auth-server
+
+El servicio no conoce la master key: delega en `POST /v1/credentials/verify` (modo remoto, el default de `guardian.credentials.mode`; ver `spec/CREDENTIAL-VERIFY.md`). El resultado positivo se cachea hasta 60 s y el feed de revocaciones (SSE con polling de respaldo) lo invalida al instante. Si el auth-server no responde, la request se rechaza (401/503), nunca se acepta.
+
+Variables obligatorias: `GUARDIAN_VALIDATOR_ID` y `GUARDIAN_VALIDATOR_SECRET` (API Client de este servicio con los scopes `credentials:verify` y `credentials:read`). Opcionales: `GUARDIAN_VERIFY_URL` (default `http://localhost:3000/v1/credentials/verify`) y `GUARDIAN_API_KEY_PREFIX` (default `gdn`). El secreto va por variable de entorno, nunca en el repositorio.
+
+```bash
+export GUARDIAN_VALIDATOR_ID=svc-example GUARDIAN_VALIDATOR_SECRET=<secreto del validador>
+curl -i http://localhost:8081/exports -H "x-api-key: $API_KEY"
+```
+
+`/exports` exige el scope `exports:read` en la key. Con una key revocada o inexistente responde 401. Los tokens con `cnf` (DPoP) se verifican: el cliente envía `Authorization: DPoP <token>` y la cabecera `DPoP`.

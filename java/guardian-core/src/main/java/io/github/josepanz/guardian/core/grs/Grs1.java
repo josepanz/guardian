@@ -32,6 +32,7 @@ public final class Grs1 {
   private static final Pattern METHOD = Pattern.compile("[A-Z]+");
   private static final Pattern TS = Pattern.compile("0|[1-9][0-9]{0,11}");
   private static final Pattern HEADER_NAME = Pattern.compile("[a-z0-9-]+");
+  private static final Pattern BODY_HASH = Pattern.compile("[0-9a-f]{64}");
   private static final SecureRandom RANDOM = new SecureRandom();
 
   private Grs1() {}
@@ -316,6 +317,97 @@ public final class Grs1 {
       lines.add(name + ":" + trimmed);
     }
     return join(lines, "\n");
+  }
+
+  /** Partes de un canonical ya partido (CREDENTIAL-VERIFY §3.2). Inmutable. */
+  public static final class CanonicalParts {
+    private final String method;
+    private final String ts;
+    private final String nonce;
+    private final List<String> signedHeaders;
+
+    CanonicalParts(String method, String ts, String nonce, List<String> signedHeaders) {
+      this.method = method;
+      this.ts = ts;
+      this.nonce = nonce;
+      this.signedHeaders = Collections.unmodifiableList(new ArrayList<String>(signedHeaders));
+    }
+
+    /**
+     * Método HTTP.
+     *
+     * @return método en mayúsculas
+     */
+    public String method() {
+      return method;
+    }
+
+    /**
+     * Timestamp.
+     *
+     * @return segundos Unix en decimal
+     */
+    public String ts() {
+      return ts;
+    }
+
+    /**
+     * Nonce.
+     *
+     * @return b64u de 16 bytes
+     */
+    public String nonce() {
+      return nonce;
+    }
+
+    /**
+     * Nombres de los headers firmados, en orden.
+     *
+     * @return lista inmutable
+     */
+    public List<String> signedHeaders() {
+      return signedHeaders;
+    }
+  }
+
+  /**
+   * Parte un canonical de GRS-1 (CREDENTIAL-VERIFY §3.2) sin reconstruirlo.
+   *
+   * @param canonical request canónico completo
+   * @return método, ts, nonce y nombres de headers firmados
+   * @throws GuardianException {@code BAD_CANONICAL} si no tiene la forma de §3.2
+   */
+  public static CanonicalParts parseCanonical(String canonical) {
+    String[] parts = canonical.split("\n", -1);
+    if (parts.length < 8
+        || !"GRS1".equals(parts[0])
+        || !METHOD.matcher(parts[1]).matches()
+        || !parts[2].startsWith("/")) {
+      throw new GuardianException("BAD_CANONICAL");
+    }
+    List<String> names = new ArrayList<String>();
+    for (int i = 4; i < parts.length - 3; i++) {
+      int colon = parts[i].indexOf(':');
+      String name = colon < 0 ? "" : parts[i].substring(0, colon);
+      if (!HEADER_NAME.matcher(name).matches()) {
+        throw new GuardianException("BAD_CANONICAL");
+      }
+      names.add(name);
+    }
+    String ts = parts[parts.length - 3];
+    String nonce = parts[parts.length - 2];
+    String bodyHash = parts[parts.length - 1];
+    if (!names.contains("host")
+        || !TS.matcher(ts).matches()
+        || !BODY_HASH.matcher(bodyHash).matches()) {
+      throw new GuardianException("BAD_CANONICAL");
+    }
+    try {
+      B64u.decodeExact(nonce, 16, "BAD_CANONICAL");
+    } catch (GuardianException e) {
+      throw new GuardianException("BAD_CANONICAL");
+    }
+    return new CanonicalParts(parts[1], ts, nonce, names);
   }
 
   static void checkNonce(String nonce) {

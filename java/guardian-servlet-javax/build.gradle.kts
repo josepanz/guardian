@@ -4,6 +4,7 @@ plugins {
 
 guardian {
     release.set(8)
+    matrixJdk18.set(false) // JDK 18: sin matriz propia en la línea javax / Boot 2
     description.set("Filtro de guardian para javax.servlet (Java 8+, Spring Boot 2.x, Tomcat 9).")
 }
 

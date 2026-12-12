@@ -11,7 +11,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Servicio de ejemplo protegido por guardian: JWT del auth-server, scopes y step-up. */
+/** Servicio de ejemplo protegido por guardian: JWT del auth-server, API key GAK-1, scopes y step-up. */
 @SpringBootApplication
 public class Application {
 
@@ -29,6 +29,18 @@ public class Application {
       Map<String, Object> out = new LinkedHashMap<String, Object>();
       out.put("subject", auth.getName());
       out.put("items", new String[] {"a", "b"});
+      return out;
+    }
+
+    /** API key GAK-1 (header x-api-key) con el scope exports:read, verificada en el auth-server. */
+    @GetMapping("/exports")
+    @PreAuthorize("hasAuthority('SCOPE_exports:read')")
+    public Map<String, Object> exports(Authentication auth) {
+      Principal p = (Principal) auth.getPrincipal();
+      Map<String, Object> out = new LinkedHashMap<String, Object>();
+      out.put("client", p.clientId());
+      out.put("tenant", p.tenantId());
+      out.put("exports", new String[] {"daily", "monthly"});
       return out;
     }
 
