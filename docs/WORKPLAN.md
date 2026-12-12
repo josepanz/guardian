@@ -41,7 +41,8 @@ guardian/
 │  │  └─ react/                # @josepanz/guardian-react     (provider, refresh multi-pestaña, CSRF)
 │  └─ apps/
 │     ├─ auth-server/          # NestJS 11 + Prisma + PostgreSQL + Redis opcional
-│     └─ admin-console/        # React + Vite (oleada 12)
+│     ├─ login-ui/             # React + Vite: pantallas hospedadas de login, MFA, consentimiento, reset y registro (oleada 5)
+│     └─ admin-console/        # React + Vite: administración (oleada 12)
 ├─ java/                       # Gradle Kotlin DSL multi-módulo (build del repo)
 │  ├─ guardian-core/           # --release 8, deps: nimbus-jose-jwt, bcprov (Argon2/Ed25519 en Java 8)
 │  ├─ guardian-servlet-javax/  # Filter para javax.servlet (Java 8+, Boot 2.x, Tomcat 9)
@@ -349,7 +350,7 @@ Componentes:
 
 1. Repo: `C:\workspace\guardian`. Rama de trabajo: `feature/w<N>-<slug>` creada desde `develop`. Al cerrar, merge `--no-ff` a `develop` **solo si la oleada lo indica**. No pushear.
 2. **No leer otros repos de `C:\workspace`.** Todo el diseño está en este WORKPLAN y en `spec/`. Si algo falta, se elige la opción más simple y segura y se anota en el reporte.
-3. Genericidad y cero referencias a IA (§0). Tampoco se usan `merchant`, nombres de bancos, países ni dominios reales; en ejemplos, `example.com`/`example.org`.
+3. Genericidad y cero referencias a IA (§0). Tampoco se usan `merchant`, nombres de bancos, países ni dominios reales; en ejemplos, `example.com`/`example.org`. Chequeo exacto: `git grep -n -i -w -E "claude|anthropic|bepsa|dinelco|merchant" -- . ':!docs/WORKPLAN.md' ':!LICENSE'` debe salir vacío. El `-w` evita el falso positivo `MERCHANTABILITY` del texto oficial de Apache.
 4. **TypeScript:** strict, sin `any` (se usa `unknown` con narrowing), ESM con exports dual ESM/CJS para las librerías (tsup) y Node >= 18 para las librerías (22 para el server). **Java:** sin dependencias más allá de las listadas en §1; `Optional` y streams sí; nada de `var`, records ni APIs posteriores a 8 en los módulos `--release 8`.
 5. Todo algoritmo del §2 se implementa **contra los vectores de `spec/vectors`**. Un test que no carga vectores no cuenta como prueba de conformidad.
 6. Cada archivo de mecanismo lleva un comentario de cabecera corto: qué patrón aplica (strategy, adapter, chain, template method…) y por qué. Sin prosa larga. Los comentarios y docs van en español; los identificadores, en inglés.
@@ -359,6 +360,7 @@ Componentes:
    - No hay Gradle ni Maven instalados. El wrapper se genera con **Gradle 8.14.x**: es la última línea que corre sobre JDK 8; Gradle 9 exige 17. Se baja el zip de la distribución al scratchpad, se corre `gradle wrapper --gradle-version 8.14.3` y el wrapper se commitea.
    - JDK 11/17/21 se obtienen con Gradle toolchains y auto-provisioning (plugin `org.gradle.toolchains.foojay-resolver-convention`, en `~/.gradle/jdks`). No se instala nada en el sistema.
    - Maven para los ejemplos: el wrapper `mvnw` de cada ejemplo.
+   - **Bloqueo conocido (oleada 0):** el auto-provisioning de foojay no funciona bajo JDK 8. `guardian-servlet-jakarta` y `guardian-spring-boot3-starter` quedan comentados en `settings.gradle.kts` (`TODO(toolchain)`) hasta que haya un JDK 17 o 21 instalado. Cuando esté, se descomentan y se apunta `org.gradle.java.installations.paths` a ese JDK. El resto sigue compilando con JDK 8.
 9. **Recursos de la PC:** jest/vitest con `--maxWorkers=2` y Gradle con `--max-workers=2`. Nunca build, test y lint en paralelo. No levantar servicios en segundo plano y no reinstalar dependencias ya presentes.
 10. **DoD de cada oleada:** la indicada en la oleada, más `pnpm -r lint && pnpm -r build && pnpm -r test` en lo que toque Node y `./gradlew build` en lo que toque Java. Todo en verde. Si algo previo ya fallaba, se reporta y no se arregla lo ajeno.
 11. **Commits:** conventional commits en español (`feat(core): …`), pocos y lógicos. Sin trailers.
@@ -409,7 +411,7 @@ Componentes:
 - `.dockerignore` estricto. Tag por versión y por SHA, **nunca `latest` en prod**.
 - Ejemplos Java: imagen con layered jar más un runtime `jlink` mínimo para la línea Java 17/21.
 
-**docker-compose.yml:** postgres, redis, mailpit (SMTP fake), auth-server, `migrate` (one-shot) y admin-console. Perfiles `core` y `full`.
+**docker-compose.yml:** postgres, redis, mailpit (SMTP fake), auth-server, `migrate` (one-shot) login-ui y admin-console. Perfiles `core` y `full`.
 
 **Kubernetes** (`deploy/k8s`, kustomize):
 - `base`: Deployment, Service, ConfigMap, ServiceAccount, HPA (CPU y memoria), PDB, NetworkPolicy (default-deny más egress a DB, Redis y SMTP), Job de migraciones y CronJobs (purga y retiro de master keys).
@@ -499,6 +501,16 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - Implementar: `authorize` + PKCE S256, consentimiento, `token` (code, client_credentials, refresh con rotación atómica y detección de reuso, token-exchange, jwt-bearer), introspect, revoke, PAR, userinfo, logout y DPoP.
 - Autenticación de clientes: `client_secret_basic`/`post`, `private_key_jwt` y `gak1_api_key`.
 - Sesión BFF con cookies `__Host-`, CSRF firmado y chequeo de Origin.
+- **`login-ui`** (React + Vite, servida detrás del mismo dominio que el auth-server, patrón BFF):
+  - pantallas de login, selección de fuente de identidad, MFA y step-up, consentimiento, reset de contraseña, registro y verificación de email, y error genérico;
+  - **sin tokens en JS**;
+  - CSRF automático;
+  - captcha con `guardian-captcha-widget` en login, registro y reset;
+  - personalización por tenant (logo, colores y textos) desde `GET /v1/tenants/:slug/branding`;
+  - i18n es/en y accesibilidad WCAG 2.1 AA;
+  - CSP estricta sin `unsafe-inline`.
+
+  El auth-server redirige a `login-ui` desde `/oauth2/authorize` con un `interaction_id` opaco. La UI nunca ve `client_secret` ni códigos.
 - **DoD:** e2e de cada grant, incluidos los negativos: PKCE ausente, `redirect_uri` no registrado, reuso de refresh que revoca la familia, reuso de code y aud incorrecta.
 - **Commit(s):** `feat(auth-server): grants oauth 2.1 y sesión bff`.
 
