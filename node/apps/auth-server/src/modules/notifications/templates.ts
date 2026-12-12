@@ -74,11 +74,11 @@ const TEMPLATES: Readonly<Record<NotificationTemplate, Readonly<Record<Locale, T
   "factor-changed": {
     es: {
       subject: "Cambió un factor de tu cuenta",
-      body: "Se {{action}} un factor de autenticación ({{factor}}). Si no fuiste tú, contacta a soporte.",
+      body: "Se modificó un factor de autenticación de tu cuenta ({{factor}}). Si no fuiste tú, contacta a soporte.",
     },
     en: {
       subject: "An account factor changed",
-      body: "An authentication factor ({{factor}}) was {{action}}. If this was not you, contact support.",
+      body: "An authentication factor of your account was changed ({{factor}}). If this was not you, contact support.",
     },
   },
 };

@@ -2,6 +2,7 @@
 // anuncia SOLO lo que existe: los endpoints y capacidades de la oleada 5. Lo que no está
 // implementado (device_authorization, mTLS, request objects) NO se anuncia: un endpoint
 // anunciado e inexistente rompe a los clientes que confían en el documento.
+import { ACR_VALUES_SUPPORTED } from "../mfa/acr";
 import { Inject, Injectable } from "@nestjs/common";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { SigningKeysService } from "../signing-keys/signing-keys.service";
@@ -30,6 +31,7 @@ export interface DiscoveryDocument {
   readonly subject_types_supported?: readonly string[];
   readonly id_token_signing_alg_values_supported?: readonly string[];
   readonly claims_supported?: readonly string[];
+  readonly acr_values_supported?: readonly string[];
 }
 
 const CLIENT_AUTH = [
@@ -83,6 +85,7 @@ export class DiscoveryService {
     return {
       ...this.base(),
       subject_types_supported: ["public"],
+      acr_values_supported: ACR_VALUES_SUPPORTED,
       id_token_signing_alg_values_supported: await this.signingKeys.publishedAlgorithms(),
       claims_supported: [
         "sub",
@@ -94,6 +97,7 @@ export class DiscoveryService {
         "nonce",
         "sid",
         "amr",
+        "acr",
         "email",
         "email_verified",
         "name",

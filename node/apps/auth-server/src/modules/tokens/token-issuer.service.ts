@@ -26,6 +26,7 @@ export interface AccessTokenInput {
   readonly scope: string;
   readonly sid?: string;
   readonly amr?: readonly string[];
+  readonly acr?: string;
   readonly authTime?: number;
   readonly dpopJkt?: string | undefined;
   /** Delegación de token exchange (RFC 8693 §4.1). */
@@ -44,6 +45,7 @@ export interface IdTokenInput {
   readonly sid: string;
   readonly nonce?: string | undefined;
   readonly amr: readonly string[];
+  readonly acr: string;
   readonly authTime: number;
   readonly email?: string;
 }
@@ -82,6 +84,7 @@ export class TokenIssuerService {
       scope: i.scope,
       ...(i.sid === undefined ? {} : { sid: i.sid }),
       ...(i.amr === undefined ? {} : { amr: [...i.amr] }),
+      ...(i.acr === undefined ? {} : { acr: i.acr }),
       ...(i.authTime === undefined ? {} : { auth_time: i.authTime }),
       ...(i.dpopJkt === undefined ? {} : { cnf: { jkt: i.dpopJkt } }),
       ...(i.act === undefined ? {} : { act: { sub: i.act.sub } }),
@@ -116,6 +119,7 @@ export class TokenIssuerService {
       auth_time: i.authTime,
       sid: i.sid,
       amr: [...i.amr],
+      acr: i.acr,
       ...(i.nonce === undefined ? {} : { nonce: i.nonce }),
       ...(i.email === undefined ? {} : { email: i.email }),
     };

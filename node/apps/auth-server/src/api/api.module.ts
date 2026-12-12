@@ -28,6 +28,7 @@ import { DiscoveryController } from "./discovery.controller";
 import { FederationController } from "./federation.controller";
 import { HealthController } from "./health.controller";
 import { InteractionController } from "./interaction.controller";
+import { MfaInteractionController } from "./mfa-interaction.controller";
 import { JwksController } from "./jwks.controller";
 import { OAuthController } from "./oauth.controller";
 import { SessionController } from "./session.controller";
@@ -50,6 +51,7 @@ import { UserinfoController } from "./userinfo.controller";
     OAuthController,
     UserinfoController,
     InteractionController,
+    MfaInteractionController,
     TenantBrandingController,
     SessionController,
     AccountController,

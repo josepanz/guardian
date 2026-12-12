@@ -21,9 +21,7 @@ describe("plantillas i18n y destinatarios", () => {
   it("existen las plantillas de alerta de login y cambio de factor en los dos idiomas", () => {
     for (const locale of ["es", "en"] as const) {
       expect(renderTemplate("login-alert", locale, { client: "App" }).text).toContain("App");
-      expect(
-        renderTemplate("factor-changed", locale, { factor: "totp", action: "x" }).text,
-      ).toContain("totp");
+      expect(renderTemplate("factor-changed", locale, { factor: "totp" }).text).toContain("totp");
     }
   });
 

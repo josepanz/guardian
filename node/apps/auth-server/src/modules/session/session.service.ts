@@ -5,6 +5,7 @@ import { Injectable } from "@nestjs/common";
 import type { Session } from "@prisma/client";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import { acrFromAmr } from "../mfa/acr";
 
 export interface NewSession {
   readonly tenantId: string;
@@ -32,6 +33,7 @@ export class SessionService {
         userId: input.userId,
         clientId: input.clientId,
         amr: [...input.amr],
+        acr: acrFromAmr(input.amr),
         authTime: input.authTime ?? now,
         lastSeenAt: now,
         expiresAt: new Date(now.getTime() + input.ttlSeconds * 1000),

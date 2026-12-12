@@ -14,6 +14,7 @@ import { OpaqueTokenService } from "../oauth/opaque-token.service";
 import { parseScopes } from "../oauth/params";
 import { SessionService } from "../session/session.service";
 import { TokenIssuerService } from "../tokens/token-issuer.service";
+import { sessionAcr } from "../mfa/acr";
 import { GRANT, GrantHandler, type GrantContext, type TokenResult } from "./grant";
 
 @Injectable()
@@ -112,6 +113,7 @@ export class AuthorizationCodeGrant extends GrantHandler {
       scope: row.scope,
       sid,
       amr: session.amr,
+      acr: sessionAcr(session),
       authTime,
       dpopJkt: jkt,
     });
@@ -134,6 +136,7 @@ export class AuthorizationCodeGrant extends GrantHandler {
           sid,
           nonce: row.nonce ?? undefined,
           amr: session.amr,
+          acr: sessionAcr(session),
           authTime,
           ...(scopes.includes("email") ? { email: user.email } : {}),
         })

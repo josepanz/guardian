@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import type { Client, Tenant } from "@prisma/client";
 import request from "supertest";
+import { ACR_MFA } from "../../src/modules/mfa/acr";
 import { ADMIN_PERMISSIONS } from "../../src/modules/authz/permission-catalog";
 import { TokenIssuerService } from "../../src/modules/tokens/token-issuer.service";
 import type { TestApp } from "./app";
@@ -86,7 +87,13 @@ export async function tokenFor(
   t: TestApp,
   user: Row,
   tenant: Row,
-  over: { audience?: string; sid?: string; dpopJkt?: string } = {},
+  over: {
+    audience?: string;
+    sid?: string;
+    dpopJkt?: string;
+    acr?: string;
+    authTime?: number;
+  } = {},
 ): Promise<string> {
   const session = await t.prisma.session.create({
     data: {
@@ -106,6 +113,8 @@ export async function tokenFor(
     audience: [over.audience ?? adminAudience(t)],
     scope: "admin",
     sid: over.sid ?? String(session.publicId),
+    authTime: over.authTime ?? t.clock.nowSeconds(),
+    acr: over.acr ?? ACR_MFA, // por defecto, un administrador autenticado con segundo factor
     ...(over.dpopJkt === undefined ? {} : { dpopJkt: over.dpopJkt }),
   });
   return issued.token;

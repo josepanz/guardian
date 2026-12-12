@@ -22,6 +22,8 @@ import {
 import { Reflector } from "@nestjs/core";
 import type { Request } from "express";
 import { IS_PUBLIC_KEY } from "../../common/decorators/public.decorator";
+import { STEP_UP_KEY, type StepUpRequirement } from "../../common/decorators/step-up.decorator";
+import { satisfiesAcr } from "../mfa/acr";
 import { REQUIRED_PERMISSIONS_KEY } from "../../common/decorators/require-permissions.decorator";
 import {
   CLIENT_AUTH_KEY,
@@ -33,6 +35,7 @@ import type { ClientAuthRequest } from "../../common/auth/client-principal";
 import { PRINCIPAL_KEY, type PrincipalRequest } from "../../common/auth/principal";
 import { OAuthError } from "../../common/oauth/oauth-error";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
+import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { ClientAuthenticator } from "../api-clients/client-authenticator.service";
 import { scopeCovers } from "../api-clients/scopes";
@@ -59,6 +62,7 @@ export class PermissionsGuard implements CanActivate {
     private readonly authz: AuthorizationService,
     private readonly audit: AuditService,
     private readonly clients: ClientAuthenticator,
+    private readonly clock: ClockService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -74,18 +78,22 @@ export class PermissionsGuard implements CanActivate {
       CLIENT_AUTH_KEY,
       targets,
     );
+    const stepUp = this.reflector.getAllAndOverride<StepUpRequirement | undefined>(
+      STEP_UP_KEY,
+      targets,
+    );
     const req = context.switchToHttp().getRequest<PrincipalRequest & ClientAuthRequest>();
     if (required === undefined || required.length === 0) {
       if (clientOpts === undefined) throw new ForbiddenException();
       return this.authorizeClient(context, req, clientOpts);
     }
-    if (clientOpts === undefined) return this.authorizeUser(req, required);
+    if (clientOpts === undefined) return this.authorizeUser(req, required, stepUp);
     // anyOf(userJwt, client): solo un Bearer puede ser de usuario; el resto es siempre de cliente.
     if (header(req.headers.authorization)?.toLowerCase().startsWith("bearer ") !== true) {
       return this.authorizeClient(context, req, clientOpts);
     }
     try {
-      return await this.authorizeUser(req, required);
+      return await this.authorizeUser(req, required, stepUp);
     } catch (e) {
       if (!(e instanceof UnauthorizedException)) throw e;
       return this.authorizeClient(context, req, clientOpts);
@@ -123,9 +131,43 @@ export class PermissionsGuard implements CanActivate {
     throw new ForbiddenException();
   }
 
+  /** Step-up (RFC 9470): `acr` mínimo y/o `auth_time` reciente; si no alcanza, 401 con el desafío. */
+  private async assertStepUp(
+    req: PrincipalRequest,
+    claims: { acr: string | undefined; authTime: number | undefined },
+    need: StepUpRequirement,
+    actor: { tenantId: string; tenantPublicId: string; userPublicId: string },
+  ): Promise<void> {
+    const acrOk = need.acr === undefined || satisfiesAcr(claims.acr, need.acr);
+    const fresh =
+      need.maxAge === undefined ||
+      (claims.authTime !== undefined && this.clock.nowSeconds() - claims.authTime <= need.maxAge);
+    if (acrOk && fresh) return;
+    await this.audit.recordSafe({
+      scope: `tenant:${actor.tenantPublicId}`,
+      tenantId: actor.tenantId,
+      actor: `user:${actor.userPublicId}`,
+      action: "admin.access",
+      resource: `${req.method} ${(req.route as { path?: string } | undefined)?.path ?? ""}`,
+      outcome: "denied",
+      reason: acrOk ? "STEP_UP_STALE" : "STEP_UP_ACR",
+    });
+    const params = [
+      'error="insufficient_user_authentication"',
+      'error_description="A different authentication level or a more recent authentication is required"',
+      ...(need.acr === undefined ? [] : [`acr_values="${need.acr}"`]),
+      ...(need.maxAge === undefined ? [] : [`max_age="${String(need.maxAge)}"`]),
+    ];
+    throw new OAuthError("insufficient_user_authentication", {
+      reason: acrOk ? "STEP_UP_STALE" : "STEP_UP_ACR",
+      wwwAuthenticate: `Bearer ${params.join(", ")}`,
+    });
+  }
+
   private async authorizeUser(
     req: PrincipalRequest,
     required: readonly string[],
+    stepUp: StepUpRequirement | undefined,
   ): Promise<boolean> {
     const { token, viaCookie } = this.extractToken(req);
     if (token === undefined) throw new UnauthorizedException();
@@ -196,6 +238,13 @@ export class PermissionsGuard implements CanActivate {
         reason: "PERMISSION_DENIED",
       });
       throw new ForbiddenException();
+    }
+    if (stepUp !== undefined) {
+      await this.assertStepUp(req, claims, stepUp, {
+        tenantId: target.id,
+        tenantPublicId: target.publicId,
+        userPublicId: user.publicId,
+      });
     }
     req[PRINCIPAL_KEY] = {
       userId: user.id,
