@@ -10,36 +10,46 @@ import { SesEmailProvider } from "./providers/ses.provider";
 import { SmtpEmailProvider } from "./providers/smtp.provider";
 import { TwilioSmsProvider } from "./providers/twilio.provider";
 
-const twilioCreate = jest.fn();
-jest.mock("twilio", () => ({
+const twilioCreate = vi.fn();
+vi.mock("twilio", () => ({
   __esModule: true,
-  default: jest.fn(() => ({ messages: { create: twilioCreate } })),
+  default: vi.fn(() => ({ messages: { create: twilioCreate } })),
 }));
 
-const infobipSend = jest.fn();
-jest.mock("@infobip-api/sdk", () => ({
+const infobipSend = vi.fn();
+vi.mock("@infobip-api/sdk", () => ({
   AuthType: { ApiKey: "App" },
-  Infobip: jest.fn(() => ({ channels: { sms: { send: infobipSend } } })),
+  Infobip: vi.fn(function () {
+    return { channels: { sms: { send: infobipSend } } };
+  }),
 }));
 
-const snsSend = jest.fn<Promise<unknown>, [unknown]>();
-jest.mock("@aws-sdk/client-sns", () => ({
-  SNSClient: jest.fn(() => ({ send: snsSend })),
-  PublishCommand: jest.fn((input: unknown) => ({ input })),
+const snsSend = vi.fn<(arg: unknown) => Promise<unknown>>();
+vi.mock("@aws-sdk/client-sns", () => ({
+  SNSClient: vi.fn(function () {
+    return { send: snsSend };
+  }),
+  PublishCommand: vi.fn(function (input: unknown) {
+    return { input };
+  }),
 }));
 
-const sesSend = jest.fn<Promise<unknown>, [unknown]>();
-jest.mock("@aws-sdk/client-sesv2", () => ({
-  SESv2Client: jest.fn(() => ({ send: sesSend })),
-  SendEmailCommand: jest.fn((input: unknown) => ({ input })),
+const sesSend = vi.fn<(arg: unknown) => Promise<unknown>>();
+vi.mock("@aws-sdk/client-sesv2", () => ({
+  SESv2Client: vi.fn(function () {
+    return { send: sesSend };
+  }),
+  SendEmailCommand: vi.fn(function (input: unknown) {
+    return { input };
+  }),
 }));
 
-const sendMail = jest.fn();
-jest.mock("nodemailer", () => ({ createTransport: jest.fn(() => ({ sendMail })) }));
+const sendMail = vi.fn();
+vi.mock("nodemailer", () => ({ createTransport: vi.fn(() => ({ sendMail })) }));
 
-const sgSend = jest.fn();
-const sgSetApiKey = jest.fn();
-jest.mock("@sendgrid/mail", () => ({
+const sgSend = vi.fn();
+const sgSetApiKey = vi.fn();
+vi.mock("@sendgrid/mail", () => ({
   __esModule: true,
   default: { send: sgSend, setApiKey: sgSetApiKey },
 }));
@@ -73,7 +83,7 @@ const twilioCfg: NonNullable<P["twilio"]> = {
 };
 
 describe("proveedores de notificación (SDK mockeado)", () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => vi.clearAllMocks());
 
   it("twilio: crea el mensaje con from y body; el error del SDK se propaga", async () => {
     const p = new TwilioSmsProvider(twilioCfg);

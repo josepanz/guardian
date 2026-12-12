@@ -7,9 +7,9 @@ import { FakeClock } from "../../../test/support/harness";
 import { testConfig } from "../../../test/support/test-env";
 import { InternalIdentitySource } from "./internal-identity.source";
 
-jest.mock("@josepanz/guardian-core", () => {
-  const actual = jest.requireActual<typeof CoreModule>("@josepanz/guardian-core");
-  return { ...actual, needsRehash: jest.fn(() => false) };
+vi.mock("@josepanz/guardian-core", async () => {
+  const actual = await vi.importActual<typeof CoreModule>("@josepanz/guardian-core");
+  return { ...actual, needsRehash: vi.fn(() => false) };
 });
 
 describe("InternalIdentitySource: rehash y vencimiento", () => {
@@ -32,14 +32,14 @@ describe("InternalIdentitySource: rehash y vencimiento", () => {
 
   it("con parámetros vigentes no reescribe el hash", async () => {
     const s = await setup();
-    jest.mocked(core.needsRehash).mockReturnValue(false);
+    vi.mocked(core.needsRehash).mockReturnValue(false);
     expect((await login(s)).ok).toBe(true);
     expect(s.credential?.passwordHash).toBe(s.original);
   });
 
   it("con parámetros viejos reemplaza el hash por uno nuevo que sigue verificando", async () => {
     const s = await setup();
-    jest.mocked(core.needsRehash).mockReturnValue(true);
+    vi.mocked(core.needsRehash).mockReturnValue(true);
     s.clock.advanceSeconds(60);
     expect((await login(s)).ok).toBe(true);
     const updated = String(s.credential?.passwordHash);

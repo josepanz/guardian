@@ -9,12 +9,12 @@
 
 ## Herramientas
 
-| Dónde                          | Herramienta                           | Comando                                                          |
-| ------------------------------ | ------------------------------------- | ---------------------------------------------------------------- |
-| Librerías Node y admin-console | vitest                                | `pnpm -r test` (usa `--maxWorkers=2`)                            |
-| `auth-server`                  | jest + ts-jest (y supertest para e2e) | `pnpm --filter @josepanz/guardian-auth-server test`              |
-| Java                           | JUnit 5                               | `./gradlew test --max-workers=2` (`-PtestJdk=N` para elegir JDK) |
-| Vectores                       | Python (generador de referencia)      | ver `spec/README.md`                                             |
+| Dónde                          | Herramienta                         | Comando                                                          |
+| ------------------------------ | ----------------------------------- | ---------------------------------------------------------------- |
+| Librerías Node y admin-console | vitest                              | `pnpm -r test` (usa `--maxWorkers=2`)                            |
+| `auth-server`                  | vitest + SWC (y supertest para e2e) | `pnpm --filter @josepanz/guardian-auth-server test`              |
+| Java                           | JUnit 5                             | `./gradlew test --max-workers=2` (`-PtestJdk=N` para elegir JDK) |
+| Vectores                       | Python (generador de referencia)    | ver `spec/README.md`                                             |
 
 ## Qué debe cubrir cada cambio
 

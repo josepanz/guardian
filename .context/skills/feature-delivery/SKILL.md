@@ -21,7 +21,7 @@ Cualquier `feat` o `fix` que toque código de producción. Los cambios de solo d
 6. **Paridad.** Si el algoritmo cambia: skill `spec-vector-update` (spec, generador, vectores, Node y Java en el mismo PR).
 7. **Seguridad.** Endpoints nuevos con `@RequirePermissions` o `@Public`, rate limit, validación con whitelist, errores genéricos, sin PII en logs; correr `security-review`.
 8. **Refactor** con los tests en verde; agregar el comentario de cabecera (patrón y por qué) en los archivos de mecanismo.
-9. **DoD.** Una verificación por vez y sin paralelismo: `pnpm -r lint`, `pnpm -r build`, `pnpm -r test` (vitest/jest con `--maxWorkers=2`) y `./gradlew build --max-workers=2`.
+9. **DoD.** Una verificación por vez y sin paralelismo: `pnpm -r lint`, `pnpm -r build`, `pnpm -r test` (vitest con `--maxWorkers=2`) y `./gradlew build --max-workers=2`.
 10. **Revisión propia** con `code-review` sobre `git diff develop...HEAD`.
 11. **Commits.** Pocos, lógicos, conventional commits en español, sin trailers (`commit`).
 12. **PR/MR a `develop`** con la plantilla; merge commit tras CI verde y 1 revisión.

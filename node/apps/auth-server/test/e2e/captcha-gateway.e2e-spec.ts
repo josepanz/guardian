@@ -1,6 +1,7 @@
 // Captcha: gateway con failover (proveedor simulado), script y frame, rate limit propio,
 // administración con métricas y CaptchaGuard en login, registro y reset. Sin servicios reales: el
 // proveedor externo se simula sobre `OutboundService.request`.
+import { type MockInstance, vi } from "vitest";
 import request from "supertest";
 import { OutboundError, OutboundService } from "../../src/modules/outbound/outbound.service";
 import { createTestApp, type TestApp } from "../support/app";
@@ -38,7 +39,7 @@ describe("captcha: gateway con failover (proveedor simulado)", () => {
     await t.app.close();
   });
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   const gatewaySite = (slug: string, failover: boolean): Promise<SiteSeed> =>
@@ -50,13 +51,13 @@ describe("captcha: gateway con failover (proveedor simulado)", () => {
       },
     });
 
-  const providerAnswers = (body: string): jest.SpyInstance =>
-    jest
+  const providerAnswers = (body: string): MockInstance =>
+    vi
       .spyOn(t.app.get(OutboundService), "request")
       .mockResolvedValue({ status: 200, headers: new Headers(), body: Buffer.from(body) });
 
-  const providerDown = (code: "TIMEOUT" | "NETWORK" | "CIRCUIT_OPEN"): jest.SpyInstance =>
-    jest.spyOn(t.app.get(OutboundService), "request").mockRejectedValue(new OutboundError(code));
+  const providerDown = (code: "TIMEOUT" | "NETWORK" | "CIRCUIT_OPEN"): MockInstance =>
+    vi.spyOn(t.app.get(OutboundService), "request").mockRejectedValue(new OutboundError(code));
 
   it("el proveedor acepta: se emite el ticket y el token", async () => {
     const s = await gatewaySite("gw-ok", false);
