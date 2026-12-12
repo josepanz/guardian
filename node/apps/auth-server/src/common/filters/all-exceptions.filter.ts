@@ -11,6 +11,7 @@ import {
 } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { currentTraceId } from "../http/request-context";
+import { OAuthError, oauthErrorDescription } from "../oauth/oauth-error";
 
 const TITLES: Readonly<Record<number, string>> = {
   400: "Solicitud inválida",
@@ -54,6 +55,7 @@ export function publicStatus(exception: unknown): number {
 }
 
 function internalCode(exception: unknown): string {
+  if (exception instanceof OAuthError) return exception.reason.slice(0, 60);
   if (typeof exception === "object" && exception !== null && "code" in exception) {
     const code = exception.code;
     if (typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code)) return code;
@@ -78,6 +80,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
       "AllExceptionsFilter",
     );
 
+    if (exception instanceof OAuthError) {
+      // Descripción fija por código; el motivo interno (`reason`) solo se registra arriba.
+      if (exception.wwwAuthenticate !== undefined) {
+        res.setHeader("WWW-Authenticate", exception.wwwAuthenticate);
+      }
+      res.setHeader("Pragma", "no-cache");
+      res.status(status).json({
+        error: exception.oauthCode,
+        error_description: oauthErrorDescription(exception.oauthCode),
+      });
+      return;
+    }
     if (status === 401) res.setHeader("WWW-Authenticate", 'Bearer realm="guardian"');
     if (req.path.startsWith("/oauth2/")) {
       res

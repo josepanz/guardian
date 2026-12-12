@@ -133,6 +133,14 @@ enum SigningKeyState {
   @@map("signing_key_state")
 }
 
+enum InteractionStatus {
+  pending
+  authenticated
+  completed
+
+  @@map("interaction_status")
+}
+
 enum MfaType {
   totp
   email
@@ -199,6 +207,7 @@ model Tenant {
   roles            Role[]
   captchaSites     CaptchaSite[]
   makerCheckerReqs MakerCheckerRequest[]
+  trustedIssuers   TrustedIssuer[]
 
   @@map("tenant")
 }
@@ -321,6 +330,8 @@ model Client {
   tokenMode                 TokenMode        @default(embedded) @map("token_mode")
   requireConsent            Boolean          @default(false) @map("require_consent")
   dpopRequired              Boolean          @default(false) @map("dpop_required")
+  // Sesión BFF: los tokens viajan en cookies HttpOnly y nunca en el cuerpo de la respuesta.
+  cookieSession             Boolean          @default(false) @map("cookie_session")
   accessTokenTtlSeconds     Int              @default(600) @map("access_token_ttl_seconds")
   refreshAbsoluteTtlSeconds Int              @default(2592000) @map("refresh_absolute_ttl_seconds")
   refreshIdleTtlSeconds     Int              @default(604800) @map("refresh_idle_ttl_seconds")
@@ -336,6 +347,8 @@ model Client {
   refreshTokens RefreshToken[]
   authCodes     AuthorizationCode[]
   consents      ConsentGrant[]
+  interactions  OAuthInteraction[]
+  parRequests   ParRequest[]
 
   @@index([tenantId])
   @@map("client")
@@ -603,6 +616,10 @@ model RefreshToken {
   // HMAC(SK("refresh", v, []), LP(token)); nunca el token.
   tokenHash        String    @unique @map("token_hash")
   masterKeyVersion Int       @map("master_key_version")
+  scope            String    @default("")
+  audience         String?
+  // Thumbprint DPoP del cliente al que quedó ligado (RFC 9449 §8).
+  dpopJkt          String?   @map("dpop_jkt")
   // Consumo atómico: updateMany where usedAt is null; count = 0 implica reuso.
   usedAt           DateTime? @map("used_at") @db.Timestamptz(3)
   revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(3)
@@ -628,6 +645,8 @@ model AuthorizationCode {
   masterKeyVersion    Int       @map("master_key_version")
   redirectUri         String    @map("redirect_uri")
   scope               String
+  audience            String?
+  dpopJkt             String?   @map("dpop_jkt")
   codeChallenge       String    @map("code_challenge")
   codeChallengeMethod String    @default("S256") @map("code_challenge_method")
   nonce               String?
@@ -962,4 +981,98 @@ model MakerCheckerRequest {
 
   @@index([tenantId, status])
   @@map("maker_checker_request")
+}
+
+// ------------------------------------------------------------------ flujo OAuth (oleada 5)
+
+// Interacción de login/consentimiento de /oauth2/authorize. El `interaction_id` es opaco: solo se
+// guarda HMAC(SK("session", v, ["kind:interaction"]), LP(id)). La UI nunca ve códigos.
+model OAuthInteraction {
+  id        String            @id @default(uuid(7)) @db.Uuid
+  tenantId  String            @map("tenant_id") @db.Uuid
+  clientId  String            @map("client_id") @db.Uuid
+  idHash    String            @unique @map("id_hash")
+  // Parámetros de /authorize ya validados (redirect_uri, scope, state, nonce, PKCE, resource, jkt).
+  params    Json
+  status    InteractionStatus @default(pending)
+  userId    String?           @map("user_id") @db.Uuid
+  sessionId String?           @map("session_id") @db.Uuid
+  // Consentimiento resuelto (ya otorgado, no requerido o recién aprobado).
+  consented Boolean           @default(false)
+  expiresAt DateTime          @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([expiresAt])
+  @@map("oauth_interaction")
+}
+
+// Pushed Authorization Request (RFC 9126). Un solo uso; `request_uri` guardado como HMAC.
+model ParRequest {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  clientId       String    @map("client_id") @db.Uuid
+  requestUriHash String    @unique @map("request_uri_hash")
+  params         Json
+  usedAt         DateTime? @map("used_at") @db.Timestamptz(3)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([expiresAt])
+  @@map("par_request")
+}
+
+// Anti-replay de `jti` (client assertions, jwt-bearer, DPoP): el INSERT con clave única es atómico.
+model JtiRecord {
+  scope     String
+  jti       String
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([scope, jti])
+  @@index([expiresAt])
+  @@map("jti_record")
+}
+
+// Access tokens revocados (RFC 7009) hasta que expiren.
+model RevokedToken {
+  jti       String   @id
+  tenantId  String   @map("tenant_id") @db.Uuid
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("revoked_token")
+}
+
+// Emisor externo registrado para jwt-bearer (RFC 7523) y token exchange (RFC 8693): JWKS fija
+// (sin fetch remoto: sin SSRF), algoritmos, audiencias y clientes autorizados acotados.
+model TrustedIssuer {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  publicId         String           @unique @default(nanoid()) @map("public_id")
+  tenantId         String           @map("tenant_id") @db.Uuid
+  issuer           String
+  jwks             Json
+  allowedAlgs      String[]         @map("allowed_algs")
+  // `aud` aceptados en el JWT del tercero.
+  allowedAudiences String[]         @map("allowed_audiences")
+  // client_id OAuth autorizados a presentar tokens de este emisor (vacío = ninguno).
+  allowedClientIds String[]         @map("allowed_client_ids")
+  // Claim del JWT que identifica al usuario (se resuelve por User.externalId).
+  subjectClaim     String           @default("sub") @map("subject_claim")
+  status           CredentialStatus @default(active)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, issuer])
+  @@index([tenantId])
+  @@map("trusted_issuer")
 }

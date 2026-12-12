@@ -23,9 +23,14 @@ export function checkRefreshTokenFormat(token: string): void {
 }
 
 /** `hash = b64u(HMAC(SK("refresh", v, []), LP(token)))`: lo único que se guarda. */
-export function refreshTokenHash(ring: KeyDeriver, version: number, token: string): string {
+export function refreshTokenHash(
+  ring: KeyDeriver,
+  version: number,
+  token: string,
+  operation: "issue" | "validate" = "issue",
+): string {
   checkRefreshTokenFormat(token);
-  const key = ring.derive("refresh", version, [], "issue");
+  const key = ring.derive("refresh", version, [], operation);
   try {
     return b64uEncode(hmacSha256(key, lp(token)));
   } finally {
@@ -53,6 +58,8 @@ export interface RefreshStore {
 export interface RotateOptions {
   readonly ring: KeyDeriver;
   readonly version: number;
+  /** Versión con la que se hashea el token nuevo (default `version`); debe estar `active`. */
+  readonly nextVersion?: number;
   readonly store: RefreshStore;
   readonly token: string;
   /** Token nuevo ya generado (con `generateRefreshToken`). */
@@ -67,7 +74,7 @@ export interface RotateOptions {
  * revocada, TTL absoluto o de inactividad (`EXPIRED`) y, por último, reuso (`REUSE_DETECTED`).
  */
 export async function rotateRefreshToken(opts: RotateOptions): Promise<void> {
-  const hash = refreshTokenHash(opts.ring, opts.version, opts.token);
+  const hash = refreshTokenHash(opts.ring, opts.version, opts.token, "validate");
   const rec = await opts.store.get(hash);
   if (rec === undefined) return fail("INVALID_TOKEN");
   if (await opts.store.isFamilyRevoked(rec.family)) fail("FAMILY_REVOKED");
@@ -78,7 +85,7 @@ export async function rotateRefreshToken(opts: RotateOptions): Promise<void> {
     await opts.store.revokeFamily(rec.family);
     return fail("REUSE_DETECTED");
   }
-  const nextHash = refreshTokenHash(opts.ring, opts.version, opts.nextToken);
+  const nextHash = refreshTokenHash(opts.ring, opts.nextVersion ?? opts.version, opts.nextToken);
   await opts.store.insert(nextHash, {
     family: rec.family,
     createdAt: rec.createdAt,

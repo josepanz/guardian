@@ -65,6 +65,16 @@ const schema = Joi.object<Record<string, unknown>>({
   ACCESS_TOKEN_MAX_TTL_SECONDS: Joi.number().integer().min(300).max(900).default(900),
   CLOCK_SKEW_SECONDS: Joi.number().integer().min(0).max(300).default(60),
   JWKS_CACHE_SECONDS: Joi.number().integer().min(0).max(86_400).default(300),
+  LOGIN_UI_URL: Joi.string().uri({ scheme: ["http", "https"] }),
+  INTERACTION_TTL_SECONDS: Joi.number().integer().min(60).max(3600).default(600),
+  AUTH_CODE_TTL_SECONDS: Joi.number().integer().min(10).max(300).default(60),
+  PAR_TTL_SECONDS: Joi.number().integer().min(10).max(600).default(90),
+  DPOP_MAX_AGE_SECONDS: Joi.number().integer().min(10).max(300).default(60),
+  CLIENT_ASSERTION_MAX_SECONDS: Joi.number().integer().min(30).max(600).default(300),
+  COOKIE_SAME_SITE: Joi.string().valid("Strict", "Lax").default("Strict"),
+  LOGIN_MAX_FAILED_ATTEMPTS: Joi.number().integer().min(3).max(50).default(5),
+  LOGIN_LOCKOUT_SECONDS: Joi.number().integer().min(5).max(3600).default(30),
+  LOGIN_LOCKOUT_MAX_SECONDS: Joi.number().integer().min(30).max(86_400).default(3600),
   OTEL_ENABLED: Joi.boolean().default(false),
   OTEL_SERVICE_NAME: Joi.string().default("guardian-auth-server"),
   OTEL_EXPORTER_OTLP_ENDPOINT: Joi.string()
@@ -109,6 +119,19 @@ function normalizeIssuer(raw: string | undefined, production: boolean, problems:
   if (url.search !== "" || url.hash !== "")
     problems.push("ISSUER_URL no admite query ni fragmento");
   return issuer;
+}
+
+function normalizeLoginUiUrl(raw: string | undefined, production: boolean, problems: string[]) {
+  const url = (raw ?? "http://localhost:5174").replace(/\/+$/, "");
+  if (production && raw === undefined) problems.push("LOGIN_UI_URL es obligatoria en producción");
+  const parsed = new URL(url);
+  if (production && parsed.protocol !== "https:") {
+    problems.push("LOGIN_UI_URL debe ser https en producción");
+  }
+  if (parsed.search !== "" || parsed.hash !== "") {
+    problems.push("LOGIN_UI_URL no admite query ni fragmento");
+  }
+  return url;
 }
 
 /** Valida y tipa el entorno. Lanza `ConfigError` con las variables inválidas (sin valores). */
@@ -157,6 +180,7 @@ export function parseEnv(raw: RawEnv): AppConfig {
   }
 
   const issuer = normalizeIssuer(str("ISSUER_URL"), isProduction, problems);
+  const loginUiUrl = normalizeLoginUiUrl(str("LOGIN_UI_URL"), isProduction, problems);
   if (env.OTEL_ENABLED === true && str("OTEL_EXPORTER_OTLP_ENDPOINT") === undefined) {
     problems.push("OTEL_ENABLED requiere OTEL_EXPORTER_OTLP_ENDPOINT");
   }
@@ -190,6 +214,20 @@ export function parseEnv(raw: RawEnv): AppConfig {
       accessTokenMaxTtlSeconds: env.ACCESS_TOKEN_MAX_TTL_SECONDS as number,
       clockSkewSeconds: env.CLOCK_SKEW_SECONDS as number,
       jwksCacheSeconds: env.JWKS_CACHE_SECONDS as number,
+    },
+    oauth: {
+      loginUiUrl,
+      interactionTtlSeconds: env.INTERACTION_TTL_SECONDS as number,
+      authCodeTtlSeconds: env.AUTH_CODE_TTL_SECONDS as number,
+      parTtlSeconds: env.PAR_TTL_SECONDS as number,
+      dpopMaxAgeSeconds: env.DPOP_MAX_AGE_SECONDS as number,
+      clientAssertionMaxSeconds: env.CLIENT_ASSERTION_MAX_SECONDS as number,
+      cookieSameSite: env.COOKIE_SAME_SITE as "Strict" | "Lax",
+    },
+    login: {
+      maxFailedAttempts: env.LOGIN_MAX_FAILED_ATTEMPTS as number,
+      lockoutSeconds: env.LOGIN_LOCKOUT_SECONDS as number,
+      lockoutMaxSeconds: env.LOGIN_LOCKOUT_MAX_SECONDS as number,
     },
     telemetry: {
       enabled: env.OTEL_ENABLED as boolean,

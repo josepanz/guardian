@@ -153,6 +153,7 @@ describe("HSTS en producción", () => {
     const t = await createTestApp({
       NODE_ENV: "production",
       ISSUER_URL: "https://auth.example.com",
+      LOGIN_UI_URL: "https://auth.example.com",
       MASTER_KEY_ALLOW_ENV_IN_PRODUCTION: "true",
     });
     const res = await request(t.app.getHttpServer()).get("/health/live");
