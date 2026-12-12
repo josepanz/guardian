@@ -42,6 +42,9 @@
     "lint": "eslint .",
     "test": "vitest run --maxWorkers=2"
   },
+  "dependencies": {
+    "@josepanz/guardian-core": "workspace:*"
+  },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",

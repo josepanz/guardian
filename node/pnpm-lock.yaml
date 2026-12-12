@@ -434,6 +434,10 @@ importers:
         version: 7.3.2
 
   packages/react:
+    dependencies:
+      '@josepanz/guardian-core':
+        specifier: workspace:*
+        version: link:../core
     devDependencies:
       '@testing-library/react':
         specifier: ^16.3.3
