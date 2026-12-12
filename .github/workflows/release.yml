@@ -78,8 +78,6 @@ jobs:
           node-version: 24.24.0
           registry-url: https://npm.pkg.github.com
           scope: "@josepanz"
-          cache: pnpm
-          cache-dependency-path: node/pnpm-lock.yaml
       - name: Aplicar la version lockstep
         env:
           VERSION: ${{ needs.version.outputs.version }}

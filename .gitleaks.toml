@@ -22,4 +22,5 @@ paths = [
   '''docs/.*''',
   '''.*\.md$''',
   '''pnpm-lock\.yaml$''',
+  '''.*\.env\.(template|example)$''',
 ]
