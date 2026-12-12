@@ -13,7 +13,7 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.80")
 
     // Jackson solo en test: lee los vectores de ../spec/vectors.
-    testImplementation("com.fasterxml.jackson.core:jackson-databind:2.18.2")
+    testImplementation("com.fasterxml.jackson.core:jackson-databind:2.23.0")
 }
 
 tasks.jar {
