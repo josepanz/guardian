@@ -1007,6 +1007,65 @@ def tokens_vectors():
 
 # ======================================================================= main
 
+def audit_chain_vectors():
+    v = VF("AUDIT-CHAIN (cadena de auditoría con hash encadenado)", "spec/AUDIT-CHAIN.md", "audit-chain")
+    r = h(ROOT)
+    G = ref.AC_GENESIS
+    scope = "tenant:demo"
+
+    def ev(seq, at, prev, actor="admin-1", action="key.rotate", resource="signing_key:k1", outcome="success", reason=""):
+        return {"seq": seq, "at": at, "prev_hex": prev, "actor": actor, "action": action, "resource": resource, "outcome": outcome, "reason": reason}
+
+    def hv(event, desc, version=1, sc=scope, state="active", neg=False, root=r):
+        return v.add("audit-chain-hash", desc, {"root_hex": root, "version": version, "state": state, "scope": sc, "event": event}, neg=neg)
+
+    e1 = ev(1, 1700000000, G)
+    h1 = hv(e1, "primer evento: prev = GENESIS")["hash_hex"]
+    e2 = ev(2, 1700000060, h1, actor="user-7", action="auth.denied", resource="", outcome="denied", reason="sign:MODE_VIOLATION")
+    h2 = hv(e2, "evento encadenado, resource vacío")["hash_hex"]
+    e3 = ev(3, 1700000120, h2, actor="sistema-日本", action="key.destroy", resource="signing_key:ñ")
+    h3 = hv(e3, "unicode en actor y resource")["hash_hex"]
+    hv(e1, "ámbito global", sc="scope:global")
+    hv(e1, "otra versión de master key", version=2)
+    hv(e1, "otra ROOT", root=h(ROOT2))
+    hv(e1, "versión verify-only no emite", state="verify-only", neg=True)
+    hv(e1, "versión retired no emite", state="retired", neg=True)
+    hv(e1, "ámbito sin tipo:valor", sc="global", neg=True)
+    hv({**e1, "prev_hex": "00"}, "prev de largo incorrecto", neg=True)
+    hv({**e1, "prev_hex": "A" * 64}, "prev en mayúsculas", neg=True)
+    hv({**e1, "seq": 0}, "seq 0", neg=True)
+    hv({**e1, "at": -1}, "at negativo", neg=True)
+    hv({**e1, "actor": ""}, "actor vacío", neg=True)
+    hv({**e1, "action": ""}, "action vacía", neg=True)
+    hv({**e1, "outcome": "ok"}, "outcome fuera de lista", neg=True)
+    hv({**e1, "reason": "a\nb"}, "carácter de control en reason", neg=True)
+    hv({**e1, "resource": "x" * 1025}, "campo de más de 1024 bytes", neg=True)
+
+    chain = [{**e1, "version": 1, "hash_hex": h1}, {**e2, "version": 1, "hash_hex": h2}, {**e3, "version": 1, "hash_hex": h3}]
+    base = {"root_hex": r, "versions": {"1": "active"}, "scope": scope, "start_seq": 1, "anchor_hex": G, "events": chain}
+
+    def vv(desc, neg=False, expect=None, **over):
+        return v.add("audit-chain-verify", desc, {**base, **over}, neg=neg, expect=expect)
+
+    vv("cadena válida de 3 eventos", expect={"valid": True, "length": 3, "head_hex": h3})
+    vv("tramo con ancla", start_seq=2, anchor_hex=h1, events=chain[1:], expect={"valid": True, "length": 2, "head_hex": h3})
+    vv("tramo vacío devuelve el ancla", events=[], expect={"valid": True, "length": 0, "head_hex": G})
+    vv("versión verify-only todavía valida", versions={"1": "verify-only", "2": "active"})
+    vv("evento alterado (actor)", neg=True, events=[chain[0], {**chain[1], "actor": "user-8"}, chain[2]])
+    vv("evento alterado (resultado)", neg=True, events=[{**chain[0], "outcome": "failure"}, chain[1], chain[2]])
+    vv("prev roto", neg=True, events=[chain[0], {**chain[1], "prev_hex": G}, chain[2]])
+    vv("evento intermedio borrado: hueco de seq", neg=True, events=[chain[0], chain[2]])
+    vv("eventos reordenados", neg=True, events=[chain[1], chain[0], chain[2]])
+    vv("la cadena no empieza en el ancla", neg=True, anchor_hex=h1)
+    vv("ancla de otro tramo", neg=True, start_seq=2, anchor_hex=G, events=chain[1:])
+    vv("ámbito equivocado", neg=True, scope="tenant:otro")
+    vv("versión retired", neg=True, versions={"1": "retired"})
+    vv("versión desconocida", neg=True, versions={"2": "active"})
+    vv("hash con mayúsculas", neg=True, events=[{**chain[0], "hash_hex": h1.upper()}, chain[1], chain[2]])
+    vv("ROOT distinta", neg=True, root_hex=h(ROOT2))
+    return v.doc()
+
+
 BUILDERS = {
     "hkdf.json": hkdf_vectors,
     "gkd1.json": gkd_vectors,
@@ -1018,6 +1077,7 @@ BUILDERS = {
     "sss1.json": sss_vectors,
     "otp.json": otp_vectors,
     "tokens.json": tokens_vectors,
+    "audit-chain.json": audit_chain_vectors,
 }
 
 
