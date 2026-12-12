@@ -81,6 +81,14 @@ enum CredentialStatus {
   @@map("credential_status")
 }
 
+enum WebhookEndpointStatus {
+  active
+  paused
+  disabled
+
+  @@map("webhook_endpoint_status")
+}
+
 enum AuthMode {
   basic
   api_key
@@ -213,6 +221,7 @@ model Tenant {
   clientProfiles   ClientProfile[]
   roles            Role[]
   captchaSites     CaptchaSite[]
+  webhookEndpoints WebhookEndpoint[]
   makerCheckerReqs MakerCheckerRequest[]
   trustedIssuers   TrustedIssuer[]
 
@@ -1220,4 +1229,37 @@ model FederationTransaction {
   @@index([tenantId])
   @@index([expiresAt])
   @@map("federation_transaction")
+}
+
+// ------------------------------------------------------------------ webhooks salientes
+
+// Destino de los webhooks firmados con GRS-1. La clave HMAC NO se guarda: se deriva de la master key
+// con `webhookSigningKey(tenant, endpointId)`; el receptor la recibe una sola vez al registrar.
+// Entrega con reintentos y backoff exponencial acotados por los campos de abajo.
+model WebhookEndpoint {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  publicId       String                @unique @default(nanoid()) @map("public_id")
+  tenantId       String                @map("tenant_id") @db.Uuid
+  // Segmento de derivación de la clave y parte del `kid` (`v<versión>.<endpointId>`).
+  endpointId     String                @map("endpoint_id")
+  name           String
+  url            String
+  // Eventos suscriptos (`recurso.acción`); vacío = ninguno.
+  events         String[]
+  status         WebhookEndpointStatus @default(active)
+  // Reintentos adicionales al primer intento, con backoff exponencial: base * 2^n, tope en maxMs.
+  maxRetries     Int                   @default(5) @map("max_retries")
+  backoffBaseMs  Int                   @default(500) @map("backoff_base_ms")
+  backoffMaxMs   Int                   @default(30000) @map("backoff_max_ms")
+  // Última entrega: estado HTTP (o 0 si no hubo respuesta) y fecha; sin cuerpos ni secretos.
+  lastStatus     Int?                  @map("last_status")
+  lastDeliveryAt DateTime?             @map("last_delivery_at") @db.Timestamptz(3)
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, endpointId])
+  @@index([tenantId])
+  @@map("webhook_endpoint")
 }

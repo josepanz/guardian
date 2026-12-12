@@ -3,13 +3,22 @@
 // la firma, `signRequest`. El receptor verifica con `verifyRequest` y su propio store de nonces.
 //   kid = `v<versión>.<endpointId>`: indica con qué versión de master key se derivó la clave.
 // La clave de un endpoint se comparte con el receptor UNA vez al registrarlo (`registrationKey`).
+// Reintentos: `deliverWithRetry` reintenta SOLO fallos transitorios (red, timeout, 408/425/429/5xx)
+// con backoff exponencial acotado (base * 2^n, tope máximo, jitter) y respeta `Retry-After`; cada
+// intento se firma de nuevo (nonce nuevo: el reintento nunca es un replay). Un host fuera de la
+// allowlist, una URL insegura o un circuito abierto NO se reintentan.
 // La entrega usa el `OutboundService` (allowlist de hosts, sin redirecciones, timeout y circuit
 // breaker): nunca sale a un host que no esté permitido.
 import { Injectable } from "@nestjs/common";
+import type { WebhookEndpoint } from "@prisma/client";
 import { b64uEncode, signRequest, webhookSigningKey, wipe } from "@josepanz/guardian-core";
 import { ClockService } from "../../core/crypto/clock.service";
 import { KeyRingService } from "../../core/crypto/key-ring.service";
-import { OutboundService, type OutboundResponse } from "../outbound/outbound.service";
+import {
+  OutboundError,
+  OutboundService,
+  type OutboundResponse,
+} from "../outbound/outbound.service";
 
 const ENDPOINT_ID = /^[A-Za-z0-9._~-]{1,48}$/;
 
@@ -24,6 +33,38 @@ export interface SignedWebhook {
   readonly kid: string;
   readonly nonce: string;
   readonly headers: Readonly<Record<string, string>>;
+}
+
+export interface RetryPolicy {
+  /** Reintentos adicionales al primer intento. */
+  readonly maxRetries: number;
+  readonly backoffBaseMs: number;
+  readonly backoffMaxMs: number;
+}
+
+export interface RetryHooks {
+  /** Espera inyectable (pruebas deterministas). */
+  readonly sleep?: (ms: number) => Promise<void>;
+  /** Jitter en [0,1). */
+  readonly random?: () => number;
+}
+
+export interface DeliveryResult {
+  readonly ok: boolean;
+  /** Intentos realizados. */
+  readonly attempts: number;
+  /** Último estado HTTP, o 0 si no hubo respuesta. */
+  readonly status: number;
+  readonly skipped?: "inactive" | "not-subscribed";
+}
+
+const RETRYABLE_ERRORS = new Set(["NETWORK", "TIMEOUT"]);
+const isRetryableStatus = (s: number): boolean => s === 408 || s === 425 || s === 429 || s >= 500;
+
+/** Backoff exponencial con jitter ("equal jitter"), acotado por `backoffMaxMs`. */
+export function backoffDelayMs(attempt: number, p: RetryPolicy, random: () => number): number {
+  const exp = Math.min(p.backoffMaxMs, p.backoffBaseMs * 2 ** attempt);
+  return Math.round(exp / 2 + (random() * exp) / 2);
 }
 
 @Injectable()
@@ -90,6 +131,64 @@ export class WebhookSignerService {
       headers: signed.headers,
       body: body.toString("utf8"),
     });
+  }
+
+  /** Entrega con reintentos y backoff (ver cabecera). Lanza los errores no transitorios. */
+  async deliverWithRetry(
+    target: WebhookTarget,
+    payload: unknown,
+    policy: RetryPolicy,
+    hooks: RetryHooks = {},
+  ): Promise<DeliveryResult> {
+    const sleep = hooks.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    const random = hooks.random ?? Math.random;
+    let status = 0;
+    for (let attempt = 0; ; attempt++) {
+      let retryAfterMs: number | undefined;
+      try {
+        const res = await this.deliver(target, payload);
+        status = res.status;
+        if (res.status < 400) return { ok: true, attempts: attempt + 1, status };
+        if (!isRetryableStatus(res.status)) return { ok: false, attempts: attempt + 1, status };
+        const ra = Number(res.headers.get("retry-after"));
+        if (Number.isFinite(ra) && ra >= 0) retryAfterMs = ra * 1000;
+      } catch (e) {
+        if (!(e instanceof OutboundError) || !RETRYABLE_ERRORS.has(e.code)) throw e;
+        status = 0;
+      }
+      if (attempt >= policy.maxRetries) return { ok: false, attempts: attempt + 1, status };
+      const wait = backoffDelayMs(attempt, policy, random);
+      await sleep(
+        retryAfterMs === undefined
+          ? wait
+          : Math.min(policy.backoffMaxMs, Math.max(wait, retryAfterMs)),
+      );
+    }
+  }
+
+  /** Entrega a un `WebhookEndpoint` registrado: solo si está activo y suscripto al evento. */
+  deliverToEndpoint(
+    endpoint: Pick<
+      WebhookEndpoint,
+      "endpointId" | "url" | "events" | "status" | "maxRetries" | "backoffBaseMs" | "backoffMaxMs"
+    >,
+    tenant: string,
+    event: string,
+    payload: unknown,
+    hooks: RetryHooks = {},
+  ): Promise<DeliveryResult> {
+    if (endpoint.status !== "active") {
+      return Promise.resolve({ ok: false, attempts: 0, status: 0, skipped: "inactive" });
+    }
+    if (!endpoint.events.includes(event)) {
+      return Promise.resolve({ ok: false, attempts: 0, status: 0, skipped: "not-subscribed" });
+    }
+    return this.deliverWithRetry(
+      { tenant, endpointId: endpoint.endpointId, url: endpoint.url },
+      { event, data: payload },
+      endpoint,
+      hooks,
+    );
   }
 
   private assertEndpoint(endpointId: string): void {

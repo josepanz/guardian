@@ -6,12 +6,17 @@
 import {
   GuardianError,
   MemoryNonceStore,
+  signRequest,
   b64uDecode,
   verifyRequest,
   type NonceStore,
 } from "@josepanz/guardian-core";
+import request from "supertest";
 import { NONCE_STORE } from "../../src/modules/api-clients/nonce-store.provider";
-import { WebhookSignerService } from "../../src/modules/api-clients/webhook-signer.service";
+import {
+  WebhookSignerService,
+  backoffDelayMs,
+} from "../../src/modules/api-clients/webhook-signer.service";
 import { OutboundError, OutboundService } from "../../src/modules/outbound/outbound.service";
 import {
   call,
@@ -131,6 +136,47 @@ describe("GRS-1 de entrada: anti-replay, skew y fallo cerrado (e2e, sin base)", 
       expect(consume).toHaveBeenCalledTimes(1);
     } finally {
       consume.mockRestore();
+    }
+  });
+
+  it("el cuerpo crudo firma con cualquier content-type: binario y multipart, no solo JSON", async () => {
+    const host = "api.example.com";
+    const cases: [string, Buffer][] = [
+      ["application/octet-stream", Buffer.from([0, 255, 1, 2, 250])],
+      [
+        "multipart/form-data; boundary=zz",
+        Buffer.from("--zz\r\nContent-Disposition: form-data; name=a\r\n\r\n1\r\n--zz--\r\n"),
+      ],
+      ["text/plain; charset=utf-8", Buffer.from("hola ñ")],
+    ];
+    const key = hmacKeyOf(String(c.apiKey));
+    const send = (type: string, signedBody: Buffer, sentBody: Buffer): request.Test => {
+      const signed = signRequest({
+        kid: String(c.kid),
+        key,
+        ts: t.clock.nowSeconds(),
+        signedHeaders: ["host", "content-type"],
+        request: {
+          method: "GET",
+          target,
+          headers: [
+            ["host", host],
+            ["content-type", type],
+          ],
+          body: signedBody,
+        },
+      });
+      return request(t.app.getHttpServer())
+        .get(target)
+        .set("Host", host)
+        .set("Content-Type", type)
+        .set("Authorization", signed.authorization)
+        .set("X-Forwarded-For", IP)
+        .send(sentBody);
+    };
+    for (const [type, body] of cases) {
+      await send(type, body, body).expect(200);
+      await send(type, body, Buffer.concat([body, Buffer.from("x")])).expect(401); // cuerpo alterado
     }
   });
 
@@ -275,6 +321,133 @@ describe("GRS-1 en webhooks salientes (sin red)", () => {
     await expect(
       signer.deliver({ tenant, endpointId: "endpoint-1", url }, { x: 1 }),
     ).rejects.toBeInstanceOf(OutboundError);
+  });
+
+  describe("reintentos con backoff", () => {
+    const policy = { maxRetries: 3, backoffBaseMs: 100, backoffMaxMs: 1000 };
+    const res = (status: number, headers: Record<string, string> = {}) => ({
+      status,
+      headers: new Headers(headers),
+      body: new Uint8Array(),
+    });
+    const target = { tenant, endpointId: "endpoint-1", url };
+    const hooks = () => {
+      const waits: number[] = [];
+      return {
+        waits,
+        h: {
+          random: () => 1,
+          sleep: (ms: number) => {
+            waits.push(ms);
+            return Promise.resolve();
+          },
+        },
+      };
+    };
+
+    it("backoff exponencial acotado: base*2^n con tope y jitter dentro de [x/2, x]", () => {
+      expect([0, 1, 2, 3, 4, 5].map((n) => backoffDelayMs(n, policy, () => 1))).toEqual([
+        100, 200, 400, 800, 1000, 1000,
+      ]);
+      expect(backoffDelayMs(2, policy, () => 0)).toBe(200);
+    });
+
+    it("reintenta 5xx y red, firma cada intento con un nonce nuevo y termina en éxito", async () => {
+      const outbound = t.app.get(OutboundService);
+      const spy = jest
+        .spyOn(outbound, "request")
+        .mockResolvedValueOnce(res(503))
+        .mockRejectedValueOnce(new OutboundError("NETWORK"))
+        .mockResolvedValueOnce(res(204));
+      const { waits, h } = hooks();
+      try {
+        const out = await signer.deliverWithRetry(target, { a: 1 }, policy, h);
+        expect(out).toEqual({ ok: true, attempts: 3, status: 204 });
+        expect(waits).toEqual([100, 200]);
+        const nonces = spy.mock.calls.map(
+          (c) => /nonce=([^,]+)/.exec(String(c[1]?.headers?.Authorization))?.[1],
+        );
+        expect(new Set(nonces).size).toBe(3);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("agota los reintentos con 429 y respeta Retry-After (acotado por el máximo)", async () => {
+      const outbound = t.app.get(OutboundService);
+      const spy = jest
+        .spyOn(outbound, "request")
+        .mockResolvedValue(res(429, { "retry-after": "60" }));
+      const { waits, h } = hooks();
+      try {
+        const out = await signer.deliverWithRetry(target, {}, policy, h);
+        expect(out).toEqual({ ok: false, attempts: 4, status: 429 });
+        expect(waits).toEqual([1000, 1000, 1000]);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("no reintenta 4xx permanentes ni errores no transitorios (allowlist, circuito)", async () => {
+      const outbound = t.app.get(OutboundService);
+      const spy = jest.spyOn(outbound, "request").mockResolvedValueOnce(res(404));
+      const { waits, h } = hooks();
+      try {
+        expect(await signer.deliverWithRetry(target, {}, policy, h)).toEqual({
+          ok: false,
+          attempts: 1,
+          status: 404,
+        });
+        for (const code of ["HOST_NOT_ALLOWED", "CIRCUIT_OPEN", "INSECURE_URL"] as const) {
+          spy.mockRejectedValueOnce(new OutboundError(code));
+          await expect(signer.deliverWithRetry(target, {}, policy, h)).rejects.toMatchObject({
+            code,
+          });
+        }
+        expect(waits).toEqual([]);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("deliverToEndpoint: solo activos y suscriptos; usa la política del endpoint", async () => {
+      const outbound = t.app.get(OutboundService);
+      const spy = jest.spyOn(outbound, "request").mockResolvedValue(res(200));
+      const ep = {
+        endpointId: "endpoint-1",
+        url,
+        events: ["user.created"],
+        status: "active" as const,
+        maxRetries: 1,
+        backoffBaseMs: 10,
+        backoffMaxMs: 20,
+      };
+      const { h } = hooks();
+      try {
+        expect(
+          await signer.deliverToEndpoint(ep, tenant, "user.created", { id: 1 }, h),
+        ).toMatchObject({ ok: true });
+        expect(JSON.parse(String(spy.mock.calls[0]?.[1]?.body))).toEqual({
+          event: "user.created",
+          data: { id: 1 },
+        });
+        expect(await signer.deliverToEndpoint(ep, tenant, "user.deleted", {}, h)).toMatchObject({
+          skipped: "not-subscribed",
+        });
+        expect(
+          await signer.deliverToEndpoint(
+            { ...ep, status: "paused" },
+            tenant,
+            "user.created",
+            {},
+            h,
+          ),
+        ).toMatchObject({ skipped: "inactive" });
+        expect(spy).toHaveBeenCalledTimes(1);
+      } finally {
+        spy.mockRestore();
+      }
+    });
   });
 
   it("rechaza un endpointId con caracteres que no caben en el kid", () => {

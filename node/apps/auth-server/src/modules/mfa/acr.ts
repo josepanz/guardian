@@ -5,34 +5,21 @@
 //   urn:guardian:acr:3  contraseña + clave WebAuthn con verificación de usuario (resistente a phishing)
 // `amr`: `pwd`, `otp` (TOTP y OTP por email), `sms`, `hwk` (WebAuthn), `rec` (código de recuperación,
 // valor propio no registrado en RFC 8176) y `mfa` (agregado cuando el segundo factor cuenta).
-export const ACR_PREFIX = "urn:guardian:acr:";
-export const ACR_SINGLE = `${ACR_PREFIX}1`;
-export const ACR_MFA = `${ACR_PREFIX}2`;
-export const ACR_PHISHING_RESISTANT = `${ACR_PREFIX}3`;
-
-export const ACR_VALUES_SUPPORTED: readonly string[] = [
-  ACR_SINGLE,
+export {
   ACR_MFA,
   ACR_PHISHING_RESISTANT,
-];
-
-/** Nivel numérico de un `acr` conocido; 0 si no es uno de los nuestros. */
-export function acrLevel(acr: string | undefined): number {
-  if (acr === undefined) return 0;
-  const index = ACR_VALUES_SUPPORTED.indexOf(acr);
-  return index + 1;
-}
+  ACR_PREFIX,
+  ACR_SINGLE,
+  ACR_VALUES_SUPPORTED,
+  acrLevel,
+  satisfiesAcr,
+} from "@josepanz/guardian-core";
+import { ACR_MFA, ACR_PHISHING_RESISTANT, ACR_SINGLE, acrLevel } from "@josepanz/guardian-core";
 
 export function acrFromAmr(amr: readonly string[]): string {
   if (amr.includes("mfa") && amr.includes("hwk")) return ACR_PHISHING_RESISTANT;
   if (amr.includes("mfa")) return ACR_MFA;
   return ACR_SINGLE;
-}
-
-/** `have` cumple `need` si su nivel es igual o mayor (un `acr` desconocido nunca cumple). */
-export function satisfiesAcr(have: string | undefined, need: string): boolean {
-  const required = acrLevel(need);
-  return required > 0 && acrLevel(have) >= required;
 }
 
 /** Nivel mínimo pedido por `acr_values` (el menor de los reconocidos); 0 si no pide ninguno. */
