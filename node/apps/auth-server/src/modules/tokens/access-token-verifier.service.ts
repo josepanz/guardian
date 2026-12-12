@@ -23,6 +23,9 @@ export interface AccessClaims {
   readonly scope: readonly string[];
   readonly jkt: string | undefined;
   readonly exp: number;
+  /** Nivel de autenticación y su instante (RFC 9470); `undefined` si el token no los lleva. */
+  readonly acr: string | undefined;
+  readonly authTime: number | undefined;
 }
 
 function str(v: unknown): string | undefined {
@@ -78,6 +81,8 @@ export class AccessTokenVerifierService {
       scope: (str(claims.scope) ?? "").split(" ").filter((s) => s !== ""),
       jkt,
       exp: typeof claims.exp === "number" ? claims.exp : 0,
+      acr: str(claims.acr),
+      authTime: typeof claims.auth_time === "number" ? claims.auth_time : undefined,
     };
   }
 

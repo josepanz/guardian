@@ -122,6 +122,8 @@ export interface AppConfig {
     /** Cuánto se conserva el feed de revocaciones (los validadores lo leen con `?since`). */
     readonly eventRetentionSeconds: number;
   };
+  readonly mfa: MfaConfig;
+  readonly notifications: NotificationsConfig;
   readonly makerChecker: {
     readonly enabled: boolean;
     readonly ttlSeconds: number;
@@ -130,5 +132,53 @@ export interface AppConfig {
     readonly enabled: boolean;
     readonly serviceName: string;
     readonly otlpEndpoint: string | undefined;
+  };
+}
+
+export type MfaMode = "required" | "optional" | "off";
+
+/** MFA (oleada 8): política por defecto del tenant y relying party de WebAuthn. */
+export interface MfaConfig {
+  /** Modo si el tenant no define política propia. */
+  readonly defaultMode: MfaMode;
+  /** Nombre del emisor que muestra la app autenticadora (otpauth `issuer`). */
+  readonly issuerName: string;
+  readonly otpCooldownSeconds: number;
+  readonly webauthn: {
+    readonly rpId: string;
+    readonly rpName: string;
+    /** Orígenes desde los que se acepta una ceremonia (por defecto, el de login-ui). */
+    readonly origins: readonly string[];
+  };
+}
+
+/** Notificaciones (oleada 8). Un proveedor ausente en `providers` no está configurado. */
+export interface NotificationsConfig {
+  /** Cadena explícita por canal; `undefined` = todos los proveedores configurados en orden fijo. */
+  readonly smsChain: readonly string[] | undefined;
+  readonly emailChain: readonly string[] | undefined;
+  /** Prefijo `+<código>` para teléfonos sin prefijo internacional. */
+  readonly defaultPhonePrefix: string | undefined;
+  readonly defaultLocale: "es" | "en";
+  readonly emailFrom: string | undefined;
+  readonly providerTimeoutMs: number;
+  readonly breaker: {
+    readonly errorThresholdPercentage: number;
+    readonly volumeThreshold: number;
+    readonly resetTimeoutMs: number;
+  };
+  readonly providers: {
+    readonly twilio?: { accountSid: string; authToken: string; from: string };
+    readonly infobip?: { baseUrl: string; apiKey: string; from: string | undefined };
+    readonly awsSns?: { region: string; senderId: string | undefined };
+    readonly smtp?: {
+      host: string;
+      port: number;
+      secure: boolean;
+      user: string | undefined;
+      password: string | undefined;
+    };
+    readonly ses?: { region: string };
+    readonly sendgrid?: { apiKey: string };
   };
 }

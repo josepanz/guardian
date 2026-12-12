@@ -364,6 +364,12 @@ export class FakePrisma {
     userId: null,
     sessionId: null,
     consented: false,
+    pendingUserId: null,
+    pendingAmr: [],
+    pendingStepUp: false,
+    mfaAttempts: 0,
+    mfaChallenge: null,
+    mfaChallengeExpiresAt: null,
   }));
   readonly authorizationCode = new Table([["codeHash"]], undefined, () => ({
     usedAt: null,
@@ -444,6 +450,28 @@ export class FakePrisma {
     decidedBy: null,
     decidedAt: null,
     reason: null,
+  }));
+  readonly mfaFactor = new Table([["credentialId"]], undefined, () => ({
+    publicId: nanoid(),
+    enabled: false,
+    verifiedAt: null,
+    lastUsedStep: null,
+    transports: [],
+    label: null,
+    secretCiphertext: null,
+    destinationMasked: null,
+  }));
+  readonly otpChallenge = new Table([], undefined, () => ({
+    attempts: 0,
+    maxAttempts: 5,
+    consumedAt: null,
+    factorId: null,
+  }));
+  readonly recoveryCode = new Table([], undefined, () => ({ usedAt: null }));
+  readonly notificationLog = new Table([], undefined, () => ({
+    errorCode: null,
+    traceId: null,
+    locale: null,
   }));
   readonly signingKey = new Table([["kid"]]);
   readonly masterKeyVersion = new Table([["version"]]);

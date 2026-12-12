@@ -619,6 +619,10 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - **Commit(s):** `ci: pipelines github y gitlab con seguridad y release lockstep`, `build: imágenes optimizadas, compose y kubernetes`.
 
 ### Oleada 12 — admin-console y hardening final
+- **Pendientes heredados de la oleada 8:**
+  - **Autoservicio de cuenta** (en `login-ui`, sección "Mi cuenta"): enrolar y borrar factores, regenerar códigos de recuperación, ver y revocar sesiones, y cambiar la contraseña con step-up. Resuelve el caso del MFA `optional` cuando el usuario todavía no tiene factores.
+  - **Passkey como primer factor** (login sin contraseña), habilitable por tenant.
+  - **MFA en login federado:** política por fuente de identidad (`trust_idp_amr` | `require_local_mfa`), que hoy asume que el IdP ya hizo el MFA.
 - admin-console (React + Vite): tenants, usuarios, roles, clients, consumers y credenciales (secreto una sola vez), master keys, sitios de captcha, proveedores y auditoría.
 - Sesión BFF sin tokens en JS.
 - Tests e2e con Playwright de los flujos principales.
@@ -647,7 +651,7 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - [x] Oleada 5 — grants OAuth 2.1
 - [x] Oleada 6 — identidad y autorización
 - [x] Oleada 7 — M2M y GRS-1
-- [ ] Oleada 8 — MFA y notificaciones
+- [x] Oleada 8 — MFA y notificaciones
 - [ ] Oleada 9 — captcha
 - [ ] Oleada 10 — adapters Node y Java
 - [ ] Oleada 11 — DevOps

@@ -38,6 +38,12 @@ export function LoginScreen(props: {
           navigate(`/consent?interaction_id=${encodeURIComponent(interactionId)}`);
           return;
         }
+        if (v.step === "mfa" || v.step === "enroll") {
+          navigate(
+            `${v.stepUp ? "/stepup" : "/mfa"}?interaction_id=${encodeURIComponent(interactionId)}`,
+          );
+          return;
+        }
         setView(v);
         setTenant(v.tenant.slug);
       })
@@ -59,8 +65,8 @@ export function LoginScreen(props: {
     setError(undefined);
     try {
       const next = await api.login(interactionId, emailValue.trim(), passwordValue);
-      if (next.next === "consent") {
-        navigate(`/consent?interaction_id=${encodeURIComponent(interactionId)}`);
+      if (next.next === "consent" || next.next === "mfa") {
+        navigate(`/${next.next}?interaction_id=${encodeURIComponent(interactionId)}`);
         return;
       }
       const target = targetFor(next);

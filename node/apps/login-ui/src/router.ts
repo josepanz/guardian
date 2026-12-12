@@ -1,8 +1,17 @@
 // Router mínimo por `pathname`. Patrón: tabla de rutas cerrada — solo existen las pantallas
 // listadas; cualquier otra ruta cae en el error genérico. Sin dependencia de un router externo
-// (son 7 rutas y el estado vive en la URL: `interaction_id` por query).
+// (son pocas rutas y el estado vive en la URL: `interaction_id` por query).
 export type RouteName =
-  "login" | "consent" | "error" | "logout" | "reset" | "register" | "verify-email" | "mfa";
+  | "login"
+  | "consent"
+  | "error"
+  | "logout"
+  | "reset"
+  | "register"
+  | "verify-email"
+  | "mfa"
+  | "mfa-enroll"
+  | "stepup";
 
 const ROUTES: Readonly<Record<string, RouteName>> = {
   "/": "login",
@@ -14,6 +23,8 @@ const ROUTES: Readonly<Record<string, RouteName>> = {
   "/register": "register",
   "/verify-email": "verify-email",
   "/mfa": "mfa",
+  "/mfa/enroll": "mfa-enroll",
+  "/stepup": "stepup",
 };
 
 export function resolveRoute(pathname: string): RouteName {

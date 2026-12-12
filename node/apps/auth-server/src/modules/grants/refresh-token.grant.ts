@@ -21,6 +21,7 @@ import { isSubset, parseScopes } from "../oauth/params";
 import { CsrfService } from "../session/csrf.service";
 import { SessionService } from "../session/session.service";
 import { TokenIssuerService } from "../tokens/token-issuer.service";
+import { sessionAcr } from "../mfa/acr";
 import { GRANT, GrantHandler, type GrantContext, type TokenResult } from "./grant";
 import { PrismaRefreshStore } from "./prisma-refresh.store";
 
@@ -147,6 +148,7 @@ export class RefreshTokenGrant extends GrantHandler {
       scope: scopes.join(" "),
       sid: session.publicId,
       amr: session.amr,
+      acr: sessionAcr(session),
       authTime: Math.floor(session.authTime.getTime() / 1000),
       dpopJkt: row.dpopJkt ?? undefined,
     });

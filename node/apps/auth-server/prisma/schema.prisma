@@ -829,6 +829,11 @@ model MfaFactor {
   // Anti-reuso de TOTP: no se acepta dos veces el mismo paso.
   lastUsedStep      BigInt?   @map("last_used_step")
   destinationMasked String?   @map("destination_masked")
+  // WebAuthn: id de la credencial (único), clave pública COSE (b64u), contador de firmas y transportes.
+  credentialId      String?   @unique @map("credential_id")
+  publicKey         String?   @map("public_key")
+  signCount         BigInt?   @map("sign_count")
+  transports        String[]
   enabled           Boolean   @default(false)
   verifiedAt        DateTime? @map("verified_at") @db.Timestamptz(3)
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -847,6 +852,8 @@ model OtpChallenge {
   userId            String              @map("user_id") @db.Uuid
   channel           NotificationChannel
   purpose           String
+  // Factor (email/sms) al que pertenece el desafío.
+  factorId          String?             @map("factor_id") @db.Uuid
   // HMAC(SK("otp", v, []), challengeId ‖ code).
   codeHash          String              @map("code_hash")
   masterKeyVersion  Int                 @map("master_key_version")
@@ -1025,20 +1032,29 @@ model MakerCheckerRequest {
 // Interacción de login/consentimiento de /oauth2/authorize. El `interaction_id` es opaco: solo se
 // guarda HMAC(SK("session", v, ["kind:interaction"]), LP(id)). La UI nunca ve códigos.
 model OAuthInteraction {
-  id        String            @id @default(uuid(7)) @db.Uuid
-  tenantId  String            @map("tenant_id") @db.Uuid
-  clientId  String            @map("client_id") @db.Uuid
-  idHash    String            @unique @map("id_hash")
+  id                    String            @id @default(uuid(7)) @db.Uuid
+  tenantId              String            @map("tenant_id") @db.Uuid
+  clientId              String            @map("client_id") @db.Uuid
+  idHash                String            @unique @map("id_hash")
   // Parámetros de /authorize ya validados (redirect_uri, scope, state, nonce, PKCE, resource, jkt).
-  params    Json
-  status    InteractionStatus @default(pending)
-  userId    String?           @map("user_id") @db.Uuid
-  sessionId String?           @map("session_id") @db.Uuid
+  params                Json
+  status                InteractionStatus @default(pending)
+  userId                String?           @map("user_id") @db.Uuid
+  sessionId             String?           @map("session_id") @db.Uuid
   // Consentimiento resuelto (ya otorgado, no requerido o recién aprobado).
-  consented Boolean           @default(false)
-  expiresAt DateTime          @map("expires_at") @db.Timestamptz(3)
-  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  consented             Boolean           @default(false)
+  // Segundo factor pendiente: usuario que ya pasó el primer factor y su `amr` hasta ahora.
+  pendingUserId         String?           @map("pending_user_id") @db.Uuid
+  pendingAmr            String[]          @map("pending_amr")
+  // Step-up: la interacción reautentica una sesión SSO existente (RFC 9470).
+  pendingStepUp         Boolean           @default(false) @map("pending_step_up")
+  mfaAttempts           Int               @default(0) @map("mfa_attempts")
+  // Desafío WebAuthn vigente (un solo uso) y su vencimiento.
+  mfaChallenge          String?           @map("mfa_challenge")
+  mfaChallengeExpiresAt DateTime?         @map("mfa_challenge_expires_at") @db.Timestamptz(3)
+  expiresAt             DateTime          @map("expires_at") @db.Timestamptz(3)
+  createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 

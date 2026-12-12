@@ -3,8 +3,13 @@
 // Crear un tenant aprovisiona su fuente `internal`, el rol `admin` (sistema, privilegiado, con el
 // catálogo completo) y deja al creador como miembro con ese rol. Con maker-checker activo la
 // creación queda pendiente de aprobación.
-import { ConflictException, Injectable, type OnModuleInit } from "@nestjs/common";
-import type { Tenant } from "@prisma/client";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  type OnModuleInit,
+} from "@nestjs/common";
+import type { Prisma, Tenant } from "@prisma/client";
 import type { AdminPrincipal } from "../../common/auth/principal";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
@@ -17,7 +22,11 @@ import {
   toPage,
   type Page,
 } from "./admin-support";
+import { validateMfaPolicyDocument } from "../mfa/mfa-policy";
 import { MakerCheckerService, type ExecutionActor } from "./maker-checker.service";
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
 
 export interface TenantView {
   readonly id: string;
@@ -144,21 +153,41 @@ export class AdminTenantsService implements OnModuleInit {
 
   async update(
     caller: AdminPrincipal,
-    input: { name?: string | undefined; status?: "active" | "suspended" | undefined },
+    input: {
+      name?: string | undefined;
+      status?: "active" | "suspended" | undefined;
+      mfa?: Record<string, unknown> | undefined;
+    },
   ): Promise<TenantView> {
     await this.get(caller.tenantId);
+    if (input.mfa !== undefined && validateMfaPolicyDocument(input.mfa).length > 0) {
+      throw new BadRequestException();
+    }
+    const row =
+      input.mfa === undefined
+        ? null
+        : await this.prisma.tenant.findFirst({ where: { id: caller.tenantId } });
+    // El documento viene de un cuerpo JSON ya validado: se reserializa para que Prisma lo acepte.
+    const settings: Prisma.InputJsonObject | undefined =
+      input.mfa === undefined
+        ? undefined
+        : {
+            ...(isRecord(row?.settings) ? row.settings : {}),
+            mfa: JSON.parse(JSON.stringify(input.mfa)) as Prisma.InputJsonObject,
+          };
     const updated = await this.prisma.tenant.update({
       where: { id: caller.tenantId },
       data: {
         ...(input.name === undefined ? {} : { name: input.name }),
         ...(input.status === undefined ? {} : { status: input.status }),
+        ...(settings === undefined ? {} : { settings }),
       },
     });
     await this.audit.recordSafe({
       scope: `tenant:${caller.tenantPublicId}`,
       tenantId: caller.tenantId,
       actor: `user:${caller.userPublicId}`,
-      action: "admin.tenants.update",
+      action: input.mfa === undefined ? "admin.tenants.update" : "admin.tenants.update-mfa-policy",
       resource: `tenant:${updated.publicId}`,
       outcome: "success",
     });

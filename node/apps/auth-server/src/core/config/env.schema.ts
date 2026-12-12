@@ -4,6 +4,7 @@
 import { isIP } from "node:net";
 import { assertOriginAllowlist } from "@josepanz/guardian-core";
 import Joi from "joi";
+import { buildMfaConfig, buildNotificationsConfig, mfaNotifyKeys } from "./mfa-notify.schema";
 import type { AppConfig, MasterKeyProviderName, NodeEnv, SigningAlgorithm } from "./app-config";
 
 export type RawEnv = Readonly<Record<string, string | undefined>>;
@@ -115,6 +116,7 @@ const schema = Joi.object<Record<string, unknown>>({
     .min(3600)
     .max(2_592_000)
     .default(604_800),
+  ...mfaNotifyKeys,
   OTEL_ENABLED: Joi.boolean().default(false),
   OTEL_SERVICE_NAME: Joi.string().default("guardian-auth-server"),
   OTEL_EXPORTER_OTLP_ENDPOINT: Joi.string()
@@ -233,6 +235,8 @@ export function parseEnv(raw: RawEnv): AppConfig {
   if (env.OTEL_ENABLED === true && str("OTEL_EXPORTER_OTLP_ENDPOINT") === undefined) {
     problems.push("OTEL_ENABLED requiere OTEL_EXPORTER_OTLP_ENDPOINT");
   }
+  const mfa = buildMfaConfig(env, loginUiUrl, str, problems);
+  const notifications = buildNotificationsConfig(env, str, problems);
   if (problems.length > 0) throw new ConfigError(problems);
 
   return {
@@ -315,6 +319,8 @@ export function parseEnv(raw: RawEnv): AppConfig {
       sseHeartbeatSeconds: env.SSE_HEARTBEAT_SECONDS as number,
       eventRetentionSeconds: env.CREDENTIAL_EVENT_RETENTION_SECONDS as number,
     },
+    mfa,
+    notifications,
     makerChecker: {
       enabled: env.MAKER_CHECKER_ENABLED as boolean,
       ttlSeconds: env.MAKER_CHECKER_TTL_SECONDS as number,

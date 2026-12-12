@@ -4,6 +4,7 @@
 //      redirige jamás (se responde 400), para no convertir al servidor en un open redirector;
 //   2. el resto (response_type, PKCE S256 obligatorio, scope, audiencia): errores que se
 //      devuelven al `redirect_uri` ya validado, con `state` e `iss` (RFC 9207).
+import { parseAcrValues } from "../mfa/acr";
 import { Inject, Injectable } from "@nestjs/common";
 import type { Client } from "@prisma/client";
 import { isValidPkceChallenge } from "@josepanz/guardian-core";
@@ -26,6 +27,8 @@ export interface AuthorizeParams {
   readonly prompt: readonly string[];
   /** `max_age` en segundos (OIDC Core §3.1.2.1); `null` si no se pidió. */
   readonly maxAge: number | null;
+  /** `acr_values` pedidos (RFC 9470), en orden de preferencia; vacío si no se pidió. */
+  readonly acrValues: readonly string[];
 }
 
 const PROMPTS = new Set(["none", "login", "consent", "select_account"]);
@@ -70,6 +73,9 @@ export function readAuthorizeParams(json: unknown): AuthorizeParams {
       ? (j.prompt as unknown[]).filter((p): p is string => typeof p === "string")
       : [],
     maxAge: typeof j.maxAge === "number" ? j.maxAge : null,
+    acrValues: Array.isArray(j.acrValues)
+      ? (j.acrValues as unknown[]).filter((v): v is string => typeof v === "string")
+      : [],
   };
 }
 
@@ -160,6 +166,7 @@ export class AuthorizeRequestService {
       dpopJkt: jkt ?? null,
       prompt,
       maxAge,
+      acrValues: parseAcrValues(params.get("acr_values")),
     };
   }
 

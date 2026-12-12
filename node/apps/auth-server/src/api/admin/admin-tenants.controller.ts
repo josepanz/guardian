@@ -16,6 +16,8 @@ import {
 } from "@nestjs/common";
 import type { Response } from "express";
 import { CurrentAdmin, type AdminPrincipal } from "../../common/auth/principal";
+import { StepUp } from "../../common/decorators/step-up.decorator";
+import { ACR_MFA } from "../../modules/mfa/acr";
 import { RequirePermissions } from "../../common/decorators/require-permissions.decorator";
 import {
   AdminMembershipsService,
@@ -25,6 +27,9 @@ import type { Page } from "../../modules/admin/admin-support";
 import { AdminTenantsService, type TenantView } from "../../modules/admin/admin-tenants.service";
 import { AdminRolesService, type PermissionView } from "../../modules/admin/admin-roles.service";
 import { CreatePermissionDto, CreateTenantDto, PageQuery, UpdateTenantDto } from "./admin-dto";
+
+/** Antigüedad máxima de la autenticación para operaciones sensibles (step-up). */
+const STEP_UP_MAX_AGE_SECONDS = 900;
 
 @Controller("v1/admin/tenants")
 export class AdminTenantsController {
@@ -38,6 +43,7 @@ export class AdminTenantsController {
 
   @Post()
   @RequirePermissions("tenants:create")
+  @StepUp({ acr: ACR_MFA, maxAge: STEP_UP_MAX_AGE_SECONDS })
   async create(
     @CurrentAdmin() admin: AdminPrincipal,
     @Body() dto: CreateTenantDto,
@@ -58,6 +64,7 @@ export class AdminTenantsController {
 
   @Patch(":tenantId")
   @RequirePermissions("tenants:update")
+  @StepUp({ acr: ACR_MFA, maxAge: STEP_UP_MAX_AGE_SECONDS }) // puede debilitar la política MFA
   update(@CurrentAdmin() admin: AdminPrincipal, @Body() dto: UpdateTenantDto): Promise<TenantView> {
     return this.tenants.update(admin, dto);
   }

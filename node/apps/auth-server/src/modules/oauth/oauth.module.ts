@@ -8,6 +8,7 @@ import { SourceSecretService } from "../identity/source-secret.service";
 import { LdapIdentitySource } from "../identity/sources/ldap-identity.source";
 import { RemoteVerifierSource } from "../identity/sources/remote-verifier.source";
 import { JitModule } from "../jit/jit.module";
+import { MfaModule } from "../mfa/mfa.module";
 import { OutboundModule } from "../outbound/outbound.module";
 import { SsoService } from "../session/sso.service";
 import { AccountService } from "../users/account.service";
@@ -27,13 +28,13 @@ import { TokenExchangeGrant } from "../grants/token-exchange.grant";
 import { TokenResponseService } from "../grants/token-response.service";
 import { TrustedIssuerService } from "../grants/trusted-issuer.service";
 import { AuthenticationService } from "../identity/authentication.service";
-import { IDENTITY_SOURCES, MfaGate } from "../identity/identity-source";
+import { IDENTITY_SOURCES } from "../identity/identity-source";
 import { InternalIdentitySource } from "../identity/internal-identity.source";
-import { NoMfaGate } from "../identity/no-mfa.gate";
 import { AuthorizationCodeIssuer } from "../interaction/authorization-code.issuer";
 import { AuthorizeRequestService } from "../interaction/authorize-request.service";
 import { AuthorizeService } from "../interaction/authorize.service";
 import { InteractionService } from "../interaction/interaction.service";
+import { MfaFlowService } from "../interaction/mfa-flow.service";
 import { ParService } from "../interaction/par.service";
 import { CsrfService } from "../session/csrf.service";
 import { SessionCookiesService } from "../session/session-cookies.service";
@@ -60,7 +61,7 @@ const GRANTS = [
 ];
 
 @Module({
-  imports: [SigningKeysModule, OutboundModule, JitModule, ClientPolicyModule],
+  imports: [SigningKeysModule, OutboundModule, JitModule, ClientPolicyModule, MfaModule],
   providers: [
     OpaqueTokenService,
     JtiService,
@@ -78,7 +79,6 @@ const GRANTS = [
       useFactory: (...sources: unknown[]) => sources,
       inject: [InternalIdentitySource, LdapIdentitySource, RemoteVerifierSource],
     },
-    { provide: MfaGate, useClass: NoMfaGate },
     AuthenticationService,
     SessionService,
     SsoService,
@@ -103,6 +103,7 @@ const GRANTS = [
     AuthorizeRequestService,
     ParService,
     InteractionService,
+    MfaFlowService,
     AuthorizeService,
     AuthorizationCodeIssuer,
     IntrospectionService,
@@ -129,6 +130,7 @@ const GRANTS = [
     AuthorizationCodeIssuer,
     ParService,
     InteractionService,
+    MfaFlowService,
     IntrospectionService,
     RevocationService,
     UserinfoService,
