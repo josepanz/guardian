@@ -66,6 +66,11 @@ export class UpdateTenantDto {
   @IsOptional()
   @IsObject()
   mfa?: Record<string, unknown>;
+
+  /** Habilita el login sin contraseña con passkey (WebAuthn) como primer factor. */
+  @IsOptional()
+  @IsBoolean()
+  passkeyLogin?: boolean;
 }
 
 const trim = ({ value }: { value: unknown }): unknown =>
@@ -185,6 +190,8 @@ const SOURCE_KINDS = [
   "trusted_issuer",
 ] as const;
 
+export const FEDERATED_MFA_POLICIES = ["trust_idp_amr", "require_local_mfa"] as const;
+
 export class CreateSourceDto {
   @IsIn(SOURCE_KINDS)
   kind!: (typeof SOURCE_KINDS)[number];
@@ -214,6 +221,11 @@ export class CreateSourceDto {
   @MinLength(1)
   @MaxLength(512)
   secret?: string;
+
+  /** Solo `oidc_federation`: confiar en el `amr` del IdP o exigir el segundo factor local. */
+  @IsOptional()
+  @IsIn(FEDERATED_MFA_POLICIES)
+  federatedMfaPolicy?: (typeof FEDERATED_MFA_POLICIES)[number];
 }
 
 export class UpdateSourceDto {
@@ -237,6 +249,10 @@ export class UpdateSourceDto {
   @IsOptional()
   @IsObject()
   config?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsIn(FEDERATED_MFA_POLICIES)
+  federatedMfaPolicy?: (typeof FEDERATED_MFA_POLICIES)[number];
 
   @IsOptional()
   @IsString()

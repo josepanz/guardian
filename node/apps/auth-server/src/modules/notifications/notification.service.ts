@@ -49,6 +49,20 @@ export class NotificationService extends NotificationPort implements OnModuleDes
     this.senders.email.shutdown();
   }
 
+  /** Cadena de proveedores por canal con el estado de cada circuito (sin credenciales). */
+  providerStatus(): readonly {
+    readonly channel: "sms" | "email";
+    readonly providers: readonly { readonly name: string; readonly state: string }[];
+  }[] {
+    return (["sms", "email"] as const).map((channel) => ({
+      channel,
+      providers: this.senders[channel].providerNames.map((name) => ({
+        name,
+        state: this.senders[channel].stateOf(name),
+      })),
+    }));
+  }
+
   async send(notification: Notification): Promise<void> {
     await this.deliver(notification);
   }

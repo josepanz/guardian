@@ -1,5 +1,7 @@
 import {
   API_CLIENT_SEED,
+  PLATFORM_PERMISSIONS,
+  bffClientSeeds,
   CLIENT_PROFILE_SEEDS,
   DEV_DEFAULT_ADMIN_PASSWORD,
   resolveSeedSettings,
@@ -58,5 +60,41 @@ describe("definiciones del seed", () => {
     for (const m of API_CLIENT_SEED.allowedAuthModes) {
       expect(integrator?.allowedAuthModes).toContain(m);
     }
+  });
+});
+
+describe("bffClientSeeds", () => {
+  it("define la consola y Mi cuenta con callback BFF, audiencias propias y origen exacto", () => {
+    const [console_, account] = bffClientSeeds({});
+    expect(console_).toMatchObject({
+      clientId: "guardian-console",
+      redirectUris: ["http://localhost:5175/v1/bff/callback"],
+      allowedOrigins: ["http://localhost:5175"],
+      audiences: ["http://localhost:3000/v1/admin", "http://localhost:3000/v1/me"],
+    });
+    expect(account).toMatchObject({
+      clientId: "guardian-account",
+      redirectUris: ["http://localhost:5174/v1/bff/callback"],
+      audiences: ["http://localhost:3000/v1/me"],
+    });
+  });
+
+  it("deriva todo del entorno (issuer, orígenes y audiencias explícitas)", () => {
+    const [console_, account] = bffClientSeeds({
+      ISSUER_URL: "https://auth.example.com/",
+      ADMIN_CONSOLE_URL: "https://admin.example.com/",
+      LOGIN_UI_URL: "https://login.example.com",
+      ADMIN_API_AUDIENCE: "https://api.example.com/admin",
+    });
+    expect(console_?.redirectUris).toEqual(["https://admin.example.com/v1/bff/callback"]);
+    expect(console_?.audiences).toEqual([
+      "https://api.example.com/admin",
+      "https://auth.example.com/v1/me",
+    ]);
+    expect(account?.allowedOrigins).toEqual(["https://login.example.com"]);
+  });
+
+  it("los permisos de plataforma son solo de lectura", () => {
+    expect(PLATFORM_PERMISSIONS.every((p) => p.endsWith(":read"))).toBe(true);
   });
 });

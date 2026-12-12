@@ -68,6 +68,32 @@ export class SessionService {
   }
 
   /**
+   * Revoca las sesiones vivas del usuario salvo la indicada (`publicId`, la actual) y todas sus
+   * sesiones de navegador (SSO); sus refresh tokens se revocan en cascada. Devuelve cuántas.
+   */
+  async revokeOthersForUser(userId: string, exceptPublicId: string): Promise<number> {
+    const now = this.clock.nowDate();
+    return this.prisma.$transaction(async (tx) => {
+      const live = (await tx.session.findMany({ where: { userId, revokedAt: null } })).filter(
+        (s) => s.publicId !== exceptPublicId,
+      );
+      const ids = live.map((s) => s.id);
+      if (ids.length > 0) {
+        await tx.session.updateMany({ where: { id: { in: ids } }, data: { revokedAt: now } });
+        await tx.refreshToken.updateMany({
+          where: { sessionId: { in: ids }, revokedAt: null },
+          data: { revokedAt: now },
+        });
+      }
+      await tx.ssoSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      return ids.length;
+    });
+  }
+
+  /**
    * Revoca TODAS las sesiones del usuario (OAuth y de navegador) y los refresh tokens de ellas:
    * cambio de contraseña o reset. Atómico en una transacción.
    */

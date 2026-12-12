@@ -8,9 +8,11 @@
 //    `azp`, `exp`, `iat` y `nonce`;
 //  - el email del IdP solo habilita el JIT si viene verificado (`email_verified`), salvo que la
 //    fuente declare `trustUnverifiedEmail`;
+//  - MFA: la fuente declara `federatedMfaPolicy` (`trust_idp_amr` | `require_local_mfa`, default el
+//    segundo); solo con confianza explícita Y `amr` fuerte del IdP se omite el factor local;
 //  - toda falla vuelve a login-ui con un error genérico; el texto del IdP nunca sale.
 import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
-import type { IdentitySource as IdentitySourceRow } from "@prisma/client";
+import type { IdentitySource as IdentitySourceRow, User } from "@prisma/client";
 import {
   GuardianError,
   decrypt,
@@ -32,7 +34,14 @@ import {
   type ConfigObject,
 } from "../identity/source-config";
 import { SourceSecretService } from "../identity/source-secret.service";
-import { InteractionService, type LoginResult } from "../interaction/interaction.service";
+import {
+  InteractionService,
+  type LoadedInteraction,
+  type LoginResult,
+} from "../interaction/interaction.service";
+import { requestedAcrLevel } from "../mfa/acr";
+import { decideFederatedMfa } from "../mfa/federated-mfa";
+import { MfaService } from "../mfa/mfa.service";
 import { ExternalUserResolver } from "../jit/external-user-resolver.service";
 import { OpaqueTokenService } from "../oauth/opaque-token.service";
 import { OutboundService, jsonObjectOf } from "../outbound/outbound.service";
@@ -78,6 +87,7 @@ export class FederationService {
     private readonly interactions: InteractionService,
     private readonly resolver: ExternalUserResolver,
     private readonly secrets: SourceSecretService,
+    private readonly mfa: MfaService,
   ) {}
 
   redirectUri(): string {
@@ -206,19 +216,44 @@ export class FederationService {
         displayName: typeof name === "string" ? name : undefined,
       });
       if (user === null) return this.fail(back);
-      const login = await this.interactions.finishLogin(loaded, user, ["fed"]);
+      const login = await this.closeOrChallenge(loaded, source, user, payload.amr);
       const next =
-        login.next.next === "consent"
-          ? this.uiUrl("/consent", back)
-          : login.next.next === "resume"
-            ? login.next.resumeUrl
-            : this.fail(back).redirectUrl;
+        login.next.next === "mfa"
+          ? this.uiUrl("/login", back) // login-ui elige `mfa` o `enroll` según el estado del usuario
+          : login.next.next === "consent"
+            ? this.uiUrl("/consent", back)
+            : login.next.next === "resume"
+              ? login.next.resumeUrl
+              : this.fail(back).redirectUrl;
       return { ok: true, redirectUrl: next, login };
     } catch (e) {
       const code2 = e instanceof GuardianError ? e.code : e instanceof Error ? e.name : "ERROR";
       this.logger.warn(`Federación rechazada (${code2})`);
       return this.fail(back);
     }
+  }
+
+  /**
+   * MFA del login federado según la política de la fuente: con `trust_idp_amr` y un `amr` fuerte del
+   * IdP se cierra el login con ese `amr`; en cualquier otro caso rige la política MFA local del
+   * tenant (sin factor requerido cierra; con factor, la interacción espera el segundo factor).
+   */
+  private async closeOrChallenge(
+    loaded: LoadedInteraction,
+    source: IdentitySourceRow,
+    user: User,
+    idpAmr: unknown,
+  ): Promise<LoginResult> {
+    const decision = decideFederatedMfa(source.federatedMfaPolicy, idpAmr);
+    if (decision.trusted) return this.interactions.finishLogin(loaded, user, decision.amr);
+    const required = await this.mfa.requirementFor(
+      user,
+      loaded.tenant,
+      requestedAcrLevel(loaded.params.acrValues),
+    );
+    return required === "none"
+      ? this.interactions.finishLogin(loaded, user, decision.amr)
+      : this.interactions.beginSecondFactor(loaded, user, decision.amr);
   }
 
   private uiUrl(path: string, interactionId: string): string {

@@ -7,6 +7,9 @@
 //   - `@ClientAuth(...)`: la ruta acepta un API Client (Basic, x-api-key, Bearer M2M o GRS-1); sin
 //     `@RequirePermissions` es solo de cliente; con ambos, `anyOf(userJwt, client)`: un Bearer se
 //     intenta primero como usuario y, si no lo es, como cliente. `@RequireScopes` aplica al cliente;
+//   - `@SelfService()`: autoservicio de cuenta; solo autentica (audiencia `selfApi.audience`) y
+//     adjunta el `SelfPrincipal`: no hay permiso RBAC porque la ruta siempre actúa sobre el propio
+//     usuario del token;
 //   - tenant objetivo: `:tenantId` de la ruta (id público) o el tenant de origen del usuario;
 //     sin membresía el tenant "no existe" (404, anti-BOLA); con membresía se evalúan permisos
 //     RBAC + ABAC y la falta de permiso es 403, auditada.
@@ -20,10 +23,13 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
+import type { Tenant, User } from "@prisma/client";
 import type { Request } from "express";
 import { IS_PUBLIC_KEY } from "../../common/decorators/public.decorator";
 import { STEP_UP_KEY, type StepUpRequirement } from "../../common/decorators/step-up.decorator";
-import { satisfiesAcr } from "../mfa/acr";
+import { SELF_SERVICE_KEY } from "../../common/decorators/self-service.decorator";
+import { SELF_PRINCIPAL_KEY, type SelfRequest } from "../../common/auth/self-principal";
+import { evaluateStepUp, stepUpError } from "../../common/auth/step-up";
 import { REQUIRED_PERMISSIONS_KEY } from "../../common/decorators/require-permissions.decorator";
 import {
   CLIENT_AUTH_KEY,
@@ -42,7 +48,10 @@ import { scopeCovers } from "../api-clients/scopes";
 import { AuditService } from "../audit/audit.service";
 import { CsrfService } from "../session/csrf.service";
 import { SessionCookiesService } from "../session/session-cookies.service";
-import { AccessTokenVerifierService } from "../tokens/access-token-verifier.service";
+import {
+  AccessTokenVerifierService,
+  type AccessClaims,
+} from "../tokens/access-token-verifier.service";
 import { AuthorizationService } from "./authorization.service";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -82,7 +91,12 @@ export class PermissionsGuard implements CanActivate {
       STEP_UP_KEY,
       targets,
     );
-    const req = context.switchToHttp().getRequest<PrincipalRequest & ClientAuthRequest>();
+    const req = context
+      .switchToHttp()
+      .getRequest<PrincipalRequest & ClientAuthRequest & SelfRequest>();
+    if (this.reflector.getAllAndOverride<boolean | undefined>(SELF_SERVICE_KEY, targets) === true) {
+      return this.authorizeSelf(req);
+    }
     if (required === undefined || required.length === 0) {
       if (clientOpts === undefined) throw new ForbiddenException();
       return this.authorizeClient(context, req, clientOpts);
@@ -138,11 +152,8 @@ export class PermissionsGuard implements CanActivate {
     need: StepUpRequirement,
     actor: { tenantId: string; tenantPublicId: string; userPublicId: string },
   ): Promise<void> {
-    const acrOk = need.acr === undefined || satisfiesAcr(claims.acr, need.acr);
-    const fresh =
-      need.maxAge === undefined ||
-      (claims.authTime !== undefined && this.clock.nowSeconds() - claims.authTime <= need.maxAge);
-    if (acrOk && fresh) return;
+    const verdict = evaluateStepUp(claims, need, this.clock.nowSeconds());
+    if (verdict.ok) return;
     await this.audit.recordSafe({
       scope: `tenant:${actor.tenantPublicId}`,
       tenantId: actor.tenantId,
@@ -150,35 +161,30 @@ export class PermissionsGuard implements CanActivate {
       action: "admin.access",
       resource: `${req.method} ${(req.route as { path?: string } | undefined)?.path ?? ""}`,
       outcome: "denied",
-      reason: acrOk ? "STEP_UP_STALE" : "STEP_UP_ACR",
+      reason: verdict.acrOk ? "STEP_UP_STALE" : "STEP_UP_ACR",
     });
-    const params = [
-      'error="insufficient_user_authentication"',
-      'error_description="A different authentication level or a more recent authentication is required"',
-      ...(need.acr === undefined ? [] : [`acr_values="${need.acr}"`]),
-      ...(need.maxAge === undefined ? [] : [`max_age="${String(need.maxAge)}"`]),
-    ];
-    throw new OAuthError("insufficient_user_authentication", {
-      reason: acrOk ? "STEP_UP_STALE" : "STEP_UP_ACR",
-      wwwAuthenticate: `Bearer ${params.join(", ")}`,
-    });
+    throw stepUpError(need, verdict.acrOk);
   }
 
-  private async authorizeUser(
-    req: PrincipalRequest,
-    required: readonly string[],
-    stepUp: StepUpRequirement | undefined,
-  ): Promise<boolean> {
+  /**
+   * Identifica al usuario del token (Bearer o cookie BFF con CSRF + Origin) para una audiencia:
+   * firma, sesión viva, sin DPoP, tenant de origen y usuario activos. Falla con 401.
+   */
+  private async identify(
+    req: Request,
+    audience: string,
+  ): Promise<{ claims: AccessClaims & { sid: string }; home: Tenant; user: User }> {
     const { token, viaCookie } = this.extractToken(req);
     if (token === undefined) throw new UnauthorizedException();
     let claims;
     try {
-      claims = await this.verifier.verify(token, this.config.adminApi.audience);
+      claims = await this.verifier.verify(token, audience);
     } catch (e) {
       if (e instanceof OAuthError) throw new UnauthorizedException();
       throw e;
     }
-    if (claims.jkt !== undefined || claims.sid === undefined) throw new UnauthorizedException();
+    const sid = claims.sid;
+    if (claims.jkt !== undefined || sid === undefined) throw new UnauthorizedException();
     if (viaCookie && !SAFE_METHODS.has(req.method)) {
       // Autenticación por cookie: CSRF firmado ligado a la sesión + Origin (TOKENS §4).
       this.csrf.assertRequest(
@@ -187,7 +193,7 @@ export class PermissionsGuard implements CanActivate {
           origin: header(req.headers.origin),
           secFetchSite: header(req.headers["sec-fetch-site"]),
         },
-        claims.sid,
+        sid,
         this.csrf.interactionOrigins(),
       );
     }
@@ -203,6 +209,31 @@ export class PermissionsGuard implements CanActivate {
       },
     });
     if (home === null || user === null) throw new UnauthorizedException();
+    return { claims: { ...claims, sid }, home, user };
+  }
+
+  /** Autoservicio: el principal es el propio usuario del token en su tenant de origen. */
+  private async authorizeSelf(req: SelfRequest): Promise<boolean> {
+    const { claims, home, user } = await this.identify(req, this.config.selfApi.audience);
+    req[SELF_PRINCIPAL_KEY] = {
+      userId: user.id,
+      userPublicId: user.publicId,
+      tenantId: home.id,
+      tenantPublicId: home.publicId,
+      sessionId: claims.sid,
+      acr: claims.acr,
+      authTime: claims.authTime,
+      ip: req.ip,
+    };
+    return true;
+  }
+
+  private async authorizeUser(
+    req: PrincipalRequest,
+    required: readonly string[],
+    stepUp: StepUpRequirement | undefined,
+  ): Promise<boolean> {
+    const { claims, home, user } = await this.identify(req, this.config.adminApi.audience);
 
     const params = req.params as Record<string, string | undefined>;
     const requestedTenant = params.tenantId;

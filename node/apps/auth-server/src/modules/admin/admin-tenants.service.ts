@@ -23,6 +23,7 @@ import {
   type Page,
 } from "./admin-support";
 import { validateMfaPolicyDocument } from "../mfa/mfa-policy";
+import { parseAuthSettings } from "../tenants/auth-settings";
 import { MakerCheckerService, type ExecutionActor } from "./maker-checker.service";
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -34,7 +35,14 @@ export interface TenantView {
   readonly name: string;
   readonly status: string;
   readonly createdAt: string;
+  /** Política MFA vigente (documento de `settings.mfa`) o `null` si usa los defaults. */
+  readonly mfa: Record<string, unknown> | null;
+  /** Login sin contraseña con passkey habilitado para el tenant. */
+  readonly passkeyLogin: boolean;
 }
+
+const viewMfa = (settings: unknown): Record<string, unknown> | null =>
+  isRecord(settings) && isRecord(settings.mfa) ? settings.mfa : null;
 
 const view = (t: Tenant): TenantView => ({
   id: t.publicId,
@@ -42,6 +50,8 @@ const view = (t: Tenant): TenantView => ({
   name: t.name,
   status: t.status,
   createdAt: t.createdAt.toISOString(),
+  mfa: viewMfa(t.settings),
+  passkeyLogin: parseAuthSettings(t.settings).passkeyLogin,
 });
 
 export type CreateTenantResult =
@@ -157,24 +167,35 @@ export class AdminTenantsService implements OnModuleInit {
       name?: string | undefined;
       status?: "active" | "suspended" | undefined;
       mfa?: Record<string, unknown> | undefined;
+      passkeyLogin?: boolean | undefined;
     },
   ): Promise<TenantView> {
     await this.get(caller.tenantId);
     if (input.mfa !== undefined && validateMfaPolicyDocument(input.mfa).length > 0) {
       throw new BadRequestException();
     }
-    const row =
-      input.mfa === undefined
-        ? null
-        : await this.prisma.tenant.findFirst({ where: { id: caller.tenantId } });
+    const touchesSettings = input.mfa !== undefined || input.passkeyLogin !== undefined;
+    const row = touchesSettings
+      ? await this.prisma.tenant.findFirst({ where: { id: caller.tenantId } })
+      : null;
+    const current = isRecord(row?.settings) ? row.settings : {};
     // El documento viene de un cuerpo JSON ya validado: se reserializa para que Prisma lo acepte.
-    const settings: Prisma.InputJsonObject | undefined =
-      input.mfa === undefined
-        ? undefined
-        : {
-            ...(isRecord(row?.settings) ? row.settings : {}),
-            mfa: JSON.parse(JSON.stringify(input.mfa)) as Prisma.InputJsonObject,
-          };
+    const settings: Prisma.InputJsonObject | undefined = !touchesSettings
+      ? undefined
+      : {
+          ...current,
+          ...(input.mfa === undefined
+            ? {}
+            : { mfa: JSON.parse(JSON.stringify(input.mfa)) as Prisma.InputJsonObject }),
+          ...(input.passkeyLogin === undefined
+            ? {}
+            : {
+                auth: {
+                  ...(isRecord(current.auth) ? current.auth : {}),
+                  passkeyLogin: input.passkeyLogin,
+                },
+              }),
+        };
     const updated = await this.prisma.tenant.update({
       where: { id: caller.tenantId },
       data: {
@@ -187,7 +208,10 @@ export class AdminTenantsService implements OnModuleInit {
       scope: `tenant:${caller.tenantPublicId}`,
       tenantId: caller.tenantId,
       actor: `user:${caller.userPublicId}`,
-      action: input.mfa === undefined ? "admin.tenants.update" : "admin.tenants.update-mfa-policy",
+      action:
+        input.mfa === undefined && input.passkeyLogin === undefined
+          ? "admin.tenants.update"
+          : "admin.tenants.update-mfa-policy",
       resource: `tenant:${updated.publicId}`,
       outcome: "success",
     });

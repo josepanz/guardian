@@ -123,6 +123,11 @@ export class WebAuthnService {
     });
   }
 
+  /** Opciones para passkey como primer factor: credenciales descubribles (sin `allowCredentials`). */
+  discoverableOptions(): Promise<PublicKeyCredentialRequestOptionsJSON> {
+    return generateAuthenticationOptions({ rpID: this.rp.rpId, userVerification: "required" });
+  }
+
   /** Verifica la aserción contra una credencial del usuario; avanza el contador de forma atómica. */
   async authenticate(
     userId: string,
@@ -133,11 +138,34 @@ export class WebAuthnService {
     const factor = await this.prisma.mfaFactor.findFirst({
       where: { userId, type: "webauthn", enabled: true, credentialId: response.id },
     });
-    const credentialId = factor?.credentialId;
-    const publicKey = factor?.publicKey;
-    if (factor === null || typeof credentialId !== "string" || typeof publicKey !== "string") {
-      return false;
-    }
+    return factor !== null && this.assertion(factor, response, expectedChallenge);
+  }
+
+  /**
+   * Passkey como primer factor: la credencial identifica al usuario (credencial descubrible). Solo
+   * se aceptan credenciales activas del tenant; devuelve el dueño o `undefined`.
+   */
+  async authenticateByCredential(
+    tenantId: string,
+    response: unknown,
+    expectedChallenge: string,
+  ): Promise<string | undefined> {
+    if (!hasCredentialShape(response)) return undefined;
+    const factor = await this.prisma.mfaFactor.findFirst({
+      where: { tenantId, type: "webauthn", enabled: true, credentialId: response.id },
+    });
+    if (factor === null) return undefined;
+    return (await this.assertion(factor, response, expectedChallenge)) ? factor.userId : undefined;
+  }
+
+  private async assertion(
+    factor: MfaFactor,
+    response: { id: string; response: Record<string, unknown> },
+    expectedChallenge: string,
+  ): Promise<boolean> {
+    const credentialId = factor.credentialId;
+    const publicKey = factor.publicKey;
+    if (typeof credentialId !== "string" || typeof publicKey !== "string") return false;
     try {
       const result = await verifyAuthenticationResponse({
         response: response as unknown as AuthenticationResponseJSON, // forma verificada arriba; la librería valida el resto

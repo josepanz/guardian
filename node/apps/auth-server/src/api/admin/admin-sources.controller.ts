@@ -16,6 +16,8 @@ import {
 import type { Response } from "express";
 import { CurrentAdmin, type AdminPrincipal } from "../../common/auth/principal";
 import { RequirePermissions } from "../../common/decorators/require-permissions.decorator";
+import { StepUp } from "../../common/decorators/step-up.decorator";
+import { ACR_MFA } from "../../modules/mfa/acr";
 import {
   AdminSourcesService,
   type RuleView,
@@ -36,6 +38,9 @@ import {
   UpdateSourceDto,
 } from "./admin-dto";
 
+/** Antigüedad máxima de la autenticación para operaciones sensibles (step-up). */
+const STEP_UP_MAX_AGE_SECONDS = 900;
+
 @Controller("v1/admin/tenants/:tenantId/identity-sources")
 export class AdminSourcesController {
   constructor(private readonly sources: AdminSourcesService) {}
@@ -48,6 +53,7 @@ export class AdminSourcesController {
 
   @Post()
   @RequirePermissions("identity-sources:create")
+  @StepUp({ acr: ACR_MFA, maxAge: STEP_UP_MAX_AGE_SECONDS }) // define cómo se confía en un IdP externo
   async create(
     @CurrentAdmin() admin: AdminPrincipal,
     @Body() dto: CreateSourceDto,
@@ -69,6 +75,7 @@ export class AdminSourcesController {
 
   @Patch(":sourceId")
   @RequirePermissions("identity-sources:update")
+  @StepUp({ acr: ACR_MFA, maxAge: STEP_UP_MAX_AGE_SECONDS }) // puede bajar la política MFA federada
   async update(
     @CurrentAdmin() admin: AdminPrincipal,
     @Param("sourceId") sourceId: string,

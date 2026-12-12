@@ -25,6 +25,7 @@ import { OpaqueTokenService } from "../oauth/opaque-token.service";
 import { isSubset, parseScopes } from "../oauth/params";
 import { SessionService } from "../session/session.service";
 import { SsoService, type IssuedSso } from "../session/sso.service";
+import { parseAuthSettings } from "../tenants/auth-settings";
 import { TenantService } from "../tenants/tenant.service";
 import {
   AuthorizeRedirectError,
@@ -51,6 +52,8 @@ export interface InteractionView {
   readonly scopes: readonly string[];
   /** Fuentes de federación habilitadas (botones "continuar con..."). */
   readonly federation: readonly { readonly id: string; readonly name: string }[];
+  /** El tenant permite entrar sin contraseña con una passkey (solo en el paso `login`). */
+  readonly passkeyLogin: boolean;
 }
 
 /** Resultado de un login: el siguiente paso de la UI y, si aplica, la cookie SSO a fijar. */
@@ -217,6 +220,7 @@ export class InteractionService {
       client: { name: i.client.name },
       scopes: parseScopes(i.params.scope),
       federation: sources.map((src) => ({ id: src.publicId, name: src.name })),
+      passkeyLogin: step === "login" && parseAuthSettings(i.tenant.settings).passkeyLogin,
     };
   }
 
@@ -242,20 +246,29 @@ export class InteractionService {
       }
       throw new UnauthorizedException();
     }
-    if (outcome.mfa !== "none") {
-      // Primer factor correcto, falta el segundo: sin sesión ni cookie SSO todavía.
-      await this.prisma.oAuthInteraction.update({
-        where: { id: i.row.id },
-        data: {
-          pendingUserId: outcome.user.id,
-          pendingAmr: [...outcome.amr],
-          pendingStepUp: false,
-          mfaAttempts: 0,
-        },
-      });
-      return { next: { next: "mfa" } };
-    }
+    if (outcome.mfa !== "none") return this.beginSecondFactor(i, outcome.user, outcome.amr);
     return this.finishLogin(i, outcome.user, outcome.amr);
+  }
+
+  /**
+   * Primer factor correcto (contraseña o federación), falta el segundo: la interacción queda a la
+   * espera con el usuario pendiente; sin sesión ni cookie SSO todavía.
+   */
+  async beginSecondFactor(
+    i: LoadedInteraction,
+    user: User,
+    amr: readonly string[],
+  ): Promise<LoginResult> {
+    await this.prisma.oAuthInteraction.update({
+      where: { id: i.row.id },
+      data: {
+        pendingUserId: user.id,
+        pendingAmr: [...amr],
+        pendingStepUp: false,
+        mfaAttempts: 0,
+      },
+    });
+    return { next: { next: "mfa" } };
   }
 
   /** Usuario que ya pasó el primer factor en esta interacción (o `null`). */

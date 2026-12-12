@@ -42,9 +42,16 @@ export class CsrfService {
     return new URL(this.config.issuer).origin;
   }
 
-  /** Orígenes permitidos para las pantallas hospedadas: login-ui y el propio issuer. */
+  /** Orígenes permitidos para las UIs propias: login-ui, admin-console (si hay) y el issuer. */
   interactionOrigins(): string[] {
-    return [...new Set([new URL(this.config.oauth.loginUiUrl).origin, this.issuerOrigin()])];
+    const { loginUiUrl, adminConsoleUrl } = this.config.oauth;
+    return [
+      ...new Set([
+        new URL(loginUiUrl).origin,
+        ...(adminConsoleUrl === undefined ? [] : [new URL(adminConsoleUrl).origin]),
+        this.issuerOrigin(),
+      ]),
+    ];
   }
 
   /**
