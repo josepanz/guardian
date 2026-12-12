@@ -58,7 +58,7 @@ export interface VerifiedAccessToken {
   readonly claims: JsonObject;
 }
 
-function verifySignature(key: PublicJwk, signingInput: Buffer, sig: Buffer): boolean {
+export function verifySignature(key: PublicJwk, signingInput: Buffer, sig: Buffer): boolean {
   try {
     const ko = createPublicKey({ key: { ...key }, format: "jwk" });
     switch (key.alg) {
@@ -134,6 +134,8 @@ export interface SignAccessTokenOptions {
   /** Segundos Unix. */
   readonly now: number;
   readonly jti?: string;
+  /** Algoritmo del header (default ES256); debe corresponder al tipo de `privateKey`. */
+  readonly alg?: "ES256" | "RS256" | "EdDSA";
 }
 
 export const MIN_ACCESS_TTL_SECONDS = 300;
@@ -150,7 +152,7 @@ export async function signAccessToken(o: SignAccessTokenOptions): Promise<string
   }
   const claims: JWTPayload = { ...(o.extraClaims ?? {}), tid: o.tenantId, client_id: o.clientId };
   return new SignJWT(claims)
-    .setProtectedHeader({ alg: "ES256", kid: o.kid, typ: ACCESS_TOKEN_TYP })
+    .setProtectedHeader({ alg: o.alg ?? "ES256", kid: o.kid, typ: ACCESS_TOKEN_TYP })
     .setIssuer(o.issuer)
     .setSubject(o.subject)
     .setAudience(o.audience as string | string[])
