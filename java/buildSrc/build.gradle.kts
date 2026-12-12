@@ -8,6 +8,6 @@ repositories {
 }
 
 dependencies {
-    // Spotless 6.x corre sobre JDK 8 (el daemon de Gradle 8.14 aún admite Java 8).
-    implementation("com.diffplug.spotless:spotless-plugin-gradle:6.13.0")
+    // Spotless 7.x: Gradle corre sobre JDK >= 17 (toolchains auto-provisionados con foojay).
+    implementation("com.diffplug.spotless:spotless-plugin-gradle:7.0.2")
 }
