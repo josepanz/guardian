@@ -1,3 +1,11 @@
+## [1.0.1](https://github.com/josepanz/guardian/compare/v1.0.0...v1.0.1) (2026-12-12)
+
+### Bug Fixes
+
+* **ci:** publica 0.0.0-SNAPSHOT en mavenLocal para los ejemplos tras el release 1.0.0 ([62fb1ef](https://github.com/josepanz/guardian/commit/62fb1ef608f8d327b90d9df46ab44c04dfe966fb))
+* **core:** recorte lineal de OWS en GRS-1 y de la barra final en BFF sin regex con retroceso ([0511521](https://github.com/josepanz/guardian/commit/0511521f379d09dbb3852afde6bc270c8f9f6f06))
+* **spec:** fija cryptography 51.0.1 en el generador de vectores ([ea74c5b](https://github.com/josepanz/guardian/commit/ea74c5b3d8b982152946d93a7e3e5a554bddcb94))
+
 ## 1.0.0 (2026-12-12)
 
 ### Features
