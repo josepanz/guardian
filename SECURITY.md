@@ -6,12 +6,12 @@ guardian es un toolkit de seguridad: tomamos en serio los reportes de vulnerabil
 
 El proyecto usa una única versión semver para todo el repo (lockstep). Se da soporte de seguridad a:
 
-| Versión                             | Soporte                               |
-| ----------------------------------- | ------------------------------------- |
-| Última versión estable (`master`)   | Correcciones de seguridad             |
-| Anterior minor de la última mayor   | Correcciones críticas durante 90 días |
-| Prereleases (`-qa.N`, `-develop.N`) | Sin soporte; solo para pruebas        |
-| Versiones anteriores                | Sin soporte                           |
+| Versión                           | Soporte                               |
+| --------------------------------- | ------------------------------------- |
+| Última versión estable (`master`) | Correcciones de seguridad             |
+| Anterior minor de la última mayor | Correcciones críticas durante 90 días |
+| Prereleases (`-rc.N`, `-beta.N`)  | Sin soporte; solo para pruebas        |
+| Versiones anteriores              | Sin soporte                           |
 
 ## Cómo reportar una vulnerabilidad
 

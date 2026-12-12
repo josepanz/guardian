@@ -1,5 +1,5 @@
 // semantic-release en modo lockstep: una sola version para npm, Maven y las imagenes de contenedor.
-// Ramas: master = estable, develop = prerelease "develop" (-develop.N), qa = prerelease "qa" (-qa.N).
+// Canales: master = estable (latest), qa = release candidate -rc.N (next), develop = -beta.N (beta).
 // Lo ejecuta .github/workflows/release.yml; la publicacion de artefactos corre en jobs aparte, desde
 // el tag que crea este paso. En las prereleases NO se commitea nada de vuelta a la rama (develop y qa
 // estan protegidas): solo se crea el tag y el GitHub Release. CHANGELOG y versiones en los manifiestos
@@ -12,8 +12,8 @@ const analyzerPreset = { preset: "conventionalcommits" };
 module.exports = {
   branches: [
     "master",
-    { name: "qa", prerelease: "qa" },
-    { name: "develop", prerelease: "develop" },
+    { name: "qa", prerelease: "rc", channel: "next" },
+    { name: "develop", prerelease: "beta", channel: "beta" },
   ],
   tagFormat: "v${version}",
   plugins: [

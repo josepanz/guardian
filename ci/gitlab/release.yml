@@ -1,6 +1,10 @@
-# Release lockstep con semantic-release. develop -> -develop.N, qa -> -qa.N (prereleases), master -> X.Y.Z
+# Release lockstep con semantic-release. develop -> -beta.N (beta), qa -> -rc.N (next), master -> X.Y.Z (latest)
 # estable (requiere la variable STABLE_RELEASE_ENABLED=true como interruptor).
 # Publica npm y Maven en el Package Registry y las imagenes con tag de version en el Container Registry.
+# Canal por rama: develop -> beta, qa -> next, master -> latest.
+.release-channel: &release-channel
+  - case "$CI_COMMIT_BRANCH" in develop) CHANNEL=beta ;; qa) CHANNEL=next ;; *) CHANNEL=latest ;; esac
+
 .release-rules:
   rules:
     - if: $CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "qa"
@@ -33,7 +37,8 @@ release:npm:
     - cd node && pnpm install --frozen-lockfile && pnpm --filter "./packages/*" build
     - echo "@josepanz:registry=${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/npm/" > .npmrc
     - echo "${CI_API_V4_URL#https:}/projects/${CI_PROJECT_ID}/packages/npm/:_authToken=${CI_JOB_TOKEN}" >> .npmrc
-    - pnpm --filter "./packages/*" publish --no-git-checks --tag "${CI_COMMIT_BRANCH:-latest}"
+    - *release-channel
+    - pnpm --filter "./packages/*" publish --no-git-checks --tag "$CHANNEL"
 
 release:maven:
   extends: .release-rules
