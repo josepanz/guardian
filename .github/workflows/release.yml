@@ -1,0 +1,224 @@
+# Release lockstep: semantic-release (version unica) -> npm y Maven en GitHub Packages -> imagenes multi-arch
+# en ghcr con SBOM CycloneDX, firma cosign keyless y attestation de provenance.
+#   develop -> prerelease X.Y.Z-develop.N        qa -> prerelease X.Y.Z-qa.N
+# MASTER (release estable): DESHABILITADO por decision del orquestador. No hay disparo por push; solo
+# `workflow_dispatch`, y aun asi el job exige la variable de repo STABLE_RELEASE_ENABLED=true. El 1.0.0 se
+# habilita en el cierre del proyecto: agregar `master` a `on.push.branches` y definir la variable.
+name: release
+
+on:
+  push:
+    branches: [develop, qa]
+    # branches: [master, develop, qa]   # <- habilitar `master` solo en el cierre del proyecto (1.0.0)
+    paths-ignore: ["docs/**", "**/*.md", ".github/ISSUE_TEMPLATE/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  HUSKY: "0"
+
+jobs:
+  version:
+    name: semantic-release
+    if: github.ref_name != 'master' || vars.STABLE_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      # Crea el tag y el GitHub Release; en el release estable tambien commitea CHANGELOG y versiones.
+      contents: write
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      channel: ${{ steps.release.outputs.channel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - name: semantic-release
+        id: release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >
+          npx --yes
+          -p semantic-release@25.0.9
+          -p @semantic-release/commit-analyzer@13.0.1
+          -p @semantic-release/release-notes-generator@14.1.1
+          -p @semantic-release/changelog@7.0.0
+          -p @semantic-release/exec@7.1.0
+          -p @semantic-release/git@11.0.1
+          -p @semantic-release/github@12.0.11
+          -p conventional-changelog-conventionalcommits@10.4.1
+          semantic-release
+
+  publish-npm:
+    name: npm (github packages)
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ needs.version.outputs.version }}
+          persist-credentials: false
+      - run: corepack enable pnpm
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          registry-url: https://npm.pkg.github.com
+          scope: "@josepanz"
+      - name: Aplicar la version lockstep
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: node scripts/set-version.mjs "$VERSION"
+      - name: Instalar y compilar las librerias
+        working-directory: node
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter "./packages/*" build
+      - name: Publicar con dist-tag igual al canal (develop, qa o latest)
+        working-directory: node
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ needs.version.outputs.channel }}
+        run: pnpm --filter "./packages/*" publish --no-git-checks --access restricted --tag "$CHANNEL"
+
+  publish-maven:
+    name: maven (github packages)
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ needs.version.outputs.version }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Publicar los modulos (pom, jar, sources y javadoc)
+        working-directory: java
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          chmod +x gradlew
+          ./gradlew publish -Pversion="$VERSION" --max-workers=2 --stacktrace
+
+  publish-images:
+    name: imagen ${{ matrix.image }}
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+      # Firma keyless (OIDC) y attestations.
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {
+              image: guardian-auth-server,
+              file: deploy/docker/auth-server.Dockerfile,
+              target: runtime,
+            }
+          - {
+              image: guardian-auth-server-migrate,
+              file: deploy/docker/auth-server.Dockerfile,
+              target: migrate,
+            }
+          - { image: guardian-login-ui, file: deploy/docker/login-ui.Dockerfile, target: runtime }
+          - {
+              image: guardian-admin-console,
+              file: deploy/docker/admin-console.Dockerfile,
+              target: runtime,
+            }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ needs.version.outputs.version }}
+          persist-credentials: false
+      - name: Nombre de la imagen en minusculas
+        id: name
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: echo "ref=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Tags y labels OCI (version, canal y sha; nunca latest)
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.name.outputs.ref }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=${{ needs.version.outputs.version }}
+            type=raw,value=${{ needs.version.outputs.channel }},enable=${{ needs.version.outputs.channel != 'latest' }}
+            type=sha,format=short
+      - name: Construir y publicar (amd64 y arm64)
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ needs.version.outputs.version }}
+            REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,scope=${{ matrix.image }},mode=max
+          provenance: mode=max
+      - name: SBOM CycloneDX
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.name.outputs.ref }}@${{ steps.build.outputs.digest }}
+          format: cyclonedx-json
+          output-file: sbom.cdx.json
+          upload-artifact: true
+          artifact-name: sbom-${{ matrix.image }}.cdx.json
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Firma keyless y SBOM atestiguado (cosign)
+        env:
+          REF: ${{ steps.name.outputs.ref }}@${{ steps.build.outputs.digest }}
+        run: |
+          cosign sign --yes "$REF"
+          cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$REF"
+      - name: Attestation de provenance (GitHub)
+        # Los repos privados sin plan Enterprise no soportan attestations: se omite sin fallar.
+        if: github.event.repository.private == false || vars.ATTESTATIONS == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.name.outputs.ref }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true

@@ -1,0 +1,51 @@
+// Integración con PostgreSQL real: las migraciones de Prisma quedaron aplicadas (todas, sin fallos) y
+// los invariantes que las tablas deben tener en la base, no solo en el fake: audit_event append-only
+// y una sola clave de firma pendiente. Requiere TEST_DATABASE_URL (la CI lo provee).
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { PrismaClient } from "@prisma/client";
+
+const url = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(url === undefined)("migraciones sobre PostgreSQL real", () => {
+  const prisma = new PrismaClient({ datasources: { db: { url: url ?? "" } } });
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  it("todas las migraciones del repo están aplicadas y terminadas", async () => {
+    const dir = join(__dirname, "../../prisma/migrations");
+    const onDisk = readdirSync(dir, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name)
+      .sort();
+    const rows = await prisma.$queryRaw<
+      { migration_name: string; finished_at: Date | null; rolled_back_at: Date | null }[]
+    >`SELECT migration_name, finished_at, rolled_back_at FROM _prisma_migrations ORDER BY migration_name`;
+    expect(rows.map((r) => r.migration_name)).toEqual(onDisk);
+    expect(rows.every((r) => r.finished_at !== null && r.rolled_back_at === null)).toBe(true);
+  });
+
+  it("las tablas clave existen con sus nombres snake_case", async () => {
+    const rows = await prisma.$queryRaw<{ tablename: string }[]>`
+      SELECT tablename FROM pg_tables WHERE schemaname = 'public'`;
+    const names = new Set(rows.map((r) => r.tablename));
+    for (const t of ["tenant", "audit_event", "signing_key", "credential_event", "api_client"]) {
+      expect(names.has(t)).toBe(true);
+    }
+  });
+
+  it("audit_event es append-only en la base: UPDATE y DELETE fallan", async () => {
+    const found = await prisma.$queryRaw<
+      { n: bigint }[]
+    >`SELECT count(*)::bigint AS n FROM audit_event`;
+    // Sin filas no hay qué mutar: el trigger se prueba igual porque dispara por sentencia o fila.
+    await expect(prisma.$executeRawUnsafe("DELETE FROM audit_event")).rejects.toThrow(
+      /append-only/,
+    );
+    await expect(
+      prisma.$executeRawUnsafe("UPDATE audit_event SET action = action"),
+    ).rejects.toThrow(/append-only/);
+    expect(found).toHaveLength(1);
+  });
+});

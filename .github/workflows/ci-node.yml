@@ -1,0 +1,232 @@
+# CI de Node: lint -> tipos -> build -> test (fail fast), matriz Node 22 y 24 en la version minima soportada.
+# Las acciones van fijadas por SHA de commit (comentario con la version); permisos minimos por job.
+name: ci-node
+
+on:
+  push:
+    branches:
+      [master, qa, develop, "feature/**", "bugfix/**", "chore/**", "hotfix/**", "release/**"]
+    paths: ["node/**", "spec/**", "scripts/**", ".github/workflows/ci-node.yml", ".nvmrc"]
+  pull_request:
+    paths: ["node/**", "spec/**", "scripts/**", ".github/workflows/ci-node.yml", ".nvmrc"]
+  schedule:
+    # Lunes 09:00 UTC: aviso de releases de seguridad de Node.
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-node-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  HUSKY: "0"
+
+jobs:
+  quality:
+    name: node ${{ matrix.node }}
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        # Minimo de `engines` en cada linea (^22.24.0 || >=24.24.0).
+        node: ["22.24.0", "24.24.0"]
+    defaults:
+      run:
+        working-directory: node
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Habilitar pnpm (version de packageManager)
+        run: corepack enable pnpm
+        working-directory: .
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Ruta del store de pnpm
+        id: store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('node/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      # El lint con tipos de login-ui y auth-server necesita el dist de los paquetes: build primero.
+      - run: pnpm build
+      - run: pnpm lint
+      - run: pnpm typecheck
+      # Tests con cobertura: core (umbral 90) y auth-server (umbral 80/70/80/80: statements/branches/functions/lines).
+      - run: pnpm test
+
+  integration:
+    name: integracion (postgres y redis reales)
+    needs: quality
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17.6-alpine
+        env:
+          POSTGRES_USER: guardian
+          POSTGRES_PASSWORD: ci-only-placeholder
+          POSTGRES_DB: guardian
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U guardian -d guardian" --health-interval 5s
+          --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://guardian:ci-only-placeholder@localhost:5432/guardian
+      TEST_DATABASE_URL: postgresql://guardian:ci-only-placeholder@localhost:5432/guardian
+      TEST_REDIS_URL: redis://localhost:6379
+    defaults:
+      run:
+        working-directory: node
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Habilitar pnpm (version de packageManager)
+        run: corepack enable pnpm
+        working-directory: .
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - name: Ruta del store de pnpm
+        id: store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('node/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter "@josepanz/guardian-auth-server^..." build
+      - name: Aplicar las migraciones sobre PostgreSQL real
+        run: pnpm --filter @josepanz/guardian-auth-server exec prisma migrate deploy
+      - name: e2e del auth-server contra la base real, migraciones y SSE entre 2 replicas (Redis)
+        run: pnpm --filter @josepanz/guardian-auth-server test:integration
+
+  e2e-browser:
+    name: playwright (login-ui y widget de captcha)
+    needs: quality
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17.6-alpine
+        env:
+          POSTGRES_USER: guardian
+          POSTGRES_PASSWORD: ci-only-placeholder
+          POSTGRES_DB: guardian
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U guardian -d guardian" --health-interval 5s
+          --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://guardian:ci-only-placeholder@localhost:5432/guardian
+      REDIS_URL: redis://localhost:6379
+      # Placeholder de CI (32 bytes hex); no es una clave real.
+      GUARDIAN_ROOT_V1: a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+      CI: "true"
+    defaults:
+      run:
+        working-directory: node
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Habilitar pnpm (version de packageManager)
+        run: corepack enable pnpm
+        working-directory: .
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - name: Ruta del store de pnpm
+        id: store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('node/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - name: Compilar auth-server y login-ui
+        run: |
+          pnpm --filter @josepanz/guardian-auth-server... build
+          pnpm --filter @josepanz/guardian-login-ui build
+      - name: Migrar, sembrar y crear el sitio de captcha de prueba
+        run: |
+          pnpm --filter @josepanz/guardian-auth-server exec prisma migrate deploy
+          pnpm --filter @josepanz/guardian-auth-server db:seed
+          node apps/auth-server/scripts/e2e-bootstrap.cjs
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('node/pnpm-lock.yaml') }}
+      - name: Navegador
+        working-directory: node/e2e
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Playwright
+        working-directory: node/e2e
+        run: pnpm test:e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            node/e2e/playwright-report
+            node/e2e/test-results
+          if-no-files-found: ignore
+
+  node-security-release:
+    name: aviso de release de seguridad de Node
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - name: Comparar con el minimo de engines
+        id: check
+        run: node scripts/check-node-security.mjs
+      - name: Abrir issue (solo en la corrida programada)
+        if: github.event_name == 'schedule' && steps.check.outputs.outdated == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMMARY: ${{ steps.check.outputs.summary }}
+        run: |
+          title="Release de seguridad de Node disponible"
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq 'length')
+          if [ "$open" = "0" ]; then
+            gh issue create --title "$title" --label dependencies --body "$SUMMARY"
+          fi

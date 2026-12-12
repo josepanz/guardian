@@ -1,0 +1,33 @@
+# CI de GitLab: mismas etapas que GitHub Actions (lint -> test -> build -> security -> release -> deploy) y
+# totalmente independiente de ella. Cada area vive en ci/gitlab/*.yml y se activa por `rules:changes`.
+stages: [lint, test, build, security, release, deploy]
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+variables:
+  NODE_VERSION: "24.24.0"
+  PNPM_STORE: $CI_PROJECT_DIR/.pnpm-store
+  GRADLE_USER_HOME: $CI_PROJECT_DIR/.gradle-home
+  HUSKY: "0"
+  FF_USE_FASTZIP: "true"
+
+default:
+  interruptible: true
+  retry:
+    max: 1
+    when: [runner_system_failure, stuck_or_timeout_failure]
+
+include:
+  - local: ci/gitlab/node.yml
+  - local: ci/gitlab/java.yml
+  - local: ci/gitlab/spec.yml
+  - local: ci/gitlab/security.yml
+  - local: ci/gitlab/docker.yml
+  - local: ci/gitlab/release.yml
+  - local: ci/gitlab/deploy.yml

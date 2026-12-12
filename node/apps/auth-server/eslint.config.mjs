@@ -20,7 +20,15 @@ const layer = (from, forbidden) => ({
 
 export default [
   ...root,
-  { ignores: ["prisma/migrations/**", "eslint.config.mjs", "jest.config.cjs"] },
+  {
+    ignores: [
+      "scripts/*.cjs",
+      "prisma/migrations/**",
+      "eslint.config.mjs",
+      "vitest.config.mts",
+      "vitest.integration.config.mts",
+    ],
+  },
   {
     // Con decoradores de Nest (inyección por metadatos de tipo) la regla de `import type` necesita
     // información de tipos para no marcar como solo-tipo un import que el contenedor DI necesita.

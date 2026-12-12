@@ -19,7 +19,7 @@ cd ../java && ./gradlew build --max-workers=2
 
 Los JDK 11, 17 y 21 que necesiten los toolchains los obtiene Gradle con auto-provisioning; no se instalan en el sistema.
 
-Recursos: no corras build, test y lint en paralelo. Usá `--maxWorkers=2` en jest/vitest y `--max-workers=2` en Gradle.
+Recursos: no corras build, test y lint en paralelo. Usá `--maxWorkers=2` en vitest y `--max-workers=2` en Gradle.
 
 ## Flujo de ramas (gitflow)
 

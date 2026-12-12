@@ -1,0 +1,21 @@
+{
+  "name": "@josepanz/guardian-e2e",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pruebas end-to-end con navegador real (Playwright): login hospedado y widget de captcha en iframe.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": "^22.24.0 || >=24.24.0"
+  },
+  "scripts": {
+    "test:e2e": "playwright test",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.57.0",
+    "@types/node": "^22",
+    "typescript": "^5.9.3"
+  }
+}

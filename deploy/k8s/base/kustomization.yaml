@@ -1,0 +1,30 @@
+# Base de guardian: auth-server (Deployment, Service, HPA, PDB), Job de migraciones, CronJobs de
+# mantenimiento, NetworkPolicy default-deny, y las UIs estaticas. Los overlays fijan namespace,
+# replicas, recursos, tags de imagen y la configuracion de cada ambiente.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: guardian
+    includeSelectors: false
+resources:
+  - serviceaccount.yaml
+  - configmap.yaml
+  - auth-server.yaml
+  - hpa.yaml
+  - pdb.yaml
+  - migrate-job.yaml
+  - cronjobs.yaml
+  - ui.yaml
+  - networkpolicy.yaml
+  # - ingress.yaml          # ver ingress.example.yaml (cert-manager); se activa por overlay
+  # - externalsecret.yaml   # ver externalsecret.example.yaml (ExternalSecrets + Vault)
+images:
+  - name: ghcr.io/josepanz/guardian-auth-server
+    newTag: 0.0.0 # guardian-auth-server
+  - name: ghcr.io/josepanz/guardian-auth-server-migrate
+    newTag: 0.0.0 # guardian-auth-server-migrate
+  - name: ghcr.io/josepanz/guardian-login-ui
+    newTag: 0.0.0 # guardian-login-ui
+  - name: ghcr.io/josepanz/guardian-admin-console
+    newTag: 0.0.0 # guardian-admin-console

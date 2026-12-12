@@ -247,7 +247,7 @@ describe("adapters del gateway (proveedor simulado)", () => {
 
   describe.each(adapters)("%s", (provider, Adapter, host) => {
     const make = (impl: () => Promise<OutboundResponse>) => {
-      const request = jest.fn(impl);
+      const request = vi.fn(impl);
       return { adapter: new Adapter({ request } as never), request };
     };
 

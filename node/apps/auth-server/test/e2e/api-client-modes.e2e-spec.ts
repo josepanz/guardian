@@ -253,7 +253,7 @@ describe("API Client unificado: los 4 modos (e2e, sin base)", () => {
 
     it("un id inexistente gasta la misma consulta y el mismo HMAC que un secreto equivocado", async () => {
       const secrets = t.app.get(ClientSecretService);
-      const verify = jest.spyOn(secrets, "verify");
+      const verify = vi.spyOn(secrets, "verify");
       const real = await createClient(w, { allowedAuthModes: ["basic"], scopes: ["portal:read"] });
       const secret = `gcs1_${"C".repeat(43)}`;
       await whoami(t, { headers: { Authorization: basicAuth(real.clientId, secret) } }).expect(401);
@@ -267,7 +267,7 @@ describe("API Client unificado: los 4 modos (e2e, sin base)", () => {
     it("caché positiva de 60 s: la segunda request no recalcula el HMAC y a los 61 s sí", async () => {
       const secrets = t.app.get(ClientSecretService);
       const c = await createClient(w, { allowedAuthModes: ["basic"], scopes: ["portal:read"] });
-      const verify = jest.spyOn(secrets, "verify");
+      const verify = vi.spyOn(secrets, "verify");
       await whoami(t, basicOf(c)).expect(200);
       await whoami(t, basicOf(c)).expect(200);
       expect(verify).toHaveBeenCalledTimes(1);
@@ -505,7 +505,7 @@ describe("API Client unificado: los 4 modos (e2e, sin base)", () => {
     it("emite un token en /oauth2/token y después solo se usa el JWT (sin tocar el secreto)", async () => {
       const c = await cc();
       const token = await m2mToken(t, c.clientId, String(c.secret));
-      const verify = jest.spyOn(t.app.get(ClientSecretService), "verify");
+      const verify = vi.spyOn(t.app.get(ClientSecretService), "verify");
       const res = await whoami(t, { headers: { Authorization: `Bearer ${token}` } }).expect(200);
       expect(bodyOf(res)).toMatchObject({
         mode: "client_credentials",

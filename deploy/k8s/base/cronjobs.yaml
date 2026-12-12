@@ -1,0 +1,123 @@
+# CronJobs de mantenimiento (una pasada, idempotentes): purga de filas vencidas y sincronizacion/retiro
+# de master keys. Usan `dist/cli/maintenance.js` de la imagen del server.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: guardian-purge
+  labels:
+    app.kubernetes.io/name: guardian-purge
+spec:
+  schedule: "17 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: guardian-purge
+        spec:
+          serviceAccountName: guardian
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: task
+              image: ghcr.io/josepanz/guardian-auth-server
+              command: ["/nodejs/bin/node", "dist/cli/maintenance.js", "purge"]
+              envFrom:
+                - configMapRef:
+                    name: guardian-config
+                - secretRef:
+                    name: guardian-secrets
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 192Mi
+                limits:
+                  cpu: 500m
+                  memory: 384Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+                seccompProfile:
+                  type: RuntimeDefault
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 32Mi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: guardian-master-keys-retire
+  labels:
+    app.kubernetes.io/name: guardian-master-keys-retire
+spec:
+  schedule: "0 3 * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: guardian-master-keys-retire
+        spec:
+          serviceAccountName: guardian
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: task
+              image: ghcr.io/josepanz/guardian-auth-server
+              command: ["/nodejs/bin/node", "dist/cli/maintenance.js", "master-keys-sync"]
+              envFrom:
+                - configMapRef:
+                    name: guardian-config
+                - secretRef:
+                    name: guardian-secrets
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 192Mi
+                limits:
+                  cpu: 500m
+                  memory: 384Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+                seccompProfile:
+                  type: RuntimeDefault
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 32Mi

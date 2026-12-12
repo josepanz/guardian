@@ -7,3 +7,8 @@ LICENSE
 docs/WORKPLAN.md
 spec/vectors/
 .turbo/
+
+# Salidas de Playwright
+node/e2e/.state.json
+node/e2e/test-results
+node/e2e/playwright-report
