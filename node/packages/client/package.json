@@ -40,10 +40,13 @@
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run --maxWorkers=2"
+    "test": "vitest run --maxWorkers=2 --coverage"
   },
   "dependencies": {
     "@josepanz/guardian-core": "workspace:*"
   },
-  "peerDependencies": {}
+  "peerDependencies": {},
+  "devDependencies": {
+    "@vitest/coverage-v8": "5.1.2"
+  }
 }

@@ -63,7 +63,7 @@ jobs:
       - run: pnpm build
       - run: pnpm lint
       - run: pnpm typecheck
-      # Tests con cobertura: core (umbral 90) y auth-server (umbral 80/70/80/80: statements/branches/functions/lines).
+      # Tests con cobertura y umbral en cada paquete (core 90, auth-server 80/70/80/80, el resto segun su vitest.config).
       - run: pnpm test
 
   integration:
@@ -123,7 +123,7 @@ jobs:
         run: pnpm --filter @josepanz/guardian-auth-server test:integration
 
   e2e-browser:
-    name: playwright (login-ui y widget de captcha)
+    name: playwright (login-ui, mi cuenta, admin-console y widget de captcha)
     needs: quality
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
@@ -174,11 +174,12 @@ jobs:
           key: pnpm-store-${{ runner.os }}-${{ hashFiles('node/pnpm-lock.yaml') }}
           restore-keys: pnpm-store-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
-      - name: Compilar auth-server y login-ui
+      - name: Compilar auth-server, login-ui y admin-console
         run: |
           pnpm --filter @josepanz/guardian-auth-server... build
           pnpm --filter @josepanz/guardian-login-ui build
-      - name: Migrar, sembrar y crear el sitio de captcha de prueba
+          pnpm --filter @josepanz/guardian-admin-console build
+      - name: Migrar, sembrar y preparar los datos de prueba (captcha, usuarios de Mi cuenta, passkey)
         run: |
           pnpm --filter @josepanz/guardian-auth-server exec prisma migrate deploy
           pnpm --filter @josepanz/guardian-auth-server db:seed
