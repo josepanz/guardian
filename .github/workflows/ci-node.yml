@@ -6,9 +6,11 @@ on:
   push:
     branches:
       [master, qa, develop, "feature/**", "bugfix/**", "chore/**", "hotfix/**", "release/**"]
-    paths: ["node/**", "spec/**", "scripts/**", ".github/workflows/ci-node.yml", ".nvmrc"]
+    paths:
+      ["node/**", "spec/**", "scripts/**", "**/*.md", ".github/workflows/ci-node.yml", ".nvmrc"]
   pull_request:
-    paths: ["node/**", "spec/**", "scripts/**", ".github/workflows/ci-node.yml", ".nvmrc"]
+    paths:
+      ["node/**", "spec/**", "scripts/**", "**/*.md", ".github/workflows/ci-node.yml", ".nvmrc"]
   schedule:
     # Lunes 09:00 UTC: aviso de releases de seguridad de Node.
     - cron: "0 9 * * 1"
@@ -59,6 +61,9 @@ jobs:
           restore-keys: pnpm-store-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
+      # Enlaces relativos y anclas de todos los .md versionados (sin dependencias).
+      - run: node scripts/check-links.mjs
+        working-directory: .
       # El lint con tipos de login-ui y auth-server necesita el dist de los paquetes: build primero.
       - run: pnpm build
       - run: pnpm lint

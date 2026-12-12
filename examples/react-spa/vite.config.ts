@@ -8,7 +8,7 @@ const AUTH_SERVER = process.env.GUARDIAN_URL ?? "http://localhost:3000";
 export default defineConfig({
   plugins: [react()],
   server: {
-    port: 5175,
+    port: 5176,
     proxy: { "/userinfo": AUTH_SERVER, "/oauth2": AUTH_SERVER, "/v1": AUTH_SERVER },
   },
   build: { sourcemap: false, target: "es2023" },
