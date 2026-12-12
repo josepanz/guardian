@@ -1,0 +1,2049 @@
+{
+  "algorithm": "GRS-1",
+  "spec": "spec/GRS-1.md",
+  "format": 1,
+  "vectors": [
+    {
+      "id": "grs1-001",
+      "operation": "grs1-hmac-key",
+      "description": "clave HMAC de webhook = SK(webhook, v, [tenant, endpoint])",
+      "inputs": {
+        "mode": "webhook",
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "segments": [
+          "tenant:acme",
+          "endpoint:e1"
+        ]
+      },
+      "expected": {
+        "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+      }
+    },
+    {
+      "id": "grs1-002",
+      "operation": "grs1-hmac-key",
+      "description": "clave HMAC de credencial GAK-1 a partir del secreto",
+      "inputs": {
+        "mode": "apikey",
+        "secret": "aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa"
+      },
+      "expected": {
+        "key_hex": "1d41563419b2fc5a12c66e4333dbfbe5a9c0f85c6faec86631d285b745cbdfec"
+      }
+    },
+    {
+      "id": "grs1-003",
+      "operation": "grs1-canonical-path",
+      "description": "ruta simple",
+      "inputs": {
+        "path": "/v1/items"
+      },
+      "expected": {
+        "canonical": "/v1/items"
+      }
+    },
+    {
+      "id": "grs1-004",
+      "operation": "grs1-canonical-path",
+      "description": "raíz",
+      "inputs": {
+        "path": "/"
+      },
+      "expected": {
+        "canonical": "/"
+      }
+    },
+    {
+      "id": "grs1-005",
+      "operation": "grs1-canonical-path",
+      "description": "segmentos vacíos se conservan",
+      "inputs": {
+        "path": "/a/b//c/"
+      },
+      "expected": {
+        "canonical": "/a/b//c/"
+      }
+    },
+    {
+      "id": "grs1-006",
+      "operation": "grs1-canonical-path",
+      "description": "hex en minúscula se normaliza y '~' queda literal",
+      "inputs": {
+        "path": "/caf%c3%a9/%7euser"
+      },
+      "expected": {
+        "canonical": "/caf%C3%A9/~user"
+      }
+    },
+    {
+      "id": "grs1-007",
+      "operation": "grs1-canonical-path",
+      "description": "unicode crudo se codifica en UTF-8",
+      "inputs": {
+        "path": "/ñandú/日本"
+      },
+      "expected": {
+        "canonical": "/%C3%B1and%C3%BA/%E6%97%A5%E6%9C%AC"
+      }
+    },
+    {
+      "id": "grs1-008",
+      "operation": "grs1-canonical-path",
+      "description": "%2F queda dentro del segmento; el espacio se codifica",
+      "inputs": {
+        "path": "/a%2Fb/c d"
+      },
+      "expected": {
+        "canonical": "/a%2Fb/c%20d"
+      }
+    },
+    {
+      "id": "grs1-009",
+      "operation": "grs1-canonical-path",
+      "description": "no se normalizan segmentos de punto",
+      "inputs": {
+        "path": "/a/./b/../c"
+      },
+      "expected": {
+        "canonical": "/a/./b/../c"
+      }
+    },
+    {
+      "id": "grs1-010",
+      "operation": "grs1-canonical-path",
+      "description": "escape % incompleto se rechaza",
+      "inputs": {
+        "path": "/a%2"
+      },
+      "expected": {
+        "error": "BAD_PERCENT_ENCODING"
+      }
+    },
+    {
+      "id": "grs1-011",
+      "operation": "grs1-canonical-path",
+      "description": "ruta sin '/' inicial se rechaza",
+      "inputs": {
+        "path": "a/b"
+      },
+      "expected": {
+        "error": "BAD_PATH"
+      }
+    },
+    {
+      "id": "grs1-012",
+      "operation": "grs1-canonical-query",
+      "description": "query vacía",
+      "inputs": {
+        "query": ""
+      },
+      "expected": {
+        "canonical": ""
+      }
+    },
+    {
+      "id": "grs1-013",
+      "operation": "grs1-canonical-query",
+      "description": "orden por clave",
+      "inputs": {
+        "query": "b=2&a=1"
+      },
+      "expected": {
+        "canonical": "a=1&b=2"
+      }
+    },
+    {
+      "id": "grs1-014",
+      "operation": "grs1-canonical-query",
+      "description": "query repetida: se ordena por valor (bytes) dentro de la misma clave",
+      "inputs": {
+        "query": "a=2&a=1&a=10"
+      },
+      "expected": {
+        "canonical": "a=1&a=10&a=2"
+      }
+    },
+    {
+      "id": "grs1-015",
+      "operation": "grs1-canonical-query",
+      "description": "pares vacíos se ignoran",
+      "inputs": {
+        "query": "a=1&&b=2&"
+      },
+      "expected": {
+        "canonical": "a=1&b=2"
+      }
+    },
+    {
+      "id": "grs1-016",
+      "operation": "grs1-canonical-query",
+      "description": "clave sin '=' equivale a valor vacío",
+      "inputs": {
+        "query": "flag&x="
+      },
+      "expected": {
+        "canonical": "flag=&x="
+      }
+    },
+    {
+      "id": "grs1-017",
+      "operation": "grs1-canonical-query",
+      "description": "'+' literal se codifica %2B; %20 queda %20",
+      "inputs": {
+        "query": "q=a+b&r=a%20b"
+      },
+      "expected": {
+        "canonical": "q=a%2Bb&r=a%20b"
+      }
+    },
+    {
+      "id": "grs1-018",
+      "operation": "grs1-canonical-query",
+      "description": "unicode codificado y crudo producen lo mismo",
+      "inputs": {
+        "query": "n=%C3%B1&m=ñ"
+      },
+      "expected": {
+        "canonical": "m=%C3%B1&n=%C3%B1"
+      }
+    },
+    {
+      "id": "grs1-019",
+      "operation": "grs1-canonical-query",
+      "description": "solo el primer '=' separa clave de valor",
+      "inputs": {
+        "query": "k=a=b&k=a%3Db"
+      },
+      "expected": {
+        "canonical": "k=a%3Db&k=a%3Db"
+      }
+    },
+    {
+      "id": "grs1-020",
+      "operation": "grs1-canonical-query",
+      "description": "orden bytewise: mayúsculas antes que minúsculas",
+      "inputs": {
+        "query": "z=1&Z=2&a=3"
+      },
+      "expected": {
+        "canonical": "Z=2&a=3&z=1"
+      }
+    },
+    {
+      "id": "grs1-021",
+      "operation": "grs1-canonical-query",
+      "description": "escape inválido se rechaza",
+      "inputs": {
+        "query": "a=%zz"
+      },
+      "expected": {
+        "error": "BAD_PERCENT_ENCODING"
+      }
+    },
+    {
+      "id": "grs1-022",
+      "operation": "grs1-canonical-request",
+      "description": "GET con body vacío",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "signed_headers": [
+          "host",
+          "content-type"
+        ],
+        "ts": "1700000000",
+        "nonce": "AAECAwQFBgcICQoLDA0ODw"
+      },
+      "expected": {
+        "canonical": "GRS1\nGET\n/v1/items\nlimit=10\nhost:api.example.com\ncontent-type:application/json\n1700000000\nAAECAwQFBgcICQoLDA0ODw\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "body_sha256_hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "id": "grs1-023",
+      "operation": "grs1-canonical-request",
+      "description": "POST con body JSON",
+      "inputs": {
+        "request": {
+          "method": "POST",
+          "target": "/v1/items",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": "7b2261223a317d"
+        },
+        "signed_headers": [
+          "host",
+          "content-type"
+        ],
+        "ts": "1700000000",
+        "nonce": "AAECAwQFBgcICQoLDA0ODw"
+      },
+      "expected": {
+        "canonical": "GRS1\nPOST\n/v1/items\n\nhost:api.example.com\ncontent-type:application/json\n1700000000\nAAECAwQFBgcICQoLDA0ODw\n015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
+        "body_sha256_hex": "015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862"
+      }
+    },
+    {
+      "id": "grs1-024",
+      "operation": "grs1-canonical-request",
+      "description": "método en minúscula se normaliza",
+      "inputs": {
+        "request": {
+          "method": "post",
+          "target": "/v1/items",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": "78"
+        },
+        "signed_headers": [
+          "host",
+          "content-type"
+        ],
+        "ts": "1700000000",
+        "nonce": "AAECAwQFBgcICQoLDA0ODw"
+      },
+      "expected": {
+        "canonical": "GRS1\nPOST\n/v1/items\n\nhost:api.example.com\ncontent-type:application/json\n1700000000\nAAECAwQFBgcICQoLDA0ODw\n2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+        "body_sha256_hex": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+      }
+    },
+    {
+      "id": "grs1-025",
+      "operation": "grs1-canonical-request",
+      "description": "header con espacios se recorta; orden declarado",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "signed_headers": [
+          "x-trace",
+          "host"
+        ],
+        "ts": "1700000000",
+        "nonce": "AAECAwQFBgcICQoLDA0ODw"
+      },
+      "expected": {
+        "canonical": "GRS1\nGET\n/v1/items\nlimit=10\nx-trace:t-1\nhost:api.example.com\n1700000000\nAAECAwQFBgcICQoLDA0ODw\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "body_sha256_hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "id": "grs1-026",
+      "operation": "grs1-canonical-request",
+      "description": "query repetida y unicode en la ruta",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/ñ?b=2&a=2&a=1",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "signed_headers": [
+          "host"
+        ],
+        "ts": "1700000000",
+        "nonce": "AAECAwQFBgcICQoLDA0ODw"
+      },
+      "expected": {
+        "canonical": "GRS1\nGET\n/v1/%C3%B1\na=1&a=2&b=2\nhost:api.example.com\n1700000000\nAAECAwQFBgcICQoLDA0ODw\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "body_sha256_hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "id": "grs1-027",
+      "operation": "grs1-canonical-request",
+      "description": "falta 'host' en los headers firmados",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "signed_headers": [
+          "content-type"
+        ],
+        "ts": "1700000000",
+        "nonce": "AAECAwQFBgcICQoLDA0ODw"
+      },
+      "expected": {
+        "error": "HOST_NOT_SIGNED"
+      }
+    },
+    {
+      "id": "grs1-028",
+      "operation": "grs1-canonical-request",
+      "description": "header firmado ausente en el request",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "signed_headers": [
+          "host",
+          "x-missing"
+        ],
+        "ts": "1700000000",
+        "nonce": "AAECAwQFBgcICQoLDA0ODw"
+      },
+      "expected": {
+        "error": "MISSING_SIGNED_HEADER"
+      }
+    },
+    {
+      "id": "grs1-029",
+      "operation": "grs1-canonical-request",
+      "description": "header firmado repetido en el request",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "a.example.com"
+            ],
+            [
+              "host",
+              "b.example.com"
+            ]
+          ],
+          "body_hex": ""
+        },
+        "signed_headers": [
+          "host"
+        ],
+        "ts": "1700000000",
+        "nonce": "AAECAwQFBgcICQoLDA0ODw"
+      },
+      "expected": {
+        "error": "DUPLICATE_SIGNED_HEADER"
+      }
+    },
+    {
+      "id": "grs1-030",
+      "operation": "grs1-canonical-request",
+      "description": "LF dentro del valor de un header",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "a.example.com\nx:y"
+            ]
+          ],
+          "body_hex": ""
+        },
+        "signed_headers": [
+          "host"
+        ],
+        "ts": "1700000000",
+        "nonce": "AAECAwQFBgcICQoLDA0ODw"
+      },
+      "expected": {
+        "error": "BAD_HEADER_VALUE"
+      }
+    },
+    {
+      "id": "grs1-031",
+      "operation": "grs1-sign",
+      "description": "firma HMAC-SHA256 de un GET",
+      "inputs": {
+        "scheme": "GRS1-HMAC-SHA256",
+        "kid": "wh-1",
+        "ts": "1700000000",
+        "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+        "signed_headers": [
+          "host",
+          "content-type"
+        ],
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "key": {
+          "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+        }
+      },
+      "expected": {
+        "nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "canonical": "GRS1\nGET\n/v1/items\nlimit=10\nhost:api.example.com\ncontent-type:application/json\n1700000000\nAAECAwQFBgcICQoLDA0ODw\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "signature": "l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI"
+      }
+    },
+    {
+      "id": "grs1-032",
+      "operation": "grs1-sign",
+      "description": "firma HMAC-SHA256 de un POST con body",
+      "inputs": {
+        "scheme": "GRS1-HMAC-SHA256",
+        "kid": "wh-1",
+        "ts": "1700000000",
+        "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+        "signed_headers": [
+          "host",
+          "content-type"
+        ],
+        "request": {
+          "method": "POST",
+          "target": "/v1/items",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": "7b2261223a317d"
+        },
+        "key": {
+          "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+        }
+      },
+      "expected": {
+        "nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "canonical": "GRS1\nPOST\n/v1/items\n\nhost:api.example.com\ncontent-type:application/json\n1700000000\nAAECAwQFBgcICQoLDA0ODw\n015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
+        "signature": "PyxGQaQqk8WS3YEXyWn43b-suGEmr8N-N6ti4tNMZMQ",
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=PyxGQaQqk8WS3YEXyWn43b-suGEmr8N-N6ti4tNMZMQ"
+      }
+    },
+    {
+      "id": "grs1-033",
+      "operation": "grs1-sign",
+      "description": "firma HMAC con clave derivada de una credencial GAK-1",
+      "inputs": {
+        "scheme": "GRS1-HMAC-SHA256",
+        "kid": "gk-1",
+        "ts": "1700000000",
+        "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+        "signed_headers": [
+          "host",
+          "content-type"
+        ],
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "key": {
+          "key_hex": "1d41563419b2fc5a12c66e4333dbfbe5a9c0f85c6faec86631d285b745cbdfec"
+        }
+      },
+      "expected": {
+        "nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "canonical": "GRS1\nGET\n/v1/items\nlimit=10\nhost:api.example.com\ncontent-type:application/json\n1700000000\nAAECAwQFBgcICQoLDA0ODw\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "signature": "62SnRp7iBQmQbzRURZvePISYM68k3-xuuznB2UVMqcY",
+        "authorization": "GRS1-HMAC-SHA256 kid=gk-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=62SnRp7iBQmQbzRURZvePISYM68k3-xuuznB2UVMqcY"
+      }
+    },
+    {
+      "id": "grs1-034",
+      "operation": "grs1-sign",
+      "description": "firma Ed25519 (determinista)",
+      "inputs": {
+        "scheme": "GRS1-ED25519",
+        "kid": "ed-1",
+        "ts": "1700000000",
+        "nonce_hex": "000102030405060708090a0b0c0d0e0f",
+        "signed_headers": [
+          "host",
+          "content-type"
+        ],
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "key": {
+          "seed_hex": "b0c7651a1305e9af16e53aa6638e305c018e30c569521069b622d5075f9070f8"
+        }
+      },
+      "expected": {
+        "nonce": "AAECAwQFBgcICQoLDA0ODw",
+        "canonical": "GRS1\nGET\n/v1/items\nlimit=10\nhost:api.example.com\ncontent-type:application/json\n1700000000\nAAECAwQFBgcICQoLDA0ODw\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "signature": "x2vCuI6bqAXL3vSr-BO0UIyUuqCPoTuLBnHYOdWwjVf3_g-w4IpPSOjHSd8Yn6vk-TiUVYpYLRk0mzvWmLqTAg",
+        "authorization": "GRS1-ED25519 kid=ed-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=x2vCuI6bqAXL3vSr-BO0UIyUuqCPoTuLBnHYOdWwjVf3_g-w4IpPSOjHSd8Yn6vk-TiUVYpYLRk0mzvWmLqTAg"
+      }
+    },
+    {
+      "id": "grs1-035",
+      "operation": "grs1-verify",
+      "description": "HMAC válida",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "valid": true,
+        "kid": "wh-1",
+        "nonce": "AAECAwQFBgcICQoLDA0ODw"
+      }
+    },
+    {
+      "id": "grs1-036",
+      "operation": "grs1-verify",
+      "description": "ES256 válida (se verifica la firma dada; no se comparan bytes de firmas ECDSA)",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-ES256 kid=es-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=KjkGUSkTTIM7CBhb9zntAJ7FOpyLw_P4nCbGEKSTutdXCqYsO-DlhNbPVivoCgKAxrgFE3IQwV60aaZNCoYItg",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "valid": true,
+        "kid": "es-1",
+        "nonce": "AAECAwQFBgcICQoLDA0ODw"
+      }
+    },
+    {
+      "id": "grs1-037",
+      "operation": "grs1-verify",
+      "description": "Ed25519 válida",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-ED25519 kid=ed-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=x2vCuI6bqAXL3vSr-BO0UIyUuqCPoTuLBnHYOdWwjVf3_g-w4IpPSOjHSd8Yn6vk-TiUVYpYLRk0mzvWmLqTAg",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "valid": true,
+        "kid": "ed-1",
+        "nonce": "AAECAwQFBgcICQoLDA0ODw"
+      }
+    },
+    {
+      "id": "grs1-038",
+      "operation": "grs1-verify",
+      "description": "ts en el borde de la skew (now - ts == 300)",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000300,
+        "skew": 300
+      },
+      "expected": {
+        "valid": true,
+        "kid": "wh-1",
+        "nonce": "AAECAwQFBgcICQoLDA0ODw"
+      }
+    },
+    {
+      "id": "grs1-039",
+      "operation": "grs1-verify",
+      "description": "ts un segundo fuera de la skew (pasado)",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000301,
+        "skew": 300
+      },
+      "expected": {
+        "error": "TS_OUT_OF_SKEW"
+      }
+    },
+    {
+      "id": "grs1-040",
+      "operation": "grs1-verify",
+      "description": "ts un segundo fuera de la skew (futuro)",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1699999699,
+        "skew": 300
+      },
+      "expected": {
+        "error": "TS_OUT_OF_SKEW"
+      }
+    },
+    {
+      "id": "grs1-041",
+      "operation": "grs1-verify",
+      "description": "skew configurable: 60 s rechaza lo que 300 s acepta",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000100,
+        "skew": 60
+      },
+      "expected": {
+        "error": "TS_OUT_OF_SKEW"
+      }
+    },
+    {
+      "id": "grs1-042",
+      "operation": "grs1-verify",
+      "description": "firma HMAC alterada",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=A1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "INVALID_SIGNATURE"
+      }
+    },
+    {
+      "id": "grs1-043",
+      "operation": "grs1-verify",
+      "description": "firma ES256 alterada",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-ES256 kid=es-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=AjkGUSkTTIM7CBhb9zntAJ7FOpyLw_P4nCbGEKSTutdXCqYsO-DlhNbPVivoCgKAxrgFE3IQwV60aaZNCoYItg",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "INVALID_SIGNATURE"
+      }
+    },
+    {
+      "id": "grs1-044",
+      "operation": "grs1-verify",
+      "description": "firma Ed25519 con otro mensaje (body alterado)",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": "78"
+        },
+        "authorization": "GRS1-ED25519 kid=ed-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=x2vCuI6bqAXL3vSr-BO0UIyUuqCPoTuLBnHYOdWwjVf3_g-w4IpPSOjHSd8Yn6vk-TiUVYpYLRk0mzvWmLqTAg",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "INVALID_SIGNATURE"
+      }
+    },
+    {
+      "id": "grs1-045",
+      "operation": "grs1-verify",
+      "description": "query alterada tras firmar",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=11",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "INVALID_SIGNATURE"
+      }
+    },
+    {
+      "id": "grs1-046",
+      "operation": "grs1-verify",
+      "description": "método alterado tras firmar",
+      "inputs": {
+        "request": {
+          "method": "DELETE",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "INVALID_SIGNATURE"
+      }
+    },
+    {
+      "id": "grs1-047",
+      "operation": "grs1-verify",
+      "description": "header firmado alterado",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "evil.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "INVALID_SIGNATURE"
+      }
+    },
+    {
+      "id": "grs1-048",
+      "operation": "grs1-verify",
+      "description": "kid desconocido",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-HMAC-SHA256 kid=nope,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "UNKNOWN_KID"
+      }
+    },
+    {
+      "id": "grs1-049",
+      "operation": "grs1-verify",
+      "description": "esquema asimétrico con kid de una clave HMAC",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-ES256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=KjkGUSkTTIM7CBhb9zntAJ7FOpyLw_P4nCbGEKSTutdXCqYsO-DlhNbPVivoCgKAxrgFE3IQwV60aaZNCoYItg",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "ALG_MISMATCH"
+      }
+    },
+    {
+      "id": "grs1-050",
+      "operation": "grs1-verify",
+      "description": "esquema no soportado",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-MD5 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "UNSUPPORTED_SCHEME"
+      }
+    },
+    {
+      "id": "grs1-051",
+      "operation": "grs1-verify",
+      "description": "parámetro repetido",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI,kid=wh-1",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "BAD_AUTHORIZATION"
+      }
+    },
+    {
+      "id": "grs1-052",
+      "operation": "grs1-verify",
+      "description": "'host' fuera de la lista firmada",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "BAD_SIGNED_HEADERS"
+      }
+    },
+    {
+      "id": "grs1-053",
+      "operation": "grs1-verify",
+      "description": "nonce de longitud incorrecta",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAEC,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "BAD_NONCE"
+      }
+    },
+    {
+      "id": "grs1-054",
+      "operation": "grs1-verify",
+      "description": "ts con cero a la izquierda",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?limit=10",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=01700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "BAD_TS"
+      }
+    },
+    {
+      "id": "grs1-055",
+      "operation": "grs1-verify-sequence",
+      "description": "anti-replay: replay rechazado; firma inválida no consume el nonce; TTL = 2 x skew",
+      "inputs": {
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "skew": 300,
+        "events": [
+          {
+            "now": 1700000000,
+            "request": {
+              "method": "GET",
+              "target": "/v1/items?limit=10",
+              "headers": [
+                [
+                  "Host",
+                  "api.example.com"
+                ],
+                [
+                  "Content-Type",
+                  "application/json"
+                ],
+                [
+                  "X-Trace",
+                  "  t-1  "
+                ]
+              ],
+              "body_hex": ""
+            },
+            "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+            "store_available": true
+          },
+          {
+            "now": 1700000001,
+            "request": {
+              "method": "GET",
+              "target": "/v1/items?limit=10",
+              "headers": [
+                [
+                  "Host",
+                  "api.example.com"
+                ],
+                [
+                  "Content-Type",
+                  "application/json"
+                ],
+                [
+                  "X-Trace",
+                  "  t-1  "
+                ]
+              ],
+              "body_hex": ""
+            },
+            "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+            "store_available": true
+          },
+          {
+            "now": 1700000002,
+            "request": {
+              "method": "GET",
+              "target": "/v1/items?limit=10",
+              "headers": [
+                [
+                  "Host",
+                  "api.example.com"
+                ],
+                [
+                  "Content-Type",
+                  "application/json"
+                ],
+                [
+                  "X-Trace",
+                  "  t-1  "
+                ]
+              ],
+              "body_hex": ""
+            },
+            "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=A1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+            "store_available": true
+          },
+          {
+            "now": 1700000003,
+            "request": {
+              "method": "GET",
+              "target": "/v1/items?limit=10",
+              "headers": [
+                [
+                  "Host",
+                  "api.example.com"
+                ],
+                [
+                  "Content-Type",
+                  "application/json"
+                ],
+                [
+                  "X-Trace",
+                  "  t-1  "
+                ]
+              ],
+              "body_hex": ""
+            },
+            "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=EBESExQVFhcYGRobHB0eHw,headers=host;content-type,sig=YpxO1Wad-LGeC7AOvffPuBtxapbuyRNj64TwJByRg6s",
+            "store_available": true
+          },
+          {
+            "now": 1700000004,
+            "request": {
+              "method": "GET",
+              "target": "/v1/items?limit=10",
+              "headers": [
+                [
+                  "Host",
+                  "api.example.com"
+                ],
+                [
+                  "Content-Type",
+                  "application/json"
+                ],
+                [
+                  "X-Trace",
+                  "  t-1  "
+                ]
+              ],
+              "body_hex": ""
+            },
+            "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=EBESExQVFhcYGRobHB0eHw,headers=host;content-type,sig=YpxO1Wad-LGeC7AOvffPuBtxapbuyRNj64TwJByRg6s",
+            "store_available": true
+          },
+          {
+            "now": 1700000601,
+            "request": {
+              "method": "GET",
+              "target": "/v1/items?limit=10",
+              "headers": [
+                [
+                  "Host",
+                  "api.example.com"
+                ],
+                [
+                  "Content-Type",
+                  "application/json"
+                ],
+                [
+                  "X-Trace",
+                  "  t-1  "
+                ]
+              ],
+              "body_hex": ""
+            },
+            "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+            "store_available": true
+          }
+        ]
+      },
+      "expected": {
+        "results": [
+          {
+            "accepted": true
+          },
+          {
+            "error": "REPLAYED_NONCE"
+          },
+          {
+            "error": "INVALID_SIGNATURE"
+          },
+          {
+            "accepted": true
+          },
+          {
+            "error": "REPLAYED_NONCE"
+          },
+          {
+            "error": "TS_OUT_OF_SKEW"
+          }
+        ]
+      }
+    },
+    {
+      "id": "grs1-056",
+      "operation": "grs1-verify-sequence",
+      "description": "sin store de nonces: fallo cerrado (503), el nonce no queda consumido",
+      "inputs": {
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "skew": 300,
+        "events": [
+          {
+            "now": 1700000000,
+            "request": {
+              "method": "GET",
+              "target": "/v1/items?limit=10",
+              "headers": [
+                [
+                  "Host",
+                  "api.example.com"
+                ],
+                [
+                  "Content-Type",
+                  "application/json"
+                ],
+                [
+                  "X-Trace",
+                  "  t-1  "
+                ]
+              ],
+              "body_hex": ""
+            },
+            "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+            "store_available": false
+          },
+          {
+            "now": 1700000000,
+            "request": {
+              "method": "GET",
+              "target": "/v1/items?limit=10",
+              "headers": [
+                [
+                  "Host",
+                  "api.example.com"
+                ],
+                [
+                  "Content-Type",
+                  "application/json"
+                ],
+                [
+                  "X-Trace",
+                  "  t-1  "
+                ]
+              ],
+              "body_hex": ""
+            },
+            "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+            "store_available": true
+          }
+        ]
+      },
+      "expected": {
+        "results": [
+          {
+            "error": "STORE_UNAVAILABLE"
+          },
+          {
+            "accepted": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "grs1-057",
+      "operation": "grs1-verify-sequence",
+      "description": "el nonce cubre toda la ventana de validez del ts: replay en el borde se rechaza y pasado el borde falla por skew",
+      "inputs": {
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "skew": 300,
+        "events": [
+          {
+            "now": 1700000000,
+            "request": {
+              "method": "GET",
+              "target": "/v1/items?limit=10",
+              "headers": [
+                [
+                  "Host",
+                  "api.example.com"
+                ],
+                [
+                  "Content-Type",
+                  "application/json"
+                ],
+                [
+                  "X-Trace",
+                  "  t-1  "
+                ]
+              ],
+              "body_hex": ""
+            },
+            "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+            "store_available": true
+          },
+          {
+            "now": 1700000300,
+            "request": {
+              "method": "GET",
+              "target": "/v1/items?limit=10",
+              "headers": [
+                [
+                  "Host",
+                  "api.example.com"
+                ],
+                [
+                  "Content-Type",
+                  "application/json"
+                ],
+                [
+                  "X-Trace",
+                  "  t-1  "
+                ]
+              ],
+              "body_hex": ""
+            },
+            "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+            "store_available": true
+          },
+          {
+            "now": 1700000301,
+            "request": {
+              "method": "GET",
+              "target": "/v1/items?limit=10",
+              "headers": [
+                [
+                  "Host",
+                  "api.example.com"
+                ],
+                [
+                  "Content-Type",
+                  "application/json"
+                ],
+                [
+                  "X-Trace",
+                  "  t-1  "
+                ]
+              ],
+              "body_hex": ""
+            },
+            "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=l1K7U2yd59-fwtQ8r9naAzS7V3yfSM6cDNnqcNRqeoI",
+            "store_available": true
+          }
+        ]
+      },
+      "expected": {
+        "results": [
+          {
+            "accepted": true
+          },
+          {
+            "error": "REPLAYED_NONCE"
+          },
+          {
+            "error": "TS_OUT_OF_SKEW"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+# Propietarios por área. La última regla que coincide gana.
+* @josepanz
+
+# Especificaciones y vectores (cambian siempre junto con Node y Java)
+/spec/ @josepanz
+
+# Node
+/node/packages/core/ @josepanz
+/node/packages/ @josepanz
+/node/apps/auth-server/ @josepanz
+/node/apps/admin-console/ @josepanz
+
+# Java
+/java/ @josepanz
+
+# Infraestructura, CI/CD y despliegue
+/.github/ @josepanz
+/.gitlab/ @josepanz
+/.gitlab-ci.yml @josepanz
+/deploy/ @josepanz
+
+# Seguridad, licencia y gobierno
+/SECURITY.md @josepanz
+/LICENSE @josepanz
+/NOTICE @josepanz
+/CODE_OF_CONDUCT.md @josepanz
+
+# Capa de contexto para asistentes
+/AGENTS.md @josepanz
+/.context/ @josepanz
+/openspec/ @josepanz

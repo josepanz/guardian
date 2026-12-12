@@ -1,0 +1,40 @@
+# Node
+node_modules/
+dist/
+coverage/
+.turbo/
+*.tsbuildinfo
+
+# Java / Gradle
+.gradle/
+build/
+!java/gradle/wrapper/gradle-wrapper.jar
+out/
+*.class
+
+# IDE y SO
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Secretos y entornos locales
+.env
+.env.*
+!.env.example
+!.env.template
+# La DATABASE_URL de placeholder la inyecta scripts/prisma-placeholder-env.mjs; nunca un archivo.
+node/apps/auth-server/prisma/.env
+*.pem
+*.key
+*.p12
+*.jks
+
+# Generados
+graphify-out/
+.kotlin/
+
+# Python (generador de referencia)
+__pycache__/
+*.pyc

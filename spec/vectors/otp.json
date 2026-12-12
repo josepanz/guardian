@@ -1,0 +1,1099 @@
+{
+  "algorithm": "OTP (HOTP, TOTP, OTP de email/SMS, códigos de recuperación)",
+  "spec": "spec/OTP.md",
+  "format": 1,
+  "vectors": [
+    {
+      "id": "otp-001",
+      "operation": "hotp",
+      "description": "RFC 4226 Apéndice D, contador 0",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "counter": 0,
+        "digits": 6,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "code": "755224"
+      }
+    },
+    {
+      "id": "otp-002",
+      "operation": "hotp",
+      "description": "RFC 4226 Apéndice D, contador 1",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "counter": 1,
+        "digits": 6,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "code": "287082"
+      }
+    },
+    {
+      "id": "otp-003",
+      "operation": "hotp",
+      "description": "RFC 4226 Apéndice D, contador 2",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "counter": 2,
+        "digits": 6,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "code": "359152"
+      }
+    },
+    {
+      "id": "otp-004",
+      "operation": "hotp",
+      "description": "RFC 4226 Apéndice D, contador 3",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "counter": 3,
+        "digits": 6,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "code": "969429"
+      }
+    },
+    {
+      "id": "otp-005",
+      "operation": "hotp",
+      "description": "RFC 4226 Apéndice D, contador 4",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "counter": 4,
+        "digits": 6,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "code": "338314"
+      }
+    },
+    {
+      "id": "otp-006",
+      "operation": "hotp",
+      "description": "RFC 4226 Apéndice D, contador 5",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "counter": 5,
+        "digits": 6,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "code": "254676"
+      }
+    },
+    {
+      "id": "otp-007",
+      "operation": "hotp",
+      "description": "RFC 4226 Apéndice D, contador 6",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "counter": 6,
+        "digits": 6,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "code": "287922"
+      }
+    },
+    {
+      "id": "otp-008",
+      "operation": "hotp",
+      "description": "RFC 4226 Apéndice D, contador 7",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "counter": 7,
+        "digits": 6,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "code": "162583"
+      }
+    },
+    {
+      "id": "otp-009",
+      "operation": "hotp",
+      "description": "RFC 4226 Apéndice D, contador 8",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "counter": 8,
+        "digits": 6,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "code": "399871"
+      }
+    },
+    {
+      "id": "otp-010",
+      "operation": "hotp",
+      "description": "RFC 4226 Apéndice D, contador 9",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "counter": 9,
+        "digits": 6,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "code": "520489"
+      }
+    },
+    {
+      "id": "otp-011",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA1, T=59",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "time": 59,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "step": 1,
+        "code": "94287082"
+      }
+    },
+    {
+      "id": "otp-012",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA1, T=1111111109",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "time": 1111111109,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "step": 37037036,
+        "code": "07081804"
+      }
+    },
+    {
+      "id": "otp-013",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA1, T=1111111111",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "time": 1111111111,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "step": 37037037,
+        "code": "14050471"
+      }
+    },
+    {
+      "id": "otp-014",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA1, T=1234567890",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "time": 1234567890,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "step": 41152263,
+        "code": "89005924"
+      }
+    },
+    {
+      "id": "otp-015",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA1, T=2000000000",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "time": 2000000000,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "step": 66666666,
+        "code": "69279037"
+      }
+    },
+    {
+      "id": "otp-016",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA1, T=20000000000",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "time": 20000000000,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "step": 666666666,
+        "code": "65353130"
+      }
+    },
+    {
+      "id": "otp-017",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA256, T=59",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930313233343536373839303132",
+        "time": 59,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA256"
+      },
+      "expected": {
+        "step": 1,
+        "code": "46119246"
+      }
+    },
+    {
+      "id": "otp-018",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA256, T=1111111109",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930313233343536373839303132",
+        "time": 1111111109,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA256"
+      },
+      "expected": {
+        "step": 37037036,
+        "code": "68084774"
+      }
+    },
+    {
+      "id": "otp-019",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA256, T=1111111111",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930313233343536373839303132",
+        "time": 1111111111,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA256"
+      },
+      "expected": {
+        "step": 37037037,
+        "code": "67062674"
+      }
+    },
+    {
+      "id": "otp-020",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA256, T=1234567890",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930313233343536373839303132",
+        "time": 1234567890,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA256"
+      },
+      "expected": {
+        "step": 41152263,
+        "code": "91819424"
+      }
+    },
+    {
+      "id": "otp-021",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA256, T=2000000000",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930313233343536373839303132",
+        "time": 2000000000,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA256"
+      },
+      "expected": {
+        "step": 66666666,
+        "code": "90698825"
+      }
+    },
+    {
+      "id": "otp-022",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA256, T=20000000000",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930313233343536373839303132",
+        "time": 20000000000,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA256"
+      },
+      "expected": {
+        "step": 666666666,
+        "code": "77737706"
+      }
+    },
+    {
+      "id": "otp-023",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA512, T=59",
+      "inputs": {
+        "secret_hex": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+        "time": 59,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA512"
+      },
+      "expected": {
+        "step": 1,
+        "code": "90693936"
+      }
+    },
+    {
+      "id": "otp-024",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA512, T=1111111109",
+      "inputs": {
+        "secret_hex": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+        "time": 1111111109,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA512"
+      },
+      "expected": {
+        "step": 37037036,
+        "code": "25091201"
+      }
+    },
+    {
+      "id": "otp-025",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA512, T=1111111111",
+      "inputs": {
+        "secret_hex": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+        "time": 1111111111,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA512"
+      },
+      "expected": {
+        "step": 37037037,
+        "code": "99943326"
+      }
+    },
+    {
+      "id": "otp-026",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA512, T=1234567890",
+      "inputs": {
+        "secret_hex": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+        "time": 1234567890,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA512"
+      },
+      "expected": {
+        "step": 41152263,
+        "code": "93441116"
+      }
+    },
+    {
+      "id": "otp-027",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA512, T=2000000000",
+      "inputs": {
+        "secret_hex": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+        "time": 2000000000,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA512"
+      },
+      "expected": {
+        "step": 66666666,
+        "code": "38618901"
+      }
+    },
+    {
+      "id": "otp-028",
+      "operation": "totp",
+      "description": "RFC 6238 Apéndice B, SHA512, T=20000000000",
+      "inputs": {
+        "secret_hex": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+        "time": 20000000000,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA512"
+      },
+      "expected": {
+        "step": 666666666,
+        "code": "47863826"
+      }
+    },
+    {
+      "id": "otp-029",
+      "operation": "totp",
+      "description": "6 dígitos con SHA-1 (se truncan los 6 últimos del código de 8)",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "time": 59,
+        "period": 30,
+        "digits": 6,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "step": 1,
+        "code": "287082"
+      }
+    },
+    {
+      "id": "otp-030",
+      "operation": "totp",
+      "description": "periodo de 60 s",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "time": 119,
+        "period": 60,
+        "digits": 6,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "step": 1,
+        "code": "287082"
+      }
+    },
+    {
+      "id": "otp-031",
+      "operation": "totp",
+      "description": "código con ceros a la izquierda",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "time": 1111111109,
+        "period": 30,
+        "digits": 8,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "step": 37037036,
+        "code": "07081804"
+      }
+    },
+    {
+      "id": "otp-032",
+      "operation": "hotp",
+      "description": "secreto menor a 16 bytes se rechaza",
+      "inputs": {
+        "secret_hex": "313233343536373839303132333435",
+        "counter": 0,
+        "digits": 6,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "error": "INVALID_PARAMS"
+      }
+    },
+    {
+      "id": "otp-033",
+      "operation": "hotp",
+      "description": "7 dígitos no es un valor permitido",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "counter": 0,
+        "digits": 7,
+        "algorithm": "SHA1"
+      },
+      "expected": {
+        "error": "INVALID_PARAMS"
+      }
+    },
+    {
+      "id": "otp-034",
+      "operation": "hotp",
+      "description": "SHA-384 no está permitido",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "counter": 0,
+        "digits": 6,
+        "algorithm": "SHA384"
+      },
+      "expected": {
+        "error": "INVALID_PARAMS"
+      }
+    },
+    {
+      "id": "otp-035",
+      "operation": "totp-validate",
+      "description": "código del paso actual",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "algorithm": "SHA1",
+        "digits": 8,
+        "period": 30,
+        "window": 1,
+        "now": 1111111109,
+        "code": "07081804"
+      },
+      "expected": {
+        "valid": true,
+        "step": 37037036
+      }
+    },
+    {
+      "id": "otp-036",
+      "operation": "totp-validate",
+      "description": "código del paso anterior (ventana +-1)",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "algorithm": "SHA1",
+        "digits": 8,
+        "period": 30,
+        "window": 1,
+        "now": 1111111109,
+        "code": "89731029"
+      },
+      "expected": {
+        "valid": true,
+        "step": 37037035
+      }
+    },
+    {
+      "id": "otp-037",
+      "operation": "totp-validate",
+      "description": "código del paso siguiente (ventana +-1)",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "algorithm": "SHA1",
+        "digits": 8,
+        "period": 30,
+        "window": 1,
+        "now": 1111111109,
+        "code": "14050471"
+      },
+      "expected": {
+        "valid": true,
+        "step": 37037037
+      }
+    },
+    {
+      "id": "otp-038",
+      "operation": "totp-validate",
+      "description": "código de dos pasos atrás: fuera de la ventana",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "algorithm": "SHA1",
+        "digits": 8,
+        "period": 30,
+        "window": 1,
+        "now": 1111111109,
+        "code": "48150727"
+      },
+      "expected": {
+        "error": "INVALID_CODE"
+      }
+    },
+    {
+      "id": "otp-039",
+      "operation": "totp-validate",
+      "description": "mismo paso ya usado (anti-replay)",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "algorithm": "SHA1",
+        "digits": 8,
+        "period": 30,
+        "window": 1,
+        "now": 1111111109,
+        "code": "07081804",
+        "last_used_step": 37037036
+      },
+      "expected": {
+        "error": "REPLAYED_STEP"
+      }
+    },
+    {
+      "id": "otp-040",
+      "operation": "totp-validate",
+      "description": "paso anterior al último usado",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "algorithm": "SHA1",
+        "digits": 8,
+        "period": 30,
+        "window": 1,
+        "now": 1111111109,
+        "code": "89731029",
+        "last_used_step": 37037036
+      },
+      "expected": {
+        "error": "REPLAYED_STEP"
+      }
+    },
+    {
+      "id": "otp-041",
+      "operation": "totp-validate",
+      "description": "paso posterior al último usado",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "algorithm": "SHA1",
+        "digits": 8,
+        "period": 30,
+        "window": 1,
+        "now": 1111111109,
+        "code": "14050471",
+        "last_used_step": 37037036
+      },
+      "expected": {
+        "valid": true,
+        "step": 37037037
+      }
+    },
+    {
+      "id": "otp-042",
+      "operation": "totp-validate",
+      "description": "código con longitud incorrecta",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "algorithm": "SHA1",
+        "digits": 8,
+        "period": 30,
+        "window": 1,
+        "now": 1111111109,
+        "code": "0708180"
+      },
+      "expected": {
+        "error": "INVALID_CODE_FORMAT"
+      }
+    },
+    {
+      "id": "otp-043",
+      "operation": "totp-validate",
+      "description": "código con caracteres no numéricos",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "algorithm": "SHA1",
+        "digits": 8,
+        "period": 30,
+        "window": 1,
+        "now": 1111111109,
+        "code": "0708180a"
+      },
+      "expected": {
+        "error": "INVALID_CODE_FORMAT"
+      }
+    },
+    {
+      "id": "otp-044",
+      "operation": "totp-validate",
+      "description": "ventana 0: solo el paso actual",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "algorithm": "SHA1",
+        "digits": 8,
+        "period": 30,
+        "window": 0,
+        "now": 1111111109,
+        "code": "89731029"
+      },
+      "expected": {
+        "error": "INVALID_CODE"
+      }
+    },
+    {
+      "id": "otp-045",
+      "operation": "totp-validate",
+      "description": "código incorrecto",
+      "inputs": {
+        "secret_hex": "3132333435363738393031323334353637383930",
+        "algorithm": "SHA1",
+        "digits": 8,
+        "period": 30,
+        "window": 1,
+        "now": 1111111109,
+        "code": "00000000"
+      },
+      "expected": {
+        "error": "INVALID_CODE"
+      }
+    },
+    {
+      "id": "otp-046",
+      "operation": "otp-hash",
+      "description": "HMAC(SK(otp), LP(challengeId) || LP(code))",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "challenge_id": "ch-0001",
+        "code": "123456"
+      },
+      "expected": {
+        "hash": "UWIUHPlmww-t3m1xY_zEc0OXz_evBKwHs1F23mr1lAs"
+      }
+    },
+    {
+      "id": "otp-047",
+      "operation": "otp-hash",
+      "description": "otro challenge, mismo código: otro hash",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "challenge_id": "ch-0002",
+        "code": "123456"
+      },
+      "expected": {
+        "hash": "XcxhIz1kITyYAGIIBIaJR3X_BpamIXXDfFSvvzpuqyg"
+      }
+    },
+    {
+      "id": "otp-048",
+      "operation": "otp-hash",
+      "description": "challengeId con unicode",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "challenge_id": "desafío-日本",
+        "code": "00000000"
+      },
+      "expected": {
+        "hash": "HdZV63Xm2RXHmPalpJztfeYhJXWvguV-_Gh830rav8w"
+      }
+    },
+    {
+      "id": "otp-049",
+      "operation": "otp-generate-code",
+      "description": "primer u32 aceptado, 6 dígitos",
+      "inputs": {
+        "digits": 6,
+        "random_u32": [
+          123456789
+        ]
+      },
+      "expected": {
+        "code": "456789",
+        "consumed": 1
+      }
+    },
+    {
+      "id": "otp-050",
+      "operation": "otp-generate-code",
+      "description": "rechazo por sesgo: u32 >= 4294000000 se descarta (6 dígitos)",
+      "inputs": {
+        "digits": 6,
+        "random_u32": [
+          4294967295,
+          4294000000,
+          7
+        ]
+      },
+      "expected": {
+        "code": "000007",
+        "consumed": 3
+      }
+    },
+    {
+      "id": "otp-051",
+      "operation": "otp-generate-code",
+      "description": "8 dígitos: límite 4200000000",
+      "inputs": {
+        "digits": 8,
+        "random_u32": [
+          4200000000,
+          4199999999
+        ]
+      },
+      "expected": {
+        "code": "99999999",
+        "consumed": 2
+      }
+    },
+    {
+      "id": "otp-052",
+      "operation": "otp-generate-code",
+      "description": "sin entropía suficiente",
+      "inputs": {
+        "digits": 6,
+        "random_u32": [
+          4294967295
+        ]
+      },
+      "expected": {
+        "error": "RANDOM_EXHAUSTED"
+      }
+    },
+    {
+      "id": "otp-053",
+      "operation": "otp-generate-code",
+      "description": "5 dígitos no permitido",
+      "inputs": {
+        "digits": 5,
+        "random_u32": [
+          1
+        ]
+      },
+      "expected": {
+        "error": "INVALID_PARAMS"
+      }
+    },
+    {
+      "id": "otp-054",
+      "operation": "otp-check",
+      "description": "código correcto dentro del TTL de 300 s",
+      "inputs": {
+        "hash_inputs": {
+          "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "version": 1,
+          "challenge_id": "ch-0001"
+        },
+        "state": {
+          "hash": "UWIUHPlmww-t3m1xY_zEc0OXz_evBKwHs1F23mr1lAs",
+          "expires_at": 1700000300,
+          "attempts": 0,
+          "max_attempts": 5,
+          "consumed": false
+        },
+        "code": "123456",
+        "now": 1700000100
+      },
+      "expected": {
+        "valid": true
+      }
+    },
+    {
+      "id": "otp-055",
+      "operation": "otp-check",
+      "description": "código incorrecto",
+      "inputs": {
+        "hash_inputs": {
+          "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "version": 1,
+          "challenge_id": "ch-0001"
+        },
+        "state": {
+          "hash": "UWIUHPlmww-t3m1xY_zEc0OXz_evBKwHs1F23mr1lAs",
+          "expires_at": 1700000300,
+          "attempts": 0,
+          "max_attempts": 5,
+          "consumed": false
+        },
+        "code": "654321",
+        "now": 1700000100
+      },
+      "expected": {
+        "error": "INVALID_CODE"
+      }
+    },
+    {
+      "id": "otp-056",
+      "operation": "otp-check",
+      "description": "expirado (now == expires_at)",
+      "inputs": {
+        "hash_inputs": {
+          "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "version": 1,
+          "challenge_id": "ch-0001"
+        },
+        "state": {
+          "hash": "UWIUHPlmww-t3m1xY_zEc0OXz_evBKwHs1F23mr1lAs",
+          "expires_at": 1700000300,
+          "attempts": 0,
+          "max_attempts": 5,
+          "consumed": false
+        },
+        "code": "123456",
+        "now": 1700000300
+      },
+      "expected": {
+        "error": "EXPIRED"
+      }
+    },
+    {
+      "id": "otp-057",
+      "operation": "otp-check",
+      "description": "5 intentos agotados, aun con el código correcto",
+      "inputs": {
+        "hash_inputs": {
+          "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "version": 1,
+          "challenge_id": "ch-0001"
+        },
+        "state": {
+          "hash": "UWIUHPlmww-t3m1xY_zEc0OXz_evBKwHs1F23mr1lAs",
+          "expires_at": 1700000300,
+          "attempts": 5,
+          "max_attempts": 5,
+          "consumed": false
+        },
+        "code": "123456",
+        "now": 1700000100
+      },
+      "expected": {
+        "error": "TOO_MANY_ATTEMPTS"
+      }
+    },
+    {
+      "id": "otp-058",
+      "operation": "otp-check",
+      "description": "4 intentos: todavía se evalúa",
+      "inputs": {
+        "hash_inputs": {
+          "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "version": 1,
+          "challenge_id": "ch-0001"
+        },
+        "state": {
+          "hash": "UWIUHPlmww-t3m1xY_zEc0OXz_evBKwHs1F23mr1lAs",
+          "expires_at": 1700000300,
+          "attempts": 4,
+          "max_attempts": 5,
+          "consumed": false
+        },
+        "code": "123456",
+        "now": 1700000100
+      },
+      "expected": {
+        "valid": true
+      }
+    },
+    {
+      "id": "otp-059",
+      "operation": "otp-check",
+      "description": "ya consumido (un solo uso)",
+      "inputs": {
+        "hash_inputs": {
+          "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "version": 1,
+          "challenge_id": "ch-0001"
+        },
+        "state": {
+          "hash": "UWIUHPlmww-t3m1xY_zEc0OXz_evBKwHs1F23mr1lAs",
+          "expires_at": 1700000300,
+          "attempts": 0,
+          "max_attempts": 5,
+          "consumed": true
+        },
+        "code": "123456",
+        "now": 1700000100
+      },
+      "expected": {
+        "error": "ALREADY_USED"
+      }
+    },
+    {
+      "id": "otp-060",
+      "operation": "otp-resend",
+      "description": "dentro del cooldown de 60 s",
+      "inputs": {
+        "last_sent_at": 1700000000,
+        "now": 1700000059,
+        "cooldown": 60
+      },
+      "expected": {
+        "error": "COOLDOWN_ACTIVE"
+      }
+    },
+    {
+      "id": "otp-061",
+      "operation": "otp-resend",
+      "description": "cooldown cumplido",
+      "inputs": {
+        "last_sent_at": 1700000000,
+        "now": 1700000060,
+        "cooldown": 60
+      },
+      "expected": {
+        "allowed": true
+      }
+    },
+    {
+      "id": "otp-062",
+      "operation": "recovery-generate",
+      "description": "código de recuperación de 10 símbolos",
+      "inputs": {
+        "random_hex": "000102030405060708ff"
+      },
+      "expected": {
+        "code": "01234-5678Z"
+      }
+    },
+    {
+      "id": "otp-063",
+      "operation": "recovery-generate",
+      "description": "solo se usan los 5 bits bajos de cada byte",
+      "inputs": {
+        "random_hex": "ffffffffffffffffffff"
+      },
+      "expected": {
+        "code": "ZZZZZ-ZZZZZ"
+      }
+    },
+    {
+      "id": "otp-064",
+      "operation": "recovery-normalize",
+      "description": "minúsculas y guion se normalizan",
+      "inputs": {
+        "code": "abcde-fghjk"
+      },
+      "expected": {
+        "normalized": "ABCDEFGHJK"
+      }
+    },
+    {
+      "id": "otp-065",
+      "operation": "recovery-normalize",
+      "description": "espacios se ignoran",
+      "inputs": {
+        "code": " ABCDE FGHJK "
+      },
+      "expected": {
+        "normalized": "ABCDEFGHJK"
+      }
+    },
+    {
+      "id": "otp-066",
+      "operation": "recovery-normalize",
+      "description": "alfabeto sin I, L, O, U",
+      "inputs": {
+        "code": "ABCDE-FGHIL"
+      },
+      "expected": {
+        "error": "INVALID_CODE_FORMAT"
+      }
+    },
+    {
+      "id": "otp-067",
+      "operation": "recovery-normalize",
+      "description": "largo incorrecto",
+      "inputs": {
+        "code": "ABCDE-FGHJ"
+      },
+      "expected": {
+        "error": "INVALID_CODE_FORMAT"
+      }
+    },
+    {
+      "id": "otp-068",
+      "operation": "recovery-hash",
+      "description": "Argon2id (m=19456 KiB, t=2, p=1) con sal fija (solo vectores)",
+      "inputs": {
+        "code": "0123A-BCDEF",
+        "salt_hex": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+      },
+      "expected": {
+        "hash_hex": "b77728892493f2ed8ba21b17eb326c585ba36a411a88715fab7061f7b7d1dddb",
+        "phc": "$argon2id$v=19$m=19456,t=2,p=1$WlpaWlpaWlpaWlpaWlpaWg$t3coiSST8u2LohsX6zJsWFujakEaiHFfq3Bh97fR3ds"
+      }
+    },
+    {
+      "id": "otp-069",
+      "operation": "recovery-hash",
+      "description": "el guion y las minúsculas no cambian el hash",
+      "inputs": {
+        "code": "0123a bcdef",
+        "salt_hex": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+      },
+      "expected": {
+        "hash_hex": "b77728892493f2ed8ba21b17eb326c585ba36a411a88715fab7061f7b7d1dddb",
+        "phc": "$argon2id$v=19$m=19456,t=2,p=1$WlpaWlpaWlpaWlpaWlpaWg$t3coiSST8u2LohsX6zJsWFujakEaiHFfq3Bh97fR3ds"
+      }
+    }
+  ]
+}

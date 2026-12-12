@@ -1,0 +1,965 @@
+// Modelo de datos del auth-server (oleada 4). Reglas: .context/rules/database-conventions.md
+//  - id interno UUID v7 (ordenable por tiempo) + publicId opaco (nanoid) para lo que se expone.
+//  - tablas en snake_case singular (@@map), fechas timestamptz en UTC, tenant_id con índice.
+//  - secretos en reposo: bloque GKB-1 (claves privadas) o blob GEE-1 (secretos de MFA/IdP);
+//    tokens y secretos opacos solo como HMAC(SK(...), valor). Nunca el valor ni un SHA-256 pelado.
+// La lógica de ApiClient/ClientProfile llega en la oleada 7; el modelo queda definido desde ya.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ------------------------------------------------------------------ enums
+
+enum TenantStatus {
+  active
+  suspended
+  deleted
+
+  @@map("tenant_status")
+}
+
+enum UserStatus {
+  active
+  disabled
+  locked
+  pending
+
+  @@map("user_status")
+}
+
+enum IdentitySourceKind {
+  internal
+  oidc_federation
+  ldap
+  remote_verifier
+  trusted_issuer
+
+  @@map("identity_source_kind")
+}
+
+enum RuleEffect {
+  allow
+  deny
+
+  @@map("rule_effect")
+}
+
+enum RuleField {
+  email
+  domain
+
+  @@map("rule_field")
+}
+
+enum RuleOperator {
+  equals
+  suffix
+  glob
+  regex
+
+  @@map("rule_operator")
+}
+
+enum ClientType {
+  public
+  confidential
+
+  @@map("client_type")
+}
+
+enum CredentialStatus {
+  active
+  suspended
+  revoked
+
+  @@map("credential_status")
+}
+
+enum AuthMode {
+  basic
+  api_key
+  client_credentials
+  signed
+
+  @@map("auth_mode")
+}
+
+enum ApiCredentialKind {
+  api_key_derived
+  api_key_imported
+  secret
+  public_key
+  mtls
+
+  @@map("api_credential_kind")
+}
+
+enum TokenMode {
+  embedded
+  reference
+
+  @@map("token_mode")
+}
+
+enum KeyState {
+  active
+  verify_only @map("verify-only")
+  retired
+
+  @@map("key_state")
+}
+
+enum SigningAlg {
+  ES256
+  RS256
+  EdDSA
+
+  @@map("signing_alg")
+}
+
+enum SigningKeyState {
+  active
+  retired
+  // Generada y publicada en la JWKS, pero NUNCA firma: se activa al menos 2 x JWKS_CACHE_SECONDS
+  // después de publicarse, para que los verificadores con la JWKS en caché ya la conozcan.
+  pending
+
+  @@map("signing_key_state")
+}
+
+enum MfaType {
+  totp
+  email
+  sms
+  webauthn
+
+  @@map("mfa_type")
+}
+
+enum NotificationChannel {
+  sms
+  email
+
+  @@map("notification_channel")
+}
+
+enum NotificationStatus {
+  queued
+  sent
+  failed
+
+  @@map("notification_status")
+}
+
+enum AuditOutcome {
+  success
+  failure
+  denied
+
+  @@map("audit_outcome")
+}
+
+enum MakerCheckerStatus {
+  pending
+  approved
+  rejected
+  expired
+
+  @@map("maker_checker_status")
+}
+
+// ------------------------------------------------------------------ tenancy e identidad
+
+model Tenant {
+  id        String       @id @default(uuid(7)) @db.Uuid
+  publicId  String       @unique @default(nanoid()) @map("public_id")
+  slug      String       @unique
+  name      String
+  status    TenantStatus @default(active)
+  settings  Json?
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime?    @map("deleted_at") @db.Timestamptz(3)
+
+  users            User[]
+  memberships      TenantMembership[]
+  identitySources  IdentitySource[]
+  identityRules    IdentitySourceRule[]
+  clients          Client[]
+  sources          Source[]
+  consumers        Consumer[]
+  apiClients       ApiClient[]
+  clientProfiles   ClientProfile[]
+  roles            Role[]
+  captchaSites     CaptchaSite[]
+  makerCheckerReqs MakerCheckerRequest[]
+
+  @@map("tenant")
+}
+
+model User {
+  id               String     @id @default(uuid(7)) @db.Uuid
+  publicId         String     @unique @default(nanoid()) @map("public_id")
+  tenantId         String     @map("tenant_id") @db.Uuid
+  identitySourceId String?    @map("identity_source_id") @db.Uuid
+  externalId       String?    @map("external_id")
+  email            String
+  emailVerified    Boolean    @default(false) @map("email_verified")
+  displayName      String?    @map("display_name")
+  status           UserStatus @default(active)
+  failedLoginCount Int        @default(0) @map("failed_login_count")
+  lockedUntil      DateTime?  @map("locked_until") @db.Timestamptz(3)
+  lastLoginAt      DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt        DateTime?  @map("deleted_at") @db.Timestamptz(3)
+
+  tenant         Tenant             @relation(fields: [tenantId], references: [id])
+  identitySource IdentitySource?    @relation(fields: [identitySourceId], references: [id])
+  credential     UserCredential?
+  memberships    TenantMembership[]
+  roles          UserRole[]
+  permissions    UserPermission[]
+  mfaFactors     MfaFactor[]
+  otpChallenges  OtpChallenge[]
+  recoveryCodes  RecoveryCode[]
+  sessions       Session[]
+  consents       ConsentGrant[]
+
+  @@unique([tenantId, email])
+  @@unique([tenantId, identitySourceId, externalId])
+  @@index([tenantId])
+  @@map("user")
+}
+
+model UserCredential {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  userId            String   @unique @map("user_id") @db.Uuid
+  // PHC de Argon2id; el pepper (si hay) se aplica antes de hashear.
+  passwordHash      String   @map("password_hash")
+  passwordChangedAt DateTime @default(now()) @map("password_changed_at") @db.Timestamptz(3)
+  mustChange        Boolean  @default(false) @map("must_change")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_credential")
+}
+
+model IdentitySource {
+  id               String             @id @default(uuid(7)) @db.Uuid
+  publicId         String             @unique @default(nanoid()) @map("public_id")
+  tenantId         String             @map("tenant_id") @db.Uuid
+  kind             IdentitySourceKind
+  name             String
+  enabled          Boolean            @default(true)
+  priority         Int                @default(100)
+  // Configuración no secreta (hosts, filtros, mapeo de claims).
+  config           Json               @default("{}")
+  // Secretos de la fuente (bind password, client secret del IdP) como blob GEE-1.
+  secretCiphertext String?            @map("secret_ciphertext")
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant               @relation(fields: [tenantId], references: [id])
+  rules  IdentitySourceRule[]
+  users  User[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("identity_source")
+}
+
+model IdentitySourceRule {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  tenantId         String       @map("tenant_id") @db.Uuid
+  identitySourceId String       @map("identity_source_id") @db.Uuid
+  effect           RuleEffect
+  field            RuleField
+  operator         RuleOperator
+  // Las regex se evalúan con RE2 (anti-ReDoS).
+  pattern          String
+  priority         Int          @default(100)
+  enabled          Boolean      @default(true)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant         Tenant         @relation(fields: [tenantId], references: [id])
+  identitySource IdentitySource @relation(fields: [identitySourceId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([identitySourceId, priority])
+  @@map("identity_source_rule")
+}
+
+// ------------------------------------------------------------------ clientes OAuth
+
+model Client {
+  id                        String           @id @default(uuid(7)) @db.Uuid
+  publicId                  String           @unique @default(nanoid()) @map("public_id")
+  tenantId                  String           @map("tenant_id") @db.Uuid
+  // client_id del protocolo (opaco, único global).
+  clientId                  String           @unique @map("client_id")
+  name                      String
+  type                      ClientType
+  status                    CredentialStatus @default(active)
+  redirectUris              String[]         @map("redirect_uris")
+  postLogoutRedirectUris    String[]         @map("post_logout_redirect_uris")
+  // Allowlist CORS por cliente: origen exacto, sin comodines.
+  allowedOrigins            String[]         @map("allowed_origins")
+  grantTypes                String[]         @map("grant_types")
+  scopes                    String[]
+  audiences                 String[]
+  tokenEndpointAuthMethod   String           @default("none") @map("token_endpoint_auth_method")
+  tokenMode                 TokenMode        @default(embedded) @map("token_mode")
+  requireConsent            Boolean          @default(false) @map("require_consent")
+  dpopRequired              Boolean          @default(false) @map("dpop_required")
+  accessTokenTtlSeconds     Int              @default(600) @map("access_token_ttl_seconds")
+  refreshAbsoluteTtlSeconds Int              @default(2592000) @map("refresh_absolute_ttl_seconds")
+  refreshIdleTtlSeconds     Int              @default(604800) @map("refresh_idle_ttl_seconds")
+  createdAt                 DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                 DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt                 DateTime?        @map("deleted_at") @db.Timestamptz(3)
+
+  tenant        Tenant              @relation(fields: [tenantId], references: [id])
+  secrets       ClientSecret[]
+  jwks          ClientJwk[]
+  apiClients    ApiClient[]
+  sessions      Session[]
+  refreshTokens RefreshToken[]
+  authCodes     AuthorizationCode[]
+  consents      ConsentGrant[]
+
+  @@index([tenantId])
+  @@map("client")
+}
+
+model ClientSecret {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  clientId         String           @map("client_id") @db.Uuid
+  // HMAC-SHA256(SK("apikey-lookup", v, []), secret). No se guarda el secreto.
+  secretHash       String           @map("secret_hash")
+  masterKeyVersion Int              @map("master_key_version")
+  // Últimos 4 caracteres, para identificarlo en la consola.
+  hint             String
+  generation       Int              @default(1)
+  status           CredentialStatus @default(active)
+  // La generación anterior sigue válida hasta graceUntil (0 por defecto = sin gracia).
+  graceUntil       DateTime?        @map("grace_until") @db.Timestamptz(3)
+  expiresAt        DateTime?        @map("expires_at") @db.Timestamptz(3)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, generation])
+  @@index([secretHash])
+  @@map("client_secret")
+}
+
+model ClientJwk {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  clientId  String           @map("client_id") @db.Uuid
+  kid       String
+  alg       SigningAlg
+  // Solo la parte pública (private_key_jwt).
+  publicJwk Json             @map("public_jwk")
+  status    CredentialStatus @default(active)
+  expiresAt DateTime?        @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, kid])
+  @@map("client_jwk")
+}
+
+// ------------------------------------------------------------------ M2M, integradores y API Client unificado
+
+// Sistema que expone APIs (resource server).
+model Source {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  publicId  String           @unique @default(nanoid()) @map("public_id")
+  tenantId  String           @map("tenant_id") @db.Uuid
+  name      String
+  audience  String
+  status    CredentialStatus @default(active)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, name])
+  @@unique([tenantId, audience])
+  @@index([tenantId])
+  @@map("source")
+}
+
+// Sistema que llama a las APIs.
+model Consumer {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  publicId    String           @unique @default(nanoid()) @map("public_id")
+  tenantId    String           @map("tenant_id") @db.Uuid
+  name        String
+  description String?
+  status      CredentialStatus @default(active)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt   DateTime?        @map("deleted_at") @db.Timestamptz(3)
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id])
+  apiClients ApiClient[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("consumer")
+}
+
+// Política con nombre y por tenant: el ApiClient la hereda y puede endurecerla, nunca relajarla.
+model ClientProfile {
+  id                      String     @id @default(uuid(7)) @db.Uuid
+  publicId                String     @unique @default(nanoid()) @map("public_id")
+  tenantId                String     @map("tenant_id") @db.Uuid
+  name                    String
+  description             String?
+  allowedAuthModes        AuthMode[] @map("allowed_auth_modes")
+  // Métodos permitidos en el token endpoint (p. ej. private_key_jwt).
+  allowedTokenAuthMethods String[]   @map("allowed_token_auth_methods")
+  defaultScopes           String[]   @map("default_scopes")
+  requireIp               Boolean    @default(false) @map("require_ip")
+  rateLimitPerMinute      Int?       @map("rate_limit_per_minute")
+  burst                   Int?
+  requireExpiry           Boolean    @default(false) @map("require_expiry")
+  maxExpiryDays           Int?       @map("max_expiry_days")
+  enabled                 Boolean    @default(true)
+  createdAt               DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id])
+  apiClients ApiClient[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("client_profile")
+}
+
+model ApiClient {
+  id                 String           @id @default(uuid(7)) @db.Uuid
+  publicId           String           @unique @default(nanoid()) @map("public_id")
+  tenantId           String           @map("tenant_id") @db.Uuid
+  consumerId         String           @map("consumer_id") @db.Uuid
+  profileId          String?          @map("profile_id") @db.Uuid
+  // Cliente OAuth asociado cuando el modo client_credentials está habilitado.
+  oauthClientId      String?          @map("oauth_client_id") @db.Uuid
+  // Identificador de `basic` (client_id del header Authorization).
+  clientId           String           @unique @map("client_id")
+  name               String
+  allowedAuthModes   AuthMode[]       @map("allowed_auth_modes")
+  // dominio:acción o dominio:*, hasta 50.
+  scopes             String[]
+  // CIDR, hasta 50; se evalúan contra la IP real según los proxies de confianza.
+  allowedIps         String[]         @map("allowed_ips")
+  rateLimitPerMinute Int              @default(60) @map("rate_limit_per_minute")
+  burst              Int              @default(10)
+  expiresAt          DateTime?        @map("expires_at") @db.Timestamptz(3)
+  status             CredentialStatus @default(active)
+  statusReason       String?          @map("status_reason")
+  statusChangedBy    String?          @map("status_changed_by")
+  statusChangedAt    DateTime?        @map("status_changed_at") @db.Timestamptz(3)
+  // Se actualiza como mucho una vez por minuto.
+  lastUsedAt         DateTime?        @map("last_used_at") @db.Timestamptz(3)
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt          DateTime?        @map("deleted_at") @db.Timestamptz(3)
+
+  tenant      Tenant          @relation(fields: [tenantId], references: [id])
+  consumer    Consumer        @relation(fields: [consumerId], references: [id])
+  profile     ClientProfile?  @relation(fields: [profileId], references: [id])
+  oauthClient Client?         @relation(fields: [oauthClientId], references: [id])
+  credentials ApiCredential[]
+
+  @@index([tenantId])
+  @@index([consumerId])
+  @@map("api_client")
+}
+
+model ApiCredential {
+  id               String            @id @default(uuid(7)) @db.Uuid
+  apiClientId      String            @map("api_client_id") @db.Uuid
+  kind             ApiCredentialKind
+  // GAK-1: kid de la key; el secreto derivado no se guarda.
+  kid              String?           @unique
+  env              String?
+  masterKeyVersion Int?              @map("master_key_version")
+  generation       Int               @default(1)
+  // Modo importado y secretos: HMAC con clave (nunca el valor).
+  lookupHash       String?           @map("lookup_hash")
+  // GAK-1A: clave pública registrada.
+  publicJwk        Json?             @map("public_jwk")
+  // mTLS: huella del certificado.
+  certThumbprint   String?           @map("cert_thumbprint")
+  hint             String?
+  status           CredentialStatus  @default(active)
+  graceUntil       DateTime?         @map("grace_until") @db.Timestamptz(3)
+  expiresAt        DateTime?         @map("expires_at") @db.Timestamptz(3)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  apiClient ApiClient @relation(fields: [apiClientId], references: [id], onDelete: Cascade)
+
+  @@index([apiClientId])
+  @@index([lookupHash])
+  @@map("api_credential")
+}
+
+// ------------------------------------------------------------------ claves
+
+// Espejo en DB de las versiones de master key (el material nunca se guarda aquí).
+model MasterKeyVersion {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  version     Int       @unique
+  state       KeyState
+  // Valor de control de la ROOT (KCV de 6 hex) para verificar sin exponerla.
+  kcv         String
+  provider    String
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  activatedAt DateTime? @map("activated_at") @db.Timestamptz(3)
+  retiredAt   DateTime? @map("retired_at") @db.Timestamptz(3)
+
+  @@map("master_key_version")
+}
+
+model SigningKey {
+  id               String          @id @default(uuid(7)) @db.Uuid
+  publicId         String          @unique @default(nanoid()) @map("public_id")
+  // `kid` del JWT: thumbprint JWK (RFC 7638) de la clave pública.
+  kid              String          @unique
+  alg              SigningAlg
+  state            SigningKeyState @default(active)
+  publicJwk        Json            @map("public_jwk")
+  // Bloque GKB-1 (usage sign, exportability none).
+  privateKeyBlock  String          @map("private_key_block")
+  masterKeyVersion Int             @map("master_key_version")
+  // `pending`: instante programado de activación; `active`/`retired`: activación real.
+  activatedAt      DateTime        @default(now()) @map("activated_at") @db.Timestamptz(3)
+  // Cuándo entró en la JWKS (pre-publicación). Nulo en filas anteriores a este campo.
+  publishedAt      DateTime?       @map("published_at") @db.Timestamptz(3)
+  retiredAt        DateTime?       @map("retired_at") @db.Timestamptz(3)
+  // La JWKS la publica hasta este instante (retiredAt + TTL máximo de token + skew).
+  verifyUntil      DateTime?       @map("verify_until") @db.Timestamptz(3)
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([state, verifyUntil])
+  @@map("signing_key")
+}
+
+// ------------------------------------------------------------------ sesiones y tokens
+
+model Session {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  publicId      String    @unique @default(nanoid()) @map("public_id")
+  tenantId      String    @map("tenant_id") @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  clientId      String?   @map("client_id") @db.Uuid
+  amr           String[]
+  acr           String?
+  authTime      DateTime  @default(now()) @map("auth_time") @db.Timestamptz(3)
+  // Datos del dispositivo enmascarados (nunca IP ni user-agent completos).
+  ipHash        String?   @map("ip_hash")
+  userAgentHint String?   @map("user_agent_hint")
+  lastSeenAt    DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client        Client?             @relation(fields: [clientId], references: [id])
+  refreshTokens RefreshToken[]
+  authCodes     AuthorizationCode[]
+
+  @@index([tenantId])
+  @@index([userId])
+  @@map("session")
+}
+
+model RefreshToken {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  sessionId        String    @map("session_id") @db.Uuid
+  clientId         String    @map("client_id") @db.Uuid
+  // Familia de rotación: el reuso revoca toda la familia.
+  familyId         String    @map("family_id") @db.Uuid
+  // HMAC(SK("refresh", v, []), LP(token)); nunca el token.
+  tokenHash        String    @unique @map("token_hash")
+  masterKeyVersion Int       @map("master_key_version")
+  // Consumo atómico: updateMany where usedAt is null; count = 0 implica reuso.
+  usedAt           DateTime? @map("used_at") @db.Timestamptz(3)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(3)
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  client  Client  @relation(fields: [clientId], references: [id])
+
+  @@index([tenantId])
+  @@index([familyId])
+  @@index([sessionId])
+  @@map("refresh_token")
+}
+
+model AuthorizationCode {
+  id                  String    @id @default(uuid(7)) @db.Uuid
+  tenantId            String    @map("tenant_id") @db.Uuid
+  clientId            String    @map("client_id") @db.Uuid
+  sessionId           String    @map("session_id") @db.Uuid
+  // HMAC del código; PKCE S256 obligatorio.
+  codeHash            String    @unique @map("code_hash")
+  masterKeyVersion    Int       @map("master_key_version")
+  redirectUri         String    @map("redirect_uri")
+  scope               String
+  codeChallenge       String    @map("code_challenge")
+  codeChallengeMethod String    @default("S256") @map("code_challenge_method")
+  nonce               String?
+  usedAt              DateTime? @map("used_at") @db.Timestamptz(3)
+  expiresAt           DateTime  @map("expires_at") @db.Timestamptz(3)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  client  Client  @relation(fields: [clientId], references: [id])
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("authorization_code")
+}
+
+model ConsentGrant {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  clientId  String    @map("client_id") @db.Uuid
+  scopes    String[]
+  grantedAt DateTime  @default(now()) @map("granted_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client Client @relation(fields: [clientId], references: [id])
+
+  @@unique([userId, clientId])
+  @@index([tenantId])
+  @@map("consent_grant")
+}
+
+// ------------------------------------------------------------------ autorización (RBAC)
+
+model Role {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  publicId    String   @unique @default(nanoid()) @map("public_id")
+  tenantId    String   @map("tenant_id") @db.Uuid
+  name        String
+  description String?
+  // Los roles de sistema no se editan ni se borran por API.
+  system      Boolean  @default(false)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id])
+  permissions RolePermission[]
+  users       UserRole[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("role")
+}
+
+// `recurso:acción` o `recurso:*`. Catálogo global (no es dato de un tenant).
+model Permission {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  key         String   @unique
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  roles RolePermission[]
+  users UserPermission[]
+
+  @@map("permission")
+}
+
+model RolePermission {
+  roleId       String   @map("role_id") @db.Uuid
+  permissionId String   @map("permission_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permission")
+}
+
+model UserRole {
+  userId     String    @map("user_id") @db.Uuid
+  roleId     String    @map("role_id") @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  expiresAt  DateTime? @map("expires_at") @db.Timestamptz(3)
+  assignedBy String?   @map("assigned_by")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@index([tenantId])
+  @@map("user_role")
+}
+
+model UserPermission {
+  userId       String    @map("user_id") @db.Uuid
+  permissionId String    @map("permission_id") @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  // ABAC liviano: { tenantId, ownerId, ipRange } evaluado por PolicyEvaluator.
+  conditions   Json?
+  expiresAt    DateTime? @map("expires_at") @db.Timestamptz(3)
+  assignedBy   String?   @map("assigned_by")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, permissionId])
+  @@index([tenantId])
+  @@map("user_permission")
+}
+
+model TenantMembership {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, userId])
+  @@index([userId])
+  @@map("tenant_membership")
+}
+
+// ------------------------------------------------------------------ MFA
+
+model MfaFactor {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  publicId          String    @unique @default(nanoid()) @map("public_id")
+  tenantId          String    @map("tenant_id") @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  type              MfaType
+  label             String?
+  // Secreto TOTP o credencial WebAuthn cifrada con GEE-1 (contexto mfa_factor.secret).
+  secretCiphertext  String?   @map("secret_ciphertext")
+  algorithm         String?
+  digits            Int?
+  periodSeconds     Int?      @map("period_seconds")
+  // Anti-reuso de TOTP: no se acepta dos veces el mismo paso.
+  lastUsedStep      BigInt?   @map("last_used_step")
+  destinationMasked String?   @map("destination_masked")
+  enabled           Boolean   @default(false)
+  verifiedAt        DateTime? @map("verified_at") @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([userId])
+  @@map("mfa_factor")
+}
+
+model OtpChallenge {
+  id                String              @id @default(uuid(7)) @db.Uuid
+  tenantId          String              @map("tenant_id") @db.Uuid
+  userId            String              @map("user_id") @db.Uuid
+  channel           NotificationChannel
+  purpose           String
+  // HMAC(SK("otp", v, []), challengeId ‖ code).
+  codeHash          String              @map("code_hash")
+  masterKeyVersion  Int                 @map("master_key_version")
+  attempts          Int                 @default(0)
+  maxAttempts       Int                 @default(5) @map("max_attempts")
+  destinationMasked String              @map("destination_masked")
+  lastSentAt        DateTime            @default(now()) @map("last_sent_at") @db.Timestamptz(3)
+  expiresAt         DateTime            @map("expires_at") @db.Timestamptz(3)
+  consumedAt        DateTime?           @map("consumed_at") @db.Timestamptz(3)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([userId, expiresAt])
+  @@map("otp_challenge")
+}
+
+model RecoveryCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  // Argon2id (código de un solo uso).
+  codeHash  String    @map("code_hash")
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([userId])
+  @@map("recovery_code")
+}
+
+// ------------------------------------------------------------------ captcha
+
+model CaptchaSite {
+  id                 String           @id @default(uuid(7)) @db.Uuid
+  publicId           String           @unique @default(nanoid()) @map("public_id")
+  tenantId           String           @map("tenant_id") @db.Uuid
+  name               String
+  siteKey            String           @unique @map("site_key")
+  // HMAC de la secreta; la anterior sigue válida hasta graceUntil.
+  secretHash         String           @map("secret_hash")
+  previousSecretHash String?          @map("previous_secret_hash")
+  masterKeyVersion   Int              @map("master_key_version")
+  graceUntil         DateTime?        @map("grace_until") @db.Timestamptz(3)
+  // frame-ancestors se arma con estos hostnames, nunca `*`.
+  allowedHosts       String[]         @map("allowed_hosts")
+  config             Json             @default("{}")
+  status             CredentialStatus @default(active)
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant      Tenant                @relation(fields: [tenantId], references: [id])
+  redemptions CaptchaRedemption[]
+  failures    CaptchaFailure[]
+  metrics     CaptchaMetricHourly[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("captcha_site")
+}
+
+model CaptchaRedemption {
+  // `cid` del token GCT-1: la restricción única hace el canje atómico (INSERT, no leer y escribir).
+  cid        String   @id
+  siteId     String   @map("site_id") @db.Uuid
+  redeemedAt DateTime @default(now()) @map("redeemed_at") @db.Timestamptz(3)
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+
+  site CaptchaSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("captcha_redemption")
+}
+
+model CaptchaFailure {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  siteId    String   @map("site_id") @db.Uuid
+  // HMAC de la IP con la fecha (GCT-1 ipH); nunca la IP.
+  ipHash    String   @map("ip_hash")
+  kind      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  site CaptchaSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId, ipHash, createdAt])
+  @@map("captcha_failure")
+}
+
+model CaptchaMetricHourly {
+  siteId   String   @map("site_id") @db.Uuid
+  bucket   DateTime @db.Timestamptz(3)
+  issued   Int      @default(0)
+  solved   Int      @default(0)
+  failed   Int      @default(0)
+  redeemed Int      @default(0)
+
+  site CaptchaSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@id([siteId, bucket])
+  @@map("captcha_metric_hourly")
+}
+
+// ------------------------------------------------------------------ notificaciones, auditoría, maker-checker
+
+model NotificationLog {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  tenantId        String              @map("tenant_id") @db.Uuid
+  channel         NotificationChannel
+  provider        String
+  // Destinatario enmascarado (nunca completo).
+  recipientMasked String              @map("recipient_masked")
+  template        String
+  locale          String?
+  status          NotificationStatus
+  attempt         Int                 @default(1)
+  errorCode       String?             @map("error_code")
+  traceId         String?             @map("trace_id")
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([tenantId, createdAt])
+  @@map("notification_log")
+}
+
+// Append-only con hash encadenado (spec/AUDIT-CHAIN.md). Sin UPDATE ni DELETE.
+model AuditEvent {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  publicId         String       @unique @default(nanoid()) @map("public_id")
+  // Ámbito de la cadena: `tenant:<publicId>` o `scope:global`.
+  scope            String
+  seq              Int
+  at               DateTime     @db.Timestamptz(3)
+  tenantId         String?      @map("tenant_id") @db.Uuid
+  actor            String
+  action           String
+  resource         String       @default("")
+  outcome          AuditOutcome
+  reason           String       @default("")
+  traceId          String?      @map("trace_id")
+  prevHash         String       @map("prev_hash")
+  hash             String
+  masterKeyVersion Int          @map("master_key_version")
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  // La restricción única serializa las altas concurrentes del mismo ámbito.
+  @@unique([scope, seq])
+  @@index([tenantId, at])
+  @@map("audit_event")
+}
+
+model MakerCheckerRequest {
+  id          String             @id @default(uuid(7)) @db.Uuid
+  publicId    String             @unique @default(nanoid()) @map("public_id")
+  tenantId    String             @map("tenant_id") @db.Uuid
+  action      String
+  payload     Json
+  requestedBy String             @map("requested_by")
+  status      MakerCheckerStatus @default(pending)
+  decidedBy   String?            @map("decided_by")
+  decidedAt   DateTime?          @map("decided_at") @db.Timestamptz(3)
+  reason      String?
+  expiresAt   DateTime           @map("expires_at") @db.Timestamptz(3)
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, status])
+  @@map("maker_checker_request")
+}

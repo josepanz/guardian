@@ -1,0 +1,31 @@
+# Configuración de openspec para guardian.
+schema: spec-driven
+
+context: |
+  guardian es un toolkit de seguridad genérico y multi-lenguaje:
+  auth-server (NestJS, OAuth 2.1 / OIDC), librerías Node (@josepanz/guardian-*),
+  librerías Java (io.github.josepanz.guardian:*, bytecode 8) y spec/ con algoritmos
+  normativos (GKD-1, GAK-1, GRS-1, GEE-1, GCT-1, GKB-1, SSS-1, GHE-1) y vectores compartidos.
+  Principios: no inventar primitivas criptográficas, fallo cerrado, genericidad total
+  y paridad entre Node y Java. Idioma de docs y comentarios: español; identificadores: inglés.
+
+rules:
+  proposal:
+    - Declarar problema, objetivo, alcance y fuera de alcance.
+    - Indicar si cambia un algoritmo, un formato o un contrato público.
+    - Listar riesgos de seguridad y alternativas descartadas.
+  design:
+    - Declarar el impacto por capa y las dependencias nuevas con su justificación.
+    - Si hay criptografía, usar solo primitivas estándar (HKDF, HMAC-SHA256, AES-256-GCM, ECDSA P-256, Ed25519, Argon2id, PQC de NIST).
+    - Indicar las piezas de paridad tocadas (spec, generador, vectores, Node y Java) y la compatibilidad Java.
+  spec:
+    - Redactar requisitos con MUST, SHOULD y MAY (RFC 2119).
+    - Cada requisito lleva al menos un escenario verificable y, si es de seguridad, un caso negativo.
+  tasks:
+    - Tareas chicas y ordenadas, con test primero y criterio de aceptación.
+    - Incluir tareas de paridad, documentación y DoD.
+
+paths:
+  changes: changes
+  archive: changes/archive
+  specs: specs

@@ -1,0 +1,98 @@
+// Filtro global de errores. Patrón: boundary de errores — hacia afuera SIEMPRE una respuesta
+// genérica (RFC 9457 `problem+json` en la API; `error`/`error_description` en /oauth2/*), con
+// `traceId`. Nunca stack, mensaje de excepción, SQL ni texto de un IdP. El detalle va al log
+// solo como nombre y código estable (sin mensajes que podrían contener PII o secretos).
+import {
+  type ArgumentsHost,
+  Catch,
+  type ExceptionFilter,
+  HttpException,
+  Logger,
+} from "@nestjs/common";
+import type { Request, Response } from "express";
+import { currentTraceId } from "../http/request-context";
+
+const TITLES: Readonly<Record<number, string>> = {
+  400: "Solicitud inválida",
+  401: "No autenticado",
+  403: "Acceso denegado",
+  404: "No encontrado",
+  405: "Método no permitido",
+  409: "Conflicto",
+  413: "Cuerpo demasiado grande",
+  415: "Tipo de contenido no soportado",
+  422: "Entidad no procesable",
+  429: "Demasiadas solicitudes",
+  503: "Servicio no disponible",
+};
+
+const OAUTH_ERRORS: Readonly<Record<number, string>> = {
+  400: "invalid_request",
+  401: "invalid_client",
+  403: "access_denied",
+  429: "temporarily_unavailable",
+  503: "temporarily_unavailable",
+};
+
+/** Estado de un error de middleware (body-parser usa `http-errors`: `status` numérico 4xx). */
+function externalClientStatus(exception: unknown): number | undefined {
+  if (typeof exception !== "object" || exception === null) return undefined;
+  for (const key of ["status", "statusCode"] as const) {
+    const v = (exception as Record<string, unknown>)[key];
+    if (typeof v === "number" && v >= 400 && v < 500) return v;
+  }
+  return undefined;
+}
+
+/** Estado HTTP exterior: solo los de la lista; todo lo demás es 500 genérico. */
+export function publicStatus(exception: unknown): number {
+  const status =
+    exception instanceof HttpException
+      ? exception.getStatus()
+      : (externalClientStatus(exception) ?? 500);
+  return status in TITLES ? status : status >= 400 && status < 500 ? 400 : 500;
+}
+
+function internalCode(exception: unknown): string {
+  if (typeof exception === "object" && exception !== null && "code" in exception) {
+    const code = exception.code;
+    if (typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code)) return code;
+  }
+  return exception instanceof Error ? exception.name : "UnknownError";
+}
+
+@Catch()
+export class AllExceptionsFilter implements ExceptionFilter {
+  private readonly logger = new Logger("Errors");
+
+  catch(exception: unknown, host: ArgumentsHost): void {
+    const http = host.switchToHttp();
+    const req = http.getRequest<Request>();
+    const res = http.getResponse<Response>();
+    const status = publicStatus(exception);
+    const traceId = currentTraceId();
+    if (res.headersSent) return;
+
+    this.logger.warn(
+      `status=${String(status)} method=${req.method} code=${internalCode(exception)}`,
+      "AllExceptionsFilter",
+    );
+
+    if (status === 401) res.setHeader("WWW-Authenticate", 'Bearer realm="guardian"');
+    if (req.path.startsWith("/oauth2/")) {
+      res
+        .status(status)
+        .json({ error: OAUTH_ERRORS[status] ?? "server_error", error_description: "Error" });
+      return;
+    }
+    res
+      .status(status)
+      .type("application/problem+json")
+      .json({
+        type: "about:blank",
+        title: TITLES[status] ?? "Error interno",
+        status,
+        ...(traceId === undefined ? {} : { traceId }),
+      });
+  }
+}

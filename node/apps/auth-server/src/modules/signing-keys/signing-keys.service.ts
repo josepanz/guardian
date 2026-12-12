@@ -1,0 +1,229 @@
+// Servicio de claves de firma. Patrón: facade sobre repositorio + core criptográfico.
+//  - La privada se guarda SOLO como bloque GKB-1 (usage `sign`, mode `generate-only`,
+//    exportability `none`): `unwrapKey` hace cumplir el uso; exportarla lanza EXPORT_DENIED.
+//  - Rotación en dos tiempos, bajo advisory lock e idempotente (spec/TOKENS.md §6):
+//      1. PRE-PUBLICACIÓN: la clave siguiente se genera y entra en la JWKS como `pending`,
+//         al menos 2 x JWKS_CACHE_SECONDS antes de activarse, para que los verificadores con la
+//         JWKS en caché ya la conozcan cuando empiece a firmar. Mientras es `pending` NUNCA firma.
+//      2. ACTIVACIÓN: llegada la hora (y cumplido ese margen) se retira la activa y se activa la
+//         pendiente en una sola transacción. Rotar también si cambió SIGNING_ALG.
+//    La primera clave del sistema entra directo como `active`: no hay verificadores con caché.
+//  - JWKS: la activa, la pendiente y las retiradas mientras `verifyUntil` (retiredAt + TTL máx.
+//    de token + skew) siga en el futuro, es decir, mientras pueda quedar vivo un token firmado.
+import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common";
+import { unwrapKey, wipe, wrapKey, type GkbHeader } from "@josepanz/guardian-core";
+import { APP_CONFIG, type AppConfig } from "../../core/config";
+import { ClockService } from "../../core/crypto/clock.service";
+import { KeyRingService } from "../../core/crypto/key-ring.service";
+import { AuditSinkAdapter } from "../audit/audit-sink.adapter";
+import { AuditService, GLOBAL_AUDIT_SCOPE } from "../audit/audit.service";
+import { generateSigningKey, privateKeyFromMaterial, type PublicSigningJwk } from "./key-material";
+import {
+  type SigningKeyRecord,
+  SigningKeyRepository,
+  type SigningKeyStore,
+} from "./signing-key.repository";
+import type { KeyObject } from "node:crypto";
+
+const SYSTEM_ACTOR = "system:signing-keys";
+
+export type RotationOutcome = "created" | "pre-published" | "rotated" | "not-due" | "locked";
+
+/** Margen de pre-publicación: la pendiente se publica al menos este múltiplo de la caché JWKS antes. */
+const PRE_PUBLISH_CACHE_FACTOR = 2;
+
+export interface ActiveSigningKey {
+  readonly kid: string;
+  readonly alg: "ES256" | "RS256";
+  readonly privateKey: KeyObject;
+}
+
+interface GeneratedKeyInfo {
+  readonly kid: string;
+  readonly alg: string;
+  readonly masterKeyVersion: number;
+}
+
+@Injectable()
+export class SigningKeysService implements OnApplicationBootstrap {
+  private readonly logger = new Logger(SigningKeysService.name);
+  private readonly sink: AuditSinkAdapter;
+
+  constructor(
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly repo: SigningKeyRepository,
+    private readonly keys: KeyRingService,
+    private readonly clock: ClockService,
+    private readonly audit: AuditService,
+  ) {
+    this.sink = new AuditSinkAdapter(audit, GLOBAL_AUDIT_SCOPE);
+  }
+
+  /** Fail-closed: sin clave activa el servidor no emite tokens, así que se crea al arrancar. */
+  async onApplicationBootstrap(): Promise<void> {
+    const outcome = await this.rotateIfDue();
+    if (outcome === "locked" && (await this.repo.findActive()) === null) {
+      throw new Error("SIGNING_KEY_UNAVAILABLE");
+    }
+  }
+
+  /** Margen mínimo, en ms, entre publicar una clave y poder activarla. */
+  private prePublishMs(): number {
+    return this.config.signing.jwksCacheSeconds * PRE_PUBLISH_CACHE_FACTOR * 1000;
+  }
+
+  /** Instante en que la clave activa debe ser reemplazada (ya, si cambió el algoritmo). */
+  private dueAt(active: SigningKeyRecord, now: Date): Date {
+    if (active.alg !== this.config.signing.alg) return now;
+    return new Date(active.activatedAt.getTime() + this.config.signing.rotationDays * 86_400_000);
+  }
+
+  /** Crea la primera clave o avanza la rotación. Seguro de llamar desde N pods a la vez. */
+  async rotateIfDue(): Promise<RotationOutcome> {
+    const result = await this.repo.withRotationLock((store) => this.rotateUnderLock(store));
+    return result.acquired ? result.value : "locked";
+  }
+
+  private async rotateUnderLock(store: SigningKeyStore): Promise<RotationOutcome> {
+    const now = this.clock.nowDate();
+    const active = await store.findActive();
+    if (active === null) {
+      await this.insertKey(store, "active", now, now);
+      return "created";
+    }
+    const pending = await store.findPending();
+    if (pending !== null) return this.activateIfMature(store, active, pending, now);
+
+    // Sin pendiente: se pre-publica con `prePublishMs` de anticipación respecto del vencimiento.
+    const dueAt = this.dueAt(active, now);
+    const lead = this.prePublishMs();
+    if (now.getTime() < dueAt.getTime() - lead) return "not-due";
+    // Nunca antes de `now + lead`, ni siquiera si ya venció o cambió el algoritmo.
+    const activatesAt = new Date(Math.max(dueAt.getTime(), now.getTime() + lead));
+    const generated = await this.insertKey(store, "pending", activatesAt, now);
+    await this.auditKey("key.prepublish", generated, `activates=${activatesAt.toISOString()}`);
+    return "pre-published";
+  }
+
+  /** Activa la pendiente si llegó su hora y se cumplió el margen desde que se publicó. */
+  private async activateIfMature(
+    store: SigningKeyStore,
+    active: SigningKeyRecord,
+    pending: SigningKeyRecord,
+    now: Date,
+  ): Promise<RotationOutcome> {
+    const earliest = (pending.publishedAt?.getTime() ?? 0) + this.prePublishMs();
+    if (now.getTime() < pending.activatedAt.getTime() || now.getTime() < earliest) {
+      return "not-due";
+    }
+    const verifyUntil = new Date(
+      now.getTime() +
+        (this.config.signing.accessTokenMaxTtlSeconds + this.config.signing.clockSkewSeconds) *
+          1000,
+    );
+    // Primero se retira la vieja: a lo sumo una clave `active` a la vez (índice parcial único).
+    await store.retire(active.id, now, verifyUntil);
+    await store.activate(pending.id, now);
+    await this.audit.recordSafe({
+      scope: GLOBAL_AUDIT_SCOPE,
+      actor: SYSTEM_ACTOR,
+      action: "key.rotate",
+      resource: `signing_key:${pending.kid}`,
+      outcome: "success",
+      reason: `alg=${pending.alg} mk=${String(pending.masterKeyVersion)} retired=${active.kid}`,
+    });
+    this.logger.log(`Clave de firma rotada: kid=${pending.kid} alg=${pending.alg}`);
+    return "rotated";
+  }
+
+  /** Genera una clave y la guarda con su bloque GKB-1; devuelve lo necesario para auditarla. */
+  private async insertKey(
+    store: SigningKeyStore,
+    state: "active" | "pending",
+    activatedAt: Date,
+    publishedAt: Date,
+  ): Promise<GeneratedKeyInfo> {
+    const ring = this.keys.ring;
+    const version = ring.activeVersion();
+    const generated = generateSigningKey(this.config.signing.alg);
+    const header: GkbHeader = {
+      alg: generated.gkbAlg,
+      usage: "sign",
+      mode: "generate-only",
+      exportability: "none",
+      version,
+      kid: generated.kid,
+      notAfter: "",
+    };
+    let block: string;
+    try {
+      block = wrapKey(ring, header, generated.material);
+    } finally {
+      wipe(generated.material);
+    }
+    await store.insert({
+      state,
+      kid: generated.kid,
+      alg: generated.alg,
+      publicJwk: generated.publicJwk,
+      privateKeyBlock: block,
+      masterKeyVersion: version,
+      activatedAt,
+      publishedAt,
+    });
+    const info = { kid: generated.kid, alg: generated.alg, masterKeyVersion: version };
+    if (state === "active") await this.auditKey("key.generate", info, "");
+    return info;
+  }
+
+  private async auditKey(action: string, key: GeneratedKeyInfo, extra: string): Promise<void> {
+    await this.audit.recordSafe({
+      scope: GLOBAL_AUDIT_SCOPE,
+      actor: SYSTEM_ACTOR,
+      action,
+      resource: `signing_key:${key.kid}`,
+      outcome: "success",
+      reason: `alg=${key.alg} mk=${String(key.masterKeyVersion)}${extra === "" ? "" : ` ${extra}`}`,
+    });
+    this.logger.log(`Clave de firma (${action}): kid=${key.kid} alg=${key.alg}`);
+  }
+
+  /** JWKS pública (RFC 7517): solo claves públicas, activa primero. */
+  async getJwks(): Promise<{ keys: PublicSigningJwk[] }> {
+    const rows = await this.repo.listPublishable(this.clock.nowDate());
+    return { keys: rows.map((r) => r.publicJwk) };
+  }
+
+  /** Algoritmos de firma que se publican en discovery (activa y retiradas vigentes). */
+  async publishedAlgorithms(): Promise<string[]> {
+    const { keys } = await this.getJwks();
+    return [...new Set(keys.map((k) => k.alg))];
+  }
+
+  /**
+   * Ejecuta `fn` con la clave privada activa. El material se desenvuelve de GKB-1 con enforcement
+   * (`sign` permitido; `export` jamás) y se borra al terminar. No retener el `KeyObject`.
+   */
+  async withActiveKey<T>(fn: (key: ActiveSigningKey) => T | Promise<T>): Promise<T> {
+    const record = await this.repo.findActive();
+    if (record === null) throw new Error("SIGNING_KEY_UNAVAILABLE");
+    const wrapped = unwrapKey(this.keys.ring, record.privateKeyBlock, this.sink);
+    const now = this.clock.nowSeconds();
+    try {
+      return await wrapped.withKey("sign", { now, actor: SYSTEM_ACTOR }, (material) =>
+        fn({
+          kid: record.kid,
+          alg: record.alg,
+          privateKey: privateKeyFromMaterial(record.alg, material),
+        }),
+      );
+    } finally {
+      wrapped.destroy(SYSTEM_ACTOR, now);
+    }
+  }
+
+  /** Para pruebas y consola: espera a que se vacíe la cola de auditoría de rechazos. */
+  flushAudit(): Promise<void> {
+    return this.sink.flush();
+  }
+}

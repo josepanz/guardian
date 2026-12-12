@@ -1,0 +1,43 @@
+name: Propuesta de funcionalidad
+description: Sugerí una mejora o una capacidad nueva.
+title: "feat: "
+labels: ["enhancement", "triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema o necesidad
+      description: Qué caso de uso no se puede resolver hoy.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Propuesta
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Alcance
+      multiple: true
+      options:
+        - spec (algoritmo nuevo o cambio de formato)
+        - Node
+        - Java
+        - auth-server
+        - deploy
+        - documentación
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas consideradas
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Restricciones del proyecto
+      options:
+        - label: No requiere inventar primitivas criptográficas (se apoya en estándares).
+        - label: Si cambia un algoritmo, acepto que debe actualizar spec, vectores, Node y Java en el mismo PR.
