@@ -1,14 +1,14 @@
 // Rehash transparente: si los parámetros de Argon2id cambiaron (`needsRehash`), el login correcto
 // reemplaza el hash sin que la persona note nada; con el hash vigente no se reescribe.
 import * as core from "@josepanz/guardian-core";
+import type * as CoreModule from "@josepanz/guardian-core";
 import { FakePrisma } from "../../../test/support/fake-prisma";
 import { FakeClock } from "../../../test/support/harness";
 import { testConfig } from "../../../test/support/test-env";
 import { InternalIdentitySource } from "./internal-identity.source";
 
 jest.mock("@josepanz/guardian-core", () => {
-  const actual =
-    jest.requireActual<typeof import("@josepanz/guardian-core")>("@josepanz/guardian-core");
+  const actual = jest.requireActual<typeof CoreModule>("@josepanz/guardian-core");
   return { ...actual, needsRehash: jest.fn(() => false) };
 });
 

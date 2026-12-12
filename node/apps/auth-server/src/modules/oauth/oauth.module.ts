@@ -3,6 +3,10 @@
 // identidad se inyectan como listas (`GRANT_HANDLERS`, `IDENTITY_SOURCES`); agregar uno es
 // registrarlo acá, sin tocar el endpoint ni el servicio de autenticación.
 import { Module } from "@nestjs/common";
+import { FederationService } from "../federation/federation.service";
+import { SourceSecretService } from "../identity/source-secret.service";
+import { LdapIdentitySource } from "../identity/sources/ldap-identity.source";
+import { RemoteVerifierSource } from "../identity/sources/remote-verifier.source";
 import { JitModule } from "../jit/jit.module";
 import { OutboundModule } from "../outbound/outbound.module";
 import { SsoService } from "../session/sso.service";
@@ -63,11 +67,15 @@ const GRANTS = [
     BrandingService,
     PrismaApiKeyRegistry,
     ClientAuthService,
+    SourceSecretService,
     InternalIdentitySource,
+    LdapIdentitySource,
+    RemoteVerifierSource,
+    FederationService,
     {
       provide: IDENTITY_SOURCES,
-      useFactory: (internal: InternalIdentitySource) => [internal],
-      inject: [InternalIdentitySource],
+      useFactory: (...sources: unknown[]) => sources,
+      inject: [InternalIdentitySource, LdapIdentitySource, RemoteVerifierSource],
     },
     { provide: MfaGate, useClass: NoMfaGate },
     AuthenticationService,
@@ -110,6 +118,8 @@ const GRANTS = [
     SessionService,
     SsoService,
     AccountService,
+    FederationService,
+    SourceSecretService,
     AccessTokenVerifierService,
     TokenEndpointService,
     TokenResponseService,

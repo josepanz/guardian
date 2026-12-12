@@ -5,6 +5,7 @@ import { OAuthModule } from "../modules/oauth/oauth.module";
 import { SigningKeysModule } from "../modules/signing-keys/signing-keys.module";
 import { AccountController } from "./account.controller";
 import { DiscoveryController } from "./discovery.controller";
+import { FederationController } from "./federation.controller";
 import { HealthController } from "./health.controller";
 import { InteractionController } from "./interaction.controller";
 import { JwksController } from "./jwks.controller";
@@ -25,6 +26,7 @@ import { UserinfoController } from "./userinfo.controller";
     TenantBrandingController,
     SessionController,
     AccountController,
+    FederationController,
   ],
 })
 export class ApiModule {}

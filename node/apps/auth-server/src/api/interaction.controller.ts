@@ -7,6 +7,7 @@ import { Body, Controller, Get, HttpCode, Param, Post, Req, Res } from "@nestjs/
 import { IsBoolean, IsEmail, IsString, MaxLength, MinLength } from "class-validator";
 import type { Request, Response } from "express";
 import { Public } from "../common/decorators/public.decorator";
+import { FederationService } from "../modules/federation/federation.service";
 import { InteractionService } from "../modules/interaction/interaction.service";
 import { CsrfService } from "../modules/session/csrf.service";
 
@@ -19,6 +20,13 @@ export class LoginDto {
   @MinLength(1)
   @MaxLength(128)
   password!: string;
+}
+
+export class FederateDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  sourceId!: string;
 }
 
 export class ConsentDto {
@@ -34,6 +42,7 @@ export class InteractionController {
   constructor(
     private readonly interactions: InteractionService,
     private readonly csrf: CsrfService,
+    private readonly federation: FederationService,
   ) {}
 
   private guard(req: Request, id: string): void {
@@ -70,6 +79,18 @@ export class InteractionController {
     const { next, sso } = await this.interactions.login(id, dto.email, dto.password, req.ip);
     if (sso !== undefined) res.append("Set-Cookie", sso.setCookie);
     return next;
+  }
+
+  /** Inicia el login con un IdP externo: responde la URL a la que navega el navegador. */
+  @Post(":id/federate")
+  @HttpCode(200)
+  async federate(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() dto: FederateDto,
+  ): Promise<unknown> {
+    this.guard(req, id);
+    return { next: "redirect", redirectUrl: await this.federation.start(id, dto.sourceId) };
   }
 
   @Post(":id/consent")

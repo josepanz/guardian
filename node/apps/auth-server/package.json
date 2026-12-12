@@ -44,6 +44,7 @@
     "@types/express": "^5.0.6",
     "@types/ldapjs": "^3.0.6",
     "@types/supertest": "^7.2.1",
+    "jose": "^6.3.1",
     "ldapjs": "^3.0.7",
     "prisma": "^6.19.3",
     "supertest": "^7.3.2",
