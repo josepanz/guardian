@@ -1,0 +1,130 @@
+# CI de Java: build completo (Spotless, javadoc, tests) en JDK 21; matriz de JDK 8/11/17/18/21 segun el
+# release de cada modulo (las tareas `testJdk<N>` solo existen en los modulos que declaran ese JDK) y
+# los 5 ejemplos (2 Maven, 2 Gradle y 1 Java 8 plano) contra los artefactos recien publicados en mavenLocal.
+name: ci-java
+
+on:
+  push:
+    branches:
+      [master, qa, develop, "feature/**", "bugfix/**", "chore/**", "hotfix/**", "release/**"]
+    paths: ["java/**", "spec/**", "examples/java-*/**", ".github/workflows/ci-java.yml"]
+  pull_request:
+    paths: ["java/**", "spec/**", "examples/java-*/**", ".github/workflows/ci-java.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-java-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  build:
+    name: gradle build (jdk 21)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: java
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/jdks
+          key: gradle-jdks-${{ runner.os }}-${{ hashFiles('java/buildSrc/**', 'java/settings.gradle.kts') }}
+      - run: chmod +x gradlew
+      - run: ./gradlew build --max-workers=2 --stacktrace
+
+  jdk-matrix:
+    name: tests en jdk ${{ matrix.jdk }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        jdk: [8, 11, 17, 18, 21]
+    defaults:
+      run:
+        working-directory: java
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/jdks
+          key: gradle-jdks-${{ runner.os }}-${{ hashFiles('java/buildSrc/**', 'java/settings.gradle.kts') }}
+      - run: chmod +x gradlew
+      - name: Tests de cada modulo que declara este JDK
+        run: ./gradlew testJdk${{ matrix.jdk }} --max-workers=2 --stacktrace
+
+  examples:
+    name: ejemplo ${{ matrix.example }} (jdk ${{ matrix.jdk }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { example: java-plain-java8, tool: gradle, jdk: 8 }
+          - { example: java-gradle-boot2, tool: gradle, jdk: 8 }
+          - { example: java-maven-boot2, tool: maven, jdk: 17 }
+          - { example: java-gradle-boot3, tool: gradle, jdk: 17 }
+          - { example: java-maven-boot3, tool: maven, jdk: 21 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/jdks
+            ~/.m2/repository/org
+            ~/.m2/repository/com
+          key: examples-${{ runner.os }}-${{ matrix.example }}-${{ hashFiles('examples/**/pom.xml', 'examples/**/*.gradle.kts') }}
+      - name: Publicar los artefactos de guardian en mavenLocal (Gradle sobre JDK 21)
+        working-directory: java
+        run: |
+          chmod +x gradlew
+          ./gradlew publishToMavenLocal --max-workers=2 --stacktrace
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.jdk }}
+      - name: Compilar el ejemplo (${{ matrix.tool }})
+        working-directory: examples/${{ matrix.example }}
+        env:
+          TOOL: ${{ matrix.tool }}
+        run: |
+          if [ "$TOOL" = "maven" ]; then
+            chmod +x mvnw
+            ./mvnw -B -ntp -q package
+          else
+            chmod +x gradlew
+            ./gradlew build --max-workers=2 --no-daemon --stacktrace
+          fi

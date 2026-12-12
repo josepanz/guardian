@@ -1,0 +1,97 @@
+# CI de Node: lint -> tipos -> build -> test (fail fast), matriz Node 22 y 24 en la version minima soportada.
+# Las acciones van fijadas por SHA de commit (comentario con la version); permisos minimos por job.
+name: ci-node
+
+on:
+  push:
+    branches:
+      [master, qa, develop, "feature/**", "bugfix/**", "chore/**", "hotfix/**", "release/**"]
+    paths: ["node/**", "spec/**", "scripts/**", ".github/workflows/ci-node.yml", ".nvmrc"]
+  pull_request:
+    paths: ["node/**", "spec/**", "scripts/**", ".github/workflows/ci-node.yml", ".nvmrc"]
+  schedule:
+    # Lunes 09:00 UTC: aviso de releases de seguridad de Node.
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-node-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  HUSKY: "0"
+  # Cache remota de turbo opcional: sin estos secretos turbo usa solo la cache local.
+  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+  TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+
+jobs:
+  quality:
+    name: node ${{ matrix.node }}
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        # Minimo de `engines` en cada linea (^22.24.0 || >=24.24.0).
+        node: ["22.24.0", "24.24.0"]
+    defaults:
+      run:
+        working-directory: node
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Habilitar pnpm (version de packageManager)
+        run: corepack enable pnpm
+        working-directory: .
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+          cache-dependency-path: node/pnpm-lock.yaml
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node/.turbo
+          key: turbo-${{ matrix.node }}-${{ github.sha }}
+          restore-keys: turbo-${{ matrix.node }}-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm build
+      # Cobertura con umbral 80/70/80/80 (statements/branches/functions/lines) en cada paquete.
+      - run: pnpm test
+
+  node-security-release:
+    name: aviso de release de seguridad de Node
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - name: Comparar con el minimo de engines
+        id: check
+        run: node scripts/check-node-security.mjs
+      - name: Abrir issue (solo en la corrida programada)
+        if: github.event_name == 'schedule' && steps.check.outputs.outdated == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMMARY: ${{ steps.check.outputs.summary }}
+        run: |
+          title="Release de seguridad de Node disponible"
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq 'length')
+          if [ "$open" = "0" ]; then
+            gh issue create --title "$title" --label dependencies --body "$SUMMARY"
+          fi

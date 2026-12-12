@@ -1,0 +1,25 @@
+# Configuracion de gitleaks: reglas por defecto mas la del formato de API key GAK-1 (spec/GAK-1.md).
+title = "guardian"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "guardian-gak1-api-key"
+description = "API key con formato GAK-1 (prefix_env_kid_secret_check)"
+regex = '''\b[a-z]{2,8}_[a-z0-9]{2,8}_[0-9A-Za-z]{17}_[0-9A-Za-z]{43}_[0-9A-Za-z]{6}\b'''
+keywords = ["_live_", "_test_", "_dev_", "_prod_", "_qa_"]
+tags = ["gak1", "api-key"]
+
+[allowlist]
+description = "Vectores de prueba, fixtures y documentacion con valores obviamente falsos"
+paths = [
+  '''spec/vectors/.*''',
+  '''spec/reference/.*''',
+  '''.*\.(spec|test)\.tsx?$''',
+  '''.*/test/.*''',
+  '''.*/src/test/.*''',
+  '''docs/.*''',
+  '''.*\.md$''',
+  '''pnpm-lock\.yaml$''',
+]
