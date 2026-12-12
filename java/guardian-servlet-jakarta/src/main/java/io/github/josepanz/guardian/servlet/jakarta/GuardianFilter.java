@@ -2,7 +2,6 @@ package io.github.josepanz.guardian.servlet.jakarta;
 
 import io.github.josepanz.guardian.core.GuardianException;
 import io.github.josepanz.guardian.core.pipeline.CredentialPipeline;
-import io.github.josepanz.guardian.core.pipeline.CredentialRequest;
 import io.github.josepanz.guardian.core.pipeline.Permissions;
 import io.github.josepanz.guardian.core.pipeline.Principal;
 import io.github.josepanz.guardian.core.pipeline.StepUp;
@@ -14,16 +13,12 @@ import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Enumeration;
 import java.util.List;
-import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -175,12 +170,10 @@ public final class GuardianFilter implements Filter {
     }
     HttpServletRequest effective = request;
     try {
-      final String authz = request.getHeader("Authorization");
-      if (authz != null && authz.startsWith("GRS1-")) {
-        effective = new CachedBodyRequest(request, readBody(request));
-      }
+      effective = ServletCredentials.withBodyIfSigned(request, maxBodyBytes);
       Principal principal =
-          pipeline.authenticate(toCredentialRequest(effective), clock.millis() / 1000L);
+          pipeline.authenticate(
+              ServletCredentials.from(effective, maxBodyBytes), clock.millis() / 1000L);
       Rule rule = ruleFor(path);
       if (rule != null) {
         if (!Permissions.coversAll(principal.scopes(), rule.scopes)
@@ -245,49 +238,6 @@ public final class GuardianFilter implements Filter {
     String uri = r.getRequestURI();
     String ctx = r.getContextPath();
     return ctx != null && !ctx.isEmpty() && uri.startsWith(ctx) ? uri.substring(ctx.length()) : uri;
-  }
-
-  private CredentialRequest toCredentialRequest(final HttpServletRequest r) {
-    List<String[]> headers = new ArrayList<String[]>();
-    Enumeration<String> names = r.getHeaderNames();
-    while (names != null && names.hasMoreElements()) {
-      String n = names.nextElement();
-      Enumeration<String> values = r.getHeaders(n);
-      while (values.hasMoreElements()) {
-        headers.add(new String[] {n, values.nextElement()});
-      }
-    }
-    String target =
-        r.getRequestURI() + (r.getQueryString() == null ? "" : "?" + r.getQueryString());
-    Supplier<byte[]> body =
-        new Supplier<byte[]>() {
-          @Override
-          public byte[] get() {
-            try {
-              return readAll(r.getInputStream(), maxBodyBytes);
-            } catch (IOException e) {
-              return null;
-            }
-          }
-        };
-    return new CredentialRequest(r.getMethod(), target, headers, body, r.getRemoteAddr());
-  }
-
-  private byte[] readBody(HttpServletRequest r) throws IOException {
-    return readAll(r.getInputStream(), maxBodyBytes);
-  }
-
-  private static byte[] readAll(InputStream in, int max) throws IOException {
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
-    byte[] buf = new byte[4096];
-    int n;
-    while ((n = in.read(buf)) > 0) {
-      if (out.size() + n > max) {
-        throw new GuardianException("BODY_TOO_LARGE");
-      }
-      out.write(buf, 0, n);
-    }
-    return out.toByteArray();
   }
 
   private static void deny(HttpServletResponse res, int status, String error, String challenge)
