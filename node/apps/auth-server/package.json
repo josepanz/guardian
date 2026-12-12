@@ -34,13 +34,17 @@
     "helmet": "^9.0.0",
     "ioredis": "^6.1.1",
     "joi": "^18.3.2",
+    "ldapts": "^9.3.6",
+    "re2-wasm": "^1.0.2",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
     "@nestjs/testing": "^11.2.12",
     "@types/express": "^5.0.6",
+    "@types/ldapjs": "^3.0.6",
     "@types/supertest": "^7.2.1",
+    "ldapjs": "^3.0.7",
     "prisma": "^6.19.3",
     "supertest": "^7.3.2",
     "tsx": "^4.23.15"
