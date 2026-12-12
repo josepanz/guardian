@@ -6,7 +6,7 @@ SPA mínima con `@josepanz/guardian-react`: sesión BFF por cookies HttpOnly (si
 
 ```bash
 cd node && pnpm install
-pnpm --filter example-react-spa dev        # http://localhost:5175
+pnpm --filter example-react-spa dev        # http://localhost:5176
 pnpm --filter example-react-spa build
 ```
 

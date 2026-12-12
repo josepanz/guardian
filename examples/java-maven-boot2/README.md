@@ -12,7 +12,7 @@ Servicio mínimo con `guardian-spring-boot2-starter` (Java 8+, Boot 2.7, `javax.
 
   Publica `io.github.josepanz.guardian:*:0.0.0-SNAPSHOT` en `~/.m2`. Con una versión publicada en GitHub Packages, ver `docs/install-java.md`.
 
-- JDK 8 a 17 (Boot 2.7).
+- JDK 8 a 17 (Boot 2.7). En CI (`ci-java.yml`, job `examples`) este ejemplo se compila con JDK 17.
 - Un auth-server de guardian (el del `docker compose` del repo). Las URLs se pisan con variables de entorno: `GUARDIAN_ISSUER`, `GUARDIAN_AUDIENCE`, `GUARDIAN_JWKS_URI`.
 
 ## Compilar y correr
