@@ -99,6 +99,12 @@ function applyData(row: Row, data: Row): void {
 
 const nanoid = (): string => randomUUID().replaceAll("-", "").slice(0, 21);
 
+/** Reloj del fake: los tests lo alinean con el `FakeClock` para que `createdAt` sea coherente. */
+let fakeNow: () => Date = () => new Date();
+export function setFakeNow(now: () => Date): void {
+  fakeNow = now;
+}
+
 class Table {
   readonly rows: Row[] = [];
   constructor(
@@ -133,7 +139,7 @@ class Table {
         return Promise.reject(Object.assign(new Error("Unique constraint"), { code: "P2002" }));
       }
     }
-    const now = new Date();
+    const now = fakeNow();
     const row: Row = {
       id: randomUUID(),
       retiredAt: null,
@@ -269,6 +275,10 @@ export class FakePrisma {
     allowedAudiences: [],
     allowedClientIds: [],
     subjectClaim: "sub",
+  }));
+  readonly identitySource = new Table([["tenantId", "name"]], undefined, () => ({
+    enabled: true,
+    priority: 100,
   }));
   readonly signingKey = new Table([["kid"]]);
   readonly masterKeyVersion = new Table([["version"]]);
