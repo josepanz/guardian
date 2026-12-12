@@ -53,9 +53,10 @@ jobs:
           cache-dependency-path: node/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
+      # El lint con tipos de login-ui y auth-server necesita el dist de los paquetes: build primero.
+      - run: pnpm build
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm build
       # Cobertura con umbral 80/70/80/80 (statements/branches/functions/lines) en cada paquete.
       - run: pnpm test
 
