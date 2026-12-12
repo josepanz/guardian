@@ -1,0 +1,42 @@
+// Utilidades de i18n (es/en). Patrón: funciones puras — la elección de idioma y la interpolación
+// no dependen de React, así se prueban sin renderizar.
+import { en } from "./en";
+import { es, type MessageKey, type Messages } from "./es";
+
+export type Lang = "es" | "en";
+export const LANGS: readonly Lang[] = ["es", "en"];
+export const DICTIONARIES: Readonly<Record<Lang, Messages>> = { es, en };
+
+/** `?lang=` gana; si no, el idioma del navegador; por defecto español. */
+export function detectLang(search: string, navigatorLanguage: string | undefined): Lang {
+  const asked = new URLSearchParams(search).get("lang")?.toLowerCase().slice(0, 2);
+  const fromQuery = LANGS.find((l) => l === asked);
+  if (fromQuery !== undefined) return fromQuery;
+  const fromBrowser = LANGS.find((l) => navigatorLanguage?.toLowerCase().startsWith(l) === true);
+  return fromBrowser ?? "es";
+}
+
+/** Reemplaza `{nombre}` por su valor; lo que no tiene valor queda tal cual. */
+export function format(template: string, vars: Readonly<Record<string, string>> = {}): string {
+  return template.replace(/\{(\w+)\}/g, (whole, name: string) => vars[name] ?? whole);
+}
+
+export type Translate = (key: MessageKey, vars?: Readonly<Record<string, string>>) => string;
+
+/** Textos propios del tenant (branding): solo reemplazan las claves conocidas. */
+export const BRANDING_TEXT_KEYS: Readonly<Record<string, MessageKey>> = {
+  loginTitle: "login.title",
+  loginSubtitle: "login.subtitle",
+  consentTitle: "consent.title",
+  footer: "footer.default",
+};
+
+export function makeTranslate(
+  lang: Lang,
+  overrides: Readonly<Partial<Record<MessageKey, string>>>,
+): Translate {
+  const dict = DICTIONARIES[lang];
+  return (key, vars) => format(overrides[key] ?? dict[key], vars);
+}
+
+export type { MessageKey, Messages };

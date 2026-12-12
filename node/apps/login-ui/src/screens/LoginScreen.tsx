@@ -1,0 +1,124 @@
+// Pantalla de login. Flujo: describe la interacción (trae el CSRF y el tenant), el usuario
+// envía email y contraseña y la UI sigue el `next` del servidor: `consent` -> pantalla de
+// consentimiento; `resume` -> navegación al servidor, que emite el código y redirige al cliente.
+// Los errores son genéricos (no se distingue usuario inexistente de contraseña mala).
+import { useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { ApiError, type GuardianApi, type InteractionView } from "../api/client";
+import { useBranding } from "../branding/BrandingProvider";
+import { Alert } from "../components/Alert";
+import { CaptchaSlot } from "../components/CaptchaSlot";
+import { Field } from "../components/Field";
+import { Layout } from "../components/Layout";
+import { useI18n } from "../i18n/I18nProvider";
+import { targetFor } from "../navigation";
+
+export function LoginScreen(props: {
+  readonly api: GuardianApi;
+  readonly interactionId: string;
+  readonly navigate: (path: string) => void;
+  readonly go: (url: string) => void;
+}) {
+  const { api, interactionId, navigate, go } = props;
+  const { t } = useI18n();
+  const { setTenant } = useBranding();
+  const [view, setView] = useState<InteractionView | undefined>(undefined);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const email = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getInteraction(interactionId)
+      .then((v) => {
+        if (cancelled) return;
+        if (v.step === "consent") {
+          navigate(`/consent?interaction_id=${encodeURIComponent(interactionId)}`);
+          return;
+        }
+        setView(v);
+        setTenant(v.tenant.slug);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, interactionId, navigate, setTenant]);
+
+  async function submit(event: SyntheticEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const emailValue = form.get("email");
+    const passwordValue = form.get("password");
+    if (typeof emailValue !== "string" || typeof passwordValue !== "string") return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const next = await api.login(interactionId, emailValue.trim(), passwordValue);
+      if (next.next === "consent") {
+        navigate(`/consent?interaction_id=${encodeURIComponent(interactionId)}`);
+        return;
+      }
+      const target = targetFor(next);
+      if (target === undefined) throw new ApiError(502);
+      go(target);
+    } catch (e) {
+      const status = e instanceof ApiError ? e.status : 0;
+      setError(
+        status === 401
+          ? t("login.error.invalid")
+          : status === 429
+            ? t("login.error.rateLimited")
+            : status === 404
+              ? t("login.error.expired")
+              : t("login.error.generic"),
+      );
+      email.current?.focus();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (view === undefined) {
+    return (
+      <Layout title={t("login.title")}>
+        <Alert message={loadFailed ? t("login.error.expired") : undefined} />
+        {!loadFailed && <p>{t("common.loading")}</p>}
+      </Layout>
+    );
+  }
+  return (
+    <Layout title={t("login.title")}>
+      <p>{t("login.subtitle", { client: view.client.name })}</p>
+      <Alert message={error} />
+      <form onSubmit={(e) => void submit(e)} noValidate aria-busy={busy}>
+        <Field
+          inputRef={email}
+          label={t("login.email")}
+          name="email"
+          type="email"
+          autoComplete="username"
+          required
+        />
+        <Field
+          label={t("login.password")}
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          required
+        />
+        <CaptchaSlot action="login" />
+        <button type="submit" disabled={busy}>
+          {busy ? t("login.submitting") : t("login.submit")}
+        </button>
+      </form>
+      <nav className="links">
+        <a href="/reset">{t("login.forgot")}</a>
+        <a href="/register">{t("login.register")}</a>
+      </nav>
+    </Layout>
+  );
+}
