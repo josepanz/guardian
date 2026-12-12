@@ -48,17 +48,16 @@ public final class Confirmation {
   /** Opciones de verificación de {@code cnf}. */
   public static final class Options {
     private final DpopConfig dpop;
-    private final Function<CredentialRequest, String> mtlsThumbprint;
+    private final MtlsThumbprintProvider mtlsThumbprint;
 
     /**
      * Crea las opciones.
      *
      * @param dpop configuración DPoP o {@code null} (los tokens con {@code jkt} se rechazan)
-     * @param mtlsThumbprint función provista por la aplicación que devuelve {@code
-     *     b64u(SHA-256(DER))} del certificado cliente de la conexión (o {@code null} si no hay);
-     *     {@code null} la función: los tokens con {@code x5t#S256} se rechazan
+     * @param mtlsThumbprint proveedor provisto por la aplicación del thumbprint del certificado
+     *     cliente de la conexión, o {@code null}: los tokens con {@code x5t#S256} se rechazan
      */
-    public Options(DpopConfig dpop, Function<CredentialRequest, String> mtlsThumbprint) {
+    public Options(DpopConfig dpop, MtlsThumbprintProvider mtlsThumbprint) {
       this.dpop = dpop;
       this.mtlsThumbprint = mtlsThumbprint;
     }
@@ -135,11 +134,11 @@ public final class Confirmation {
   }
 
   private static void checkMtls(
-      Object x5t, CredentialRequest request, Function<CredentialRequest, String> provider) {
+      Object x5t, CredentialRequest request, MtlsThumbprintProvider provider) {
     if (!(x5t instanceof String) || provider == null) {
       throw new GuardianException("TOKEN_BOUND_UNSUPPORTED");
     }
-    String presented = provider.apply(request);
+    String presented = provider.thumbprint(request);
     if (presented == null) {
       throw new GuardianException("MTLS_NO_CERTIFICATE");
     }

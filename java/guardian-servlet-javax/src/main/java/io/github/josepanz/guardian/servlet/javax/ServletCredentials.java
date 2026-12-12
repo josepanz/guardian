@@ -69,7 +69,39 @@ public final class ServletCredentials {
             }
           }
         };
-    return new CredentialRequest(r.getMethod(), target, headers, body, r.getRemoteAddr());
+    Supplier<String> peer =
+        new Supplier<String>() {
+          @Override
+          public String get() {
+            return peerCertificateThumbprint(r);
+          }
+        };
+    return new CredentialRequest(r.getMethod(), target, headers, body, r.getRemoteAddr(), peer);
+  }
+
+  /**
+   * Thumbprint {@code b64u(SHA-256(DER))} del certificado cliente que el contenedor validó en TLS
+   * mutuo (atributo estándar del servlet), para la verificación {@code cnf} de RFC 8705. Nunca se
+   * lee de un header: un proxy de confianza debe informarlo por una función de la aplicación.
+   *
+   * @param r request
+   * @return thumbprint o {@code null} si la conexión no presentó certificado
+   */
+  public static String peerCertificateThumbprint(HttpServletRequest r) {
+    Object certs = r.getAttribute("javax.servlet.request.X509Certificate");
+    if (!(certs instanceof java.security.cert.X509Certificate[])) {
+      return null;
+    }
+    java.security.cert.X509Certificate[] chain = (java.security.cert.X509Certificate[]) certs;
+    if (chain.length == 0) {
+      return null;
+    }
+    try {
+      return io.github.josepanz.guardian.core.codec.B64u.encode(
+          java.security.MessageDigest.getInstance("SHA-256").digest(chain[0].getEncoded()));
+    } catch (java.security.GeneralSecurityException e) {
+      return null;
+    }
   }
 
   static byte[] readAll(InputStream in, int max) throws IOException {
