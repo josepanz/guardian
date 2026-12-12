@@ -611,6 +611,22 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - **DoD:** tests de cada adapter. `./gradlew build` y la compilación de los 5 ejemplos Java en JDK 8/17/21.
 - **Commit(s):** `feat(adapters): sdk node y java para consumir guardian`.
 
+### Oleada 10b — Verificación remota de credenciales y paridad de adapters
+Pendientes que dejó la oleada 10, en Node y Java con paridad:
+- **Verificación delegada al auth-server (modo por defecto de los adapters):** `POST /v1/credentials/verify`, autenticado como M2M del resource server, con audiencia y scope `credentials:verify`.
+  - Recibe la credencial presentada: API key GAK-1, Basic `gcs1_` o los insumos de GRS-1 (canonical, `kid` y firma; nunca el cuerpo completo si no hace falta).
+  - La verifica en el servidor y devuelve el principal con scopes, tenant, estado y `exp` de caché.
+  - Es análogo a la introspección (RFC 7662), con caché positiva de 60 s como máximo e invalidación por el feed de revocaciones.
+  - Los modos locales (`KeyDeriver` con subárbol GKD-1 delegado, `ClientSecretDirectory`/`ClientSecretRegistry` y `Grs1KeyRegistry`) quedan como opción de baja latencia.
+  - Va con spec (`spec/CREDENTIAL-VERIFY.md`), e2e en el server y tests en los 2 lenguajes.
+- **Feed de revocaciones por SSE** en los adapters (Node y Java), con polling de respaldo.
+- **Prueba de posesión:** verificación de `cnf` (DPoP RFC 9449 y mTLS RFC 8705) en los adapters, en lugar de rechazar los tokens con `cnf`.
+- **DRY en React:** el core expone un subpath sin `node:crypto`, apto para navegador (`@josepanz/guardian-core/access`), con la coincidencia de permisos y `acr`. `guardian-react` lo usa y se elimina la copia.
+- **Helper BFF:** `@josepanz/guardian-nestjs/bff` y `guardian-express/bff` implementan el endpoint de sesión y refresh (`/v1/session/refresh`) que espera `guardian-react`, sobre `client_credentials`/`refresh_token` contra el auth-server.
+- **JDK 18 en `testJdkMatrix`:** lo pidió José explícitamente. Se agrega a los módulos core, client, servlet-jakarta y boot3 según su release.
+- Ejemplo de API key GAK-1 en los ejemplos de Spring y de NestJS.
+- **DoD:** igual que la oleada 10. Más un e2e que levanta el auth-server en proceso y prueba un resource server Node contra `credentials/verify`.
+
 ### Oleada 11 — DevOps
 - **Pendientes heredados de la oleada 7:**
   - Tests de integración contra Postgres y Redis reales en la CI (services del job o compose), incluido el push SSE entre 2 réplicas vía Redis pub/sub.
@@ -658,7 +674,8 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - [x] Oleada 7 — M2M y GRS-1
 - [x] Oleada 8 — MFA y notificaciones
 - [x] Oleada 9 — captcha
-- [ ] Oleada 10 — adapters Node y Java
+- [x] Oleada 10 — adapters Node y Java
+- [ ] Oleada 10b — verificación remota de credenciales y paridad
 - [ ] Oleada 11 — DevOps
 - [ ] Oleada 12 — admin-console y hardening
 - [ ] Oleada 13 — docs (Haiku)
