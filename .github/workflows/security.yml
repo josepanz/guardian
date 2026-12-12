@@ -232,7 +232,8 @@ jobs:
   scorecard:
     name: openssf scorecard
     # Scorecard necesita un repo publico para publicar y leer la configuracion de proteccion.
-    if: github.event.repository.private == false && github.event_name != 'pull_request'
+    # Scorecard solo admite la rama por defecto.
+    if: github.event.repository.private == false && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
