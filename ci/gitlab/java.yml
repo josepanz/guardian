@@ -44,7 +44,7 @@ java:examples:
       - EXAMPLE: java-maven-boot3
         TOOL: maven
   script:
-    - (cd java && chmod +x gradlew && ./gradlew publishToMavenLocal --max-workers=2)
+    - (cd java && chmod +x gradlew && ./gradlew publishToMavenLocal -Pversion=0.0.0-SNAPSHOT --max-workers=2)
     - cd examples/$EXAMPLE
     - |
       if [ "$TOOL" = "maven" ]; then

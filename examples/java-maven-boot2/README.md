@@ -7,7 +7,7 @@ Servicio mínimo con `guardian-spring-boot2-starter` (Java 8+, Boot 2.7, `javax.
 - Artefactos de guardian en el repositorio local de Maven. Desde `java/` en la raíz del repo:
 
   ```bash
-  JAVA_HOME=<jdk 21> ./gradlew publishToMavenLocal --max-workers=2
+  JAVA_HOME=<jdk 21> ./gradlew publishToMavenLocal -Pversion=0.0.0-SNAPSHOT --max-workers=2
   ```
 
   Publica `io.github.josepanz.guardian:*:0.0.0-SNAPSHOT` en `~/.m2`. Con una versión publicada en GitHub Packages, ver `docs/install-java.md`.
