@@ -20,18 +20,19 @@ export class GuardianPassportStrategy {
   declare success: (user: unknown, info?: unknown) => void;
   declare fail: (challenge?: unknown, status?: number) => void;
   declare error: (err: unknown) => void;
-  readonly #policy: PolicyNode;
+  // Campos normales (no `#privados`): Passport crea la estrategia por `Object.create(instancia)`.
+  private readonly policy: PolicyNode;
 
   constructor(
     private readonly pipeline: GuardianPipeline,
     options: GuardianPassportOptions = {},
   ) {
     this.name = options.name ?? "guardian";
-    this.#policy = options.policy ?? leaf({ authenticated: true });
+    this.policy = options.policy ?? leaf({ authenticated: true });
   }
 
   authenticate(req: NodeRequestLike): void {
-    evaluatePolicy(this.pipeline, guardianRequestFrom(req), this.#policy).then(
+    evaluatePolicy(this.pipeline, guardianRequestFrom(req), this.policy).then(
       (principal) => {
         this.success(principal);
       },

@@ -19,6 +19,36 @@
         "default": "./dist/index.cjs"
       }
     },
+    "./captcha": {
+      "import": {
+        "types": "./dist/captcha.d.ts",
+        "default": "./dist/captcha.js"
+      },
+      "require": {
+        "types": "./dist/captcha.d.cts",
+        "default": "./dist/captcha.cjs"
+      }
+    },
+    "./mfa": {
+      "import": {
+        "types": "./dist/mfa.d.ts",
+        "default": "./dist/mfa.js"
+      },
+      "require": {
+        "types": "./dist/mfa.d.cts",
+        "default": "./dist/mfa.cjs"
+      }
+    },
+    "./passport": {
+      "import": {
+        "types": "./dist/passport.d.ts",
+        "default": "./dist/passport.js"
+      },
+      "require": {
+        "types": "./dist/passport.d.cts",
+        "default": "./dist/passport.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -43,12 +73,23 @@
     "test": "vitest run --maxWorkers=2"
   },
   "devDependencies": {
-    "@josepanz/guardian-core": "workspace:*",
     "@types/express": "^5.0.6",
     "@types/passport": "^1.0.17",
     "@types/supertest": "^7.2.1",
     "express": "^5.2.1",
     "passport": "^0.7.0",
     "supertest": "^7.3.2"
+  },
+  "dependencies": {
+    "@josepanz/guardian-core": "workspace:*"
+  },
+  "peerDependencies": {
+    "express": ">=4",
+    "passport": ">=0.6"
+  },
+  "peerDependenciesMeta": {
+    "passport": {
+      "optional": true
+    }
   }
 }

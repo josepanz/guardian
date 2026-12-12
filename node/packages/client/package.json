@@ -44,5 +44,6 @@
   },
   "dependencies": {
     "@josepanz/guardian-core": "workspace:*"
-  }
+  },
+  "peerDependencies": {}
 }
