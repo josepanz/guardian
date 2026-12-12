@@ -2,20 +2,12 @@
 // login-ui). Capa `api`: solo HTTP; la lógica vive en modules/users. Todas son @Public (no hay
 // sesión) pero exigen `Origin`/`Sec-Fetch-Site` válidos y tienen rate limit propio, más estricto
 // que el global. Las respuestas son idénticas exista o no la cuenta (anti-enumeración).
-import {
-  Body,
-  Controller,
-  type ExecutionContext,
-  HttpCode,
-  Param,
-  Post,
-  Req,
-} from "@nestjs/common";
+import { Body, Controller, HttpCode, Param, Post, Req } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { IsEmail, IsOptional, IsString, MaxLength, MinLength } from "class-validator";
 import type { Request } from "express";
-import { FORM_LIMIT_SETTING } from "../bootstrap/configure-app";
 import { Public } from "../common/decorators/public.decorator";
+import { STRICT } from "./strict-throttle";
 import { CsrfService } from "../modules/session/csrf.service";
 import { AccountService } from "../modules/users/account.service";
 
@@ -60,17 +52,6 @@ export class ResetConfirmDto {
   @MaxLength(PASSWORD_INPUT_MAX)
   password!: string;
 }
-
-/** Límite por minuto desde `FORM_THROTTLE_LIMIT` (guardado en la app Express por `configureApp`). */
-const STRICT = {
-  default: {
-    ttl: 60_000,
-    limit: (ctx: ExecutionContext): number => {
-      const value: unknown = ctx.switchToHttp().getRequest<Request>().app.get(FORM_LIMIT_SETTING);
-      return typeof value === "number" ? value : 10;
-    },
-  },
-};
 
 const header = (v: string | string[] | undefined): string | undefined =>
   typeof v === "string" ? v : undefined;

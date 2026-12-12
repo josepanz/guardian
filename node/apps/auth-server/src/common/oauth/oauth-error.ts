@@ -18,6 +18,7 @@ export type OAuthErrorCode =
   | "login_required"
   | "consent_required"
   | "insufficient_scope"
+  | "insufficient_user_authentication"
   | "server_error"
   | "temporarily_unavailable";
 
@@ -35,6 +36,7 @@ const DESCRIPTIONS: Readonly<Record<OAuthErrorCode, string>> = {
   login_required: "Se requiere autenticación.",
   consent_required: "Se requiere consentimiento.",
   insufficient_scope: "Scope insuficiente.",
+  insufficient_user_authentication: "Se requiere una autenticación más fuerte o más reciente.",
   server_error: "Error del servidor.",
   temporarily_unavailable: "Servicio temporalmente no disponible.",
 };
@@ -53,6 +55,7 @@ const STATUS: Readonly<Record<OAuthErrorCode, number>> = {
   login_required: 400,
   consent_required: 400,
   insufficient_scope: 403,
+  insufficient_user_authentication: 401,
   server_error: 500,
   temporarily_unavailable: 503,
 };

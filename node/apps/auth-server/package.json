@@ -18,6 +18,9 @@
     "postinstall": "node scripts/prisma-placeholder-env.mjs generate"
   },
   "dependencies": {
+    "@aws-sdk/client-sesv2": "^3.1189.0",
+    "@aws-sdk/client-sns": "^3.1189.0",
+    "@infobip-api/sdk": "^0.3.2",
     "@josepanz/guardian-core": "workspace:*",
     "@nestjs/common": "^11.2.12",
     "@nestjs/core": "^11.2.12",
@@ -29,20 +32,27 @@
     "@opentelemetry/instrumentation-http": "^0.302.0",
     "@opentelemetry/sdk-node": "^0.302.0",
     "@prisma/client": "^6.19.3",
+    "@sendgrid/mail": "^8.1.6",
+    "@simplewebauthn/server": "^14.2.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "helmet": "^9.0.0",
     "ioredis": "^6.1.1",
     "joi": "^18.3.2",
     "ldapts": "^9.3.6",
+    "nodemailer": "^10.6.6",
+    "opossum": "^10.0.0",
     "re2-wasm": "^1.0.2",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "twilio": "^6.4.0"
   },
   "devDependencies": {
     "@nestjs/testing": "^11.2.12",
     "@types/express": "^5.0.6",
     "@types/ldapjs": "^3.0.6",
+    "@types/nodemailer": "^8.0.2",
+    "@types/opossum": "^8.1.9",
     "@types/supertest": "^7.2.1",
     "jose": "^6.3.1",
     "ldapjs": "^3.0.7",

@@ -6,6 +6,10 @@
 // SSO de navegador: con la cookie de sesión del auth-server `begin` resuelve `prompt=none` y
 // `max_age` sin pedir credenciales (OIDC Core §3.1.2.1): crea la interacción ya autenticada y
 // salta a consentimiento o a `resume`; sin sesión válida, `prompt=none` falla con `login_required`.
+// MFA y step-up (RFC 9470): tras el primer factor la interacción queda `pending` con el usuario
+// pendiente (`pendingUserId`) hasta que un segundo factor verifique (módulo mfa-flow); recién ahí
+// se crea la sesión, con `amr` y `acr` reales. Si `acr_values` pide más que la sesión SSO, se abre
+// una interacción de step-up (ya con usuario pendiente) en lugar de reutilizarla.
 import { Inject, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import type { Client, OAuthInteraction, Tenant, User } from "@prisma/client";
 import { RateLimitedException } from "../../common/http/problem.exceptions";
@@ -15,6 +19,8 @@ import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { AuthenticationService } from "../identity/authentication.service";
+import { acrFromAmr, acrLevel, requestedAcrLevel } from "../mfa/acr";
+import { MfaService } from "../mfa/mfa.service";
 import { OpaqueTokenService } from "../oauth/opaque-token.service";
 import { isSubset, parseScopes } from "../oauth/params";
 import { SessionService } from "../session/session.service";
@@ -37,7 +43,9 @@ export interface LoadedInteraction {
 }
 
 export interface InteractionView {
-  readonly step: "login" | "consent";
+  readonly step: "login" | "mfa" | "enroll" | "consent";
+  /** La interacción reautentica una sesión existente con un segundo factor (RFC 9470). */
+  readonly stepUp: boolean;
   readonly tenant: { readonly slug: string; readonly name: string };
   readonly client: { readonly name: string };
   readonly scopes: readonly string[];
@@ -52,6 +60,7 @@ export interface LoginResult {
 }
 
 export type InteractionNext =
+  | { readonly next: "mfa" }
   | { readonly next: "consent" }
   | { readonly next: "resume"; readonly resumeUrl: string }
   | { readonly next: "redirect"; readonly redirectUrl: string };
@@ -69,12 +78,14 @@ export class InteractionService {
     private readonly validator: AuthorizeRequestService,
     private readonly audit: AuditService,
     private readonly sso: SsoService,
+    private readonly mfa: MfaService,
   ) {}
 
   private async createRow(
     client: Client,
     params: AuthorizeParams,
     state: { userId: string; sessionId: string; consented: boolean } | undefined,
+    pending?: { userId: string; amr: readonly string[] },
   ): Promise<string> {
     const id = this.opaque.generate();
     const { hash } = this.opaque.hashForStorage("interaction", id);
@@ -85,6 +96,9 @@ export class InteractionService {
         idHash: hash,
         params: { ...params },
         ...(state === undefined ? {} : { status: "authenticated", ...state }),
+        ...(pending === undefined
+          ? {}
+          : { pendingUserId: pending.userId, pendingAmr: [...pending.amr], pendingStepUp: true }),
         expiresAt: new Date(
           this.clock.nowDate().getTime() + this.config.oauth.interactionTtlSeconds * 1000,
         ),
@@ -125,6 +139,19 @@ export class InteractionService {
     if (user === null) {
       if (none) return reauth();
       return this.loginUiUrl("/login", await this.createRow(client, params, undefined));
+    }
+    const needed = requestedAcrLevel(params.acrValues);
+    if (acrLevel(acrFromAmr(session.amr)) < needed) {
+      // La sesión SSO no alcanza el `acr` pedido: step-up (salvo que la política no pueda darlo).
+      const tenant = await this.tenants.findActiveById(client.tenantId);
+      if (tenant !== null && (await this.mfa.requirementFor(user, tenant, needed)) !== "none") {
+        if (none) return reauth();
+        const stepUpId = await this.createRow(client, params, undefined, {
+          userId: user.id,
+          amr: session.amr,
+        });
+        return this.loginUiUrl("/stepup", stepUpId);
+      }
     }
     const consented =
       !params.prompt.includes("consent") &&
@@ -168,7 +195,14 @@ export class InteractionService {
   }
 
   async view(i: LoadedInteraction): Promise<InteractionView> {
-    const step = i.row.status === "pending" ? "login" : "consent";
+    let step: InteractionView["step"] = i.row.status === "pending" ? "login" : "consent";
+    if (step === "login" && i.row.pendingUserId !== null) {
+      const pending = await this.pendingUser(i);
+      step =
+        pending === null || (await this.mfa.describe(pending, i.tenant)).mustEnroll
+          ? "enroll"
+          : "mfa";
+    }
     const sources =
       step === "login"
         ? await this.prisma.identitySource.findMany({
@@ -178,6 +212,7 @@ export class InteractionService {
         : [];
     return {
       step,
+      stepUp: i.row.pendingStepUp,
       tenant: { slug: i.tenant.slug, name: i.tenant.name },
       client: { name: i.client.name },
       scopes: parseScopes(i.params.scope),
@@ -188,7 +223,10 @@ export class InteractionService {
   async login(id: string, email: string, password: string, ip?: string): Promise<LoginResult> {
     const i = await this.load(id);
     if (i.row.status !== "pending") throw new NotFoundException();
-    const outcome = await this.authn.login(i.tenant.id, email, password, { ip });
+    const outcome = await this.authn.login(i.tenant.id, email, password, {
+      ip,
+      minAcrLevel: requestedAcrLevel(i.params.acrValues),
+    });
     if (!outcome.ok) {
       await this.audit.recordSafe({
         scope: `tenant:${i.tenant.publicId}`,
@@ -204,7 +242,28 @@ export class InteractionService {
       }
       throw new UnauthorizedException();
     }
+    if (outcome.mfa !== "none") {
+      // Primer factor correcto, falta el segundo: sin sesión ni cookie SSO todavía.
+      await this.prisma.oAuthInteraction.update({
+        where: { id: i.row.id },
+        data: {
+          pendingUserId: outcome.user.id,
+          pendingAmr: [...outcome.amr],
+          pendingStepUp: false,
+          mfaAttempts: 0,
+        },
+      });
+      return { next: { next: "mfa" } };
+    }
     return this.finishLogin(i, outcome.user, outcome.amr);
+  }
+
+  /** Usuario que ya pasó el primer factor en esta interacción (o `null`). */
+  pendingUser(i: LoadedInteraction): Promise<User | null> {
+    if (i.row.pendingUserId === null) return Promise.resolve(null);
+    return this.prisma.user.findFirst({
+      where: { id: i.row.pendingUserId, tenantId: i.tenant.id, status: "active", deletedAt: null },
+    });
   }
 
   /**
@@ -229,7 +288,16 @@ export class InteractionService {
       (!i.client.requireConsent || (await this.hasConsent(user.id, i.client, i.params)));
     await this.prisma.oAuthInteraction.update({
       where: { id: i.row.id },
-      data: { status: "authenticated", userId: user.id, sessionId: session.id, consented },
+      data: {
+        status: "authenticated",
+        userId: user.id,
+        sessionId: session.id,
+        consented,
+        pendingUserId: null,
+        pendingAmr: [],
+        pendingStepUp: false,
+        mfaChallenge: null,
+      },
     });
     const sso = await this.sso.create(i.tenant.id, user.id, amr);
     await this.audit.recordSafe({
@@ -240,6 +308,7 @@ export class InteractionService {
       resource: `client:${i.client.clientId}`,
       outcome: "success",
     });
+    await this.mfa.loginAlert(user, i.tenant, i.client.name);
     const next = consented ? this.resumeNext(i.rawId) : ({ next: "consent" } as const);
     return { next, ...(sso === undefined ? {} : { sso }) };
   }

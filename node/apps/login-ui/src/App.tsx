@@ -6,13 +6,14 @@ import { BrandingProvider } from "./branding/BrandingProvider";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { interactionIdFrom, queryParam, resolveRoute } from "./router";
 import { ConsentScreen } from "./screens/ConsentScreen";
+import { EnrollScreen } from "./screens/EnrollScreen";
 import { ErrorScreen } from "./screens/ErrorScreen";
 import { LoginScreen } from "./screens/LoginScreen";
 import { LogoutScreen } from "./screens/LogoutScreen";
+import { MfaScreen } from "./screens/MfaScreen";
 import { RegisterScreen } from "./screens/RegisterScreen";
 import { ResetScreen } from "./screens/ResetScreen";
 import { VerifyEmailScreen } from "./screens/VerifyEmailScreen";
-import { StubScreen } from "./screens/StubScreen";
 
 interface Location {
   readonly pathname: string;
@@ -99,7 +100,24 @@ function Screen(props: {
         <VerifyEmailScreen api={api} tenant={tenant} token={token} interactionId={interactionId} />
       );
     case "mfa":
-      return <StubScreen kind={route} />;
+    case "stepup":
+      return interactionId === undefined ? (
+        <ErrorScreen />
+      ) : (
+        <MfaScreen
+          api={api}
+          interactionId={interactionId}
+          stepUp={route === "stepup"}
+          navigate={navigate}
+          go={go}
+        />
+      );
+    case "mfa-enroll":
+      return interactionId === undefined ? (
+        <ErrorScreen />
+      ) : (
+        <EnrollScreen api={api} interactionId={interactionId} navigate={navigate} go={go} />
+      );
     case "error":
       return <ErrorScreen search={props.search} />;
   }

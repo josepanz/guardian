@@ -1,5 +1,11 @@
 export { APP_CONFIG } from "./app-config";
-export type { AppConfig, SigningAlgorithm } from "./app-config";
+export type {
+  AppConfig,
+  MfaConfig,
+  MfaMode,
+  NotificationsConfig,
+  SigningAlgorithm,
+} from "./app-config";
 export { ConfigModule } from "./config.module";
 export { ConfigError, parseEnv } from "./env.schema";
 export type { RawEnv } from "./env.schema";

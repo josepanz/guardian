@@ -61,6 +61,11 @@ export class UpdateTenantDto {
   @IsOptional()
   @IsIn(["active", "suspended"])
   status?: "active" | "suspended";
+
+  /** Política MFA del tenant y de sus roles (se valida en el servicio con `validateMfaPolicyDocument`). */
+  @IsOptional()
+  @IsObject()
+  mfa?: Record<string, unknown>;
 }
 
 const trim = ({ value }: { value: unknown }): unknown =>

@@ -155,6 +155,10 @@ describe("HSTS en producción", () => {
       ISSUER_URL: "https://auth.example.com",
       LOGIN_UI_URL: "https://auth.example.com",
       MASTER_KEY_ALLOW_ENV_IN_PRODUCTION: "true",
+      // En producción la cadena de notificaciones no puede quedar vacía.
+      SMTP_HOST: "smtp.example.com",
+      NOTIFY_EMAIL_FROM: "no-reply@example.com",
+      AWS_SNS_REGION: "us-east-1",
     });
     const res = await request(t.app.getHttpServer()).get("/health/live");
     expect(res.headers["strict-transport-security"]).toContain("max-age=63072000");
