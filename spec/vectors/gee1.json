@@ -1,0 +1,526 @@
+{
+  "algorithm": "GEE-1",
+  "spec": "spec/GEE-1.md",
+  "format": 1,
+  "vectors": [
+    {
+      "id": "gee1-001",
+      "operation": "gee1-encrypt",
+      "description": "cifrado básico (IV fijo: solo en vectores)",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "versions": {
+          "1": "active",
+          "2": "active"
+        },
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001",
+        "plaintext_hex": "736563726574206d6174657269616c",
+        "iv_hex": "a0a1a2a3a4a5a6a7a8a9aaab"
+      },
+      "expected": {
+        "kek_hex": "94a7ccf68e188e91aeab8d62ead6196d3719dc658307d629da1df12e750fbd24",
+        "aad_hex": "6765653100013100177369676e696e675f6b65792e707269766174655f6b657900087265632d30303031",
+        "blob": "gee1.1.oKGio6Slpqeoqaqr.qCsRK-BSmVY_EhDG5gS_sTuU6BLgANnoareQVIi5XA"
+      }
+    },
+    {
+      "id": "gee1-002",
+      "operation": "gee1-encrypt",
+      "description": "plaintext vacío: solo el tag de 16 bytes",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "versions": {
+          "1": "active",
+          "2": "active"
+        },
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001",
+        "plaintext_hex": "",
+        "iv_hex": "a0a1a2a3a4a5a6a7a8a9aaab"
+      },
+      "expected": {
+        "kek_hex": "94a7ccf68e188e91aeab8d62ead6196d3719dc658307d629da1df12e750fbd24",
+        "aad_hex": "6765653100013100177369676e696e675f6b65792e707269766174655f6b657900087265632d30303031",
+        "blob": "gee1.1.oKGio6Slpqeoqaqr.AU7yT_sVJ8AZzDjql3Kmaw"
+      }
+    },
+    {
+      "id": "gee1-003",
+      "operation": "gee1-encrypt",
+      "description": "plaintext de 1 byte",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "versions": {
+          "1": "active",
+          "2": "active"
+        },
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001",
+        "plaintext_hex": "00",
+        "iv_hex": "a0a1a2a3a4a5a6a7a8a9aaab"
+      },
+      "expected": {
+        "kek_hex": "94a7ccf68e188e91aeab8d62ead6196d3719dc658307d629da1df12e750fbd24",
+        "aad_hex": "6765653100013100177369676e696e675f6b65792e707269766174655f6b657900087265632d30303031",
+        "blob": "gee1.1.oKGio6Slpqeoqaqr.24IVdJS-oKHBe8gkG4vrqxw"
+      }
+    },
+    {
+      "id": "gee1-004",
+      "operation": "gee1-encrypt",
+      "description": "plaintext de 1000 bytes",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "versions": {
+          "1": "active",
+          "2": "active"
+        },
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001",
+        "plaintext_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fa000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6",
+        "iv_hex": "a0a1a2a3a4a5a6a7a8a9aaab"
+      },
+      "expected": {
+        "kek_hex": "94a7ccf68e188e91aeab8d62ead6196d3719dc658307d629da1df12e750fbd24",
+        "aad_hex": "6765653100013100177369676e696e675f6b65792e707269766174655f6b657900087265632d30303031",
+        "blob": "gee1.1.oKGio6Slpqeoqaqr.209wWoEjvzxWb3-_g2jdyTGK4Q8fFh7MrNm3LU9a0jph4QHo6EUnv0QZ5WCH5tJE62hGEUUo7_Qj_osrZ-D8NGI53yM1UdFZOBW2OnuXUzrbSiTnKC4onTM6fqU58vEOSgoADGgBgpxWyuEkcQDY0T8pkUgir6WgZ1mVSKPZwA0u-PwMU-mO2qdDmnGgTbhSi8MUn-W9HSCJ4ez5vZVLgwAmO-viqxgcwrWJYB9LDo-7PlFIt9uqLLBoxEqsw3i9Y-AVHMSXty6zA4qOmLzQY4CBBhHnz3O0z3eL54FMg5tGNJn4QRuFtdypecW1qnmvz9vX-KKKBnjRTqKXLe9vOWhiBYWHOkG6DXUrmA1h0BeqRVpUGDalRpXV7ietK-KO45XIDO6arcbsHeUOMZQvYPM6RzUesMZdwz2dH1xoNRnOnsUw65oKT7YkJb2iV3AW09qGbF0CGSdRMXG18-7QTC2J1Ir8XLjYMMbRzTaQRYXYDxuHck_vLsh80izV8KQnIYyBgxApGHWPHGURw_lcqk2SEAGv1rsNmYVXeMT8T6ofHs9mpeXhp_J9aRdf3TtndSruZiPjXP8hlEx7H2CEOt_nfyNiP8eLktxKTdFaoVh1ayoCZBRZTV6C25xCqxiNmjnLJMWbUNoY6f3TmFhPBbsNUWbI_4N6kwM5ofIIe_XUDdcPknkobmsUAxZP33bZtH3SHW2xeO8x3c9KfUlom5botDOfvbTYy2jD4R3LvN9D7DhsBxd47NjkA4_AguY51U5eBxp8h3VU9tWghWNd-NiGU1d--oqA7YPRqRMrIGOYuD0pR6DZfEkPywvOeLyhgN0wgkct2b-XWMX5SvCcc6zdSvcwKQ232US5DCmQodyv8nLtR44JNlM99V1HGwxFnPIwnlmKKY4-46kd_Y2dgAm7qBk436JahRhjkPZ6VoVlBgW8tmTByYyQlwB3XTljt2I5FmvnSQG35kJ3jN33XMTkpQV1mEnkHDfpxO3xumepEPvi2te0iErKae1deQWZd5O4v8F4L1r6wb0l9pYY6CJ_R71f2Y88m9Cr7MbhitXnR3Eb2lcDKxzVzpSS1A4ckOl-V_aNvKec8TDT5vq7Eb-B3Knq4V9IMB6cLkS1e93ICsToOX0aUnEmJbGj1ijgkQZu2CovwTR6xxcSN3noXkxWsIfIVhYk87kXuvDhlBID-VkLm4VF2MXF8D-FI6wshV4TX8EUp7tkLW3mlX6vrGyC22cHrtZSuY90kR8LiCY9_5B43ytU9fzqRTmeXOKJ1ieE364R5KE7GdTrExFV4vMKLpJ5HyMIJZcPzG4cmgpQE1yOW7Yo82WWa-jwXaoiNif8I5npOIU"
+      }
+    },
+    {
+      "id": "gee1-005",
+      "operation": "gee1-encrypt",
+      "description": "versión 2 de la master key",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 2,
+        "versions": {
+          "1": "active",
+          "2": "active"
+        },
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001",
+        "plaintext_hex": "736563726574206d6174657269616c",
+        "iv_hex": "a0a1a2a3a4a5a6a7a8a9aaab"
+      },
+      "expected": {
+        "kek_hex": "6430a910a622700412ddbabec3a9bba8441913f02d9682985b2724e9595d2c45",
+        "aad_hex": "6765653100013200177369676e696e675f6b65792e707269766174655f6b657900087265632d30303031",
+        "blob": "gee1.2.oKGio6Slpqeoqaqr.uD0GnRbsf_-d6kO0eXRTMnARVE04xaSDquOEfnuGJA"
+      }
+    },
+    {
+      "id": "gee1-006",
+      "operation": "gee1-encrypt",
+      "description": "contexto y recordId con unicode",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "versions": {
+          "1": "active",
+          "2": "active"
+        },
+        "context": "usuario.dirección",
+        "record_id": "ñandú-日本",
+        "plaintext_hex": "736563726574206d6174657269616c",
+        "iv_hex": "a0a1a2a3a4a5a6a7a8a9aaab"
+      },
+      "expected": {
+        "kek_hex": "91a50e7c1efe41ed9d6c065365397ece4d6aec6fe150e76ea364ddd2aa0a0186",
+        "aad_hex": "6765653100013100127573756172696f2e64697265636369c3b36e000ec3b1616e64c3ba2de697a5e69cac",
+        "blob": "gee1.1.oKGio6Slpqeoqaqr.4BA6xAHH7W3cwoTY4spriI6qrtpQdLgy9OqqqB9bfA"
+      }
+    },
+    {
+      "id": "gee1-007",
+      "operation": "gee1-encrypt",
+      "description": "otro recordId produce otro AAD",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "versions": {
+          "1": "active",
+          "2": "active"
+        },
+        "context": "signing_key.private_key",
+        "record_id": "rec-0002",
+        "plaintext_hex": "736563726574206d6174657269616c",
+        "iv_hex": "a0a1a2a3a4a5a6a7a8a9aaab"
+      },
+      "expected": {
+        "kek_hex": "94a7ccf68e188e91aeab8d62ead6196d3719dc658307d629da1df12e750fbd24",
+        "aad_hex": "6765653100013100177369676e696e675f6b65792e707269766174655f6b657900087265632d30303032",
+        "blob": "gee1.1.oKGio6Slpqeoqaqr.qCsRK-BSmVY_EhDG5gS_iwqGu3l8GNCzhHLGDeizSw"
+      }
+    },
+    {
+      "id": "gee1-008",
+      "operation": "gee1-encrypt",
+      "description": "cifrar con una versión verify-only se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 2,
+        "versions": {
+          "2": "verify-only"
+        },
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001",
+        "plaintext_hex": "736563726574206d6174657269616c",
+        "iv_hex": "a0a1a2a3a4a5a6a7a8a9aaab"
+      },
+      "expected": {
+        "error": "VERSION_NOT_ACTIVE"
+      }
+    },
+    {
+      "id": "gee1-009",
+      "operation": "gee1-encrypt",
+      "description": "recordId vacío se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "versions": {
+          "1": "active",
+          "2": "active"
+        },
+        "context": "signing_key.private_key",
+        "record_id": "",
+        "plaintext_hex": "736563726574206d6174657269616c",
+        "iv_hex": "a0a1a2a3a4a5a6a7a8a9aaab"
+      },
+      "expected": {
+        "error": "INVALID_RECORD_ID"
+      }
+    },
+    {
+      "id": "gee1-010",
+      "operation": "gee1-encrypt",
+      "description": "contexto vacío se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "versions": {
+          "1": "active",
+          "2": "active"
+        },
+        "context": "",
+        "record_id": "rec-0001",
+        "plaintext_hex": "736563726574206d6174657269616c",
+        "iv_hex": "a0a1a2a3a4a5a6a7a8a9aaab"
+      },
+      "expected": {
+        "error": "INVALID_CONTEXT"
+      }
+    },
+    {
+      "id": "gee1-011",
+      "operation": "gee1-encrypt",
+      "description": "IV de 16 bytes se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "versions": {
+          "1": "active",
+          "2": "active"
+        },
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001",
+        "plaintext_hex": "736563726574206d6174657269616c",
+        "iv_hex": "00000000000000000000000000000000"
+      },
+      "expected": {
+        "error": "BAD_IV"
+      }
+    },
+    {
+      "id": "gee1-012",
+      "operation": "gee1-decrypt",
+      "description": "descifrado correcto",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "blob": "gee1.1.oKGio6Slpqeoqaqr.qCsRK-BSmVY_EhDG5gS_sTuU6BLgANnoareQVIi5XA",
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001"
+      },
+      "expected": {
+        "plaintext_hex": "736563726574206d6174657269616c"
+      }
+    },
+    {
+      "id": "gee1-013",
+      "operation": "gee1-decrypt",
+      "description": "versión verify-only todavía descifra",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "blob": "gee1.2.oKGio6Slpqeoqaqr.uD0GnRbsf_-d6kO0eXRTMnARVE04xaSDquOEfnuGJA",
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001"
+      },
+      "expected": {
+        "plaintext_hex": "736563726574206d6174657269616c"
+      }
+    },
+    {
+      "id": "gee1-014",
+      "operation": "gee1-decrypt",
+      "description": "unicode en contexto y recordId",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "blob": "gee1.1.oKGio6Slpqeoqaqr.4BA6xAHH7W3cwoTY4spriI6qrtpQdLgy9OqqqB9bfA",
+        "context": "usuario.dirección",
+        "record_id": "ñandú-日本"
+      },
+      "expected": {
+        "plaintext_hex": "736563726574206d6174657269616c"
+      }
+    },
+    {
+      "id": "gee1-015",
+      "operation": "gee1-decrypt",
+      "description": "recordId distinto (fila movida) falla",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "blob": "gee1.1.oKGio6Slpqeoqaqr.qCsRK-BSmVY_EhDG5gS_sTuU6BLgANnoareQVIi5XA",
+        "context": "signing_key.private_key",
+        "record_id": "rec-0002"
+      },
+      "expected": {
+        "error": "DECRYPT_FAILED"
+      }
+    },
+    {
+      "id": "gee1-016",
+      "operation": "gee1-decrypt",
+      "description": "contexto distinto falla",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "blob": "gee1.1.oKGio6Slpqeoqaqr.qCsRK-BSmVY_EhDG5gS_sTuU6BLgANnoareQVIi5XA",
+        "context": "signing_key.public_key",
+        "record_id": "rec-0001"
+      },
+      "expected": {
+        "error": "DECRYPT_FAILED"
+      }
+    },
+    {
+      "id": "gee1-017",
+      "operation": "gee1-decrypt",
+      "description": "ciphertext alterado",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "blob": "gee1.1.oKGio6Slpqeoqaqr.ACsRK-BSmVY_EhDG5gS_sTuU6BLgANnoareQVIi5XA",
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001"
+      },
+      "expected": {
+        "error": "DECRYPT_FAILED"
+      }
+    },
+    {
+      "id": "gee1-018",
+      "operation": "gee1-decrypt",
+      "description": "tag alterado (último carácter)",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "blob": "gee1.1.oKGio6Slpqeoqaqr.qCsRK-BSmVY_EhDG5gS_sTuU6BLgANnoareQVIi5AA",
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001"
+      },
+      "expected": {
+        "error": "DECRYPT_FAILED"
+      }
+    },
+    {
+      "id": "gee1-019",
+      "operation": "gee1-decrypt",
+      "description": "versión reetiquetada (1 a 2) falla",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "blob": "gee1.2.oKGio6Slpqeoqaqr.qCsRK-BSmVY_EhDG5gS_sTuU6BLgANnoareQVIi5XA",
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001"
+      },
+      "expected": {
+        "error": "DECRYPT_FAILED"
+      }
+    },
+    {
+      "id": "gee1-020",
+      "operation": "gee1-decrypt",
+      "description": "versión retirada se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "retired"
+        },
+        "blob": "gee1.1.oKGio6Slpqeoqaqr.qCsRK-BSmVY_EhDG5gS_sTuU6BLgANnoareQVIi5XA",
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001"
+      },
+      "expected": {
+        "error": "VERSION_RETIRED"
+      }
+    },
+    {
+      "id": "gee1-021",
+      "operation": "gee1-decrypt",
+      "description": "versión desconocida",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "2": "active"
+        },
+        "blob": "gee1.1.oKGio6Slpqeoqaqr.qCsRK-BSmVY_EhDG5gS_sTuU6BLgANnoareQVIi5XA",
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001"
+      },
+      "expected": {
+        "error": "UNKNOWN_VERSION"
+      }
+    },
+    {
+      "id": "gee1-022",
+      "operation": "gee1-decrypt",
+      "description": "identificador de formato distinto (gee2)",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "blob": "gee2.1.oKGio6Slpqeoqaqr.qCsRK-BSmVY_EhDG5gS_sTuU6BLgANnoareQVIi5XA",
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001"
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "gee1-023",
+      "operation": "gee1-decrypt",
+      "description": "versión con cero a la izquierda",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "blob": "gee1.01.oKGio6Slpqeoqaqr.qCsRK-BSmVY_EhDG5gS_sTuU6BLgANnoareQVIi5XA",
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001"
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "gee1-024",
+      "operation": "gee1-decrypt",
+      "description": "parte de más",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "blob": "gee1.1.oKGio6Slpqeoqaqr.qCsRK-BSmVY_EhDG5gS_sTuU6BLgANnoareQVIi5XA.x",
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001"
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "gee1-025",
+      "operation": "gee1-decrypt",
+      "description": "IV de 11 bytes",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "blob": "gee1.1.oKGio6Slpqeoqao.qCsRK-BSmVY_EhDG5gS_sTuU6BLgANnoareQVIi5XA",
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001"
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "gee1-026",
+      "operation": "gee1-decrypt",
+      "description": "ciphertext menor que el tag",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "blob": "gee1.1.oKGio6Slpqeoqaqr.AAAAAAAAAAAAAAAAAAAA",
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001"
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "gee1-027",
+      "operation": "gee1-decrypt",
+      "description": "base64 con padding '='",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "blob": "gee1.1.oKGio6Slpqeoqaqr.qCsRK-BSmVY_EhDG5gS_sTuU6BLgANnoareQVIi5XA=",
+        "context": "signing_key.private_key",
+        "record_id": "rec-0001"
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    }
+  ]
+}

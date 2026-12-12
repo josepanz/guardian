@@ -1,0 +1,950 @@
+{
+  "algorithm": "GKB-1",
+  "spec": "spec/GKB-1.md",
+  "format": 1,
+  "vectors": [
+    {
+      "id": "gkb1-001",
+      "operation": "gkb1-wrap",
+      "description": "clave AES-256 de cifrado, exportability none",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "iv_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+        "versions": {
+          "1": "active",
+          "2": "active"
+        }
+      },
+      "expected": {
+        "header_hex": "474b423100076165732d3235360007656e63727970740004626f746800046e6f6e65000131000b6b656b2d323032362d30310000",
+        "kbpk_hex": "b95f359f2a735a82c91ece29f392e0f6d3faa93fc6817f8666fded0cce3252f8",
+        "block": "gkb1.R0tCMQAHYWVzLTI1NgAHZW5jcnlwdAAEYm90aAAEbm9uZQABMQALa2VrLTIwMjYtMDEAAA.sLGys7S1tre4ubq7.16cSmOUKINkmVNRFtPJGXhWM8s8oZjm6vr50auDhzAC3Ax8nZDbE6xP1GrcIsIfl"
+      }
+    },
+    {
+      "id": "gkb1-002",
+      "operation": "gkb1-wrap",
+      "description": "clave HMAC con usage mac y notAfter",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "header": {
+          "alg": "hmac-sha256",
+          "usage": "mac",
+          "mode": "both",
+          "exportability": "trusted",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": "2030-01-01T00:00:00Z"
+        },
+        "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "iv_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+        "versions": {
+          "1": "active",
+          "2": "active"
+        }
+      },
+      "expected": {
+        "header_hex": "474b4231000b686d61632d73686132353600036d61630004626f7468000774727573746564000131000b6b656b2d323032362d30310014323033302d30312d30315430303a30303a30305a",
+        "kbpk_hex": "b95f359f2a735a82c91ece29f392e0f6d3faa93fc6817f8666fded0cce3252f8",
+        "block": "gkb1.R0tCMQALaG1hYy1zaGEyNTYAA21hYwAEYm90aAAHdHJ1c3RlZAABMQALa2VrLTIwMjYtMDEAFDIwMzAtMDEtMDFUMDA6MDA6MDBa.sLGys7S1tre4ubq7.16cSmOUKINkmVNRFtPJGXhWM8s8oZjm6vr50auDhzAABlX0Zm38tjnnsfTn6All6"
+      }
+    },
+    {
+      "id": "gkb1-003",
+      "operation": "gkb1-wrap",
+      "description": "clave Ed25519 de firma, generate-only",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "header": {
+          "alg": "ed25519",
+          "usage": "sign",
+          "mode": "generate-only",
+          "exportability": "any",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "iv_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+        "versions": {
+          "1": "active",
+          "2": "active"
+        }
+      },
+      "expected": {
+        "header_hex": "474b423100076564323535313900047369676e000d67656e65726174652d6f6e6c790003616e79000131000b6b656b2d323032362d30310000",
+        "kbpk_hex": "b95f359f2a735a82c91ece29f392e0f6d3faa93fc6817f8666fded0cce3252f8",
+        "block": "gkb1.R0tCMQAHZWQyNTUxOQAEc2lnbgANZ2VuZXJhdGUtb25seQADYW55AAExAAtrZWstMjAyNi0wMQAA.sLGys7S1tre4ubq7.16cSmOUKINkmVNRFtPJGXhWM8s8oZjm6vr50auDhzADoNhPlorX9H9Y8LFdX_1F7"
+      }
+    },
+    {
+      "id": "gkb1-004",
+      "operation": "gkb1-wrap",
+      "description": "kid con unicode y versión 2",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "none",
+          "version": 2,
+          "kid": "clave-ñ-日本",
+          "not_after": ""
+        },
+        "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "iv_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+        "versions": {
+          "1": "active",
+          "2": "active"
+        }
+      },
+      "expected": {
+        "header_hex": "474b423100076165732d3235360007656e63727970740004626f746800046e6f6e65000132000f636c6176652dc3b12de697a5e69cac0000",
+        "kbpk_hex": "90e5cf7949d2314003a4b673f6a9aa7ce66599f7c41981e40f3efbb087cdae8f",
+        "block": "gkb1.R0tCMQAHYWVzLTI1NgAHZW5jcnlwdAAEYm90aAAEbm9uZQABMgAPY2xhdmUtw7Et5pel5pysAAA.sLGys7S1tre4ubq7.xZ6XtaBRcPmDlnyFDq70UwEX8pCLfds9X3SUVyc1cRTHBbzTm-GLsuoDAfA6E27D"
+      }
+    },
+    {
+      "id": "gkb1-005",
+      "operation": "gkb1-wrap",
+      "description": "clave raw de 100 bytes",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "header": {
+          "alg": "raw",
+          "usage": "wrap",
+          "mode": "both",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60616263",
+        "iv_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+        "versions": {
+          "1": "active",
+          "2": "active"
+        }
+      },
+      "expected": {
+        "header_hex": "474b423100037261770004777261700004626f746800046e6f6e65000131000b6b656b2d323032362d30310000",
+        "kbpk_hex": "b95f359f2a735a82c91ece29f392e0f6d3faa93fc6817f8666fded0cce3252f8",
+        "block": "gkb1.R0tCMQADcmF3AAR3cmFwAARib3RoAARub25lAAExAAtrZWstMjAyNi0wMQAA.sLGys7S1tre4ubq7.94cyuMUqAPkGdPRllNJmfjWs0u8IRhmanp5USsDB7CCRMGAwOPdSE39VgZiAOwuCacB0Ws7sIQ6rTkuNIAYMKR6lvfVjuEI9W435RfHrQgNWd7rUlmFje154CHjjU4fqeav7RIWzXBgveX4YAOY2v1GyMAE"
+      }
+    },
+    {
+      "id": "gkb1-006",
+      "operation": "gkb1-wrap",
+      "description": "usage fuera de la lista",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "header": {
+          "alg": "aes-256",
+          "usage": "sign2",
+          "mode": "both",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "iv_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+        "versions": {
+          "1": "active",
+          "2": "active"
+        }
+      },
+      "expected": {
+        "error": "INVALID_USAGE"
+      }
+    },
+    {
+      "id": "gkb1-007",
+      "operation": "gkb1-wrap",
+      "description": "mode fuera de la lista",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "read-only",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "iv_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+        "versions": {
+          "1": "active",
+          "2": "active"
+        }
+      },
+      "expected": {
+        "error": "INVALID_MODE"
+      }
+    },
+    {
+      "id": "gkb1-008",
+      "operation": "gkb1-wrap",
+      "description": "exportability fuera de la lista",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "all",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "iv_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+        "versions": {
+          "1": "active",
+          "2": "active"
+        }
+      },
+      "expected": {
+        "error": "INVALID_EXPORTABILITY"
+      }
+    },
+    {
+      "id": "gkb1-009",
+      "operation": "gkb1-wrap",
+      "description": "alg fuera de la lista",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "header": {
+          "alg": "des",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "iv_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+        "versions": {
+          "1": "active",
+          "2": "active"
+        }
+      },
+      "expected": {
+        "error": "INVALID_ALG"
+      }
+    },
+    {
+      "id": "gkb1-010",
+      "operation": "gkb1-wrap",
+      "description": "atributos inconsistentes: sign con verify-only",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "header": {
+          "alg": "ed25519",
+          "usage": "sign",
+          "mode": "verify-only",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "iv_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+        "versions": {
+          "1": "active",
+          "2": "active"
+        }
+      },
+      "expected": {
+        "error": "INCONSISTENT_ATTRIBUTES"
+      }
+    },
+    {
+      "id": "gkb1-011",
+      "operation": "gkb1-wrap",
+      "description": "atributos inconsistentes: verify con generate-only",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "header": {
+          "alg": "ed25519",
+          "usage": "verify",
+          "mode": "generate-only",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "iv_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+        "versions": {
+          "1": "active",
+          "2": "active"
+        }
+      },
+      "expected": {
+        "error": "INCONSISTENT_ATTRIBUTES"
+      }
+    },
+    {
+      "id": "gkb1-012",
+      "operation": "gkb1-wrap",
+      "description": "notAfter con formato inválido",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": "2030-01-01"
+        },
+        "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "iv_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+        "versions": {
+          "1": "active",
+          "2": "active"
+        }
+      },
+      "expected": {
+        "error": "INVALID_NOT_AFTER"
+      }
+    },
+    {
+      "id": "gkb1-013",
+      "operation": "gkb1-wrap",
+      "description": "kid vacío",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "none",
+          "version": 1,
+          "kid": "",
+          "not_after": ""
+        },
+        "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "iv_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+        "versions": {
+          "1": "active",
+          "2": "active"
+        }
+      },
+      "expected": {
+        "error": "INVALID_KID"
+      }
+    },
+    {
+      "id": "gkb1-014",
+      "operation": "gkb1-wrap",
+      "description": "clave AES de 16 bytes",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "key_hex": "202122232425262728292a2b2c2d2e2f",
+        "iv_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+        "versions": {
+          "1": "active",
+          "2": "active"
+        }
+      },
+      "expected": {
+        "error": "INVALID_KEY_LENGTH"
+      }
+    },
+    {
+      "id": "gkb1-015",
+      "operation": "gkb1-wrap",
+      "description": "envolver con versión verify-only",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "iv_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+        "versions": {
+          "1": "verify-only"
+        }
+      },
+      "expected": {
+        "error": "VERSION_NOT_ACTIVE"
+      }
+    },
+    {
+      "id": "gkb1-016",
+      "operation": "gkb1-unwrap",
+      "description": "desenvuelve y devuelve header y clave",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "block": "gkb1.R0tCMQAHYWVzLTI1NgAHZW5jcnlwdAAEYm90aAAEbm9uZQABMQALa2VrLTIwMjYtMDEAAA.sLGys7S1tre4ubq7.16cSmOUKINkmVNRFtPJGXhWM8s8oZjm6vr50auDhzAC3Ax8nZDbE6xP1GrcIsIfl",
+        "now": 1700000000
+      },
+      "expected": {
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "gkb1-017",
+      "operation": "gkb1-unwrap",
+      "description": "versión verify-only desenvuelve",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "block": "gkb1.R0tCMQAHYWVzLTI1NgAHZW5jcnlwdAAEYm90aAAEbm9uZQABMgALa2VrLTIwMjYtMDEAAA.sLGys7S1tre4ubq7.xZ6XtaBRcPmDlnyFDq70UwEX8pCLfds9X3SUVyc1cRQYsapW4LDDLVuf1HQkUKUu",
+        "now": 1700000000
+      },
+      "expected": {
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "none",
+          "version": 2,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "id": "gkb1-018",
+      "operation": "gkb1-unwrap",
+      "description": "ciphertext alterado",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "block": "gkb1.R0tCMQAHYWVzLTI1NgAHZW5jcnlwdAAEYm90aAAEbm9uZQABMQALa2VrLTIwMjYtMDEAAA.sLGys7S1tre4ubq7.A6cSmOUKINkmVNRFtPJGXhWM8s8oZjm6vr50auDhzAC3Ax8nZDbE6xP1GrcIsIfl",
+        "now": 1700000000
+      },
+      "expected": {
+        "error": "DECRYPT_FAILED"
+      }
+    },
+    {
+      "id": "gkb1-019",
+      "operation": "gkb1-unwrap",
+      "description": "header alterado (usage encrypt a decrypt): falla la autenticación",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "block": "gkb1.R0tCMQAHYWVzLTI1NgAHZGVjcnlwdAAEYm90aAAEbm9uZQABMQALa2VrLTIwMjYtMDEAAA.sLGys7S1tre4ubq7.16cSmOUKINkmVNRFtPJGXhWM8s8oZjm6vr50auDhzAC3Ax8nZDbE6xP1GrcIsIfl",
+        "now": 1700000000
+      },
+      "expected": {
+        "error": "DECRYPT_FAILED"
+      }
+    },
+    {
+      "id": "gkb1-020",
+      "operation": "gkb1-unwrap",
+      "description": "header con bytes de más",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "block": "gkb1.R0tCMQAHYWVzLTI1NgAHZW5jcnlwdAAEYm90aAAEbm9uZQABMQALa2VrLTIwMjYtMDEAAAA.sLGys7S1tre4ubq7.16cSmOUKINkmVNRFtPJGXhWM8s8oZjm6vr50auDhzAC3Ax8nZDbE6xP1GrcIsIfl",
+        "now": 1700000000
+      },
+      "expected": {
+        "error": "BAD_HEADER"
+      }
+    },
+    {
+      "id": "gkb1-021",
+      "operation": "gkb1-unwrap",
+      "description": "versión retirada",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "retired"
+        },
+        "block": "gkb1.R0tCMQAHYWVzLTI1NgAHZW5jcnlwdAAEYm90aAAEbm9uZQABMQALa2VrLTIwMjYtMDEAAA.sLGys7S1tre4ubq7.16cSmOUKINkmVNRFtPJGXhWM8s8oZjm6vr50auDhzAC3Ax8nZDbE6xP1GrcIsIfl",
+        "now": 1700000000
+      },
+      "expected": {
+        "error": "VERSION_RETIRED"
+      }
+    },
+    {
+      "id": "gkb1-022",
+      "operation": "gkb1-unwrap",
+      "description": "identificador distinto",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active",
+          "2": "verify-only"
+        },
+        "block": "gkb2.R0tCMQAHYWVzLTI1NgAHZW5jcnlwdAAEYm90aAAEbm9uZQABMQALa2VrLTIwMjYtMDEAAA.sLGys7S1tre4ubq7.16cSmOUKINkmVNRFtPJGXhWM8s8oZjm6vr50auDhzAC3Ax8nZDbE6xP1GrcIsIfl",
+        "now": 1700000000
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "gkb1-023",
+      "operation": "gkb1-check-use",
+      "description": "uso conforme: encrypt con usage encrypt",
+      "inputs": {
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "operation": "encrypt",
+        "now": 1700000000,
+        "destination_trusted": false
+      },
+      "expected": {
+        "allowed": true
+      }
+    },
+    {
+      "id": "gkb1-024",
+      "operation": "gkb1-check-use",
+      "description": "mac both permite generar y verificar (generar)",
+      "inputs": {
+        "header": {
+          "alg": "hmac-sha256",
+          "usage": "mac",
+          "mode": "both",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "operation": "mac-generate",
+        "now": 1700000000,
+        "destination_trusted": false
+      },
+      "expected": {
+        "allowed": true
+      }
+    },
+    {
+      "id": "gkb1-025",
+      "operation": "gkb1-check-use",
+      "description": "mac both permite generar y verificar (verificar)",
+      "inputs": {
+        "header": {
+          "alg": "hmac-sha256",
+          "usage": "mac",
+          "mode": "both",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "operation": "mac-verify",
+        "now": 1700000000,
+        "destination_trusted": false
+      },
+      "expected": {
+        "allowed": true
+      }
+    },
+    {
+      "id": "gkb1-026",
+      "operation": "gkb1-check-use",
+      "description": "mac verify-only no puede generar",
+      "inputs": {
+        "header": {
+          "alg": "hmac-sha256",
+          "usage": "mac",
+          "mode": "verify-only",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "operation": "mac-generate",
+        "now": 1700000000,
+        "destination_trusted": false
+      },
+      "expected": {
+        "error": "MODE_VIOLATION"
+      }
+    },
+    {
+      "id": "gkb1-027",
+      "operation": "gkb1-check-use",
+      "description": "mac generate-only no puede verificar",
+      "inputs": {
+        "header": {
+          "alg": "hmac-sha256",
+          "usage": "mac",
+          "mode": "generate-only",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "operation": "mac-verify",
+        "now": 1700000000,
+        "destination_trusted": false
+      },
+      "expected": {
+        "error": "MODE_VIOLATION"
+      }
+    },
+    {
+      "id": "gkb1-028",
+      "operation": "gkb1-check-use",
+      "description": "clave de verificación no puede firmar",
+      "inputs": {
+        "header": {
+          "alg": "ed25519",
+          "usage": "verify",
+          "mode": "verify-only",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "operation": "sign",
+        "now": 1700000000,
+        "destination_trusted": false
+      },
+      "expected": {
+        "error": "USAGE_VIOLATION"
+      }
+    },
+    {
+      "id": "gkb1-029",
+      "operation": "gkb1-check-use",
+      "description": "usage encrypt no sirve para decrypt",
+      "inputs": {
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "operation": "decrypt",
+        "now": 1700000000,
+        "destination_trusted": false
+      },
+      "expected": {
+        "error": "USAGE_VIOLATION"
+      }
+    },
+    {
+      "id": "gkb1-030",
+      "operation": "gkb1-check-use",
+      "description": "operación desconocida",
+      "inputs": {
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "operation": "export-all",
+        "now": 1700000000,
+        "destination_trusted": false
+      },
+      "expected": {
+        "error": "INVALID_OPERATION"
+      }
+    },
+    {
+      "id": "gkb1-031",
+      "operation": "gkb1-check-use",
+      "description": "exportability none: export siempre denegado",
+      "inputs": {
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "operation": "export",
+        "now": 1700000000,
+        "destination_trusted": true
+      },
+      "expected": {
+        "error": "EXPORT_DENIED"
+      }
+    },
+    {
+      "id": "gkb1-032",
+      "operation": "gkb1-check-use",
+      "description": "exportability trusted a destino no confiable",
+      "inputs": {
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "trusted",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "operation": "export",
+        "now": 1700000000,
+        "destination_trusted": false
+      },
+      "expected": {
+        "error": "EXPORT_DENIED"
+      }
+    },
+    {
+      "id": "gkb1-033",
+      "operation": "gkb1-check-use",
+      "description": "exportability trusted a destino confiable",
+      "inputs": {
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "trusted",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "operation": "export",
+        "now": 1700000000,
+        "destination_trusted": true
+      },
+      "expected": {
+        "allowed": true
+      }
+    },
+    {
+      "id": "gkb1-034",
+      "operation": "gkb1-check-use",
+      "description": "exportability any",
+      "inputs": {
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "any",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": ""
+        },
+        "operation": "export",
+        "now": 1700000000,
+        "destination_trusted": false
+      },
+      "expected": {
+        "allowed": true
+      }
+    },
+    {
+      "id": "gkb1-035",
+      "operation": "gkb1-check-use",
+      "description": "notAfter vencido (now > notAfter)",
+      "inputs": {
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": "2023-11-14T22:13:20Z"
+        },
+        "operation": "encrypt",
+        "now": 1700000001,
+        "destination_trusted": false
+      },
+      "expected": {
+        "error": "EXPIRED"
+      }
+    },
+    {
+      "id": "gkb1-036",
+      "operation": "gkb1-check-use",
+      "description": "now == notAfter todavía es válido",
+      "inputs": {
+        "header": {
+          "alg": "aes-256",
+          "usage": "encrypt",
+          "mode": "both",
+          "exportability": "none",
+          "version": 1,
+          "kid": "kek-2026-01",
+          "not_after": "2023-11-14T22:13:20Z"
+        },
+        "operation": "encrypt",
+        "now": 1700000000,
+        "destination_trusted": false
+      },
+      "expected": {
+        "allowed": true
+      }
+    },
+    {
+      "id": "gkb1-037",
+      "operation": "gkb1-kcv",
+      "description": "KCV de una clave AES-256",
+      "inputs": {
+        "key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+      },
+      "expected": {
+        "kcv": "f5ac52"
+      }
+    },
+    {
+      "id": "gkb1-038",
+      "operation": "gkb1-kcv",
+      "description": "KCV de una clave de ceros",
+      "inputs": {
+        "key_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "expected": {
+        "kcv": "f21428"
+      }
+    },
+    {
+      "id": "gkb1-039",
+      "operation": "gkb1-kcv",
+      "description": "KCV de una clave de 64 bytes",
+      "inputs": {
+        "key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f"
+      },
+      "expected": {
+        "kcv": "97fbd4"
+      }
+    },
+    {
+      "id": "gkb1-040",
+      "operation": "gkb1-thumbprint",
+      "description": "thumbprint RFC 7638 de una clave EC P-256",
+      "inputs": {
+        "jwk": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "aCuMBRVtGOhI-FLproNqMtqYNFK6W9ecQSFVKVk9g6I",
+          "y": "WOon9Lhbd-lBsZLDCeePoYvTKSXAGYQPWDm2kO8jG-M"
+        }
+      },
+      "expected": {
+        "canonical": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"aCuMBRVtGOhI-FLproNqMtqYNFK6W9ecQSFVKVk9g6I\",\"y\":\"WOon9Lhbd-lBsZLDCeePoYvTKSXAGYQPWDm2kO8jG-M\"}",
+        "thumbprint": "z4EDCXPPfAKbEeRuK--SvbsPghIw6fK5EbZ0eHQDAXM"
+      }
+    },
+    {
+      "id": "gkb1-041",
+      "operation": "gkb1-thumbprint",
+      "description": "thumbprint de una clave Ed25519 (OKP)",
+      "inputs": {
+        "jwk": {
+          "kty": "OKP",
+          "crv": "Ed25519",
+          "x": "Y_AvxCByU0bQun0uqsCF335gfhJj5uBlGyNCaSQ7XZ4"
+        }
+      },
+      "expected": {
+        "canonical": "{\"crv\":\"Ed25519\",\"kty\":\"OKP\",\"x\":\"Y_AvxCByU0bQun0uqsCF335gfhJj5uBlGyNCaSQ7XZ4\"}",
+        "thumbprint": "IbGhakFV5IIS1pEYhU5Cg2SyfB8_KTpbk_QXxbttCwY"
+      }
+    },
+    {
+      "id": "gkb1-042",
+      "operation": "gkb1-thumbprint",
+      "description": "el orden y los miembros extra del JWK no cambian el thumbprint",
+      "inputs": {
+        "jwk": {
+          "y": "WOon9Lhbd-lBsZLDCeePoYvTKSXAGYQPWDm2kO8jG-M",
+          "use": "sig",
+          "kid": "x",
+          "x": "aCuMBRVtGOhI-FLproNqMtqYNFK6W9ecQSFVKVk9g6I",
+          "crv": "P-256",
+          "kty": "EC"
+        }
+      },
+      "expected": {
+        "canonical": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"aCuMBRVtGOhI-FLproNqMtqYNFK6W9ecQSFVKVk9g6I\",\"y\":\"WOon9Lhbd-lBsZLDCeePoYvTKSXAGYQPWDm2kO8jG-M\"}",
+        "thumbprint": "z4EDCXPPfAKbEeRuK--SvbsPghIw6fK5EbZ0eHQDAXM"
+      }
+    },
+    {
+      "id": "gkb1-043",
+      "operation": "gkb1-thumbprint",
+      "description": "kty no soportado",
+      "inputs": {
+        "jwk": {
+          "kty": "RSA",
+          "n": "AQAB",
+          "e": "AQAB"
+        }
+      },
+      "expected": {
+        "error": "UNSUPPORTED_KEY"
+      }
+    }
+  ]
+}

@@ -5,3 +5,4 @@ pnpm-lock.yaml
 java/
 LICENSE
 docs/WORKPLAN.md
+spec/vectors/

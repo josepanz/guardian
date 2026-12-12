@@ -1,0 +1,808 @@
+{
+  "algorithm": "GAK-1",
+  "spec": "spec/GAK-1.md",
+  "format": 1,
+  "vectors": [
+    {
+      "id": "gak1-001",
+      "operation": "gak1-generate",
+      "description": "key derivada con el prefijo por defecto",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "prefix": "gdn",
+        "env": "live",
+        "kid_hex": "0102030405060708090a0b0c",
+        "tenant": "acme",
+        "client": "c-001",
+        "generation": 1
+      },
+      "expected": {
+        "sk_hex": "e488c5939db1adb0fcf4fbe2177a83b4cb4eed0a93737802d451921273cf3345",
+        "kid": "00P9MVMcaXWHEX8yi",
+        "secret": "aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa",
+        "crc": "3kv2Kk",
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk"
+      }
+    },
+    {
+      "id": "gak1-002",
+      "operation": "gak1-generate",
+      "description": "generación 2 cambia el secreto (mismo kid)",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "prefix": "gdn",
+        "env": "live",
+        "kid_hex": "0102030405060708090a0b0c",
+        "tenant": "acme",
+        "client": "c-001",
+        "generation": 2
+      },
+      "expected": {
+        "sk_hex": "411804c0c1782530360fa5c6033d13a8846bbc5806bb241b99fb9411b3d5abca",
+        "kid": "00P9MVMcaXWHEX8yi",
+        "secret": "2VNDa8uIjQbBWnBnc7clBS6l9OoTRZMbaVfBpfMU4bl",
+        "crc": "2denaN",
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_2VNDa8uIjQbBWnBnc7clBS6l9OoTRZMbaVfBpfMU4bl_2denaN"
+      }
+    },
+    {
+      "id": "gak1-003",
+      "operation": "gak1-generate",
+      "description": "env test y prefijo configurado",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "prefix": "svc",
+        "env": "test",
+        "kid_hex": "0102030405060708090a0b0c",
+        "tenant": "acme",
+        "client": "c-001",
+        "generation": 1
+      },
+      "expected": {
+        "sk_hex": "e488c5939db1adb0fcf4fbe2177a83b4cb4eed0a93737802d451921273cf3345",
+        "kid": "00P9MVMcaXWHEX8yi",
+        "secret": "UTZxYqsTSKWGRt9aW9u386Q6vpUlKnHjbp0XYnmdwir",
+        "crc": "4AEABn",
+        "key": "svc_test_00P9MVMcaXWHEX8yi_UTZxYqsTSKWGRt9aW9u386Q6vpUlKnHjbp0XYnmdwir_4AEABn"
+      }
+    },
+    {
+      "id": "gak1-004",
+      "operation": "gak1-generate",
+      "description": "kid de ceros: relleno con '0' a la izquierda",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "prefix": "gdn",
+        "env": "live",
+        "kid_hex": "000000000000000000000000",
+        "tenant": "acme",
+        "client": "c-001",
+        "generation": 1
+      },
+      "expected": {
+        "sk_hex": "e488c5939db1adb0fcf4fbe2177a83b4cb4eed0a93737802d451921273cf3345",
+        "kid": "00000000000000000",
+        "secret": "F5aiCVxUoeWqa0vHUsjYfY7cHdsWmizkNZTxvvdhBhO",
+        "crc": "0d68y5",
+        "key": "gdn_live_00000000000000000_F5aiCVxUoeWqa0vHUsjYfY7cHdsWmizkNZTxvvdhBhO_0d68y5"
+      }
+    },
+    {
+      "id": "gak1-005",
+      "operation": "gak1-generate",
+      "description": "kid de 0xff: valor máximo de 96 bits",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "prefix": "gdn",
+        "env": "live",
+        "kid_hex": "ffffffffffffffffffffffff",
+        "tenant": "acme",
+        "client": "c-001",
+        "generation": 1
+      },
+      "expected": {
+        "sk_hex": "e488c5939db1adb0fcf4fbe2177a83b4cb4eed0a93737802d451921273cf3345",
+        "kid": "1f2SI9UJPXvb7vdJ1",
+        "secret": "itjs3Vk2iPvaxSHOn9xskvB02kEelw8RygHdn6xNFae",
+        "crc": "0Ro3lF",
+        "key": "gdn_live_1f2SI9UJPXvb7vdJ1_itjs3Vk2iPvaxSHOn9xskvB02kEelw8RygHdn6xNFae_0Ro3lF"
+      }
+    },
+    {
+      "id": "gak1-006",
+      "operation": "gak1-generate",
+      "description": "tenant y cliente con unicode",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "prefix": "gdn",
+        "env": "live",
+        "kid_hex": "0102030405060708090a0b0c",
+        "tenant": "ñandú",
+        "client": "日本-7",
+        "generation": 1
+      },
+      "expected": {
+        "sk_hex": "04668067e637a76502d3c6efcd0f9ca25e150919985fb087f6751513ff9fd181",
+        "kid": "00P9MVMcaXWHEX8yi",
+        "secret": "IfY1uNjni9qsdQARYxtbORvoEehshF7pBac8lUPD62V",
+        "crc": "3fiPN7",
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_IfY1uNjni9qsdQARYxtbORvoEehshF7pBac8lUPD62V_3fiPN7"
+      }
+    },
+    {
+      "id": "gak1-007",
+      "operation": "gak1-generate",
+      "description": "otra versión de master key",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 9,
+        "prefix": "gdn",
+        "env": "live",
+        "kid_hex": "0102030405060708090a0b0c",
+        "tenant": "acme",
+        "client": "c-001",
+        "generation": 1
+      },
+      "expected": {
+        "sk_hex": "2a5313d28d54655203083faad4fb5382b08cd05c7b2631045f8864c1800ea999",
+        "kid": "00P9MVMcaXWHEX8yi",
+        "secret": "ORTqzlJgQiZTFee00qGb5Abcemwa79gPf7gY2hqxuH3",
+        "crc": "1Kiynl",
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_ORTqzlJgQiZTFee00qGb5Abcemwa79gPf7gY2hqxuH3_1Kiynl"
+      }
+    },
+    {
+      "id": "gak1-008",
+      "operation": "gak1-generate",
+      "description": "prefijo de 1 letra se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "prefix": "a",
+        "env": "live",
+        "kid_hex": "0102030405060708090a0b0c",
+        "tenant": "acme",
+        "client": "c-001",
+        "generation": 1
+      },
+      "expected": {
+        "error": "BAD_PREFIX"
+      }
+    },
+    {
+      "id": "gak1-009",
+      "operation": "gak1-generate",
+      "description": "env con mayúsculas se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "prefix": "gdn",
+        "env": "LIVE",
+        "kid_hex": "0102030405060708090a0b0c",
+        "tenant": "acme",
+        "client": "c-001",
+        "generation": 1
+      },
+      "expected": {
+        "error": "BAD_ENV"
+      }
+    },
+    {
+      "id": "gak1-010",
+      "operation": "gak1-generate",
+      "description": "tenant vacío se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "prefix": "gdn",
+        "env": "live",
+        "kid_hex": "0102030405060708090a0b0c",
+        "tenant": "",
+        "client": "c-001",
+        "generation": 1
+      },
+      "expected": {
+        "error": "INVALID_SEGMENT"
+      }
+    },
+    {
+      "id": "gak1-011",
+      "operation": "gak1-generate",
+      "description": "kid de 11 bytes se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "prefix": "gdn",
+        "env": "live",
+        "kid_hex": "aaaaaaaaaaaaaaaaaaaaaa",
+        "tenant": "acme",
+        "client": "c-001",
+        "generation": 1
+      },
+      "expected": {
+        "error": "BAD_KID"
+      }
+    },
+    {
+      "id": "gak1-012",
+      "operation": "gak1-parse",
+      "description": "key válida",
+      "inputs": {
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk",
+        "prefix": "gdn"
+      },
+      "expected": {
+        "prefix": "gdn",
+        "env": "live",
+        "kid": "00P9MVMcaXWHEX8yi",
+        "secret": "aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa",
+        "check": "3kv2Kk"
+      }
+    },
+    {
+      "id": "gak1-013",
+      "operation": "gak1-parse",
+      "description": "key válida sin exigir prefijo",
+      "inputs": {
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk"
+      },
+      "expected": {
+        "prefix": "gdn",
+        "env": "live",
+        "kid": "00P9MVMcaXWHEX8yi",
+        "secret": "aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa",
+        "check": "3kv2Kk"
+      }
+    },
+    {
+      "id": "gak1-014",
+      "operation": "gak1-parse",
+      "description": "CRC inválido (typo en el último carácter)",
+      "inputs": {
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2K0",
+        "prefix": "gdn"
+      },
+      "expected": {
+        "error": "BAD_CRC"
+      }
+    },
+    {
+      "id": "gak1-015",
+      "operation": "gak1-parse",
+      "description": "typo en el secreto detectado por el CRC",
+      "inputs": {
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXAxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk",
+        "prefix": "gdn"
+      },
+      "expected": {
+        "error": "BAD_CRC"
+      }
+    },
+    {
+      "id": "gak1-016",
+      "operation": "gak1-parse",
+      "description": "faltan partes",
+      "inputs": {
+        "key": "gdn_live_x",
+        "prefix": "gdn"
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "gak1-017",
+      "operation": "gak1-parse",
+      "description": "una parte de más ('_' extra)",
+      "inputs": {
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk_x",
+        "prefix": "gdn"
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "gak1-018",
+      "operation": "gak1-parse",
+      "description": "prefijo en mayúsculas",
+      "inputs": {
+        "key": "GDN_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk"
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "gak1-019",
+      "operation": "gak1-parse",
+      "description": "carácter fuera de b62 en el secreto",
+      "inputs": {
+        "key": "gdn_live_00P9MVMcaXWHEX8yi-aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk",
+        "prefix": "gdn"
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "gak1-020",
+      "operation": "gak1-parse",
+      "description": "prefijo distinto del configurado",
+      "inputs": {
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk",
+        "prefix": "svc"
+      },
+      "expected": {
+        "error": "PREFIX_MISMATCH"
+      }
+    },
+    {
+      "id": "gak1-021",
+      "operation": "gak1-parse",
+      "description": "cadena vacía",
+      "inputs": {
+        "key": "",
+        "prefix": "gdn"
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "gak1-022",
+      "operation": "gak1-lookup",
+      "description": "hash con clave del modo importado",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "credential": "external-credential-0001"
+      },
+      "expected": {
+        "sk_hex": "5e4004158f73f9dc48dfd01ff947857c4de281df9f2aa1f6acc9b2b25493a969",
+        "lookup_hex": "a4f28f5ee7df723c94168a1e543c0cac90ecd4a8e71dbee8d9d37ca7f571fba8"
+      }
+    },
+    {
+      "id": "gak1-023",
+      "operation": "gak1-lookup",
+      "description": "modo importado: credencial con unicode",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 2,
+        "credential": "clave-ñ-日本"
+      },
+      "expected": {
+        "sk_hex": "c7b301c7ab539064a87b47dd48803e520dcdff9fb1f2e9298ea50697ef56ecfe",
+        "lookup_hex": "96f40f5abf4470b308ecbfecdfbfce2e57cd821e3517dc14b66a998bc5194545"
+      }
+    },
+    {
+      "id": "gak1-024",
+      "operation": "gak1-validate",
+      "description": "key vigente válida",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "record": {
+          "kid": "00P9MVMcaXWHEX8yi",
+          "env": "live",
+          "version": 1,
+          "master_key_state": "active",
+          "tenant": "acme",
+          "client": "c-001",
+          "generation": 1,
+          "status": "active",
+          "expires_at": null,
+          "grace_until": null
+        },
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk",
+        "now": 1700000000,
+        "prefix": "gdn"
+      },
+      "expected": {
+        "valid": true,
+        "generation": 1
+      }
+    },
+    {
+      "id": "gak1-025",
+      "operation": "gak1-validate",
+      "description": "master key verify-only sigue validando",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "record": {
+          "kid": "00P9MVMcaXWHEX8yi",
+          "env": "live",
+          "version": 1,
+          "master_key_state": "verify-only",
+          "tenant": "acme",
+          "client": "c-001",
+          "generation": 1,
+          "status": "active",
+          "expires_at": null,
+          "grace_until": null
+        },
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk",
+        "now": 1700000000,
+        "prefix": "gdn"
+      },
+      "expected": {
+        "valid": true,
+        "generation": 1
+      }
+    },
+    {
+      "id": "gak1-026",
+      "operation": "gak1-validate",
+      "description": "g-1 dentro de la gracia se acepta",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "record": {
+          "kid": "00P9MVMcaXWHEX8yi",
+          "env": "live",
+          "version": 1,
+          "master_key_state": "active",
+          "tenant": "acme",
+          "client": "c-001",
+          "generation": 2,
+          "status": "active",
+          "expires_at": null,
+          "grace_until": 1700003600
+        },
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk",
+        "now": 1700000000,
+        "prefix": "gdn"
+      },
+      "expected": {
+        "valid": true,
+        "generation": 1
+      }
+    },
+    {
+      "id": "gak1-027",
+      "operation": "gak1-validate",
+      "description": "g actual se acepta con gracia abierta",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "record": {
+          "kid": "00P9MVMcaXWHEX8yi",
+          "env": "live",
+          "version": 1,
+          "master_key_state": "active",
+          "tenant": "acme",
+          "client": "c-001",
+          "generation": 2,
+          "status": "active",
+          "expires_at": null,
+          "grace_until": 1700003600
+        },
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_2VNDa8uIjQbBWnBnc7clBS6l9OoTRZMbaVfBpfMU4bl_2denaN",
+        "now": 1700000000,
+        "prefix": "gdn"
+      },
+      "expected": {
+        "valid": true,
+        "generation": 2
+      }
+    },
+    {
+      "id": "gak1-028",
+      "operation": "gak1-validate",
+      "description": "g-1 en el instante exacto de graceUntil se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "record": {
+          "kid": "00P9MVMcaXWHEX8yi",
+          "env": "live",
+          "version": 1,
+          "master_key_state": "active",
+          "tenant": "acme",
+          "client": "c-001",
+          "generation": 2,
+          "status": "active",
+          "expires_at": null,
+          "grace_until": 1700000000
+        },
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk",
+        "now": 1700000000,
+        "prefix": "gdn"
+      },
+      "expected": {
+        "error": "GENERATION_EXPIRED"
+      }
+    },
+    {
+      "id": "gak1-029",
+      "operation": "gak1-validate",
+      "description": "g-1 pasada la gracia (generación vencida)",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "record": {
+          "kid": "00P9MVMcaXWHEX8yi",
+          "env": "live",
+          "version": 1,
+          "master_key_state": "active",
+          "tenant": "acme",
+          "client": "c-001",
+          "generation": 2,
+          "status": "active",
+          "expires_at": null,
+          "grace_until": 1699990000
+        },
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk",
+        "now": 1700000000,
+        "prefix": "gdn"
+      },
+      "expected": {
+        "error": "GENERATION_EXPIRED"
+      }
+    },
+    {
+      "id": "gak1-030",
+      "operation": "gak1-validate",
+      "description": "g-1 sin gracia configurada",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "record": {
+          "kid": "00P9MVMcaXWHEX8yi",
+          "env": "live",
+          "version": 1,
+          "master_key_state": "active",
+          "tenant": "acme",
+          "client": "c-001",
+          "generation": 2,
+          "status": "active",
+          "expires_at": null,
+          "grace_until": null
+        },
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk",
+        "now": 1700000000,
+        "prefix": "gdn"
+      },
+      "expected": {
+        "error": "INVALID_SECRET"
+      }
+    },
+    {
+      "id": "gak1-031",
+      "operation": "gak1-validate",
+      "description": "g-2 nunca se acepta",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "record": {
+          "kid": "00P9MVMcaXWHEX8yi",
+          "env": "live",
+          "version": 1,
+          "master_key_state": "active",
+          "tenant": "acme",
+          "client": "c-001",
+          "generation": 3,
+          "status": "active",
+          "expires_at": null,
+          "grace_until": 1700003600
+        },
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk",
+        "now": 1700000000,
+        "prefix": "gdn"
+      },
+      "expected": {
+        "error": "INVALID_SECRET"
+      }
+    },
+    {
+      "id": "gak1-032",
+      "operation": "gak1-validate",
+      "description": "key revocada",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "record": {
+          "kid": "00P9MVMcaXWHEX8yi",
+          "env": "live",
+          "version": 1,
+          "master_key_state": "active",
+          "tenant": "acme",
+          "client": "c-001",
+          "generation": 1,
+          "status": "revoked",
+          "expires_at": null,
+          "grace_until": null
+        },
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk",
+        "now": 1700000000,
+        "prefix": "gdn"
+      },
+      "expected": {
+        "error": "KEY_REVOKED"
+      }
+    },
+    {
+      "id": "gak1-033",
+      "operation": "gak1-validate",
+      "description": "key expirada (now == expires_at)",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "record": {
+          "kid": "00P9MVMcaXWHEX8yi",
+          "env": "live",
+          "version": 1,
+          "master_key_state": "active",
+          "tenant": "acme",
+          "client": "c-001",
+          "generation": 1,
+          "status": "active",
+          "expires_at": 1700000000,
+          "grace_until": null
+        },
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk",
+        "now": 1700000000,
+        "prefix": "gdn"
+      },
+      "expected": {
+        "error": "KEY_EXPIRED"
+      }
+    },
+    {
+      "id": "gak1-034",
+      "operation": "gak1-validate",
+      "description": "key con expiración futura",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "record": {
+          "kid": "00P9MVMcaXWHEX8yi",
+          "env": "live",
+          "version": 1,
+          "master_key_state": "active",
+          "tenant": "acme",
+          "client": "c-001",
+          "generation": 1,
+          "status": "active",
+          "expires_at": 1700000001,
+          "grace_until": null
+        },
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk",
+        "now": 1700000000,
+        "prefix": "gdn"
+      },
+      "expected": {
+        "valid": true,
+        "generation": 1
+      }
+    },
+    {
+      "id": "gak1-035",
+      "operation": "gak1-validate",
+      "description": "master key retirada",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "record": {
+          "kid": "00P9MVMcaXWHEX8yi",
+          "env": "live",
+          "version": 1,
+          "master_key_state": "retired",
+          "tenant": "acme",
+          "client": "c-001",
+          "generation": 1,
+          "status": "active",
+          "expires_at": null,
+          "grace_until": null
+        },
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk",
+        "now": 1700000000,
+        "prefix": "gdn"
+      },
+      "expected": {
+        "error": "VERSION_RETIRED"
+      }
+    },
+    {
+      "id": "gak1-036",
+      "operation": "gak1-validate",
+      "description": "env distinto del registro",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "record": {
+          "kid": "00P9MVMcaXWHEX8yi",
+          "env": "live",
+          "version": 1,
+          "master_key_state": "active",
+          "tenant": "acme",
+          "client": "c-001",
+          "generation": 1,
+          "status": "active",
+          "expires_at": null,
+          "grace_until": null
+        },
+        "key": "gdn_test_00P9MVMcaXWHEX8yi_UTZxYqsTSKWGRt9aW9u386Q6vpUlKnHjbp0XYnmdwir_0v3rHv",
+        "now": 1700000000,
+        "prefix": "gdn"
+      },
+      "expected": {
+        "error": "ENV_MISMATCH"
+      }
+    },
+    {
+      "id": "gak1-037",
+      "operation": "gak1-validate",
+      "description": "kid distinto del registro",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "record": {
+          "kid": "00000000000000000",
+          "env": "live",
+          "version": 1,
+          "master_key_state": "active",
+          "tenant": "acme",
+          "client": "c-001",
+          "generation": 1,
+          "status": "active",
+          "expires_at": null,
+          "grace_until": null
+        },
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2Kk",
+        "now": 1700000000,
+        "prefix": "gdn"
+      },
+      "expected": {
+        "error": "KID_NOT_FOUND"
+      }
+    },
+    {
+      "id": "gak1-038",
+      "operation": "gak1-validate",
+      "description": "secreto falso con CRC recalculado",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "record": {
+          "kid": "00P9MVMcaXWHEX8yi",
+          "env": "live",
+          "version": 1,
+          "master_key_state": "active",
+          "tenant": "acme",
+          "client": "c-001",
+          "generation": 1,
+          "status": "active",
+          "expires_at": null,
+          "grace_until": null
+        },
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_1mfiM3",
+        "now": 1700000000,
+        "prefix": "gdn"
+      },
+      "expected": {
+        "error": "INVALID_SECRET"
+      }
+    },
+    {
+      "id": "gak1-039",
+      "operation": "gak1-validate",
+      "description": "CRC inválido se rechaza antes de tocar el registro",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "record": {
+          "kid": "00P9MVMcaXWHEX8yi",
+          "env": "live",
+          "version": 1,
+          "master_key_state": "active",
+          "tenant": "acme",
+          "client": "c-001",
+          "generation": 1,
+          "status": "active",
+          "expires_at": null,
+          "grace_until": null
+        },
+        "key": "gdn_live_00P9MVMcaXWHEX8yi_aEXyxpkgGu24G7gLNbX9arb9y9l1PdI6lUEtHs1wuoa_3kv2K0",
+        "now": 1700000000,
+        "prefix": "gdn"
+      },
+      "expected": {
+        "error": "BAD_CRC"
+      }
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+# TOKENS — Tokens de acceso, refresh, cookies BFF, CSRF y CORS
+
+Vectores: `spec/vectors/tokens.json`. Depende de GKD-1.
+
+MUST, SHOULD y MAY según RFC 2119 / RFC 8174.
+
+## 1. Access token (JWT)
+
+JWT firmado (RFC 7519, serialización compacta JWS de RFC 7515), con `typ: "at+jwt"` (RFC 9068).
+
+- **Algoritmos:** ES256 por defecto; EdDSA y RS256 configurables por cliente o audience. Los vectores cubren ES256 y EdDSA.
+- **Header:** `alg`, `kid` y `typ`. El header MUST NOT incluir `crit` (`UNSUPPORTED_CRIT`).
+- **JWKS:** contiene la clave activa más las retiradas mientras siga vivo algún token firmado con ellas.
+- **Claims:**
+
+| Claim                                     | Obligatorio | Notas                                                             |
+| ----------------------------------------- | ----------- | ----------------------------------------------------------------- |
+| `iss`, `aud`                              | sí          | `aud` es cadena o arreglo                                         |
+| `sub`, `jti`                              | sí          |                                                                   |
+| `exp`, `iat`, `nbf`                       | sí          | enteros (segundos Unix)                                           |
+| `tid`, `client_id`                        | sí          | tenant y cliente                                                  |
+| `sid`, `scope`, `amr`, `acr`, `auth_time` | no          | `sid` y `amr`/`acr`/`auth_time` cuando hay sesión de usuario      |
+| `cnf`                                     | condicional | cuando el token está ligado por DPoP (RFC 9449) o mTLS (RFC 8705) |
+
+- **TTL:** 5 a 15 minutos. **Modos:** `embedded` (permisos en el token) o `reference` (introspección RFC 7662), elegido por audience.
+
+### 1.1 Verificación (orden obligatorio)
+
+1. Tres partes; header y payload JSON (sin claves duplicadas), firma `b64u` estricto: `BAD_FORMAT`.
+2. `crit` presente: `UNSUPPORTED_CRIT`.
+3. `kid` en la JWKS: `UNKNOWN_KID`.
+4. **El `alg` sale de la clave registrada, no del header:** `header.alg` MUST ser igual al `alg` de la clave (`ALG_MISMATCH`). Esto rechaza `none` y la confusión HS256/RS256-con-clave-pública. `alg: none` y cualquier algoritmo simétrico MUST rechazarse siempre.
+5. `typ` distinto de `at+jwt`: `BAD_TYP`.
+6. Firma: ES256 con `r ‖ s` de 64 bytes; fallo `INVALID_SIGNATURE`.
+7. Claims obligatorios presentes: `MISSING_CLAIM`. `iss` igual al emisor esperado: `BAD_ISSUER`. La audiencia esperada está en `aud`: `BAD_AUDIENCE`. `exp`, `iat`, `nbf` enteros: `BAD_CLAIM_TYPE`.
+8. Tiempo, con `leeway` (default 0, máximo recomendado 60 s): `now >= exp + leeway` `EXPIRED`; `now < nbf − leeway` `NOT_YET_VALID`; `iat > now + leeway` `IAT_IN_FUTURE`.
+
+Una implementación MUST validar `aud` siempre y MUST NOT aceptar un token cuyo `iss` no esté configurado.
+
+## 2. Refresh token
+
+- Formato opaco: `"grt1_" b64u(32 bytes aleatorios)` (43 caracteres de cuerpo). Otro prefijo o largo: `BAD_FORMAT`.
+- **Almacenamiento:** nunca el token; se guarda `hash = b64u(HMAC-SHA256(SK("refresh", v, []), LP(token)))` junto con la versión `v`.
+- **Familias y rotación:** cada refresh consume el token y emite uno nuevo de la misma familia. Estado por token: `usedAt`.
+- **Detección de reuso atómica:** el consumo es `UPDATE … SET usedAt = now WHERE hash = ? AND usedAt IS NULL` (`updateMany`). Si afecta 0 filas, el token ya se usó: se revoca la familia entera y se responde error (`REUSE_DETECTED`). Leer y después escribir NO es aceptable (carrera).
+- **Orden de rechazo:** token desconocido `INVALID_TOKEN`; familia revocada `FAMILY_REVOKED`; TTL absoluto de la sesión o de inactividad vencidos `EXPIRED` (`now − creada >= absolute_ttl` o `now − último_uso >= idle_ttl`); reuso `REUSE_DETECTED`.
+- El refresh viaja solo por cookie o por el cuerpo del endpoint `/oauth2/token`; nunca llega a JavaScript.
+
+## 3. Cookies (patrón BFF)
+
+| Cookie  | Nombre            | Path            | Atributos                                         |
+| ------- | ----------------- | --------------- | ------------------------------------------------- |
+| Acceso  | `__Host-gdn_at`   | `/`             | `Secure; HttpOnly; SameSite=Strict`, sin `Domain` |
+| Refresh | `__Secure-gdn_rt` | `/oauth2/token` | `Secure; HttpOnly; SameSite=Strict`               |
+
+Serialización exacta del `Set-Cookie` (atributos en este orden):
+
+```
+<nombre>=<valor>; Path=<path>; Max-Age=<segundos>; Secure; HttpOnly; SameSite=<Strict|Lax>
+```
+
+- `SameSite=Lax` es configurable; `None` MUST rechazarse (`INVALID_PARAMS`).
+- El valor MUST cumplir `[A-Za-z0-9._~-]*` (`INVALID_COOKIE_VALUE`); vacío solo con `Max-Age=0` (borrado).
+- `__Host-` exige `Path=/`, `Secure` y ausencia de `Domain`; por eso el refresh, con path acotado, usa `__Secure-`.
+
+## 4. CSRF y Origin
+
+- **Doble envío firmado:** `csrf = b64u(rand16) "." b64u(HMAC-SHA256(SK("csrf", v, []), LP(sid) ‖ rand16))`, enviado por el cliente en el header `X-CSRF-Token`. MUST exigirse en todo método no seguro autenticado por cookie.
+- **Verificación:** dos partes (`BAD_FORMAT`), `rand` de 16 bytes y MAC de 32. El token no lleva versión, así que se prueba con cada versión `active` o `verify-only` y se compara en tiempo constante. Ninguna coincide (o `sid` distinto): `INVALID_CSRF`. Versiones `retired` no cuentan.
+- **Origin / Sec-Fetch-Site:** si hay `Origin`, MUST estar en la allowlist del cliente por comparación exacta (esquema, host y puerto); `null` nunca se acepta (`ORIGIN_DENIED`). Sin `Origin`, solo se permite `Sec-Fetch-Site: same-origin`; si falta o es otro valor: `ORIGIN_MISSING`.
+
+## 5. CORS
+
+- Allowlist explícita por cliente de orígenes `https?://host[:puerto]` sin path ni comodín (`BAD_ORIGIN_CONFIG` si la config no cumple).
+- Origen permitido: `Access-Control-Allow-Origin: <ese origen>`, `Access-Control-Allow-Credentials: true`, `Vary: Origin`. Origen ausente o no permitido: sin `Access-Control-Allow-*`, solo `Vary: Origin`.
+- Jamás se refleja un origen arbitrario cuando se envían credenciales, ni se usa `*`.
+
+## 6. Consideraciones de seguridad
+
+- **Confusión de algoritmos:** el `alg` lo decide la clave registrada; ES256/EdDSA no comparten material con HS*.
+- **Confusión de tipos:** `typ: at+jwt` evita aceptar un ID token como access token; `aud` y `iss` obligatorios evitan el uso entre servicios.
+- **Rotación de claves de firma:** automática; una clave retirada sigue en la JWKS hasta que expire su último token. No se firma con claves retiradas.
+- **Refresh:** el reuso es señal de robo; revocar la familia limita el daño. El hash con clave evita que una filtración de la base entregue tokens válidos.
+- **Cookies:** los prefijos `__Host-`/`__Secure-` impiden que un subdominio o un canal inseguro las fije; `HttpOnly` aleja los tokens de XSS. Sin tokens en `localStorage`.
+- **CSRF:** el token ligado a `sid` impide su reutilización entre sesiones; la comprobación de `Origin` es defensa en profundidad.
+- **CORS:** una allowlist reflejada solo para orígenes registrados evita exfiltración con credenciales.
+- **Logs:** nunca se registran tokens, hashes de refresh ni valores CSRF; `jti` y `sid` sí.
+
+## 7. Decisiones sobre ambigüedades
+
+- El plan nombra `__Host-gdn_rt` y luego dice que el refresh usa `__Secure-` con `Path=/oauth2/token`; se resuelve a favor de `__Secure-gdn_rt` (un `__Host-` no admite `Path` distinto de `/`).
+- `typ: at+jwt` es obligatorio (RFC 9068); el plan no lo menciona.
+- Claims obligatorios: se exigen los que siempre están presentes (también en M2M); `sid`, `scope`, `amr`, `acr` y `auth_time` son opcionales porque `client_credentials` no tiene sesión de usuario.
+- El token CSRF no incluye versión: se verifica contra todas las versiones válidas de `csrf`.
+- Sin `Origin` se acepta solo `Sec-Fetch-Site: same-origin`; las navegaciones (`none`) no son escrituras cross-site y no aplican a métodos no seguros con cookie.
+- `HMAC(SK("refresh"), token)` usa `LP(token)` como mensaje y `SK("refresh", v, [])` sin segmentos.
+
+## 8. Vectores
+
+`tokens.json`: `refresh-hash`, `refresh-sequence` (rotación, reuso que revoca la familia, TTL de inactividad y absoluto), `csrf-issue`, `csrf-verify`, `csrf-origin`, `cookie`, `cors` y `jwt-verify` (ES256 y EdDSA válidos; expirado, nbf, iat, issuer, audiencia, claim faltante, `alg: none`, confusión HS256, `alg` distinto del de la clave, `kid` desconocido, `typ`, `crit`, payload o firma alterados). Los tokens JWT de los vectores se firmaron con ES256 determinista (RFC 6979); un verificador no firma, solo valida lo dado.

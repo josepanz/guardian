@@ -1,0 +1,607 @@
+{
+  "algorithm": "GCT-1",
+  "spec": "spec/GCT-1.md",
+  "format": 1,
+  "vectors": [
+    {
+      "id": "gct1-001",
+      "operation": "gct1-ip-hash",
+      "description": "ipH de una IPv4 y la fecha UTC",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "ip": "203.0.113.7",
+        "date": "2023-11-14"
+      },
+      "expected": {
+        "ipH": "oEInhAwUFdfF_Ufz3NZxFg"
+      }
+    },
+    {
+      "id": "gct1-002",
+      "operation": "gct1-ip-hash",
+      "description": "otro día cambia el ipH",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "ip": "203.0.113.7",
+        "date": "2023-11-15"
+      },
+      "expected": {
+        "ipH": "5V94i_Yjkp0Sv7TEARt-FQ"
+      }
+    },
+    {
+      "id": "gct1-003",
+      "operation": "gct1-ip-hash",
+      "description": "IPv6 en forma canónica RFC 5952",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "ip": "2001:db8::1",
+        "date": "2023-11-14"
+      },
+      "expected": {
+        "ipH": "MJEFw-61zEu2EvvEHoyFcg"
+      }
+    },
+    {
+      "id": "gct1-004",
+      "operation": "gct1-issue",
+      "description": "emisión con IP ligada",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "payload": {
+          "v": 1,
+          "sid": "site-123",
+          "cid": "c-0001",
+          "kind": "pow",
+          "lvl": 1,
+          "act": "login",
+          "host": "example.com",
+          "ipH": "oEInhAwUFdfF_Ufz3NZxFg",
+          "iat": 1700000000,
+          "exp": 1700000300
+        }
+      },
+      "expected": {
+        "payload_json": "{\"v\":1,\"sid\":\"site-123\",\"cid\":\"c-0001\",\"kind\":\"pow\",\"lvl\":1,\"act\":\"login\",\"host\":\"example.com\",\"ipH\":\"oEInhAwUFdfF_Ufz3NZxFg\",\"iat\":1700000000,\"exp\":1700000300}",
+        "key_hex": "3a37cfc95bcd1435c12048781e5f2b6667fe95d12f2d55d8960bbb39197971a5",
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwMzAwfQ.DuD8SUet1b7XXPapz1UQburfbYxFXjBXa2yU6vOmi-A"
+      }
+    },
+    {
+      "id": "gct1-005",
+      "operation": "gct1-issue",
+      "description": "sid, host y act con unicode (JSON sin escapar)",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "payload": {
+          "v": 1,
+          "sid": "sitio-ñ",
+          "cid": "c-0001",
+          "kind": "pow",
+          "lvl": 1,
+          "act": "inicio-sesión",
+          "host": "exámple.com",
+          "ipH": "oEInhAwUFdfF_Ufz3NZxFg",
+          "iat": 1700000000,
+          "exp": 1700000300
+        }
+      },
+      "expected": {
+        "payload_json": "{\"v\":1,\"sid\":\"sitio-ñ\",\"cid\":\"c-0001\",\"kind\":\"pow\",\"lvl\":1,\"act\":\"inicio-sesión\",\"host\":\"exámple.com\",\"ipH\":\"oEInhAwUFdfF_Ufz3NZxFg\",\"iat\":1700000000,\"exp\":1700000300}",
+        "key_hex": "b73d972bf43b389050969465fe5ba005958747cf4680dc3a984f1f1d0686565c",
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRpby3DsSIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImluaWNpby1zZXNpw7NuIiwiaG9zdCI6ImV4w6FtcGxlLmNvbSIsImlwSCI6Im9FSW5oQXdVRmRmRl9VZnozTlp4RmciLCJpYXQiOjE3MDAwMDAwMDAsImV4cCI6MTcwMDAwMDMwMH0.gARIu58-aVF8ei0xNg2VWiXeewQVtD0-L_DKefvjduA"
+      }
+    },
+    {
+      "id": "gct1-006",
+      "operation": "gct1-issue",
+      "description": "ipH vacío: sin ligadura de IP",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "payload": {
+          "v": 1,
+          "sid": "site-123",
+          "cid": "c-0001",
+          "kind": "pow",
+          "lvl": 1,
+          "act": "login",
+          "host": "example.com",
+          "ipH": "",
+          "iat": 1700000000,
+          "exp": 1700000300
+        }
+      },
+      "expected": {
+        "payload_json": "{\"v\":1,\"sid\":\"site-123\",\"cid\":\"c-0001\",\"kind\":\"pow\",\"lvl\":1,\"act\":\"login\",\"host\":\"example.com\",\"ipH\":\"\",\"iat\":1700000000,\"exp\":1700000300}",
+        "key_hex": "3a37cfc95bcd1435c12048781e5f2b6667fe95d12f2d55d8960bbb39197971a5",
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoiIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjE3MDAwMDAzMDB9.MXNl8MZS558sPowxivjlc9K877EhWPCQ-aEowel9r1c"
+      }
+    },
+    {
+      "id": "gct1-007",
+      "operation": "gct1-issue",
+      "description": "orden de campos incorrecto se rechaza",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "payload": {
+          "exp": 1700000300,
+          "iat": 1700000000,
+          "ipH": "oEInhAwUFdfF_Ufz3NZxFg",
+          "host": "example.com",
+          "act": "login",
+          "lvl": 1,
+          "kind": "pow",
+          "cid": "c-0001",
+          "sid": "site-123",
+          "v": 1
+        }
+      },
+      "expected": {
+        "error": "BAD_PAYLOAD"
+      }
+    },
+    {
+      "id": "gct1-008",
+      "operation": "gct1-verify",
+      "description": "token válido con sitio, host e IP",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwMzAwfQ.DuD8SUet1b7XXPapz1UQburfbYxFXjBXa2yU6vOmi-A",
+        "now": 1700000010,
+        "expected_site": "site-123",
+        "expected_host": "example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "payload": {
+          "v": 1,
+          "sid": "site-123",
+          "cid": "c-0001",
+          "kind": "pow",
+          "lvl": 1,
+          "act": "login",
+          "host": "example.com",
+          "ipH": "oEInhAwUFdfF_Ufz3NZxFg",
+          "iat": 1700000000,
+          "exp": 1700000300
+        }
+      }
+    },
+    {
+      "id": "gct1-009",
+      "operation": "gct1-verify",
+      "description": "token válido sin ligadura de IP",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoiIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjE3MDAwMDAzMDB9.MXNl8MZS558sPowxivjlc9K877EhWPCQ-aEowel9r1c",
+        "now": 1700000010,
+        "expected_site": "site-123",
+        "expected_host": "example.com",
+        "ip": null
+      },
+      "expected": {
+        "payload": {
+          "v": 1,
+          "sid": "site-123",
+          "cid": "c-0001",
+          "kind": "pow",
+          "lvl": 1,
+          "act": "login",
+          "host": "example.com",
+          "ipH": "",
+          "iat": 1700000000,
+          "exp": 1700000300
+        }
+      }
+    },
+    {
+      "id": "gct1-010",
+      "operation": "gct1-verify",
+      "description": "now == exp: expirado",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwMzAwfQ.DuD8SUet1b7XXPapz1UQburfbYxFXjBXa2yU6vOmi-A",
+        "now": 1700000300,
+        "expected_site": "site-123",
+        "expected_host": "example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "error": "EXPIRED"
+      }
+    },
+    {
+      "id": "gct1-011",
+      "operation": "gct1-verify",
+      "description": "un segundo antes de exp: válido",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwMzAwfQ.DuD8SUet1b7XXPapz1UQburfbYxFXjBXa2yU6vOmi-A",
+        "now": 1700000299,
+        "expected_site": "site-123",
+        "expected_host": "example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "payload": {
+          "v": 1,
+          "sid": "site-123",
+          "cid": "c-0001",
+          "kind": "pow",
+          "lvl": 1,
+          "act": "login",
+          "host": "example.com",
+          "ipH": "oEInhAwUFdfF_Ufz3NZxFg",
+          "iat": 1700000000,
+          "exp": 1700000300
+        }
+      }
+    },
+    {
+      "id": "gct1-012",
+      "operation": "gct1-verify",
+      "description": "iat en el futuro más allá de 60 s",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwMzAwfQ.DuD8SUet1b7XXPapz1UQburfbYxFXjBXa2yU6vOmi-A",
+        "now": 1699999939,
+        "expected_site": "site-123",
+        "expected_host": "example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "error": "NOT_YET_VALID"
+      }
+    },
+    {
+      "id": "gct1-013",
+      "operation": "gct1-verify",
+      "description": "iat en el futuro dentro de 60 s",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwMzAwfQ.DuD8SUet1b7XXPapz1UQburfbYxFXjBXa2yU6vOmi-A",
+        "now": 1699999940,
+        "expected_site": "site-123",
+        "expected_host": "example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "payload": {
+          "v": 1,
+          "sid": "site-123",
+          "cid": "c-0001",
+          "kind": "pow",
+          "lvl": 1,
+          "act": "login",
+          "host": "example.com",
+          "ipH": "oEInhAwUFdfF_Ufz3NZxFg",
+          "iat": 1700000000,
+          "exp": 1700000300
+        }
+      }
+    },
+    {
+      "id": "gct1-014",
+      "operation": "gct1-verify",
+      "description": "TTL mayor a 600 s",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwNjAxfQ._h9B_8RUgWyp4nLMYCZjiscdWLw54t5Fbi8lMT1X8R4",
+        "now": 1700000010,
+        "expected_site": "site-123",
+        "expected_host": "example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "error": "INVALID_TTL"
+      }
+    },
+    {
+      "id": "gct1-015",
+      "operation": "gct1-verify",
+      "description": "exp <= iat",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwMDAwfQ._EFeCyj0gDqiHAMlHPBDFoGxeaJNWLynIJ2OiQeb0bw",
+        "now": 1700000010,
+        "expected_site": "site-123",
+        "expected_host": "example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "error": "INVALID_TTL"
+      }
+    },
+    {
+      "id": "gct1-016",
+      "operation": "gct1-verify",
+      "description": "sitio distinto del esperado",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwMzAwfQ.DuD8SUet1b7XXPapz1UQburfbYxFXjBXa2yU6vOmi-A",
+        "now": 1700000010,
+        "expected_site": "site-999",
+        "expected_host": "example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "error": "SITE_MISMATCH"
+      }
+    },
+    {
+      "id": "gct1-017",
+      "operation": "gct1-verify",
+      "description": "host distinto del esperado",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwMzAwfQ.DuD8SUet1b7XXPapz1UQburfbYxFXjBXa2yU6vOmi-A",
+        "now": 1700000010,
+        "expected_site": "site-123",
+        "expected_host": "other.example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "error": "HOST_MISMATCH"
+      }
+    },
+    {
+      "id": "gct1-018",
+      "operation": "gct1-verify",
+      "description": "IP distinta de la ligada",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwMzAwfQ.DuD8SUet1b7XXPapz1UQburfbYxFXjBXa2yU6vOmi-A",
+        "now": 1700000010,
+        "expected_site": "site-123",
+        "expected_host": "example.com",
+        "ip": "203.0.113.8"
+      },
+      "expected": {
+        "error": "IP_MISMATCH"
+      }
+    },
+    {
+      "id": "gct1-019",
+      "operation": "gct1-verify",
+      "description": "token con ipH vacío pero el servidor exige IP",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoiIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjE3MDAwMDAzMDB9.MXNl8MZS558sPowxivjlc9K877EhWPCQ-aEowel9r1c",
+        "now": 1700000010,
+        "expected_site": "site-123",
+        "expected_host": "example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "error": "IP_MISMATCH"
+      }
+    },
+    {
+      "id": "gct1-020",
+      "operation": "gct1-verify",
+      "description": "MAC alterado",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwMzAwfQ.AuD8SUet1b7XXPapz1UQburfbYxFXjBXa2yU6vOmi-A",
+        "now": 1700000010,
+        "expected_site": "site-123",
+        "expected_host": "example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "error": "INVALID_MAC"
+      }
+    },
+    {
+      "id": "gct1-021",
+      "operation": "gct1-verify",
+      "description": "payload de otro token con el MAC original",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtOTk5OSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwMzAwfQ.DuD8SUet1b7XXPapz1UQburfbYxFXjBXa2yU6vOmi-A",
+        "now": 1700000010,
+        "expected_site": "site-123",
+        "expected_host": "example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "error": "INVALID_MAC"
+      }
+    },
+    {
+      "id": "gct1-022",
+      "operation": "gct1-verify",
+      "description": "versión retirada",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "retired"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwMzAwfQ.DuD8SUet1b7XXPapz1UQburfbYxFXjBXa2yU6vOmi-A",
+        "now": 1700000010,
+        "expected_site": "site-123",
+        "expected_host": "example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "error": "VERSION_RETIRED"
+      }
+    },
+    {
+      "id": "gct1-023",
+      "operation": "gct1-verify",
+      "description": "versión desconocida",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "2": "active"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwMzAwfQ.DuD8SUet1b7XXPapz1UQburfbYxFXjBXa2yU6vOmi-A",
+        "now": 1700000010,
+        "expected_site": "site-123",
+        "expected_host": "example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "error": "UNKNOWN_VERSION"
+      }
+    },
+    {
+      "id": "gct1-024",
+      "operation": "gct1-verify",
+      "description": "prefijo gct2",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct2.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwMzAwfQ.DuD8SUet1b7XXPapz1UQburfbYxFXjBXa2yU6vOmi-A",
+        "now": 1700000010,
+        "expected_site": "site-123",
+        "expected_host": "example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "gct1-025",
+      "operation": "gct1-verify",
+      "description": "faltan partes",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRlLTEyMyIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwMzAwfQ",
+        "now": 1700000010,
+        "expected_site": "site-123",
+        "expected_host": "example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "gct1-026",
+      "operation": "gct1-verify",
+      "description": "payload que no es base64url",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct1.@@@.DuD8SUet1b7XXPapz1UQburfbYxFXjBXa2yU6vOmi-A",
+        "now": 1700000010,
+        "expected_site": "site-123",
+        "expected_host": "example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "error": "BAD_ENCODING"
+      }
+    },
+    {
+      "id": "gct1-027",
+      "operation": "gct1-verify",
+      "description": "sid con unicode: el sitio se deriva del payload",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "token": "gct1.eyJ2IjoxLCJzaWQiOiJzaXRpby3DsSIsImNpZCI6ImMtMDAwMSIsImtpbmQiOiJwb3ciLCJsdmwiOjEsImFjdCI6ImxvZ2luIiwiaG9zdCI6ImV4YW1wbGUuY29tIiwiaXBIIjoib0VJbmhBd1VGZGZGX1VmejNOWnhGZyIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoxNzAwMDAwMzAwfQ.NYGiLO6aCPCVkd2l8yplE-X-01hx8O9iKBAAGCHqAqA",
+        "now": 1700000010,
+        "expected_site": "sitio-ñ",
+        "expected_host": "example.com",
+        "ip": "203.0.113.7"
+      },
+      "expected": {
+        "payload": {
+          "v": 1,
+          "sid": "sitio-ñ",
+          "cid": "c-0001",
+          "kind": "pow",
+          "lvl": 1,
+          "act": "login",
+          "host": "example.com",
+          "ipH": "oEInhAwUFdfF_Ufz3NZxFg",
+          "iat": 1700000000,
+          "exp": 1700000300
+        }
+      }
+    },
+    {
+      "id": "gct1-028",
+      "operation": "gct1-redeem-sequence",
+      "description": "canje único por cid: el segundo canje se rechaza",
+      "inputs": {
+        "cids": [
+          "c-0001",
+          "c-0002",
+          "c-0001"
+        ]
+      },
+      "expected": {
+        "results": [
+          {
+            "accepted": true
+          },
+          {
+            "accepted": true
+          },
+          {
+            "error": "REPLAYED_CID"
+          }
+        ]
+      }
+    }
+  ]
+}
