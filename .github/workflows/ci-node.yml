@@ -63,7 +63,7 @@ jobs:
       - run: pnpm build
       - run: pnpm lint
       - run: pnpm typecheck
-      # Cobertura con umbral 80/70/80/80 (statements/branches/functions/lines) en cada paquete.
+      # Tests con cobertura: core (umbral 90) y auth-server (umbral 80/70/80/80: statements/branches/functions/lines).
       - run: pnpm test
 
   integration:

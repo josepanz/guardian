@@ -21,6 +21,14 @@ export default defineConfig({
     setupFiles: ["./test/support/silence-logs.ts"],
     // Margen para la suite completa bajo carga (Argon2id y servidores locales): el default de 5 s
     // era la causa del test intermitente de password-policy.
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.ts"],
+      // main.ts y cli/ son puntos de entrada (los cubren la integración y el humo de compose)
+      exclude: ["src/**/*.spec.ts", "src/main.ts", "src/cli/**"],
+      reporter: ["text-summary", "json-summary"],
+      thresholds: { statements: 80, branches: 70, functions: 80, lines: 80 },
+    },
     testTimeout: 30_000,
     hookTimeout: 30_000,
   },
