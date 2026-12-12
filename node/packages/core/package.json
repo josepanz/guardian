@@ -43,6 +43,7 @@
     "test": "vitest run --maxWorkers=2 --coverage"
   },
   "dependencies": {
+    "@noble/post-quantum": "^0.8.0",
     "@node-rs/argon2": "^2.2.2",
     "jose": "^5.10.0"
   },
