@@ -1,0 +1,43 @@
+// Adapter base de los tres proveedores: los tres exponen un `siteverify` por POST de formulario
+// (`secret`, `response`, `remoteip`) y responden JSON con `success`. Patrón: template method — cada
+// proveedor solo aporta su URL y la regla de aceptación. La salida pasa por `OutboundService`
+// (timeout, tope de tamaño, sin redirecciones, circuit breaker por destino). Jamás se reenvía ni se
+// registra el texto del proveedor; cualquier anomalía es `unavailable` (permite el failover).
+import { jsonObjectOf, OutboundError, type OutboundService } from "../../outbound/outbound.service";
+import type { GatewayProviderId } from "../captcha.types";
+import type { GatewayAdapter, GatewayVerdict, GatewayVerifyInput } from "./gateway.types";
+
+export abstract class FormGatewayAdapter implements GatewayAdapter {
+  abstract readonly provider: GatewayProviderId;
+  protected abstract readonly url: string;
+
+  constructor(private readonly outbound: Pick<OutboundService, "request">) {}
+
+  /** Regla de aceptación sobre el JSON del proveedor ya parseado. */
+  protected accepts(body: Readonly<Record<string, unknown>>): boolean {
+    return body.success === true;
+  }
+
+  async verify(input: GatewayVerifyInput): Promise<GatewayVerdict> {
+    const form = new URLSearchParams({ secret: input.secret, response: input.response });
+    if (input.remoteIp !== undefined) form.set("remoteip", input.remoteIp);
+    try {
+      const res = await this.outbound.request(this.url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          accept: "application/json",
+        },
+        body: form.toString(),
+        skipAllowlist: true,
+      });
+      if (res.status === 429 || res.status >= 500) return { status: "unavailable" };
+      const body = jsonObjectOf(res);
+      if (body === undefined) return { status: "unavailable" };
+      return this.accepts(body) ? { status: "ok" } : { status: "rejected" };
+    } catch (e) {
+      if (e instanceof OutboundError) return { status: "unavailable" };
+      throw e;
+    }
+  }
+}

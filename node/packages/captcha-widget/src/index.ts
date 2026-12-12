@@ -1,2 +1,16 @@
-/** Esqueleto de @josepanz/guardian-captcha-widget. Sin lógica hasta su oleada correspondiente. */
-export const MODULE = "@josepanz/guardian-captcha-widget";
+// API pública de @josepanz/guardian-captcha-widget (ESM/CJS). El script servido por el auth-server
+// (`api.js`) es el bundle IIFE de `iife.ts`; este índice es para quien lo consume por npm.
+export { CaptchaWidget } from "./controller";
+export type { WidgetOptions } from "./controller";
+export { defineGuardianCaptcha, GuardianCaptchaElement, ELEMENT_NAME } from "./element";
+export { createApi } from "./turnstile-compat";
+export type { CaptchaApiSurface, RenderParams } from "./turnstile-compat";
+export { solvePow, leadingZeroBits } from "./pow";
+export {
+  isTrustedMessage,
+  parseFrameMessage,
+  parseParentMessage,
+  originOf,
+  NAMESPACE,
+} from "./protocol";
+export type { FrameMessage, ParentMessage } from "./protocol";

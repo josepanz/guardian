@@ -3,8 +3,11 @@ import { DiscoveryModule } from "../modules/discovery/discovery.module";
 import { HealthModule } from "../modules/health/health.module";
 import { OAuthModule } from "../modules/oauth/oauth.module";
 import { SigningKeysModule } from "../modules/signing-keys/signing-keys.module";
+import { CaptchaModule } from "../modules/captcha/captcha.module";
 import { AdminModule } from "../modules/admin/admin.module";
 import { ApiClientsModule } from "../modules/api-clients/api-clients.module";
+import { AdminCaptchaController } from "./admin/admin-captcha.controller";
+import { CaptchaController, TenantCaptchaController } from "./captcha.controller";
 import { AccountController } from "./account.controller";
 import { AdminApiClientsController } from "./admin/admin-api-clients.controller";
 import {
@@ -43,6 +46,7 @@ import { UserinfoController } from "./userinfo.controller";
     OAuthModule,
     AdminModule,
     ApiClientsModule,
+    CaptchaModule,
   ],
   controllers: [
     DiscoveryController,
@@ -67,6 +71,9 @@ import { UserinfoController } from "./userinfo.controller";
     AdminM2mSourcesController,
     AdminClientProfilesController,
     AdminApiClientsController,
+    AdminCaptchaController,
+    CaptchaController,
+    TenantCaptchaController,
     ClientController,
     CredentialsController,
   ],

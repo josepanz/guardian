@@ -1,0 +1,76 @@
+// Activos servidos por el captcha: el script del widget (`api.js`) y la página del iframe aislado.
+// Patrón: servicio de solo lectura con caché en memoria. El bundle IIFE lo produce
+// `@josepanz/guardian-captcha-widget` (export `./iife`); se lee una vez, de forma asíncrona, al
+// arrancar. Sin bundle, `api.js` responde 503 (fallo cerrado, no un script vacío). El HTML del frame
+// se arma con escape estricto: ningún valor del request llega sin escapar al documento.
+import { Injectable, Logger, type OnModuleInit } from "@nestjs/common";
+import { readFile } from "node:fs/promises";
+import type { SiteConfig } from "./captcha.types";
+import { GATEWAY_FRONT_END } from "./gateway/gateway.types";
+import { frameAncestors } from "./hosts";
+
+const ESCAPES: Readonly<Record<string, string>> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+export const escapeHtml = (v: string): string => v.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
+
+export interface FrameInput {
+  readonly siteKey: string;
+  /** Origen del que embebe (ya validado contra los hostnames del sitio). */
+  readonly parentOrigin: string;
+  readonly action: string;
+  readonly locale: string;
+}
+
+/** CSP del iframe: `frame-ancestors` sale de los hostnames del sitio, nunca `*`. */
+export function frameCsp(allowedHosts: readonly string[], config: SiteConfig): string {
+  const gw = config.ladder.some((s) => s.kind === "gateway") ? config.gateway : undefined;
+  const origins = gw === undefined ? [] : GATEWAY_FRONT_END[gw.provider].origins;
+  const extra = origins.length > 0 ? ` ${origins.join(" ")}` : "";
+  return [
+    "default-src 'none'",
+    `script-src 'self'${extra}`,
+    "style-src 'self'",
+    "img-src 'self' data:",
+    `connect-src 'self'${extra}`,
+    `frame-src ${origins.length > 0 ? origins.join(" ") : "'none'"}`,
+    "worker-src blob:",
+    "base-uri 'none'",
+    "form-action 'none'",
+    `frame-ancestors ${frameAncestors(allowedHosts)}`,
+  ].join("; ");
+}
+
+export function frameHtml(i: FrameInput): string {
+  const a = (name: string, value: string): string => `data-${name}="${escapeHtml(value)}"`;
+  return `<!doctype html>
+<html lang="${escapeHtml(i.locale)}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>captcha</title></head>
+<body><div id="gdn-root"></div>
+<script src="/captcha/v1/api.js?frame=1" data-gdn-frame="1" ${a("sitekey", i.siteKey)} ${a("parent-origin", i.parentOrigin)} ${a("action", i.action)} ${a("locale", i.locale)}></script>
+</body>
+</html>
+`;
+}
+
+@Injectable()
+export class CaptchaAssetsService implements OnModuleInit {
+  private readonly logger = new Logger(CaptchaAssetsService.name);
+  private bundle: Buffer | undefined;
+
+  async onModuleInit(): Promise<void> {
+    try {
+      this.bundle = await readFile(require.resolve("@josepanz/guardian-captcha-widget/iife"));
+    } catch {
+      this.logger.warn("Bundle del widget no disponible: GET /captcha/v1/api.js responde 503");
+    }
+  }
+
+  script(): Buffer | undefined {
+    return this.bundle;
+  }
+}

@@ -896,6 +896,9 @@ model CaptchaSite {
   tenantId           String           @map("tenant_id") @db.Uuid
   name               String
   siteKey            String           @unique @map("site_key")
+  // Rotación de sitekey: la anterior sigue aceptándose hasta siteKeyGraceUntil.
+  previousSiteKey    String?          @unique @map("previous_site_key")
+  siteKeyGraceUntil  DateTime?        @map("site_key_grace_until") @db.Timestamptz(3)
   // HMAC de la secreta; la anterior sigue válida hasta graceUntil.
   secretHash         String           @map("secret_hash")
   previousSecretHash String?          @map("previous_secret_hash")
@@ -904,6 +907,8 @@ model CaptchaSite {
   // frame-ancestors se arma con estos hostnames, nunca `*`.
   allowedHosts       String[]         @map("allowed_hosts")
   config             Json             @default("{}")
+  // Secreta del proveedor del modo gateway, cifrada con GEE-1 (contexto captcha_site.gateway_secret).
+  gatewaySecret      String?          @map("gateway_secret")
   status             CredentialStatus @default(active)
   createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)

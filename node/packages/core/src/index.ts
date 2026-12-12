@@ -127,6 +127,7 @@ export type { DecryptOptions, EncryptOptions } from "./gee.js";
 export {
   MemoryRedemptionStore,
   ipHash,
+  ipHashForIat,
   issueCaptchaToken,
   redeemCaptchaToken,
   verifyCaptchaToken,

@@ -4,6 +4,7 @@
 import { isIP } from "node:net";
 import { assertOriginAllowlist } from "@josepanz/guardian-core";
 import Joi from "joi";
+import { buildCaptchaConfig, captchaKeys } from "./captcha.schema";
 import { buildMfaConfig, buildNotificationsConfig, mfaNotifyKeys } from "./mfa-notify.schema";
 import type { AppConfig, MasterKeyProviderName, NodeEnv, SigningAlgorithm } from "./app-config";
 
@@ -117,6 +118,7 @@ const schema = Joi.object<Record<string, unknown>>({
     .max(2_592_000)
     .default(604_800),
   ...mfaNotifyKeys,
+  ...captchaKeys,
   OTEL_ENABLED: Joi.boolean().default(false),
   OTEL_SERVICE_NAME: Joi.string().default("guardian-auth-server"),
   OTEL_EXPORTER_OTLP_ENDPOINT: Joi.string()
@@ -320,6 +322,7 @@ export function parseEnv(raw: RawEnv): AppConfig {
       eventRetentionSeconds: env.CREDENTIAL_EVENT_RETENTION_SECONDS as number,
     },
     mfa,
+    captcha: buildCaptchaConfig(env),
     notifications,
     makerChecker: {
       enabled: env.MAKER_CHECKER_ENABLED as boolean,
