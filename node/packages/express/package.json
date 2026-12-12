@@ -41,5 +41,14 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run --maxWorkers=2"
+  },
+  "devDependencies": {
+    "@josepanz/guardian-core": "workspace:*",
+    "@types/express": "^5.0.6",
+    "@types/passport": "^1.0.17",
+    "@types/supertest": "^7.2.1",
+    "express": "^5.2.1",
+    "passport": "^0.7.0",
+    "supertest": "^7.3.2"
   }
 }
