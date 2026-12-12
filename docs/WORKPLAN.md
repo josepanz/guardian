@@ -678,7 +678,7 @@ Pendientes que dejó la oleada 10, en Node y Java con paridad:
 - [x] Oleada 10b — verificación remota de credenciales y paridad
 - [x] Oleada 11 — DevOps (pendiente: Trivy HIGH en base distroless cc-debian12, decisión del dueño)
 - [x] Oleada 12 — admin-console y hardening
-- [ ] Oleada 13 — docs (Haiku)
+- [x] Oleada 13 — docs (Haiku)
 - [ ] Cierre (Opus)
 
 Orden y paralelismo:
