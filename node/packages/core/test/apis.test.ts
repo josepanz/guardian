@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { b64uEncode } from "../src/bytes.js";
 import {
   deriveApiKey,
+  deriveApiKeySecret,
   generateApiKey,
   importedKeyLookup,
   parseApiKey,
@@ -69,6 +70,11 @@ describe("GAK-1 API pública", () => {
       code("GENERATION_EXPIRED"),
     );
     expect(() => deriveApiKey(r, { ...base, version: 2 }, "corto")).toThrow(code("BAD_KID"));
+    // El secreto recalculado (operación validate, también para verify-only) coincide con el de la key.
+    expect(deriveApiKeySecret(r, { ...base, version: 2, generation: 2 }, g1.kid, "live")).toBe(
+      g2.key.split("_")[3],
+    );
+    expect(deriveApiKeySecret(r, { ...base, version: 1 }, g1.kid, "live")).toHaveLength(43);
   });
 
   it("no emite con versiones verify-only ni con segmentos inválidos", () => {

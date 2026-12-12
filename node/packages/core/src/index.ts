@@ -50,12 +50,14 @@ export type {
 export {
   DEFAULT_API_KEY_PREFIX,
   deriveApiKey,
+  deriveApiKeySecret,
   generateApiKey,
   importedKeyLookup,
   parseApiKey,
   validateApiKey,
 } from "./gak.js";
 export type {
+  ApiKeyDerivation,
   ApiKeyParts,
   ApiKeyRecord,
   ApiKeyRegistry,

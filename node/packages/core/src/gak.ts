@@ -127,6 +127,22 @@ export function deriveApiKey(
   return wrapGenerated(r.key, r.kid);
 }
 
+/**
+ * Recalcula el `secret` b62 (43 caracteres) de una generación y un `kid` ya registrados, con
+ * operación `validate` (acepta versiones `active` y `verify-only`). Lo usa el servidor para derivar
+ * la clave HMAC de GRS-1 de una credencial GAK-1 (`apiKeySigningKey`); nunca se persiste.
+ */
+export function deriveApiKeySecret(
+  ring: KeyDeriver,
+  derivation: ApiKeyDerivation,
+  kid: string,
+  env: string,
+): string {
+  const { secret, sk } = derivedSecret(ring, derivation, kid, env, "validate");
+  wipe(sk);
+  return secret;
+}
+
 /** Capas 1-2 (§4): formato y CRC; con `prefix` esperado también capa 3. */
 export function parseApiKey(key: unknown, expectedPrefix?: string): ApiKeyParts {
   const parts = typeof key === "string" ? key.split("_") : [];
