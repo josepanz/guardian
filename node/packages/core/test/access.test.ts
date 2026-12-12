@@ -34,6 +34,8 @@ import {
   generateApiKey,
   generateClientSecret,
   grsCredential,
+  grsRawBodyMiddleware,
+  rawBodySaver,
   guardianRequestFrom,
   introspectionCredential,
   isValidPermissionKey,
@@ -450,6 +452,75 @@ describe("claims y extractores", () => {
       },
     });
     await expect(readRawBody(failing, 10)).rejects.toMatchObject({ status: 503 });
+  });
+});
+
+describe("captura del cuerpo crudo GRS-1", () => {
+  const mk = (headers: Record<string, string>, chunks: Buffer[]) =>
+    Object.assign(Readable.from(chunks), { headers, rawBody: undefined as Uint8Array | undefined });
+  const res = (): { status: (c: number) => { end: () => void }; code: number } => {
+    const r = {
+      code: 0,
+      status: (c: number) => {
+        r.code = c;
+        return { end: () => undefined };
+      },
+    };
+    return r;
+  };
+  const run = async (
+    headers: Record<string, string>,
+    chunks: Buffer[],
+    limit = 100,
+  ): Promise<{ next: number; code: number; raw: unknown }> => {
+    const q = mk(headers, chunks);
+    const r = res();
+    let next = 0;
+    grsRawBodyMiddleware({ limitBytes: limit })(q as never, r, () => {
+      next += 1;
+    });
+    await new Promise((x) => setTimeout(x, 20));
+    return { next, code: r.code, raw: q.rawBody };
+  };
+
+  it("captura multipart/binario firmado y deja pasar el resto", async () => {
+    const ok = await run(
+      { authorization: "GRS1-HMAC-SHA256 x", "content-type": "multipart/form-data" },
+      [Buffer.from("ab")],
+    );
+    expect(ok.next).toBe(1);
+    expect(Buffer.from(ok.raw as Uint8Array).toString()).toBe("ab");
+    expect((await run({ authorization: "Bearer x" }, [])).raw).toBeUndefined();
+    const json = await run(
+      { authorization: "GRS1-HMAC-SHA256 x", "content-type": "application/json" },
+      [Buffer.from("{}")],
+    );
+    expect(json.raw).toBeUndefined(); // lo cubre rawBodySaver
+    expect(json.next).toBe(1);
+  });
+
+  it("413 si excede el límite, 400 si falla la lectura", async () => {
+    const h = { authorization: "GRS1-HMAC-SHA256 x", "content-type": "application/octet-stream" };
+    expect((await run(h, [Buffer.alloc(200)])).code).toBe(413);
+    const broken = Object.assign(
+      new Readable({
+        read() {
+          this.destroy(new Error("x"));
+        },
+      }),
+      { headers: h },
+    );
+    const r = res();
+    grsRawBodyMiddleware({ limitBytes: 10 })(broken, r, () => undefined);
+    await new Promise((x) => setTimeout(x, 20));
+    expect(r.code).toBe(400);
+  });
+
+  it("rawBodySaver guarda una copia no enumerable", () => {
+    const q: Record<string, unknown> = {};
+    rawBodySaver(q, undefined, Buffer.from("zz"));
+    expect(Buffer.from(q.rawBody as Uint8Array).toString()).toBe("zz");
+    expect(Object.keys(q)).toEqual([]);
   });
 });
 

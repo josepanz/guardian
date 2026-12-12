@@ -29,3 +29,53 @@ export async function readRawBody(
   }
   return Buffer.concat(chunks, size);
 }
+
+/** Tipos que los body parsers estándar (`json`, `urlencoded`) ya cubren con `rawBodySaver`. */
+const PARSED_TYPES =
+  /^\s*(application\/(json|[a-z0-9.+-]+\+json)|application\/x-www-form-urlencoded)/i;
+
+/** `verify` de `express.json()` y `express.urlencoded()`: conserva los bytes exactos en `req.rawBody`. */
+export function rawBodySaver(req: object, _res: unknown, buf: Uint8Array): void {
+  Object.defineProperty(req, "rawBody", { value: Buffer.from(buf), enumerable: false });
+}
+
+interface RawBodyRequest extends AsyncIterable<Uint8Array | string> {
+  readonly headers: Readonly<Record<string, string | string[] | undefined>>;
+  rawBody?: Uint8Array;
+}
+
+/**
+ * Middleware (Express/Nest sobre Express) que captura el cuerpo crudo de las requests firmadas con
+ * GRS-1 cuyo content-type NO es JSON ni urlencoded (multipart, binario, texto...): esos los cubre
+ * `rawBodySaver`. Va ANTES de cualquier body parser. Excede el límite: 413; fallo de lectura: 400.
+ */
+export function grsRawBodyMiddleware(o: {
+  readonly limitBytes: number;
+}): (
+  req: RawBodyRequest,
+  res: { status(code: number): { end(): unknown } },
+  next: (err?: unknown) => void,
+) => void {
+  return (req, res, next) => {
+    const auth = req.headers.authorization;
+    const type = req.headers["content-type"];
+    const needs =
+      typeof auth === "string" &&
+      auth.startsWith("GRS1-") &&
+      req.rawBody === undefined &&
+      !(typeof type === "string" && PARSED_TYPES.test(type));
+    if (!needs) {
+      next();
+      return;
+    }
+    readRawBody(req, o.limitBytes).then(
+      (buf) => {
+        Object.defineProperty(req, "rawBody", { value: buf, enumerable: false });
+        next();
+      },
+      (e: unknown) => {
+        res.status(e instanceof BodyTooLargeError ? 413 : 400).end();
+      },
+    );
+  };
+}
