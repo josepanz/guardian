@@ -207,6 +207,7 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: guardian-auth-server:scan
+          trivyignores: .trivyignore
           format: table
           severity: HIGH,CRITICAL
           ignore-unfixed: true
@@ -216,6 +217,7 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: guardian-auth-server:scan
+          trivyignores: .trivyignore
           format: sarif
           output: trivy.sarif
           severity: HIGH,CRITICAL
@@ -230,7 +232,8 @@ jobs:
   scorecard:
     name: openssf scorecard
     # Scorecard necesita un repo publico para publicar y leer la configuracion de proteccion.
-    if: github.event.repository.private == false && github.event_name != 'pull_request'
+    # Scorecard solo admite la rama por defecto.
+    if: github.event.repository.private == false && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
