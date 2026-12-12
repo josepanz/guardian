@@ -549,6 +549,10 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - **Commit(s):** `feat(auth-server): grants oauth 2.1 y sesión bff`.
 
 ### Oleada 6 — Usuarios, fuentes de identidad y autorización
+- **Pendientes heredados de la oleada 5:**
+  - **SSO de navegador:** sesión del auth-server que permite `prompt=none` y `max_age` sin volver a pedir credenciales.
+  - **Purga programada** de filas vencidas (`jti_record`, `par_request`, `oauth_interaction`, códigos y refresh vencidos), con advisory lock.
+  - Pantallas de `login-ui` para reset, registro y verificación de email.
 - Fuente `internal` (registro, verificación de email, login con lockout, reset de contraseña con token de un solo uso, Argon2id y política NIST) más las fuentes `oidc-federation`, `ldap`, `remote-verifier` y `trusted-issuer`.
 - JIT con rulesets RE2.
 - RBAC/ABAC, tenants y API de administración con permisos en cada ruta.
