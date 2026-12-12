@@ -161,7 +161,7 @@ export function canonicalRequest(
     const first = found[0];
     if (first === undefined) return fail("MISSING_SIGNED_HEADER");
     if (found.length > 1) fail("DUPLICATE_SIGNED_HEADER");
-    const value = first[1].replace(/^[ \t]+|[ \t]+$/g, "");
+    const value = trimSpTab(first[1]);
     if (/[\x00-\x1f\x7f]/.test(value)) fail("BAD_HEADER_VALUE");
     lines.push(`${name}:${value}`);
   }
@@ -509,4 +509,13 @@ export async function verifyRequest(opts: VerifyAndConsumeOptions): Promise<Veri
 
 export function bodyHashHex(body: Uint8Array): string {
   return toHex(createHash("sha256").update(body).digest());
+}
+
+/** Quita SP y HTAB de los extremos en tiempo lineal (OWS de RFC 9110), sin regex con retroceso. */
+function trimSpTab(s: string): string {
+  let start = 0;
+  let end = s.length;
+  while (start < end && (s.charCodeAt(start) === 0x20 || s.charCodeAt(start) === 0x09)) start++;
+  while (end > start && (s.charCodeAt(end - 1) === 0x20 || s.charCodeAt(end - 1) === 0x09)) end--;
+  return s.slice(start, end);
 }

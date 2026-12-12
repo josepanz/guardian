@@ -111,7 +111,7 @@ jobs:
         working-directory: java
         run: |
           chmod +x gradlew
-          ./gradlew publishToMavenLocal --max-workers=2 --stacktrace
+          ./gradlew publishToMavenLocal -Pversion=0.0.0-SNAPSHOT --max-workers=2 --stacktrace
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
