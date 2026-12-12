@@ -1,0 +1,10 @@
+# Apunta al auth-server del docker compose de guardian; todo se puede pisar por variable de entorno.
+guardian:
+  issuer: ${GUARDIAN_ISSUER:http://localhost:3000}
+  audience: ${GUARDIAN_AUDIENCE:api://example}
+  jwks:
+    uri: ${GUARDIAN_JWKS_URI:http://localhost:3000/.well-known/jwks.json}
+  security:
+    public-paths: /actuator/health
+server:
+  port: 8081
