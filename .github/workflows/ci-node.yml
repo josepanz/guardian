@@ -177,8 +177,8 @@ jobs:
       - name: Compilar auth-server, login-ui y admin-console
         run: |
           pnpm --filter @josepanz/guardian-auth-server... build
-          pnpm --filter @josepanz/guardian-login-ui build
-          pnpm --filter @josepanz/guardian-admin-console build
+          pnpm --filter "@josepanz/guardian-login-ui..." build
+          pnpm --filter "@josepanz/guardian-admin-console..." build
       - name: Migrar, sembrar y preparar los datos de prueba (captcha, usuarios de Mi cuenta, passkey)
         run: |
           pnpm --filter @josepanz/guardian-auth-server exec prisma migrate deploy
