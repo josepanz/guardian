@@ -4,6 +4,9 @@
 //     (403) aunque el token sea válido: olvidar el decorador nunca abre una ruta;
 //   - identidad: access token propio (Bearer o cookie BFF con CSRF + Origin) con la audiencia de
 //     la API de administración; tokens ligados a DPoP no se aceptan acá (fallo cerrado);
+//   - `@ClientAuth(...)`: la ruta acepta un API Client (Basic, x-api-key, Bearer M2M o GRS-1); sin
+//     `@RequirePermissions` es solo de cliente; con ambos, `anyOf(userJwt, client)`: un Bearer se
+//     intenta primero como usuario y, si no lo es, como cliente. `@RequireScopes` aplica al cliente;
 //   - tenant objetivo: `:tenantId` de la ruta (id público) o el tenant de origen del usuario;
 //     sin membresía el tenant "no existe" (404, anti-BOLA); con membresía se evalúan permisos
 //     RBAC + ABAC y la falta de permiso es 403, auditada.
@@ -20,10 +23,19 @@ import { Reflector } from "@nestjs/core";
 import type { Request } from "express";
 import { IS_PUBLIC_KEY } from "../../common/decorators/public.decorator";
 import { REQUIRED_PERMISSIONS_KEY } from "../../common/decorators/require-permissions.decorator";
+import {
+  CLIENT_AUTH_KEY,
+  REQUIRED_SCOPES_KEY,
+  type ClientAuthOptions,
+  type RequiredScopes,
+} from "../../common/decorators/client-auth.decorator";
+import type { ClientAuthRequest } from "../../common/auth/client-principal";
 import { PRINCIPAL_KEY, type PrincipalRequest } from "../../common/auth/principal";
 import { OAuthError } from "../../common/oauth/oauth-error";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import { ClientAuthenticator } from "../api-clients/client-authenticator.service";
+import { scopeCovers } from "../api-clients/scopes";
 import { AuditService } from "../audit/audit.service";
 import { CsrfService } from "../session/csrf.service";
 import { SessionCookiesService } from "../session/session-cookies.service";
@@ -46,6 +58,7 @@ export class PermissionsGuard implements CanActivate {
     private readonly csrf: CsrfService,
     private readonly authz: AuthorizationService,
     private readonly audit: AuditService,
+    private readonly clients: ClientAuthenticator,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -57,9 +70,63 @@ export class PermissionsGuard implements CanActivate {
       REQUIRED_PERMISSIONS_KEY,
       targets,
     );
-    if (required === undefined || required.length === 0) throw new ForbiddenException();
+    const clientOpts = this.reflector.getAllAndOverride<ClientAuthOptions | undefined>(
+      CLIENT_AUTH_KEY,
+      targets,
+    );
+    const req = context.switchToHttp().getRequest<PrincipalRequest & ClientAuthRequest>();
+    if (required === undefined || required.length === 0) {
+      if (clientOpts === undefined) throw new ForbiddenException();
+      return this.authorizeClient(context, req, clientOpts);
+    }
+    if (clientOpts === undefined) return this.authorizeUser(req, required);
+    // anyOf(userJwt, client): solo un Bearer puede ser de usuario; el resto es siempre de cliente.
+    if (header(req.headers.authorization)?.toLowerCase().startsWith("bearer ") !== true) {
+      return this.authorizeClient(context, req, clientOpts);
+    }
+    try {
+      return await this.authorizeUser(req, required);
+    } catch (e) {
+      if (!(e instanceof UnauthorizedException)) throw e;
+      return this.authorizeClient(context, req, clientOpts);
+    }
+  }
 
-    const req = context.switchToHttp().getRequest<PrincipalRequest>();
+  /** Identidad de máquina: autentica (4 modos), acota el tenant de la ruta y exige los scopes. */
+  private async authorizeClient(
+    context: ExecutionContext,
+    req: ClientAuthRequest,
+    opts: ClientAuthOptions,
+  ): Promise<boolean> {
+    const principal = await this.clients.authenticate(req, opts);
+    const params = req.params as Record<string, string | undefined>;
+    if (params.tenantId !== undefined && params.tenantId !== principal.tenantPublicId) {
+      throw new NotFoundException(); // otro tenant: "no existe" (anti-BOLA)
+    }
+    const needed = this.reflector.getAllAndOverride<RequiredScopes | undefined>(
+      REQUIRED_SCOPES_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+    if (needed === undefined) return true;
+    const covered = (s: string): boolean => scopeCovers(principal.scopes, s);
+    const ok = needed.match === "all" ? needed.scopes.every(covered) : needed.scopes.some(covered);
+    if (ok) return true;
+    await this.audit.recordSafe({
+      scope: `tenant:${principal.tenantPublicId}`,
+      tenantId: principal.tenantId,
+      actor: `client:${principal.clientId}`,
+      action: "client.access",
+      resource: `${req.method} ${(req.route as { path?: string } | undefined)?.path ?? ""}`,
+      outcome: "denied",
+      reason: "SCOPE_MISSING",
+    });
+    throw new ForbiddenException();
+  }
+
+  private async authorizeUser(
+    req: PrincipalRequest,
+    required: readonly string[],
+  ): Promise<boolean> {
     const { token, viaCookie } = this.extractToken(req);
     if (token === undefined) throw new UnauthorizedException();
     let claims;

@@ -1,4 +1,4 @@
-// Anti-BFLA (AGENTS.md regla 5): toda ruta declara @Public() o @RequirePermissions(...).
+// Anti-BFLA (AGENTS.md regla 5): toda ruta declara @Public(), @RequirePermissions(...) o @ClientAuth(...).
 // Recorre TODAS las rutas registradas en la app Nest (no una lista escrita a mano):
 //  1. estático: si alguna queda sin declaración, el test falla;
 //  2. dinámico: cada ruta con permisos se invoca SIN identidad (401), con una identidad válida pero
@@ -8,6 +8,7 @@ import { RequestMethod } from "@nestjs/common";
 import { METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants";
 import { DiscoveryService as NestDiscoveryService, Reflector } from "@nestjs/core";
 import request from "supertest";
+import { CLIENT_AUTH_KEY } from "../../src/common/decorators/client-auth.decorator";
 import { IS_PUBLIC_KEY } from "../../src/common/decorators/public.decorator";
 import { REQUIRED_PERMISSIONS_KEY } from "../../src/common/decorators/require-permissions.decorator";
 import { api, makeUser, seedAdminTenant, tokenFor } from "../support/admin-fixtures";
@@ -19,6 +20,7 @@ interface RouteInfo {
   readonly path: string;
   readonly isPublic: boolean;
   readonly permissions: readonly string[] | undefined;
+  readonly clientAuth: boolean;
 }
 
 const VERBS: Readonly<Partial<Record<RequestMethod, RouteInfo["verb"]>>> = {
@@ -69,6 +71,7 @@ describe("anti-BFLA: cada ruta declara @Public o @RequirePermissions", () => {
             REQUIRED_PERMISSIONS_KEY,
             targets,
           ),
+          clientAuth: reflector.getAllAndOverride<unknown>(CLIENT_AUTH_KEY, targets) !== undefined,
         });
       }
     }
@@ -79,7 +82,7 @@ describe("anti-BFLA: cada ruta declara @Public o @RequirePermissions", () => {
 
   it("no hay rutas sin declaración", () => {
     const undeclared = routes
-      .filter((r) => !r.isPublic && r.permissions === undefined)
+      .filter((r) => !r.isPublic && r.permissions === undefined && !r.clientAuth)
       .map((r) => `${r.label} (${r.verb.toUpperCase()} ${r.path})`);
     expect(routes.length).toBeGreaterThanOrEqual(60);
     expect(undeclared).toEqual([]);
@@ -87,7 +90,7 @@ describe("anti-BFLA: cada ruta declara @Public o @RequirePermissions", () => {
 
   it("ninguna ruta es @Public y @RequirePermissions a la vez, y los permisos tienen formato recurso:acción", () => {
     for (const r of routes) {
-      expect(r.isPublic && r.permissions !== undefined).toBe(false);
+      expect(r.isPublic && (r.permissions !== undefined || r.clientAuth)).toBe(false);
       for (const p of r.permissions ?? []) expect(p).toMatch(/^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/);
     }
   });
@@ -101,13 +104,16 @@ describe("anti-BFLA: cada ruta declara @Public o @RequirePermissions", () => {
 
   describe("el guard protege cada ruta con permisos (recorrido dinámico)", () => {
     const protectedRoutes = (): RouteInfo[] => routes.filter((r) => r.permissions !== undefined);
+    const clientRoutes = (): RouteInfo[] =>
+      routes.filter((r) => r.permissions === undefined && r.clientAuth);
 
     const fill = (path: string, tenantId: string): string =>
       path.replace(/:tenantId/g, tenantId).replace(/:[A-Za-z]+/g, "x");
 
-    it("sin identidad: 401 en todas", async () => {
+    it("sin identidad: 401 en todas (usuario y API Client)", async () => {
       const failures: string[] = [];
-      for (const r of protectedRoutes()) {
+      expect(clientRoutes().length).toBeGreaterThanOrEqual(3);
+      for (const r of [...protectedRoutes(), ...clientRoutes()]) {
         const res = await request(t.app.getHttpServer())[r.verb](fill(r.path, "x")).send({});
         if (res.status !== 401) failures.push(`${r.label} -> ${String(res.status)}`);
       }

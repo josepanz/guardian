@@ -5,7 +5,8 @@
 // (verificación y reset), transacciones de federación, sesiones de navegador vencidas, access
 // tokens revocados ya vencidos, bloqueos por IP fuera de ventana y refresh tokens vencidos hace
 // más de `PURGE_REFRESH_RETENTION_SECONDS` (se conservan un tiempo para detectar reuso tardío).
-// Además marca como `expired` los pedidos maker-checker vencidos. Solo registra conteos.
+// Además los eventos del feed de revocaciones más viejos que `CREDENTIAL_EVENT_RETENTION_SECONDS`.
+// También marca como `expired` los pedidos maker-checker vencidos. Solo registra conteos.
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
@@ -34,6 +35,9 @@ export class PurgeService {
     const refreshCutoff = new Date(
       now.getTime() - this.config.purge.refreshRetentionSeconds * 1000,
     );
+    const eventCutoff = new Date(
+      now.getTime() - this.config.clientApi.eventRetentionSeconds * 1000,
+    );
     const ipCutoff = new Date(
       now.getTime() -
         Math.max(this.config.login.ipWindowSeconds, this.config.login.ipLockoutMaxSeconds) * 1000,
@@ -57,6 +61,9 @@ export class PurgeService {
           revokedToken: (await tx.revokedToken.deleteMany({ where: expired })).count,
           refreshToken: (
             await tx.refreshToken.deleteMany({ where: { expiresAt: { lt: refreshCutoff } } })
+          ).count,
+          credentialEvent: (
+            await tx.credentialEvent.deleteMany({ where: { createdAt: { lt: eventCutoff } } })
           ).count,
           loginIpLock: (await tx.loginIpLock.deleteMany({ where: { updatedAt: { lt: ipCutoff } } }))
             .count,

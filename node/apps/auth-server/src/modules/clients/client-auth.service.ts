@@ -24,6 +24,7 @@ import { ClockService } from "../../core/crypto/clock.service";
 import { KeyRingService } from "../../core/crypto/key-ring.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
+import { ClientAccessService } from "../api-clients/client-access.service";
 import { JtiService } from "../oauth/jti.service";
 import type { OAuthParams } from "../oauth/params";
 import { PrismaApiKeyRegistry } from "./api-key.registry";
@@ -35,6 +36,8 @@ export interface ClientAuthRequest {
   readonly authorization: string | undefined;
   readonly apiKey: string | undefined;
   readonly params: OAuthParams;
+  /** IP real (`req.ip`, ya resuelta con los proxies de confianza): la allowlist del API Client la usa. */
+  readonly ip?: string | undefined;
 }
 
 export interface AuthenticatedClient {
@@ -116,6 +119,7 @@ export class ClientAuthService {
     private readonly audit: AuditService,
     private readonly jti: JtiService,
     private readonly registry: PrismaApiKeyRegistry,
+    private readonly access: ClientAccessService,
   ) {}
 
   /** Audiencias aceptadas en una client assertion: el issuer o la URL del endpoint de token. */
@@ -157,7 +161,9 @@ export class ClientAuthService {
   async authenticate(req: ClientAuthRequest): Promise<AuthenticatedClient> {
     const presented = this.present(req);
     try {
-      return await this.verify(presented);
+      const authenticated = await this.verify(presented);
+      await this.assertApiClientPolicy(authenticated, req.ip);
+      return authenticated;
     } catch (e) {
       if (e instanceof OAuthError && e.oauthCode === "invalid_client") {
         await this.audit.recordSafe({
@@ -171,6 +177,19 @@ export class ClientAuthService {
       }
       throw e;
     }
+  }
+
+  /**
+   * Si el cliente OAuth pertenece a un API Client, aplica su política (estado, vencimiento, modo
+   * `client_credentials`, IP real y rate limit). Un cliente OAuth sin API Client no se toca.
+   */
+  private async assertApiClientPolicy(
+    a: AuthenticatedClient,
+    ip: string | undefined,
+  ): Promise<void> {
+    if (a.method === "none") return;
+    const denied = await this.access.checkOauthClient(a.client.id, ip);
+    if (denied !== undefined) fail(denied);
   }
 
   private async verify(p: Presented): Promise<AuthenticatedClient> {
@@ -273,6 +292,7 @@ export class ClientAuthService {
       const valid = await validateApiKey({
         ring: this.keys.ring,
         registry: this.registry,
+        prefix: this.config.clientApi.apiKeyPrefix,
         key,
         now: this.clock.nowSeconds(),
       });

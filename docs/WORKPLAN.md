@@ -587,6 +587,9 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - **Commit:** `feat(captcha): motor propio configurable y modo gateway`.
 
 ### Oleada 10 — Adapters de consumo
+- **Pendientes heredados de la oleada 7:**
+  - GRS-1 con cuerpo crudo para cualquier content-type (multipart y binario), no solo JSON y urlencoded.
+  - Modelo `WebhookEndpoint` (URL, secreto o credencial, eventos, estado y reintentos con backoff) para el firmador de webhooks salientes.
 - **Node:**
   - **Pipeline único de credenciales** (OCP por registry, sin `if` por tipo): `CredentialExtractor` (lee la credencial del request: Bearer, API key, firma GRS-1, token de captcha) → `CredentialVerifier` (verifica con el core) → `PrincipalResolver` (arma el `Principal`). Un solo `GuardianGuard` recorre el registry de extractores y verificadores; agregar un tipo de credencial es registrar uno nuevo, sin tocar el guard. `anyOf()` y `allOf()` componen sobre ese registry. El mismo diseño vale para Express (middleware) y NestJS (guard).
   - **Subpaths con peers opcionales:** `@josepanz/guardian-nestjs/passport`, `/captcha` y `/mfa` (y su equivalente en express), cada uno con sus dependencias como `peerDependencies` opcionales (`peerDependenciesMeta.optional`): quien no usa Passport no instala `passport`. El paquete raíz no las importa.
@@ -606,6 +609,9 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - **Commit(s):** `feat(adapters): sdk node y java para consumir guardian`.
 
 ### Oleada 11 — DevOps
+- **Pendientes heredados de la oleada 7:**
+  - Tests de integración contra Postgres y Redis reales en la CI (services del job o compose), incluido el push SSE entre 2 réplicas vía Redis pub/sub.
+  - Deuda de tests: el auth-server carga `@noble`/`jose` en jest mediante transpilación y un `jest.mock("node:module")` (`test/support/noble-esm.ts`). Evaluar migrar el auth-server a vitest o jest con ESM nativo y quitar el hack.
 - Todo lo del §7: los workflows de GitHub, GitLab CI, Dockerfiles, compose y kustomize.
 - `docs/OPERATIONS.md`: rotación de master key, rotación de signing keys, backup y DR, y runbook de incidente con key filtrada.
 - La CI corre `python spec/reference/generate.py --check --require-pq` con las dependencias de `spec/reference/requirements-pq.txt` instaladas, para que la verificación de los vectores post-cuánticos nunca se omita en silencio.
@@ -640,7 +646,7 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - [x] Oleada 4 — auth-server: fundaciones
 - [x] Oleada 5 — grants OAuth 2.1
 - [x] Oleada 6 — identidad y autorización
-- [ ] Oleada 7 — M2M y GRS-1
+- [x] Oleada 7 — M2M y GRS-1
 - [ ] Oleada 8 — MFA y notificaciones
 - [ ] Oleada 9 — captcha
 - [ ] Oleada 10 — adapters Node y Java

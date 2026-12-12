@@ -43,6 +43,19 @@ class Gak1BehaviorTest {
   }
 
   @Test
+  void reissueMantieneElKidYCambiaElSecretoPorGeneracion() {
+    GeneratedApiKey g1 = Gak1.generate(keyring, "gdn", "live", 1, "acme", "c-1", 1);
+    GeneratedApiKey same = Gak1.reissue(keyring, "gdn", "live", 1, "acme", "c-1", 1, g1.kid());
+    GeneratedApiKey g2 = Gak1.reissue(keyring, "gdn", "live", 1, "acme", "c-1", 2, g1.kid());
+    assertThat(same.kid()).isEqualTo(g1.kid());
+    assertThat(new String(same.key())).isEqualTo(new String(g1.key()));
+    assertThat(g2.kid()).isEqualTo(g1.kid());
+    assertThat(new String(g2.key())).isNotEqualTo(new String(g1.key()));
+    assertThatThrownBy(() -> Gak1.reissue(keyring, "gdn", "live", 1, "acme", "c-1", 2, "corto"))
+        .isInstanceOf(GuardianException.class);
+  }
+
+  @Test
   void ningunErrorNiToStringIncluyeElSecreto() {
     GeneratedApiKey generated = Gak1.generate(keyring, "gdn", "live", 1, "acme", "c-1", 1);
     String key = new String(generated.key());

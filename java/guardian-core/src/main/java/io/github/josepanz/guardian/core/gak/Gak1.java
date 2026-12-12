@@ -7,6 +7,7 @@ import io.github.josepanz.guardian.core.crypto.Bytes;
 import io.github.josepanz.guardian.core.crypto.Hmac;
 import io.github.josepanz.guardian.core.gkd.Keyring;
 import io.github.josepanz.guardian.core.gkd.Purpose;
+import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
@@ -95,6 +96,43 @@ public final class Gak1 {
     System.arraycopy(check, 0, key, body.length + 1, CHECK_CHARS);
     Bytes.wipe(body);
     return new GeneratedApiKey(key, kid);
+  }
+
+  /**
+   * Re-emite la key de un {@code kid} existente en la generación indicada (rotación: mismo {@code
+   * kid}, {@code generation++}). Es la derivación de {@link #generate} con el kid ya registrado.
+   *
+   * @param keyring master keys; la versión debe estar {@code active}
+   * @param prefix prefijo {@code [a-z]{2,8}}
+   * @param env entorno {@code [a-z0-9]{2,8}}
+   * @param version versión de la master key
+   * @param tenant tenant
+   * @param client cliente
+   * @param generation generación, 1 o más
+   * @param kid kid de 17 caracteres b62 ya registrado
+   * @return la key de esa generación
+   */
+  public static GeneratedApiKey reissue(
+      Keyring keyring,
+      String prefix,
+      String env,
+      long version,
+      String tenant,
+      String client,
+      long generation,
+      String kid) {
+    if (kid == null || kid.length() != KID_CHARS) {
+      throw new GuardianException("BAD_KID");
+    }
+    BigInteger value = B62.decode(kid);
+    if (value.bitLength() > 96) {
+      throw new GuardianException("BAD_KID");
+    }
+    byte[] raw = value.toByteArray();
+    byte[] kidBytes = new byte[12];
+    int len = Math.min(raw.length, 12);
+    System.arraycopy(raw, raw.length - len, kidBytes, 12 - len, len);
+    return generate(keyring, prefix, env, version, tenant, client, generation, kidBytes);
   }
 
   /**

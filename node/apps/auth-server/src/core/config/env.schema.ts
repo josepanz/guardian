@@ -100,6 +100,21 @@ const schema = Joi.object<Record<string, unknown>>({
   ADMIN_API_AUDIENCE: Joi.string().max(512).allow(""),
   MAKER_CHECKER_ENABLED: Joi.boolean().default(false),
   MAKER_CHECKER_TTL_SECONDS: Joi.number().integer().min(300).max(2_592_000).default(86_400),
+  CLIENT_API_AUDIENCE: Joi.string().max(512).allow(""),
+  GRS_SKEW_SECONDS: Joi.number().integer().min(1).max(300).default(300),
+  CLIENT_CACHE_SECONDS: Joi.number().integer().min(1).max(60).default(60),
+  API_KEY_PREFIX: Joi.string()
+    .pattern(/^[a-z]{2,8}$/)
+    .default("gdn"),
+  API_KEY_ENV: Joi.string()
+    .pattern(/^[a-z0-9]{2,8}$/)
+    .default("live"),
+  SSE_HEARTBEAT_SECONDS: Joi.number().integer().min(5).max(60).default(20),
+  CREDENTIAL_EVENT_RETENTION_SECONDS: Joi.number()
+    .integer()
+    .min(3600)
+    .max(2_592_000)
+    .default(604_800),
   OTEL_ENABLED: Joi.boolean().default(false),
   OTEL_SERVICE_NAME: Joi.string().default("guardian-auth-server"),
   OTEL_EXPORTER_OTLP_ENDPOINT: Joi.string()
@@ -291,6 +306,15 @@ export function parseEnv(raw: RawEnv): AppConfig {
       breakerCooldownSeconds: env.OUTBOUND_BREAKER_COOLDOWN_SECONDS as number,
     },
     adminApi: { audience: str("ADMIN_API_AUDIENCE") ?? `${issuer}/v1/admin` },
+    clientApi: {
+      audience: str("CLIENT_API_AUDIENCE") ?? `${issuer}/v1/client`,
+      grsSkewSeconds: env.GRS_SKEW_SECONDS as number,
+      cacheSeconds: env.CLIENT_CACHE_SECONDS as number,
+      apiKeyPrefix: env.API_KEY_PREFIX as string,
+      apiKeyEnv: env.API_KEY_ENV as string,
+      sseHeartbeatSeconds: env.SSE_HEARTBEAT_SECONDS as number,
+      eventRetentionSeconds: env.CREDENTIAL_EVENT_RETENTION_SECONDS as number,
+    },
     makerChecker: {
       enabled: env.MAKER_CHECKER_ENABLED as boolean,
       ttlSeconds: env.MAKER_CHECKER_TTL_SECONDS as number,

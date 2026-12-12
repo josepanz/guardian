@@ -25,6 +25,8 @@ export interface TokenRequest {
   readonly csrfToken: string | undefined;
   readonly origin: string | undefined;
   readonly secFetchSite: string | undefined;
+  /** IP real de la request (`req.ip`). */
+  readonly ip?: string | undefined;
 }
 
 export interface TokenOutcome {
@@ -57,6 +59,7 @@ export class TokenEndpointService {
       authorization: req.authorization,
       apiKey: req.apiKey,
       params,
+      ip: req.ip,
     });
     if (!client.grantTypes.includes(grantType)) {
       throw new OAuthError("unauthorized_client", { reason: "GRANT_NOT_ENABLED" });

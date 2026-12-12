@@ -25,7 +25,13 @@ const same = (a: unknown, b: unknown): boolean =>
     : (a ?? null) === (b ?? null);
 
 const asNum = (v: unknown): number | undefined =>
-  v instanceof Date ? v.getTime() : typeof v === "number" ? v : undefined;
+  v instanceof Date
+    ? v.getTime()
+    : typeof v === "number"
+      ? v
+      : typeof v === "bigint"
+        ? Number(v)
+        : undefined;
 
 /** Comparación de cadenas (cursores por id UUID v7, que ordenan por tiempo). */
 function compareStrings(op: string, value: unknown, limit: unknown): boolean | undefined {
@@ -110,11 +116,9 @@ function sortRows(rows: Row[], orderBy: unknown): Row[] {
         const x = a[field];
         const y = b[field];
         const cmp =
-          x instanceof Date && y instanceof Date
-            ? x.getTime() - y.getTime()
-            : typeof x === "number" && typeof y === "number"
-              ? x - y
-              : String(x).localeCompare(String(y));
+          asNum(x) !== undefined && asNum(y) !== undefined
+            ? (asNum(x) ?? 0) - (asNum(y) ?? 0)
+            : String(x).localeCompare(String(y));
         if (cmp !== 0) return dir === "desc" ? -cmp : cmp;
       }
     }
@@ -174,7 +178,9 @@ class Table {
 
   create(args: { data: Row }): Promise<Row> {
     for (const cols of this.uniques) {
-      if (this.rows.some((r) => cols.every((c) => r[c] === args.data[c]))) {
+      // Igual que PostgreSQL: un NULL en una columna única no choca con otro NULL.
+      const unique = cols.every((c) => args.data[c] !== undefined && args.data[c] !== null);
+      if (unique && this.rows.some((r) => cols.every((c) => r[c] === args.data[c]))) {
         return Promise.reject(Object.assign(new Error("Unique constraint"), { code: "P2002" }));
       }
     }
@@ -269,9 +275,66 @@ export class FakePrisma {
     status: "active",
     deletedAt: null,
     allowedAuthModes: [],
+    allowedIps: [],
+    scopes: [],
+    rateLimitPerMinute: 60,
+    burst: 10,
+    secretGeneration: 0,
+    profileId: null,
+    oauthClientId: null,
+    statusReason: null,
+    statusChangedBy: null,
+    statusChangedAt: null,
+    lastUsedAt: null,
     expiresAt: null,
   }));
+  readonly clientProfile = new Table([["tenantId", "name"]], undefined, () => ({
+    publicId: nanoid(),
+    description: null,
+    allowedAuthModes: [],
+    allowedTokenAuthMethods: [],
+    defaultScopes: [],
+    requireIp: false,
+    rateLimitPerMinute: null,
+    burst: null,
+    requireExpiry: false,
+    maxExpiryDays: null,
+    enabled: true,
+  }));
+  readonly consumer = new Table([["tenantId", "name"]], undefined, () => ({
+    publicId: nanoid(),
+    description: null,
+    status: "active",
+    deletedAt: null,
+  }));
+  readonly source = new Table(
+    [
+      ["tenantId", "name"],
+      ["tenantId", "audience"],
+    ],
+    undefined,
+    () => ({
+      publicId: nanoid(),
+      status: "active",
+    }),
+  );
+  /** `seq` autoincremental (bigserial) del feed de revocaciones. */
+  private credentialEventSeq = 0n;
+  readonly credentialEvent = new Table(
+    [],
+    (row) => {
+      this.credentialEventSeq += 1n;
+      row.seq = this.credentialEventSeq;
+    },
+    () => ({ kid: null, reason: "" }),
+  );
   readonly apiCredential = new Table([["kid"]], undefined, () => ({
+    kid: null,
+    env: null,
+    masterKeyVersion: null,
+    lookupHash: null,
+    publicJwk: null,
+    hint: null,
     status: "active",
     graceUntil: null,
     expiresAt: null,

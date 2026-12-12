@@ -67,6 +67,7 @@ export class OAuthController {
       csrfToken: one(req.headers["x-csrf-token"]),
       origin: one(req.headers.origin),
       secFetchSite: one(req.headers["sec-fetch-site"]),
+      ip: req.ip,
     });
     this.tokenResponse.write(req, res, outcome.client, outcome.result);
   }
@@ -77,6 +78,7 @@ export class OAuthController {
       authorization: one(req.headers.authorization),
       apiKey: one(req.headers["x-api-key"]),
       params,
+      ip: req.ip,
     });
     const tenant = await this.tenants.findActiveById(client.tenantId);
     if (tenant === null) throw new OAuthError("invalid_client", { reason: "TENANT_INACTIVE" });

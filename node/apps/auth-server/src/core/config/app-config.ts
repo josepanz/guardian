@@ -107,6 +107,21 @@ export interface AppConfig {
     /** `aud` que debe llevar el access token para usar la API de administración. */
     readonly audience: string;
   };
+  /** API Client unificado: modos basic, api_key, client_credentials y signed (oleada 7). */
+  readonly clientApi: {
+    /** `aud` que debe llevar el access token M2M para usar las rutas `@ClientAuth` del servidor. */
+    readonly audience: string;
+    /** Skew de reloj de GRS-1 (spec/GRS-1 §5); el nonce vive 2 x skew. */
+    readonly grsSkewSeconds: number;
+    /** Caché de verificación positiva (GAK-1 §5: 60 s como máximo, sin stale). */
+    readonly cacheSeconds: number;
+    readonly apiKeyPrefix: string;
+    /** `env` de las API keys GAK-1 que se emiten (live, test...). */
+    readonly apiKeyEnv: string;
+    readonly sseHeartbeatSeconds: number;
+    /** Cuánto se conserva el feed de revocaciones (los validadores lo leen con `?since`). */
+    readonly eventRetentionSeconds: number;
+  };
   readonly makerChecker: {
     readonly enabled: boolean;
     readonly ttlSeconds: number;
