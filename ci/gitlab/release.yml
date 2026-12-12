@@ -1,12 +1,10 @@
-# Release lockstep con semantic-release. develop -> -develop.N, qa -> -qa.N (prereleases). El estable en master
-# esta DESHABILITADO (solo manual y con STABLE_RELEASE_ENABLED=true) hasta el cierre del proyecto (1.0.0).
+# Release lockstep con semantic-release. develop -> -develop.N, qa -> -qa.N (prereleases), master -> X.Y.Z
+# estable (requiere la variable STABLE_RELEASE_ENABLED=true como interruptor).
 # Publica npm y Maven en el Package Registry y las imagenes con tag de version en el Container Registry.
 .release-rules:
   rules:
     - if: $CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "qa"
-    # master: solo manual y con la variable habilitada
     - if: $CI_COMMIT_BRANCH == "master" && $STABLE_RELEASE_ENABLED == "true"
-      when: manual
 
 release:version:
   extends: .release-rules
