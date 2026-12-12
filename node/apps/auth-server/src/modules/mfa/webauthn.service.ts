@@ -133,7 +133,11 @@ export class WebAuthnService {
     const factor = await this.prisma.mfaFactor.findFirst({
       where: { userId, type: "webauthn", enabled: true, credentialId: response.id },
     });
-    if (factor === null || factor.credentialId === null || factor.publicKey === null) return false;
+    const credentialId = factor?.credentialId;
+    const publicKey = factor?.publicKey;
+    if (factor === null || typeof credentialId !== "string" || typeof publicKey !== "string") {
+      return false;
+    }
     try {
       const result = await verifyAuthenticationResponse({
         response: response as unknown as AuthenticationResponseJSON, // forma verificada arriba; la librería valida el resto
@@ -142,8 +146,8 @@ export class WebAuthnService {
         expectedRPID: this.rp.rpId,
         requireUserVerification: true,
         credential: {
-          id: factor.credentialId,
-          publicKey: new Uint8Array(b64uDecode(factor.publicKey)),
+          id: credentialId,
+          publicKey: new Uint8Array(b64uDecode(publicKey)),
           counter: Number(factor.signCount ?? 0n),
           transports: factor.transports,
         },
