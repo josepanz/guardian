@@ -1,2 +1,172 @@
-/** Esqueleto de @josepanz/guardian-core. Sin lógica hasta su oleada correspondiente. */
-export const MODULE = "@josepanz/guardian-core";
+// API pública de @josepanz/guardian-core. Solo se exporta lo seguro de producción: las variantes
+// con aleatoriedad inyectada (`*WithIv`, `*WithNonce`, `*WithRandomness`…) NO se reexportan.
+export { GuardianError, NotImplementedError } from "./errors.js";
+export {
+  b62Encode,
+  b62ToBigInt,
+  b64uDecode,
+  b64uEncode,
+  crc32,
+  ctEqual,
+  lp,
+  wipe,
+} from "./bytes.js";
+export { hkdfExpand, hkdfExtract, hmacSha256 } from "./hkdf.js";
+
+export {
+  KeyRing,
+  PURPOSES,
+  checkSegment,
+  decVersion,
+  gkdChild,
+  gkdDelegate,
+  gkdK,
+  gkdPrk,
+  gkdSk,
+  versionPolicy,
+} from "./gkd.js";
+export type {
+  KeyDeriver,
+  MasterKeyMaterial,
+  Purpose,
+  VersionOperation,
+  VersionState,
+} from "./gkd.js";
+export {
+  EnvMasterKeyProvider,
+  FileMasterKeyProvider,
+  KmsMasterKeyProvider,
+  Pkcs11MasterKeyProvider,
+  keyRingFromProvider,
+} from "./masterkey.js";
+export type {
+  EnvProviderOptions,
+  FileProviderOptions,
+  KmsProviderOptions,
+  KmsUnwrapper,
+  MasterKeyProvider,
+} from "./masterkey.js";
+
+export {
+  DEFAULT_API_KEY_PREFIX,
+  generateApiKey,
+  importedKeyLookup,
+  parseApiKey,
+  validateApiKey,
+} from "./gak.js";
+export type {
+  ApiKeyParts,
+  ApiKeyRecord,
+  ApiKeyRegistry,
+  ApiKeyValidation,
+  GenerateApiKeyOptions,
+  GeneratedApiKey,
+  ValidateApiKeyOptions,
+} from "./gak.js";
+export { LruTtlCache, MAX_POSITIVE_CACHE_SECONDS } from "./lru.js";
+
+export {
+  DEFAULT_SKEW_SECONDS,
+  apiKeySigningKey,
+  canonicalPath,
+  canonicalQuery,
+  canonicalRequest,
+  parseAuthorization,
+  signRequest,
+  verifyRequest,
+  verifyRequestSignature,
+  webhookSigningKey,
+} from "./grs.js";
+export type {
+  GrsKeyResolver,
+  GrsRequest,
+  GrsScheme,
+  GrsSignKey,
+  GrsVerifyKey,
+  ParsedAuthorization,
+  SignRequestOptions,
+  SignedRequest,
+  VerifiedRequest,
+  VerifyAndConsumeOptions,
+  VerifyRequestOptions,
+} from "./grs.js";
+export { MemoryNonceStore, RedisNonceStore } from "./nonce-store.js";
+export type { NonceStore, RedisLike } from "./nonce-store.js";
+export {
+  ed25519PrivateKeyFromSeed,
+  ed25519PublicKeyFromRaw,
+  p256PrivateKeyFromScalar,
+  p256PublicKeyFromXY,
+} from "./asym.js";
+
+export { decrypt, encrypt, reencrypt } from "./gee.js";
+export type { DecryptOptions, EncryptOptions } from "./gee.js";
+
+export {
+  MemoryRedemptionStore,
+  ipHash,
+  issueCaptchaToken,
+  redeemCaptchaToken,
+  verifyCaptchaToken,
+} from "./gct.js";
+export type { CaptchaPayload, RedemptionStore, VerifyCaptchaOptions } from "./gct.js";
+
+export { WrappedKey, checkUse, jwkThumbprint, kcv, unwrapKey, verifyKcv, wrapKey } from "./gkb.js";
+export type {
+  GkbAlg,
+  GkbExportability,
+  GkbHeader,
+  GkbMode,
+  GkbOperation,
+  GkbUsage,
+  UseContext,
+} from "./gkb.js";
+export { MemoryAuditSink, NULL_AUDIT } from "./audit.js";
+export type { AuditAction, AuditEvent, AuditSink } from "./audit.js";
+
+export { combineShares, parseShare, splitSecret, xorCombine, xorSplit } from "./sss.js";
+export type { Component, Share } from "./sss.js";
+
+export {
+  OTP_MAX_ATTEMPTS,
+  OTP_RESEND_COOLDOWN_SECONDS,
+  OTP_TTL_SECONDS,
+  checkOtp,
+  checkResendAllowed,
+  generateOtpCode,
+  generateRecoveryCode,
+  generateRecoveryCodes,
+  hashRecoveryCode,
+  hotp,
+  normalizeRecoveryCode,
+  otpHash,
+  totp,
+  validateTotp,
+  verifyRecoveryCode,
+} from "./otp.js";
+export type { OtpChallengeState } from "./otp.js";
+export { PasswordVerifier, hashPassword, needsRehash, verifyPassword } from "./password.js";
+
+export {
+  MemoryRefreshStore,
+  checkRefreshTokenFormat,
+  generateRefreshToken,
+  refreshTokenHash,
+  rotateRefreshToken,
+} from "./refresh.js";
+export type { RefreshRecord, RefreshStore, RotateOptions } from "./refresh.js";
+export { checkOrigin, issueCsrfToken, verifyCsrfToken } from "./csrf.js";
+export { assertOriginAllowlist, corsHeaders, serializeCookie } from "./cookies.js";
+export {
+  ACCESS_TOKEN_TYP,
+  createRemoteJwksVerifier,
+  signAccessToken,
+  verifyAccessTokenStrict,
+} from "./jwt.js";
+export type {
+  PublicJwk,
+  RemoteJwksOptions,
+  SignAccessTokenOptions,
+  VerifiedAccessToken,
+  VerifyAccessTokenOptions,
+} from "./jwt.js";
