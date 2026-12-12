@@ -17,3 +17,4 @@ export * from "./pipeline.js";
 export * from "./policy.js";
 export * from "./raw-body.js";
 export * from "./revocation-feed.js";
+export * from "./passport-strategy.js";
