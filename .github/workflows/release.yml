@@ -1,15 +1,13 @@
 # Release lockstep: semantic-release (version unica) -> npm y Maven en GitHub Packages -> imagenes multi-arch
 # en ghcr con SBOM CycloneDX, firma cosign keyless y attestation de provenance.
 #   develop -> prerelease X.Y.Z-develop.N        qa -> prerelease X.Y.Z-qa.N
-# MASTER (release estable): DESHABILITADO por decision del orquestador. No hay disparo por push; solo
-# `workflow_dispatch`, y aun asi el job exige la variable de repo STABLE_RELEASE_ENABLED=true. El 1.0.0 se
-# habilita en el cierre del proyecto: agregar `master` a `on.push.branches` y definir la variable.
+#   master  -> release estable X.Y.Z (CHANGELOG y versiones commiteados de vuelta con [skip ci]).
+# El estable exige ademas la variable de repo STABLE_RELEASE_ENABLED=true (interruptor de emergencia).
 name: release
 
 on:
   push:
-    branches: [develop, qa]
-    # branches: [master, develop, qa]   # <- habilitar `master` solo en el cierre del proyecto (1.0.0)
+    branches: [master, develop, qa]
     paths-ignore: ["docs/**", "**/*.md", ".github/ISSUE_TEMPLATE/**"]
   workflow_dispatch:
 
