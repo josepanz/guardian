@@ -31,3 +31,7 @@ Thumbs.db
 # Generados
 graphify-out/
 .kotlin/
+
+# Python (generador de referencia)
+__pycache__/
+*.pyc
