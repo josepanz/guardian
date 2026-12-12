@@ -15,9 +15,9 @@ repositories {
     mavenCentral()
 }
 
-// Módulos con target 8: se compilan con el JDK que corre Gradle (puede ser 8). Si ese JDK es >= 9 se usa
-// `--release 8`, que además verifica la API disponible. Módulos con target > 8: toolchain de esa versión
-// (auto-provisioning con foojay); ver TODO en settings.gradle.kts.
+// Cada módulo compila con el toolchain de su propio nivel (8, 11, 17): JDK 8 real para los módulos de release 8,
+// de modo que la API disponible es exactamente la de Java 8. Con un toolchain >= 9 se añade además `--release`.
+// Gradle corre sobre JDK 21; los demás JDK los provisiona foojay (ver settings.gradle.kts).
 java {
     withSourcesJar()
     withJavadocJar()
@@ -25,15 +25,10 @@ java {
 
 afterEvaluate {
     val release = guardian.release.get()
-    if (release > 8) {
-        java.toolchain.languageVersion.set(JavaLanguageVersion.of(release))
-    }
+    java.toolchain.languageVersion.set(JavaLanguageVersion.of(release))
     tasks.withType<JavaCompile>().configureEach {
-        if (release > 8 || JavaVersion.current().isJava9Compatible) {
+        if (release > 8) {
             options.release.set(release)
-        } else {
-            sourceCompatibility = "1.8"
-            targetCompatibility = "1.8"
         }
     }
 }
@@ -48,7 +43,7 @@ tasks.withType<Javadoc>().configureEach {
     (options as StandardJavadocDocletOptions).addStringOption("Xdoclint:all,-missing", "-quiet")
 }
 
-// JDK con el que corren los tests: -PtestJdk=8|11|17|18|21 (matriz de CI). Por defecto, el de compilación.
+// JDK con el que corren los tests: -PtestJdk=8|11|17|18|21. Por defecto, el toolchain de compilación.
 val testJdk = providers.gradleProperty("testJdk").orNull
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
@@ -65,17 +60,43 @@ tasks.withType<Test>().configureEach {
     }
 }
 
+// Matriz local de JDK: `testJdk<N>` corre los tests del módulo en el JDK N (solo N >= release del módulo, porque el
+// bytecode no corre en un JDK más viejo). `testJdkMatrix` las agrupa; no forma parte de `check` (provisiona JDKs).
+afterEvaluate {
+    val release = guardian.release.get()
+    val matrix = tasks.register("testJdkMatrix") {
+        group = "verification"
+        description = "Corre los tests del módulo en cada JDK de la matriz (8, 11, 17, 21)."
+    }
+    listOf(8, 11, 17, 21).filter { it >= release }.forEach { jdk ->
+        val task = tasks.register<Test>("testJdk$jdk") {
+            group = "verification"
+            description = "Tests del módulo ejecutados con JDK $jdk."
+            val main = sourceSets["test"]
+            testClassesDirs = main.output.classesDirs
+            classpath = main.runtimeClasspath
+            javaLauncher.set(
+                javaToolchains.launcherFor {
+                    languageVersion.set(JavaLanguageVersion.of(jdk))
+                }
+            )
+        }
+        matrix.configure { dependsOn(task) }
+    }
+}
+
 dependencies {
     testImplementation(platform("org.junit:junit-bom:5.11.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
+    testImplementation("org.assertj:assertj-core:3.26.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 spotless {
     lineEndings = com.diffplug.spotless.LineEnding.UNIX
     java {
-        // 1.7 es la última versión de google-java-format que corre sobre JDK 8.
-        googleJavaFormat("1.7")
+        // Gradle corre sobre JDK 21, así que se usa google-java-format actual.
+        googleJavaFormat("1.25.2")
         target("src/**/*.java")
     }
 }

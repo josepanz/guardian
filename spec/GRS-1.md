@@ -16,7 +16,7 @@ canonical = "GRS1" LF METHOD LF path LF canonicalQuery LF signedHeaders LF ts LF
 
 `LF` es el byte `0x0A`. No hay LF final. El canonical se codifica en UTF-8 y esa es la entrada de la firma.
 
-- **METHOD:** el método HTTP en mayúsculas ASCII (`[A-Z]+`). Otro valor: `BAD_METHOD`.
+- **METHOD:** el método HTTP se normaliza a mayúsculas ASCII antes de canonicalizar (`post` → `POST`); el resultado MUST cumplir `[A-Z]+`. Otro valor: `BAD_METHOD`.
 - **path:** ver 2.1. **canonicalQuery:** ver 2.2.
 - **signedHeaders:** una línea `nombre:valor` por cada header declarado, en el orden declarado, unidas por LF (ver 2.3).
 - **ts:** segundos Unix en decimal sin ceros a la izquierda (`0|[1-9][0-9]{0,11}`).

@@ -22,14 +22,14 @@ El build corre con Gradle y cada módulo declara su `--release` en `guardian { r
 
 - Secretos como `byte[]` o `char[]`, nunca `String`; `Arrays.fill` al terminar. `toString` no expone material de claves.
 - `MessageDigest.isEqual` para comparar MAC; `SecureRandom` para aleatoriedad.
-- Spotless con google-java-format 1.7 (última que corre en JDK 8): `./gradlew spotlessApply` antes de commitear.
+- Spotless con google-java-format actual (Gradle corre sobre JDK 21): `./gradlew spotlessApply` antes de commitear.
 - Javadoc obligatorio en la API pública (`Xdoclint:all,-missing`); comentarios en español.
 - Excepciones propias y específicas; sin `catch (Exception)` que trague errores.
 
 ## Matriz de pruebas
 
-`-PtestJdk=<N>` ejecuta los tests con el JDK N (8, 11, 17, 18, 21) usando toolchains. La CI cubre la matriz de la tabla de compatibilidad del README; un módulo no se promueve a un JDK nuevo sin pasar la matriz completa.
+`-PtestJdk=<N>` ejecuta los tests con el JDK N (8, 11, 17, 18, 21) usando toolchains. `./gradlew testJdkMatrix` corre los tests de cada módulo en los JDK 8, 11, 17 y 21 (solo los >= al release del módulo). La CI cubre la matriz de la tabla de compatibilidad del README; un módulo no se promueve a un JDK nuevo sin pasar la matriz completa.
 
 ## Toolchains
 
-Los módulos con release > 8 compilan con el toolchain de su versión. Si el auto-provisioning no está disponible, esos módulos quedan comentados en `settings.gradle.kts` con `TODO(toolchain)`; no se bajan los requisitos del módulo para "hacerlo compilar".
+Gradle corre sobre JDK 21 (`JAVA_HOME` al JDK 21 local) y cada módulo compila con el toolchain de su `release` (8, 11 o 17), provisionado por foojay en `~/.gradle/jdks`. Los módulos de release 8 compilan con JDK 8 real. No se bajan los requisitos del módulo para "hacerlo compilar".
