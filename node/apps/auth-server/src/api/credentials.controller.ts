@@ -2,25 +2,46 @@
 //   GET /v1/credentials/status?kid=|clientId=      estado vigente de una credencial o cliente
 //   GET /v1/credentials/revocations?since=<seq>    feed de polling (respaldo del push)
 //   GET /v1/credentials/revocations/stream         push SSE de cada revocación (Last-Event-ID / ?since)
+//   POST /v1/credentials/verify                    verificación delegada (scope `credentials:verify`,
+//                                                  spec/CREDENTIAL-VERIFY.md): API key, Basic o GRS-1
 // Todo acotado al tenant del validador: lo ajeno es 404 (anti-BOLA) y el feed solo trae eventos de
 // su tenant. El stream se corta solo cuando el propio validador deja de ser válido, y se renueva
 // cada 15 min (el validador reconecta con `Last-Event-ID` y se vuelve a autenticar). Sin secretos.
 import {
   BadRequestException,
+  Body,
   Controller,
+  ForbiddenException,
   Get,
+  HttpCode,
   Inject,
   NotFoundException,
+  Post,
   Query,
   Req,
   Res,
+  UnauthorizedException,
 } from "@nestjs/common";
+import {
+  GuardianError,
+  checkVerifyRequest,
+  verifyCacheTtl,
+  type VerifyCredentialRequest,
+  type VerifyCredentialResult,
+} from "@josepanz/guardian-core";
 import type { Request, Response } from "express";
 import { CurrentClient, type ClientPrincipal } from "../common/auth/client-principal";
 import { ClientAuth, RequireScopes } from "../common/decorators/client-auth.decorator";
 import { APP_CONFIG, type AppConfig } from "../core/config";
+import { RateLimitedException } from "../common/http/problem.exceptions";
 import { ClockService } from "../core/crypto/clock.service";
 import { PrismaService } from "../core/prisma/prisma.service";
+import { AuditService } from "../modules/audit/audit.service";
+import {
+  ClientAuthenticator,
+  type PresentedCredential,
+} from "../modules/api-clients/client-authenticator.service";
+import { ClientRateLimiter } from "../modules/api-clients/client-rate-limiter.service";
 import {
   CredentialEventsService,
   MAX_FEED_PAGE,
@@ -47,6 +68,23 @@ export interface CredentialStatusView {
   readonly expiresAt: string | null;
 }
 
+function toPresented(r: VerifyCredentialRequest): PresentedCredential {
+  switch (r.type) {
+    case "basic":
+      return { mode: "basic", token: r.credential };
+    case "api_key":
+      return { mode: "api_key", key: r.credential };
+    case "grs1":
+      return {
+        mode: "signed",
+        kid: r.kid,
+        scheme: r.scheme,
+        canonical: r.canonical,
+        signature: r.signature,
+      };
+  }
+}
+
 @Controller("v1/credentials")
 @ClientAuth()
 export class CredentialsController {
@@ -55,7 +93,96 @@ export class CredentialsController {
     private readonly prisma: PrismaService,
     private readonly clock: ClockService,
     private readonly events: CredentialEventsService,
+    private readonly authenticator: ClientAuthenticator,
+    private readonly limiter: ClientRateLimiter,
+    private readonly audit: AuditService,
   ) {}
+
+  /**
+   * Verificación remota (CREDENTIAL-VERIFY): la MISMA cadena que autentica a un API Client
+   * (`ClientAuthenticator.verifyPresented`). Todo rechazo de la credencial es `{ active: false }`
+   * (anti-enumeración); 400 solo para un pedido mal formado; 429 con `Retry-After` por el rate limit
+   * del cliente verificado o por agotar el presupuesto de rechazos del resource server.
+   */
+  @Post("verify")
+  @HttpCode(200)
+  @RequireScopes("credentials:verify")
+  async verify(
+    @CurrentClient() caller: ClientPrincipal,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<VerifyCredentialResult | { active: false }> {
+    res.set("Cache-Control", "no-store");
+    let request: VerifyCredentialRequest;
+    try {
+      request = checkVerifyRequest(body);
+    } catch (e) {
+      if (!(e instanceof GuardianError)) throw e;
+      await this.audit.recordSafe({
+        scope: "scope:global",
+        actor: `client:${caller.clientId}`,
+        action: "credentials.verify",
+        resource: "request",
+        outcome: "failure",
+        reason: e.code,
+      });
+      throw new BadRequestException();
+    }
+    try {
+      const { principal, exp } = await this.authenticator.verifyPresented(toPresented(request), {
+        ip: request.clientIp,
+        callerTenantId: caller.tenantId,
+      });
+      return {
+        active: true,
+        type: request.type,
+        client_id: principal.clientId,
+        sub: principal.clientId,
+        tenant: principal.tenantPublicId,
+        scopes: principal.scopes,
+        status: "active",
+        ...(principal.kid === undefined ? {} : { kid: principal.kid }),
+        ...(principal.profile === undefined ? {} : { profile: principal.profile }),
+        exp,
+        cache_ttl: verifyCacheTtl({
+          type: request.type,
+          now: this.clock.nowSeconds(),
+          configuredTtl: this.config.clientApi.cacheSeconds,
+          exp,
+        }),
+      };
+    } catch (e) {
+      // 401/403 de la cadena = credencial rechazada; 429 y 503 (store de nonces) se propagan.
+      if (!(e instanceof UnauthorizedException || e instanceof ForbiddenException)) throw e;
+      if (e instanceof ForbiddenException) {
+        await this.audit.recordSafe({
+          scope: "scope:global",
+          actor: "client:unauthenticated",
+          action: "client.auth",
+          resource: `mode:${toPresented(request).mode}`,
+          outcome: "failure",
+          reason: "POLICY_DENIED",
+        });
+      }
+      await this.chargeRejection(caller);
+      return { active: false };
+    }
+  }
+
+  /**
+   * Presupuesto de rechazos por resource server y minuto (la mitad de su límite, mínimo 1, más el
+   * burst): superado, el rechazo es 429. Las verificaciones válidas no se ven afectadas.
+   */
+  private async chargeRejection(caller: ClientPrincipal): Promise<void> {
+    const rs = await this.prisma.apiClient.findFirst({ where: { id: caller.apiClientId } });
+    if (rs === null) return;
+    const decision = await this.limiter.check({
+      id: `verify-rejections:${rs.id}`,
+      rateLimitPerMinute: Math.max(1, Math.floor(rs.rateLimitPerMinute / 2)),
+      burst: rs.burst,
+    });
+    if (!decision.allowed) throw new RateLimitedException(decision.retryAfterSeconds);
+  }
 
   @Get("status")
   @RequireScopes("credentials:read")
