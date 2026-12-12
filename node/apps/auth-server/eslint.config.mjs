@@ -22,6 +22,7 @@ export default [
   ...root,
   {
     ignores: [
+      "scripts/*.cjs",
       "prisma/migrations/**",
       "eslint.config.mjs",
       "vitest.config.mts",
