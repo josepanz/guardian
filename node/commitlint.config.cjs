@@ -10,6 +10,12 @@ module.exports = {
       "always",
       [
         "core",
+        "core-node",
+        "core-java",
+        "pq",
+        "login-ui",
+        "captcha",
+        "adapters",
         "nestjs",
         "express",
         "client",

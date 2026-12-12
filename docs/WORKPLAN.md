@@ -621,7 +621,7 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 
 - [x] Oleada 0 — bootstrap, gobierno y capa para agentes
 - [x] Oleada 1 — spec y vectores
-- [ ] Oleada 2 — core Node
+- [x] Oleada 2 — core Node
 - [ ] Oleada 3 — core Java
 - [ ] Oleada 3b — post-cuántico (híbrido y PQ)
 - [ ] Oleada 4 — auth-server: fundaciones
