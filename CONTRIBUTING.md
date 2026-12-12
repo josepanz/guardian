@@ -28,6 +28,15 @@ Recursos: no corras build, test y lint en paralelo. Usá `--maxWorkers=2` en vit
 - `release/<x.y>` va de `develop` a `qa` y luego a `master`.
 - `hotfix/<slug>` nace de `master` y se retroporta de forma obligatoria a `develop` y `qa`.
 
+Protección (rulesets de GitHub; el rol de admin del repo puede saltearlas):
+
+| Rama o tag | Reglas                                                                                                                                                                                   |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `develop`  | Sin borrado ni force-push; cambios solo por PR (merge commit o squash).                                                                                                                  |
+| `qa`       | Sin borrado ni force-push; cambios solo por PR con merge commit.                                                                                                                         |
+| `master`   | Sin borrado ni force-push. No exige PR porque el release estable commitea `CHANGELOG.md` y las versiones de vuelta; las promociones igual se hacen por PR desde `develop` o `release/*`. |
+| `v*`       | Los tags de release no se mueven ni se borran.                                                                                                                                           |
+
 Detalle completo en [`.context/rules/git-workflow.md`](.context/rules/git-workflow.md).
 
 ## Commits
