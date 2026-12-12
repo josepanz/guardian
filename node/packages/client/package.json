@@ -41,5 +41,9 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run --maxWorkers=2"
-  }
+  },
+  "dependencies": {
+    "@josepanz/guardian-core": "workspace:*"
+  },
+  "peerDependencies": {}
 }

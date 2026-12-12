@@ -278,3 +278,5 @@ export type { SignJwtOptions, VerifiedJwt, VerifyJwtOptions } from "./oauth.js";
 export { POW_MAX_BITS, powLeadingZeroBits, randomIntBelow, verifyPow } from "./pow.js";
 export { DPOP_TYP, verifyDpopProof } from "./dpop.js";
 export type { VerifiedDpop, VerifyDpopOptions } from "./dpop.js";
+
+export * from "./access/index.js";

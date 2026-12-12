@@ -379,7 +379,13 @@ describe("rotación y revocación de credenciales (e2e, sin base)", () => {
         clientId: c.clientId,
         status: "active",
         generation: 1,
+        scopes: ["a:read"],
+        masterKeyVersion: 1,
       });
+      // el validador remoto necesita env, versión, tenant y scopes para recalcular y autorizar
+      const full = await status(`kid=${String(c.kid)}`);
+      expect(typeof full.env).toBe("string");
+      expect(typeof full.tenant).toBe("string");
       await rotate(c, { graceSeconds: 120 }).expect(200);
       expect(await status(`kid=${String(c.kid)}`)).toMatchObject({ generation: 2 });
       expect((await status(`kid=${String(c.kid)}`)).graceUntil).not.toBeNull();

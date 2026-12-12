@@ -9,6 +9,7 @@ import type { Request } from "express";
 import { Public } from "../common/decorators/public.decorator";
 import { CaptchaGuard, RequireCaptcha } from "../modules/captcha/captcha.guard";
 import { STRICT } from "./strict-throttle";
+import { OriginGuard } from "../modules/session/csrf.guards";
 import { CsrfService } from "../modules/session/csrf.service";
 import { AccountService } from "../modules/users/account.service";
 
@@ -76,13 +77,12 @@ export class AccountController {
   @HttpCode(202)
   @Throttle(STRICT)
   @RequireCaptcha("register")
-  @UseGuards(CaptchaGuard)
+  // Origin ANTES del captcha: un Origin inválido no quema el token de un solo uso.
+  @UseGuards(OriginGuard, CaptchaGuard)
   async register(
-    @Req() req: Request,
     @Param("slug") slug: string,
     @Body() dto: RegisterDto,
   ): Promise<Record<string, never>> {
-    this.guard(req);
     await this.accounts.register(slug, dto);
     return {};
   }
@@ -103,13 +103,12 @@ export class AccountController {
   @HttpCode(202)
   @Throttle(STRICT)
   @RequireCaptcha("reset")
-  @UseGuards(CaptchaGuard)
+  // Origin ANTES del captcha: un Origin inválido no quema el token de un solo uso.
+  @UseGuards(OriginGuard, CaptchaGuard)
   async requestReset(
-    @Req() req: Request,
     @Param("slug") slug: string,
     @Body() dto: ResetRequestDto,
   ): Promise<Record<string, never>> {
-    this.guard(req);
     await this.accounts.requestPasswordReset(slug, dto.email);
     return {};
   }
