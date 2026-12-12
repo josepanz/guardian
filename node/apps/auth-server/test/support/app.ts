@@ -10,7 +10,7 @@ import { APP_CONFIG, type AppConfig } from "../../src/core/config";
 import { ClockService } from "../../src/core/crypto/clock.service";
 import { PrismaService } from "../../src/core/prisma/prisma.service";
 import { RedisService } from "../../src/core/redis/redis.service";
-import { FakePrisma } from "./fake-prisma";
+import { FakePrisma, setFakeNow } from "./fake-prisma";
 import { FakeClock } from "./harness";
 import { testConfig } from "./test-env";
 
@@ -28,6 +28,7 @@ export async function createTestApp(
   const config = testConfig(overrides);
   const prisma = new FakePrisma();
   const clock = new FakeClock();
+  setFakeNow(() => clock.nowDate());
   const moduleRef = await Test.createTestingModule({
     imports: [AppModule],
     controllers: extraControllers,

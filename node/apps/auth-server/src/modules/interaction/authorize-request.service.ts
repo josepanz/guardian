@@ -1,0 +1,146 @@
+// Validación de solicitudes de autorización (`/oauth2/authorize` y PAR). Patrón: validador en dos
+// etapas, como exige RFC 6749 §4.1.2.1 y RFC 9700:
+//   1. cliente y `redirect_uri` (coincidencia EXACTA con los registrados): si fallan NO se
+//      redirige jamás (se responde 400), para no convertir al servidor en un open redirector;
+//   2. el resto (response_type, PKCE S256 obligatorio, scope, audiencia): errores que se
+//      devuelven al `redirect_uri` ya validado, con `state` e `iss` (RFC 9207).
+import { Inject, Injectable } from "@nestjs/common";
+import type { Client } from "@prisma/client";
+import { isValidPkceChallenge } from "@josepanz/guardian-core";
+import { OAuthError } from "../../common/oauth/oauth-error";
+import { APP_CONFIG, type AppConfig } from "../../core/config";
+import { PrismaService } from "../../core/prisma/prisma.service";
+import type { OAuthParams } from "../oauth/params";
+import { resolveAudience, resolveScope } from "../oauth/resolve";
+
+/** Parámetros ya validados; es lo que se guarda en la interacción y en el código. */
+export interface AuthorizeParams {
+  readonly redirectUri: string;
+  readonly scope: string;
+  readonly state: string | null;
+  readonly nonce: string | null;
+  readonly codeChallenge: string;
+  readonly audience: string | null;
+  readonly dpopJkt: string | null;
+}
+
+const strOrNull = (v: unknown): string | null => (typeof v === "string" ? v : null);
+
+/** Lee parámetros guardados (JSON de la base) con narrowing; algo corrupto es un error interno. */
+export function readAuthorizeParams(json: unknown): AuthorizeParams {
+  if (typeof json !== "object" || json === null || Array.isArray(json)) {
+    throw new Error("STORED_PARAMS_INVALID");
+  }
+  const j = json as Readonly<Record<string, unknown>>;
+  const redirectUri = strOrNull(j.redirectUri);
+  const scope = strOrNull(j.scope);
+  const codeChallenge = strOrNull(j.codeChallenge);
+  if (redirectUri === null || scope === null || codeChallenge === null) {
+    throw new Error("STORED_PARAMS_INVALID");
+  }
+  return {
+    redirectUri,
+    scope,
+    state: strOrNull(j.state),
+    nonce: strOrNull(j.nonce),
+    codeChallenge,
+    audience: strOrNull(j.audience),
+    dpopJkt: strOrNull(j.dpopJkt),
+  };
+}
+
+/** Error que SÍ se devuelve por redirección al `redirect_uri` validado. */
+export class AuthorizeRedirectError extends Error {
+  constructor(
+    readonly redirectUri: string,
+    readonly state: string | null,
+    readonly code: string,
+  ) {
+    super(code);
+    this.name = "AuthorizeRedirectError";
+  }
+}
+
+const RESPONSE_ERRORS = new Set(["token", "id_token", "token id_token", "none"]);
+
+@Injectable()
+export class AuthorizeRequestService {
+  constructor(
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  /** Cliente activo por `client_id`; ausente o inactivo es 400 sin redirección. */
+  async loadClient(clientId: string | undefined): Promise<Client> {
+    const client =
+      clientId === undefined
+        ? null
+        : await this.prisma.client.findFirst({ where: { clientId, deletedAt: null } });
+    if (client?.status !== "active") {
+      throw new OAuthError("invalid_request", { reason: "CLIENT_UNKNOWN" });
+    }
+    return client;
+  }
+
+  /** Coincidencia exacta; sin `redirect_uri` solo vale si hay exactamente uno registrado. */
+  resolveRedirectUri(client: Client, requested: string | undefined): string {
+    const only = client.redirectUris.length === 1 ? client.redirectUris[0] : undefined;
+    const uri = requested ?? only;
+    if (uri === undefined || !client.redirectUris.includes(uri)) {
+      throw new OAuthError("invalid_request", { reason: "REDIRECT_URI_NOT_REGISTERED" });
+    }
+    return uri;
+  }
+
+  validate(client: Client, params: OAuthParams): AuthorizeParams {
+    const redirectUri = this.resolveRedirectUri(client, params.get("redirect_uri"));
+    const state = params.get("state") ?? null;
+    const fail = (code: string): never => {
+      throw new AuthorizeRedirectError(redirectUri, state, code);
+    };
+    const responseType = params.get("response_type");
+    if (responseType !== "code") {
+      return fail(
+        responseType !== undefined && RESPONSE_ERRORS.has(responseType)
+          ? "unsupported_response_type"
+          : "invalid_request",
+      );
+    }
+    if (!client.grantTypes.includes("authorization_code")) return fail("unauthorized_client");
+    // PKCE S256 obligatorio (RFC 7636 / OAuth 2.1): sin challenge o con `plain` se rechaza.
+    const challenge = params.get("code_challenge");
+    if (challenge === undefined || params.get("code_challenge_method") !== "S256") {
+      return fail("invalid_request");
+    }
+    if (!isValidPkceChallenge(challenge)) return fail("invalid_request");
+    if (params.get("prompt") === "none") return fail("login_required");
+    let scope: string;
+    let audience: string[];
+    try {
+      scope = resolveScope(params.get("scope"), client.scopes);
+      audience = resolveAudience(client, params);
+    } catch (e) {
+      return fail(e instanceof OAuthError ? e.oauthCode : "invalid_request");
+    }
+    const jkt = params.get("dpop_jkt");
+    if (jkt !== undefined && !/^[A-Za-z0-9_-]{43}$/.test(jkt)) return fail("invalid_request");
+    return {
+      redirectUri,
+      scope,
+      state,
+      nonce: params.get("nonce") ?? null,
+      codeChallenge: challenge,
+      audience: params.has("resource") || params.has("audience") ? (audience[0] ?? null) : null,
+      dpopJkt: jkt ?? null,
+    };
+  }
+
+  /** URL de redirección al cliente con parámetros de respuesta; incluye siempre `iss` (RFC 9207). */
+  redirectTo(redirectUri: string, state: string | null, extra: Readonly<Record<string, string>>) {
+    const url = new URL(redirectUri);
+    for (const [k, v] of Object.entries(extra)) url.searchParams.set(k, v);
+    if (state !== null) url.searchParams.set("state", state);
+    url.searchParams.set("iss", this.config.issuer);
+    return url.toString();
+  }
+}

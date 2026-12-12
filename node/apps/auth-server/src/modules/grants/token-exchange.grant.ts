@@ -1,0 +1,119 @@
+// Grant `token-exchange` (RFC 8693) con semántica de DELEGACIÓN. Patrón: strategy.
+//  - `subject_token`: un access token de este servidor (verificado con la JWKS propia, con una
+//    audiencia del cliente) o un JWT de un emisor externo registrado (`TrustedIssuer`).
+//  - `actor_token` (opcional): access token propio de quien actúa; sin él, actúa el cliente.
+//  - El token emitido lleva `act: { sub }`, solo reduce el scope (nunca lo amplía) y su audiencia
+//    debe estar registrada en el cliente. No emite refresh token. Solo `access_token` como tipo
+//    pedido. El tenant del token entrante debe ser el del cliente (aislamiento multi-tenant).
+import { Injectable } from "@nestjs/common";
+import type { Client } from "@prisma/client";
+import { OAuthError } from "../../common/oauth/oauth-error";
+import { isSubset, parseScopes } from "../oauth/params";
+import { resolveAudience } from "../oauth/resolve";
+import {
+  AccessTokenVerifierService,
+  type AccessClaims,
+} from "../tokens/access-token-verifier.service";
+import { TokenIssuerService } from "../tokens/token-issuer.service";
+import { GRANT, GrantHandler, type GrantContext, type TokenResult } from "./grant";
+import { TrustedIssuerService } from "./trusted-issuer.service";
+
+export const TOKEN_TYPE_ACCESS = "urn:ietf:params:oauth:token-type:access_token";
+export const TOKEN_TYPE_JWT = "urn:ietf:params:oauth:token-type:jwt";
+
+@Injectable()
+export class TokenExchangeGrant extends GrantHandler {
+  readonly grantType = GRANT.tokenExchange;
+
+  constructor(
+    private readonly verifier: AccessTokenVerifierService,
+    private readonly trusted: TrustedIssuerService,
+    private readonly issuer: TokenIssuerService,
+  ) {
+    super();
+  }
+
+  private invalid(reason: string): never {
+    throw new OAuthError("invalid_grant", { reason });
+  }
+
+  /** Access token propio válido para alguna audiencia del cliente, o `undefined` si no lo es. */
+  private async verifyOwn(token: string, client: Client): Promise<AccessClaims | undefined> {
+    for (const audience of client.audiences) {
+      try {
+        return await this.verifier.verify(token, audience);
+      } catch {
+        // no es válido para esta audiencia: se prueba la siguiente
+      }
+    }
+    return undefined;
+  }
+
+  async handle(ctx: GrantContext): Promise<TokenResult> {
+    const { client, tenant, params } = ctx;
+    if (client.type !== "confidential" || ctx.method === "none") {
+      throw new OAuthError("unauthorized_client", { reason: "PUBLIC_TOKEN_EXCHANGE" });
+    }
+    const subjectToken = params.require("subject_token");
+    const subjectType = params.require("subject_token_type");
+    if (![TOKEN_TYPE_ACCESS, TOKEN_TYPE_JWT].includes(subjectType)) {
+      throw new OAuthError("invalid_request", { reason: "SUBJECT_TOKEN_TYPE" });
+    }
+    const requestedType = params.get("requested_token_type");
+    if (requestedType !== undefined && requestedType !== TOKEN_TYPE_ACCESS) {
+      throw new OAuthError("invalid_request", { reason: "REQUESTED_TOKEN_TYPE" });
+    }
+    const audience = resolveAudience(client, params);
+
+    let subject: string;
+    let sid: string | undefined;
+    let allowedScopes: string[];
+    const own = await this.verifyOwn(subjectToken, client);
+    if (own !== undefined) {
+      if (own.tenantPublicId !== tenant.publicId) this.invalid("SUBJECT_TENANT_MISMATCH");
+      subject = own.token.sub;
+      sid = own.sid;
+      allowedScopes = parseScopes(own.scope.join(" ")).filter((s) => client.scopes.includes(s));
+    } else {
+      const external = await this.trusted.verify(subjectToken, client);
+      if (!external.audiences.some((a) => external.issuer.allowedAudiences.includes(a))) {
+        this.invalid("SUBJECT_AUD");
+      }
+      subject = (await this.trusted.resolveUser(external, client)).publicId;
+      allowedScopes = [...client.scopes];
+    }
+
+    const requested = params.get("scope");
+    const scopes = requested === undefined ? allowedScopes : parseScopes(requested);
+    if (scopes.length === 0 || !isSubset(scopes, allowedScopes)) {
+      throw new OAuthError("invalid_scope", { reason: "SCOPE_WIDENED" });
+    }
+
+    let actor = client.clientId;
+    const actorToken = params.get("actor_token");
+    if (actorToken !== undefined) {
+      const actorClaims = await this.verifyOwn(actorToken, client);
+      if (actorClaims === undefined) return this.invalid("ACTOR_TOKEN_INVALID");
+      if (actorClaims.tenantPublicId !== tenant.publicId) this.invalid("ACTOR_TENANT_MISMATCH");
+      actor = actorClaims.token.sub;
+    }
+
+    const issued = await this.issuer.issueAccessToken({
+      client,
+      tenant,
+      subject,
+      audience,
+      scope: scopes.join(" "),
+      ...(sid === undefined ? {} : { sid }),
+      act: { sub: actor },
+      dpopJkt: ctx.dpopJkt,
+    });
+    return {
+      accessToken: issued.token,
+      tokenType: ctx.dpopJkt === undefined ? "Bearer" : "DPoP",
+      expiresIn: issued.expiresIn,
+      scope: scopes.join(" "),
+      issuedTokenType: TOKEN_TYPE_ACCESS,
+    };
+  }
+}

@@ -1,0 +1,170 @@
+/* Estilos de login-ui. Sin estilos en línea (CSP `style-src 'self'`): el branding del tenant
+   cambia solo las variables --gd-primary y --gd-accent vía CSSOM. Contraste AA con los colores
+   por defecto; el foco visible nunca se oculta. */
+:root {
+  --gd-primary: #1d4ed8;
+  --gd-accent: #0f766e;
+  --gd-bg: #f4f6fa;
+  --gd-surface: #ffffff;
+  --gd-text: #111827;
+  --gd-muted: #4b5563;
+  --gd-danger: #b91c1c;
+  color-scheme: light;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1rem;
+  background: var(--gd-bg);
+  color: var(--gd-text);
+}
+
+.skip-link {
+  position: absolute;
+  left: -999px;
+  top: 0;
+  background: var(--gd-surface);
+  padding: 0.5rem 1rem;
+}
+
+.skip-link:focus {
+  left: 0.5rem;
+  top: 0.5rem;
+  z-index: 10;
+}
+
+.card {
+  width: 100%;
+  max-width: 26rem;
+  background: var(--gd-surface);
+  border-radius: 0.75rem;
+  padding: 2rem;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 15%);
+}
+
+.logo {
+  display: block;
+  max-height: 3rem;
+  max-width: 12rem;
+  margin: 0 auto 1rem;
+}
+
+h1 {
+  margin: 0 0 0.75rem;
+  font-size: 1.5rem;
+}
+
+h1:focus {
+  outline: none;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 1rem;
+}
+
+label {
+  font-weight: 600;
+}
+
+input {
+  font: inherit;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #6b7280;
+  border-radius: 0.5rem;
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--gd-danger);
+}
+
+:focus-visible {
+  outline: 3px solid var(--gd-accent);
+  outline-offset: 2px;
+}
+
+button {
+  font: inherit;
+  font-weight: 600;
+  padding: 0.7rem 1.25rem;
+  border: 2px solid var(--gd-primary);
+  border-radius: 0.5rem;
+  background: var(--gd-primary);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+button.secondary {
+  background: transparent;
+  color: var(--gd-primary);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.actions {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.alert {
+  margin: 0 0 1rem;
+  padding: 0.6rem 0.75rem;
+  border-left: 4px solid var(--gd-danger);
+  background: #fef2f2;
+  color: var(--gd-danger);
+  border-radius: 0.25rem;
+}
+
+.field-error {
+  color: var(--gd-danger);
+  font-size: 0.875rem;
+}
+
+.links {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 1rem;
+  font-size: 0.9rem;
+}
+
+a {
+  color: var(--gd-primary);
+}
+
+.muted,
+.footer {
+  color: var(--gd-muted);
+  font-size: 0.85rem;
+}
+
+.scopes {
+  padding-left: 1.25rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button {
+    transition: opacity 0.15s;
+  }
+}

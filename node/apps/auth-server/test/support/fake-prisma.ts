@@ -1,11 +1,53 @@
 // Doble en memoria de PrismaService para tests sin base de datos. Implementa SOLO la superficie
-// que usa el servidor en la oleada 4 (claves de firma, master keys, auditoría, $transaction y el
+// que usa el servidor (claves de firma, master keys, auditoría, flujo OAuth, $transaction y el
 // advisory lock). Patrón: fake con la misma forma — los tests ejercitan el código real de los
 // repositorios y servicios, no mocks por método.
 import { randomUUID } from "node:crypto";
 import type { PrismaService } from "../../src/core/prisma/prisma.service";
 
 type Row = Record<string, unknown> & { id?: string };
+
+interface Cond {
+  gt?: Date;
+  gte?: number | Date;
+  lt?: Date;
+  lte?: Date;
+  in?: unknown[];
+  not?: unknown;
+  has?: unknown;
+}
+
+const same = (a: unknown, b: unknown): boolean =>
+  a instanceof Date && b instanceof Date
+    ? a.getTime() === b.getTime()
+    : (a ?? null) === (b ?? null);
+
+const asNum = (v: unknown): number | undefined =>
+  v instanceof Date ? v.getTime() : typeof v === "number" ? v : undefined;
+
+function matchesCond(value: unknown, cond: unknown): boolean {
+  if (cond === null || typeof cond !== "object" || cond instanceof Date) return same(value, cond);
+  const c = cond as Cond;
+  if (c.in !== undefined && !c.in.some((x) => same(value, x))) return false;
+  if (c.not !== undefined && matchesCond(value, c.not)) return false;
+  if (c.has !== undefined && !(Array.isArray(value) && value.includes(c.has))) return false;
+  const n = asNum(value);
+  for (const [op, limit] of [
+    ["gt", c.gt],
+    ["gte", c.gte],
+    ["lt", c.lt],
+    ["lte", c.lte],
+  ] as const) {
+    if (limit === undefined) continue;
+    const l = asNum(limit);
+    if (n === undefined || l === undefined) return false;
+    if (op === "gt" && !(n > l)) return false;
+    if (op === "gte" && !(n >= l)) return false;
+    if (op === "lt" && !(n < l)) return false;
+    if (op === "lte" && !(n <= l)) return false;
+  }
+  return true;
+}
 
 function matches(row: Row, where: Record<string, unknown> | undefined): boolean {
   if (where === undefined) return true;
@@ -14,16 +56,12 @@ function matches(row: Row, where: Record<string, unknown> | undefined): boolean 
       if (!(cond as Record<string, unknown>[]).some((w) => matches(row, w))) return false;
       continue;
     }
-    const value = row[key];
-    if (cond !== null && typeof cond === "object" && !(cond instanceof Date)) {
-      const c = cond as { gt?: Date; gte?: number };
-      if (c.gt !== undefined && !(value instanceof Date && value.getTime() > c.gt.getTime())) {
-        return false;
-      }
-      if (c.gte !== undefined && !(typeof value === "number" && value >= c.gte)) return false;
-    } else if (value !== cond) {
-      return false;
+    // Clave única compuesta de Prisma (`userId_clientId: { userId, clientId }`).
+    if (!(key in row) && cond !== null && typeof cond === "object" && key.includes("_")) {
+      if (!matches(row, cond as Record<string, unknown>)) return false;
+      continue;
     }
+    if (!matchesCond(row[key], cond)) return false;
   }
   return true;
 }
@@ -48,11 +86,31 @@ function sortRows(rows: Row[], orderBy: unknown): Row[] {
   });
 }
 
+/** Aplica un `data` de Prisma, con soporte de `{ increment: n }`. */
+function applyData(row: Row, data: Row): void {
+  for (const [k, v] of Object.entries(data)) {
+    if (v !== null && typeof v === "object" && !(v instanceof Date) && "increment" in v) {
+      row[k] = (typeof row[k] === "number" ? row[k] : 0) + Number(v.increment);
+    } else {
+      row[k] = v;
+    }
+  }
+}
+
+const nanoid = (): string => randomUUID().replaceAll("-", "").slice(0, 21);
+
+/** Reloj del fake: los tests lo alinean con el `FakeClock` para que `createdAt` sea coherente. */
+let fakeNow: () => Date = () => new Date();
+export function setFakeNow(now: () => Date): void {
+  fakeNow = now;
+}
+
 class Table {
   readonly rows: Row[] = [];
   constructor(
     private readonly uniques: readonly (readonly string[])[] = [],
     private readonly onCreate?: (row: Row) => void,
+    private readonly defaults: () => Row = () => ({}),
   ) {}
 
   findFirst(args?: { where?: Record<string, unknown>; orderBy?: unknown }): Promise<Row | null> {
@@ -81,13 +139,14 @@ class Table {
         return Promise.reject(Object.assign(new Error("Unique constraint"), { code: "P2002" }));
       }
     }
-    const now = new Date();
+    const now = fakeNow();
     const row: Row = {
       id: randomUUID(),
       retiredAt: null,
       verifyUntil: null,
       createdAt: now,
       updatedAt: now,
+      ...this.defaults(),
       ...args.data,
     };
     this.rows.push(row);
@@ -95,17 +154,21 @@ class Table {
     return Promise.resolve(row);
   }
 
-  update(args: { where: { id: string }; data: Row }): Promise<Row> {
-    const row = this.rows.find((r) => r.id === args.where.id);
+  update(args: { where: Record<string, unknown>; data: Row }): Promise<Row> {
+    const row = this.rows.find((r) => matches(r, args.where));
     if (row === undefined) return Promise.reject(new Error("not found"));
-    Object.assign(row, args.data);
+    applyData(row, args.data);
     return Promise.resolve(row);
   }
 
   updateMany(args: { where: Record<string, unknown>; data: Row }): Promise<{ count: number }> {
     const hit = this.rows.filter((r) => matches(r, args.where));
-    for (const r of hit) Object.assign(r, args.data);
+    for (const r of hit) applyData(r, args.data);
     return Promise.resolve({ count: hit.length });
+  }
+
+  count(args?: { where?: Record<string, unknown> }): Promise<number> {
+    return Promise.resolve(this.rows.filter((r) => matches(r, args?.where)).length);
   }
 
   upsert(args: { where: Record<string, unknown>; create: Row; update: Row }): Promise<Row> {
@@ -116,6 +179,107 @@ class Table {
 }
 
 export class FakePrisma {
+  readonly tenant = new Table([["slug"]], undefined, () => ({
+    publicId: nanoid(),
+    status: "active",
+    deletedAt: null,
+    settings: null,
+  }));
+  readonly client = new Table([["clientId"]], undefined, () => ({
+    publicId: nanoid(),
+    status: "active",
+    deletedAt: null,
+    redirectUris: [],
+    postLogoutRedirectUris: [],
+    allowedOrigins: [],
+    grantTypes: [],
+    scopes: [],
+    audiences: [],
+    tokenEndpointAuthMethod: "none",
+    requireConsent: false,
+    dpopRequired: false,
+    cookieSession: false,
+    accessTokenTtlSeconds: 600,
+    refreshAbsoluteTtlSeconds: 2_592_000,
+    refreshIdleTtlSeconds: 604_800,
+  }));
+  readonly clientSecret = new Table([], undefined, () => ({
+    status: "active",
+    graceUntil: null,
+    expiresAt: null,
+  }));
+  readonly clientJwk = new Table([["clientId", "kid"]], undefined, () => ({
+    status: "active",
+    expiresAt: null,
+  }));
+  readonly apiClient = new Table([["clientId"]], undefined, () => ({
+    publicId: nanoid(),
+    status: "active",
+    deletedAt: null,
+    allowedAuthModes: [],
+    expiresAt: null,
+  }));
+  readonly apiCredential = new Table([["kid"]], undefined, () => ({
+    status: "active",
+    graceUntil: null,
+    expiresAt: null,
+    generation: 1,
+  }));
+  readonly user = new Table([["tenantId", "email"]], undefined, () => ({
+    publicId: nanoid(),
+    status: "active",
+    deletedAt: null,
+    emailVerified: false,
+    failedLoginCount: 0,
+    lockedUntil: null,
+    lastLoginAt: null,
+    displayName: null,
+  }));
+  readonly userCredential = new Table([["userId"]]);
+  readonly session = new Table([], undefined, () => ({
+    publicId: nanoid(),
+    revokedAt: null,
+    amr: [],
+  }));
+  readonly oAuthInteraction = new Table([["idHash"]], undefined, () => ({
+    status: "pending",
+    userId: null,
+    sessionId: null,
+    consented: false,
+  }));
+  readonly authorizationCode = new Table([["codeHash"]], undefined, () => ({
+    usedAt: null,
+    nonce: null,
+    audience: null,
+    dpopJkt: null,
+    codeChallengeMethod: "S256",
+  }));
+  readonly refreshToken = new Table([["tokenHash"]], undefined, () => ({
+    usedAt: null,
+    revokedAt: null,
+    audience: null,
+    dpopJkt: null,
+    scope: "",
+  }));
+  readonly consentGrant = new Table([["userId", "clientId"]], undefined, () => ({
+    revokedAt: null,
+    scopes: [],
+  }));
+  readonly jtiRecord = new Table([["scope", "jti"]]);
+  readonly parRequest = new Table([["requestUriHash"]], undefined, () => ({ usedAt: null }));
+  readonly revokedToken = new Table([["jti"]]);
+  readonly trustedIssuer = new Table([["tenantId", "issuer"]], undefined, () => ({
+    publicId: nanoid(),
+    status: "active",
+    allowedAlgs: [],
+    allowedAudiences: [],
+    allowedClientIds: [],
+    subjectClaim: "sub",
+  }));
+  readonly identitySource = new Table([["tenantId", "name"]], undefined, () => ({
+    enabled: true,
+    priority: 100,
+  }));
   readonly signingKey = new Table([["kid"]]);
   readonly masterKeyVersion = new Table([["version"]]);
   readonly auditEvent = new Table([["scope", "seq"]]);

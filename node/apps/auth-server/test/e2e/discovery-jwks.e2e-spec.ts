@@ -13,15 +13,16 @@ describe("discovery y JWKS (e2e, sin base)", () => {
     await t.app.close();
   });
 
-  it("GET /.well-known/openid-configuration anuncia solo lo que existe", async () => {
+  it("GET /.well-known/openid-configuration anuncia lo implementado", async () => {
     const res = await request(t.app.getHttpServer())
       .get("/.well-known/openid-configuration")
       .expect(200)
       .expect("Content-Type", /application\/json/);
-    expect(res.body).toEqual({
+    expect(res.body).toMatchObject({
       issuer: "https://auth.example.com",
       jwks_uri: "https://auth.example.com/.well-known/jwks.json",
-      response_types_supported: [],
+      token_endpoint: "https://auth.example.com/oauth2/token",
+      response_types_supported: ["code"],
       subject_types_supported: ["public"],
       id_token_signing_alg_values_supported: ["ES256"],
     });
@@ -37,9 +38,9 @@ describe("discovery y JWKS (e2e, sin base)", () => {
     const body = bodyOf(res);
     expect(body.issuer).toBe("https://auth.example.com");
     expect(body.jwks_uri).toBe("https://auth.example.com/.well-known/jwks.json");
-    for (const absent of ["authorization_endpoint", "token_endpoint", "introspection_endpoint"]) {
-      expect(res.body).not.toHaveProperty(absent);
-    }
+    expect(body.token_endpoint).toBe("https://auth.example.com/oauth2/token");
+    expect(body.code_challenge_methods_supported).toEqual(["S256"]);
+    expect(res.body).not.toHaveProperty("device_authorization_endpoint");
   });
 
   it("GET /.well-known/jwks.json publica la clave activa y nada privado", async () => {

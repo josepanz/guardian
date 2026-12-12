@@ -230,3 +230,21 @@ export type {
   VerifiedJws,
   VerifyJwsOptions,
 } from "./jws-hybrid.js";
+export {
+  CLIENT_SECRET_PREFIX,
+  clientSecretHash,
+  clientSecretMatches,
+  generateClientSecret,
+  isClientSecretFormat,
+  isValidPkceChallenge,
+  pkceS256Challenge,
+  pkceS256Verify,
+  randomToken,
+  randomUuid,
+  sha256B64u,
+  signJwt,
+  verifyJwtWithJwks,
+} from "./oauth.js";
+export type { SignJwtOptions, VerifiedJwt, VerifyJwtOptions } from "./oauth.js";
+export { DPOP_TYP, verifyDpopProof } from "./dpop.js";
+export type { VerifiedDpop, VerifyDpopOptions } from "./dpop.js";
