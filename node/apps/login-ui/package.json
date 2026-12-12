@@ -16,6 +16,7 @@
     "test": "vitest run --maxWorkers=2"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "^14.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
