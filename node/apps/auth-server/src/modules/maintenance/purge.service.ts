@@ -6,6 +6,7 @@
 // tokens revocados ya vencidos, bloqueos por IP fuera de ventana y refresh tokens vencidos hace
 // más de `PURGE_REFRESH_RETENTION_SECONDS` (se conservan un tiempo para detectar reuso tardío).
 // Además los eventos del feed de revocaciones más viejos que `CREDENTIAL_EVENT_RETENTION_SECONDS`.
+// Del captcha: canjes vencidos, fallos fuera de la ventana de riesgo y métricas horarias viejas.
 // También marca como `expired` los pedidos maker-checker vencidos. Solo registra conteos.
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
@@ -42,6 +43,10 @@ export class PurgeService {
       now.getTime() -
         Math.max(this.config.login.ipWindowSeconds, this.config.login.ipLockoutMaxSeconds) * 1000,
     );
+    const failureCutoff = new Date(now.getTime() - this.config.captcha.failureWindowSeconds * 1000);
+    const metricCutoff = new Date(
+      now.getTime() - this.config.captcha.metricsRetentionDays * 86_400_000,
+    );
     const result = await this.prisma.$transaction(
       async (tx): Promise<PurgeResult> => {
         const rows = await tx.$queryRaw<{ locked: boolean }[]>(
@@ -64,6 +69,13 @@ export class PurgeService {
           ).count,
           credentialEvent: (
             await tx.credentialEvent.deleteMany({ where: { createdAt: { lt: eventCutoff } } })
+          ).count,
+          captchaRedemption: (await tx.captchaRedemption.deleteMany({ where: expired })).count,
+          captchaFailure: (
+            await tx.captchaFailure.deleteMany({ where: { createdAt: { lt: failureCutoff } } })
+          ).count,
+          captchaMetric: (
+            await tx.captchaMetricHourly.deleteMany({ where: { bucket: { lt: metricCutoff } } })
           ).count,
           loginIpLock: (await tx.loginIpLock.deleteMany({ where: { updatedAt: { lt: ipCutoff } } }))
             .count,

@@ -2,11 +2,12 @@
 // login-ui). Capa `api`: solo HTTP; la lógica vive en modules/users. Todas son @Public (no hay
 // sesión) pero exigen `Origin`/`Sec-Fetch-Site` válidos y tienen rate limit propio, más estricto
 // que el global. Las respuestas son idénticas exista o no la cuenta (anti-enumeración).
-import { Body, Controller, HttpCode, Param, Post, Req } from "@nestjs/common";
+import { Body, Controller, HttpCode, Param, Post, Req, UseGuards } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { IsEmail, IsOptional, IsString, MaxLength, MinLength } from "class-validator";
 import type { Request } from "express";
 import { Public } from "../common/decorators/public.decorator";
+import { CaptchaGuard, RequireCaptcha } from "../modules/captcha/captcha.guard";
 import { STRICT } from "./strict-throttle";
 import { CsrfService } from "../modules/session/csrf.service";
 import { AccountService } from "../modules/users/account.service";
@@ -74,6 +75,8 @@ export class AccountController {
   @Post("register")
   @HttpCode(202)
   @Throttle(STRICT)
+  @RequireCaptcha("register")
+  @UseGuards(CaptchaGuard)
   async register(
     @Req() req: Request,
     @Param("slug") slug: string,
@@ -99,6 +102,8 @@ export class AccountController {
   @Post("password-reset/request")
   @HttpCode(202)
   @Throttle(STRICT)
+  @RequireCaptcha("reset")
+  @UseGuards(CaptchaGuard)
   async requestReset(
     @Req() req: Request,
     @Param("slug") slug: string,

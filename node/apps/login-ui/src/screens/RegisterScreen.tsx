@@ -4,7 +4,7 @@
 import { useRef, useState, type SyntheticEvent } from "react";
 import { ApiError, type GuardianApi } from "../api/client";
 import { Alert } from "../components/Alert";
-import { CaptchaSlot } from "../components/CaptchaSlot";
+import { CaptchaSlot, NO_CAPTCHA, type CaptchaState } from "../components/CaptchaSlot";
 import { Field } from "../components/Field";
 import { Layout } from "../components/Layout";
 import { useI18n } from "../i18n/I18nProvider";
@@ -20,6 +20,8 @@ export function RegisterScreen(props: {
   const [errors, setErrors] = useState<readonly string[]>([]);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [captcha, setCaptcha] = useState<CaptchaState>(NO_CAPTCHA);
+  const [captchaNonce, setCaptchaNonce] = useState(0);
   const password = useRef<HTMLInputElement>(null);
   const back =
     interactionId === undefined
@@ -33,6 +35,10 @@ export function RegisterScreen(props: {
     const pass = form.get("password");
     const name = form.get("displayName");
     if (tenant === undefined || typeof email !== "string" || typeof pass !== "string") return;
+    if (captcha.required && captcha.token === undefined) {
+      setErrors([t("captcha.required")]);
+      return;
+    }
     setBusy(true);
     setErrors([]);
     try {
@@ -41,6 +47,7 @@ export function RegisterScreen(props: {
         email.trim(),
         pass,
         typeof name === "string" ? name.trim() : undefined,
+        captcha.token,
       );
       setDone(true);
     } catch (e) {
@@ -54,6 +61,8 @@ export function RegisterScreen(props: {
       password.current?.focus();
     } finally {
       setBusy(false);
+      setCaptcha((c) => ({ ...c, token: undefined })); // token de un solo uso, ya consumido
+      setCaptchaNonce((n) => n + 1);
     }
   }
 
@@ -92,8 +101,14 @@ export function RegisterScreen(props: {
         <p id="password-hint" className="hint">
           {t("password.hint")}
         </p>
-        <CaptchaSlot action="register" />
-        <button type="submit" disabled={busy}>
+        <CaptchaSlot
+          api={api}
+          tenant={tenant}
+          action="register"
+          resetNonce={captchaNonce}
+          onChange={setCaptcha}
+        />
+        <button type="submit" disabled={busy || (captcha.required && captcha.token === undefined)}>
           {busy ? t("register.submitting") : t("register.submit")}
         </button>
       </form>

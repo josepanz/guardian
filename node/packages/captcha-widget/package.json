@@ -1,7 +1,7 @@
 {
   "name": "@josepanz/guardian-captcha-widget",
   "version": "0.0.0",
-  "description": "Widget de captcha de guardian (web component y React).",
+  "description": "Widget de captcha de guardian: web component, adapter React, PoW en Web Workers e iframe aislado.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -19,6 +19,17 @@
         "default": "./dist/index.cjs"
       }
     },
+    "./react": {
+      "import": {
+        "types": "./dist/react.d.ts",
+        "default": "./dist/react.js"
+      },
+      "require": {
+        "types": "./dist/react.d.cts",
+        "default": "./dist/react.cjs"
+      }
+    },
+    "./iife": "./dist/guardian-captcha.iife.js",
     "./package.json": "./package.json"
   },
   "files": [
@@ -37,9 +48,24 @@
     "directory": "node/packages/captcha-widget"
   },
   "scripts": {
-    "build": "tsup",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsup",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run --maxWorkers=2"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "jsdom": "^31.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

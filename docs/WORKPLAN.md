@@ -587,6 +587,9 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - **Commit:** `feat(captcha): motor propio configurable y modo gateway`.
 
 ### Oleada 10 — Adapters de consumo
+- **Pendientes heredados de la oleada 9:**
+  - **Orden de guards:** CSRF y Origin se validan ANTES de consumir el token de captcha, para que un CSRF vencido no queme el captcha. Va con un test e2e.
+  - Contador de fallos del captcha en Redis, con fallback en DB, para no golpear la base en ataques.
 - **Pendientes heredados de la oleada 7:**
   - GRS-1 con cuerpo crudo para cualquier content-type (multipart y binario), no solo JSON y urlencoded.
   - Modelo `WebhookEndpoint` (URL, secreto o credencial, eventos, estado y reintentos con backoff) para el firmador de webhooks salientes.
@@ -611,6 +614,8 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 ### Oleada 11 — DevOps
 - **Pendientes heredados de la oleada 7:**
   - Tests de integración contra Postgres y Redis reales en la CI (services del job o compose), incluido el push SSE entre 2 réplicas vía Redis pub/sub.
+  - Test intermitente: `password-policy.service.spec` falla bajo carga en la suite completa. Revisar timeouts y estado compartido.
+  - E2E con navegador real (Playwright) del widget de captcha en iframe y del flujo de login.
   - Deuda de tests: el auth-server carga `@noble`/`jose` en jest mediante transpilación y un `jest.mock("node:module")` (`test/support/noble-esm.ts`). Evaluar migrar el auth-server a vitest o jest con ESM nativo y quitar el hack.
 - Todo lo del §7: los workflows de GitHub, GitLab CI, Dockerfiles, compose y kustomize.
 - `docs/OPERATIONS.md`: rotación de master key, rotación de signing keys, backup y DR, y runbook de incidente con key filtrada.
@@ -652,7 +657,7 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - [x] Oleada 6 — identidad y autorización
 - [x] Oleada 7 — M2M y GRS-1
 - [x] Oleada 8 — MFA y notificaciones
-- [ ] Oleada 9 — captcha
+- [x] Oleada 9 — captcha
 - [ ] Oleada 10 — adapters Node y Java
 - [ ] Oleada 11 — DevOps
 - [ ] Oleada 12 — admin-console y hardening

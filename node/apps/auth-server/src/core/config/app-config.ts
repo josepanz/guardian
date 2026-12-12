@@ -123,6 +123,7 @@ export interface AppConfig {
     readonly eventRetentionSeconds: number;
   };
   readonly mfa: MfaConfig;
+  readonly captcha: CaptchaConfig;
   readonly notifications: NotificationsConfig;
   readonly makerChecker: {
     readonly enabled: boolean;
@@ -133,6 +134,22 @@ export interface AppConfig {
     readonly serviceName: string;
     readonly otlpEndpoint: string | undefined;
   };
+}
+
+/** Motor de captcha (oleada 9): TTL, gracia de rotación, ventana de riesgo y rate limit propio. */
+export interface CaptchaConfig {
+  /** TTL del token GCT-1 (máximo 600 s por la spec). */
+  readonly tokenTtlSeconds: number;
+  readonly challengeTtlSeconds: number;
+  readonly secretGraceSeconds: number;
+  readonly siteKeyGraceSeconds: number;
+  /** Ventana en la que los fallos recientes de una IP suman a la escalera de riesgo. */
+  readonly failureWindowSeconds: number;
+  readonly metricsRetentionDays: number;
+  /** Límites por minuto e IP de cada familia de endpoints. */
+  readonly issueRateLimit: number;
+  readonly redeemRateLimit: number;
+  readonly siteverifyRateLimit: number;
 }
 
 export type MfaMode = "required" | "optional" | "off";

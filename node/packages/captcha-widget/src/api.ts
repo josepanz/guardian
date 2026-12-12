@@ -1,0 +1,79 @@
+// Cliente HTTP del flujo (issue -> solve -> redeem). Corre en el iframe, mismo origen que el
+// servidor de captcha: no hay CORS ni credenciales. Toda respuesta se valida antes de usarla.
+const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+export interface Challenge {
+  readonly challenge: string;
+  readonly kind: "pow" | "arithmetic" | "riddle" | "slider" | "gateway";
+  readonly level: number;
+  readonly expiresAt: number;
+  readonly params: Readonly<Record<string, unknown>>;
+}
+
+export type SolveResponse =
+  | { readonly success: true; readonly ticket: string }
+  | { readonly success: false; readonly next?: Challenge };
+
+export class CaptchaApi {
+  constructor(
+    private readonly base: string,
+    private readonly sitekey: string,
+  ) {}
+
+  private async post(path: string, body: Readonly<Record<string, unknown>>): Promise<unknown> {
+    const res = await fetch(`${this.base}/captcha/v1/${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sitekey: this.sitekey, ...body }),
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+    });
+    if (!res.ok) throw new Error(`http-${String(res.status)}`);
+    return res.json();
+  }
+
+  async issue(host: string, action: string, locale: string, hp: string): Promise<Challenge> {
+    return parseChallenge(await this.post("issue", { host, action, locale, hp }));
+  }
+
+  async solve(challenge: string, answer: unknown, hp: string): Promise<SolveResponse> {
+    const r = await this.post("solve", { challenge, answer, hp });
+    if (!isObject(r)) throw new Error("bad-response");
+    if (r.success === true && typeof r.ticket === "string")
+      return { success: true, ticket: r.ticket };
+    return r.next === undefined
+      ? { success: false }
+      : { success: false, next: parseChallenge(r.next) };
+  }
+
+  async redeem(ticket: string): Promise<{ token: string; expiresAt: number }> {
+    const r = await this.post("redeem", { ticket });
+    if (!isObject(r) || typeof r.token !== "string" || typeof r.expiresAt !== "number") {
+      throw new Error("bad-response");
+    }
+    return { token: r.token, expiresAt: r.expiresAt };
+  }
+}
+
+const KINDS = ["pow", "arithmetic", "riddle", "slider", "gateway"] as const;
+
+export function parseChallenge(r: unknown): Challenge {
+  if (
+    !isObject(r) ||
+    typeof r.challenge !== "string" ||
+    typeof r.level !== "number" ||
+    typeof r.expiresAt !== "number" ||
+    !isObject(r.params) ||
+    !(KINDS as readonly unknown[]).includes(r.kind)
+  ) {
+    throw new Error("bad-response");
+  }
+  return {
+    challenge: r.challenge,
+    kind: r.kind as Challenge["kind"],
+    level: r.level,
+    expiresAt: r.expiresAt,
+    params: r.params,
+  };
+}

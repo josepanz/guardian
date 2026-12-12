@@ -22,6 +22,9 @@ function captureRawBody(req: IncomingMessage, _res: unknown, buf: Buffer): void 
 /** Clave de `app.set` con el límite de los formularios públicos (lo lee `@Throttle`). */
 export const FORM_LIMIT_SETTING = "guardian:form-throttle-limit";
 
+/** Clave de `app.set` con los límites por minuto del captcha (lo leen los `@Throttle` propios). */
+export const CAPTCHA_LIMITS_SETTING = "guardian:captcha-limits";
+
 export function configureApp(app: NestExpressApplication, config: AppConfig): void {
   app.disable("x-powered-by");
   app.set(
@@ -30,6 +33,11 @@ export function configureApp(app: NestExpressApplication, config: AppConfig): vo
   );
 
   app.set(FORM_LIMIT_SETTING, config.throttle.formLimit);
+  app.set(CAPTCHA_LIMITS_SETTING, {
+    issue: config.captcha.issueRateLimit,
+    redeem: config.captcha.redeemRateLimit,
+    siteverify: config.captcha.siteverifyRateLimit,
+  });
   app.use(requestContextMiddleware);
   app.use(
     helmet({

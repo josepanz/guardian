@@ -3,10 +3,11 @@
 // inexistente de vencido). Las operaciones que cambian estado exigen CSRF firmado (ligado al id)
 // y `Origin`/`Sec-Fetch-Site` válidos. Nunca devuelve códigos ni tokens: el final del flujo es
 // una navegación a `/oauth2/authorize/resume`.
-import { Body, Controller, Get, HttpCode, Param, Post, Req, Res } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Post, Req, Res, UseGuards } from "@nestjs/common";
 import { IsBoolean, IsEmail, IsString, MaxLength, MinLength } from "class-validator";
 import type { Request, Response } from "express";
 import { Public } from "../common/decorators/public.decorator";
+import { CaptchaGuard, RequireCaptcha } from "../modules/captcha/captcha.guard";
 import { FederationService } from "../modules/federation/federation.service";
 import { InteractionService } from "../modules/interaction/interaction.service";
 import { CsrfService } from "../modules/session/csrf.service";
@@ -69,6 +70,8 @@ export class InteractionController {
 
   @Post(":id/login")
   @HttpCode(200)
+  @RequireCaptcha("login")
+  @UseGuards(CaptchaGuard)
   async login(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,

@@ -473,6 +473,29 @@ export class FakePrisma {
     traceId: null,
     locale: null,
   }));
+  readonly captchaSite = new Table(
+    [["siteKey"], ["previousSiteKey"], ["tenantId", "name"]],
+    undefined,
+    () => ({
+      publicId: nanoid(),
+      status: "active",
+      previousSiteKey: null,
+      siteKeyGraceUntil: null,
+      previousSecretHash: null,
+      graceUntil: null,
+      gatewaySecret: null,
+      config: {},
+    }),
+  );
+  /** `cid` es la clave primaria: la unicidad hace el canje atómico, como en PostgreSQL. */
+  readonly captchaRedemption = new Table([["cid"]]);
+  readonly captchaFailure = new Table();
+  readonly captchaMetricHourly = new Table([["siteId", "bucket"]], undefined, () => ({
+    issued: 0,
+    solved: 0,
+    failed: 0,
+    redeemed: 0,
+  }));
   readonly signingKey = new Table([["kid"]]);
   readonly masterKeyVersion = new Table([["version"]]);
   readonly auditEvent = new Table([["scope", "seq"]]);

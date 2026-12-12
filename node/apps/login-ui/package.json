@@ -16,6 +16,7 @@
     "test": "vitest run --maxWorkers=2"
   },
   "dependencies": {
+    "@josepanz/guardian-captcha-widget": "workspace:*",
     "@simplewebauthn/browser": "^14.2.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
