@@ -10,6 +10,7 @@ import { Public } from "../common/decorators/public.decorator";
 import { CaptchaGuard, RequireCaptcha } from "../modules/captcha/captcha.guard";
 import { FederationService } from "../modules/federation/federation.service";
 import { InteractionService } from "../modules/interaction/interaction.service";
+import { InteractionCsrfGuard } from "../modules/session/csrf.guards";
 import { CsrfService } from "../modules/session/csrf.service";
 
 export class LoginDto {
@@ -71,14 +72,14 @@ export class InteractionController {
   @Post(":id/login")
   @HttpCode(200)
   @RequireCaptcha("login")
-  @UseGuards(CaptchaGuard)
+  // CSRF y Origin ANTES del captcha: un CSRF vencido no quema el token de un solo uso.
+  @UseGuards(InteractionCsrfGuard, CaptchaGuard)
   async login(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
     @Param("id") id: string,
     @Body() dto: LoginDto,
   ): Promise<unknown> {
-    this.guard(req, id);
     const { next, sso } = await this.interactions.login(id, dto.email, dto.password, req.ip);
     if (sso !== undefined) res.append("Set-Cookie", sso.setCookie);
     return next;

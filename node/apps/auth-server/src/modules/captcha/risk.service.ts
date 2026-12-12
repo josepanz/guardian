@@ -1,5 +1,6 @@
-// Escalera de riesgo por sitio. Patrón: puntaje 0..100 = fallos recientes de la IP (compartidos
-// entre pods vía `captcha_failure` en la base) + reputación de IP opcional (interfaz inyectable,
+// Escalera de riesgo por sitio. Patrón: puntaje 0..100 = fallos recientes de la IP (contador en
+// Redis con TTL = ventana, para no golpear la base durante un ataque; si Redis no está configurado
+// o falla, cae a `captcha_failure` en la base, compartido entre pods) + reputación de IP opcional (interfaz inyectable,
 // sin proveedor por defecto) + señales presentes (honeypot). Cada umbral de la escalera del sitio
 // escala al siguiente tipo de desafío y el último puede ser el gateway. La IP nunca se guarda: solo
 // su HMAC con fecha (`ipH` de GCT-1).
@@ -9,6 +10,7 @@ import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { KeyRingService } from "../../core/crypto/key-ring.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import { RedisService } from "../../core/redis/redis.service";
 import type { KindId, SiteConfig } from "./captcha.types";
 import { signalScore } from "./signals";
 
@@ -48,6 +50,7 @@ export class RiskService {
     private readonly prisma: PrismaService,
     private readonly keys: KeyRingService,
     private readonly clock: ClockService,
+    private readonly redis: RedisService,
     @Optional() @Inject(IP_REPUTATION) private readonly reputation?: IpReputationProvider,
   ) {}
 
@@ -64,12 +67,7 @@ export class RiskService {
   ): Promise<number> {
     let score = signalScore(honeypot);
     if (ip !== undefined) {
-      const since = new Date(
-        this.clock.nowDate().getTime() - this.appConfig.captcha.failureWindowSeconds * 1000,
-      );
-      const failures = await this.prisma.captchaFailure.count({
-        where: { siteId, ipHash: this.ipHash(ip), createdAt: { gte: since } },
-      });
+      const failures = await this.failureCount(siteId, this.ipHash(ip));
       score += failures * config.scoring.perFailure;
       score += await this.reputationOf(ip);
     }
@@ -88,8 +86,48 @@ export class RiskService {
     }
   }
 
+  private counterKey(siteId: string, ipHash: string): string {
+    return `gdn:captcha:fail:${siteId}:${ipHash}`;
+  }
+
+  /** Fallos recientes: Redis si responde; si no (o sin Redis), la tabla `captcha_failure`. */
+  private async failureCount(siteId: string, ipHash: string): Promise<number> {
+    const redis = this.redis.client;
+    if (redis !== undefined) {
+      try {
+        const raw = await redis.get(this.counterKey(siteId, ipHash));
+        const n = Number(raw ?? "0");
+        return Number.isFinite(n) ? n : 0;
+      } catch {
+        // Redis caído: se degrada a la base (mismo resultado, más costo)
+      }
+    }
+    const since = new Date(
+      this.clock.nowDate().getTime() - this.appConfig.captcha.failureWindowSeconds * 1000,
+    );
+    return this.prisma.captchaFailure.count({
+      where: { siteId, ipHash, createdAt: { gte: since } },
+    });
+  }
+
   async recordFailure(siteId: string, ip: string | undefined, kind: string): Promise<void> {
     if (ip === undefined) return;
-    await this.prisma.captchaFailure.create({ data: { siteId, ipHash: this.ipHash(ip), kind } });
+    const ipHash = this.ipHash(ip);
+    const redis = this.redis.client;
+    if (redis !== undefined) {
+      try {
+        const key = this.counterKey(siteId, ipHash);
+        // INCR + EXPIRE en un MULTI: el TTL se fija con el primer fallo (ventana fija).
+        const results = await redis
+          .multi()
+          .incr(key)
+          .expire(key, this.appConfig.captcha.failureWindowSeconds, "NX")
+          .exec();
+        if (results?.every(([err]) => err === null) === true) return;
+      } catch {
+        // cae a la base
+      }
+    }
+    await this.prisma.captchaFailure.create({ data: { siteId, ipHash, kind } });
   }
 }

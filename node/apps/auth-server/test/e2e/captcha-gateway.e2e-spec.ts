@@ -319,3 +319,68 @@ describe("captcha: CaptchaGuard en login, registro y reset", () => {
     expect(policy).toEqual({ actions: {} });
   });
 });
+
+describe("captcha: orden de guards (CSRF y Origin antes del captcha)", () => {
+  let t: TestApp;
+  beforeAll(async () => {
+    t = await createTestApp({ ...OPEN });
+  });
+  afterAll(async () => {
+    await t.app.close();
+  });
+
+  it("CSRF y Origin se validan ANTES del captcha: un rechazo previo no quema el token", async () => {
+    const world = await seedWorld(t);
+    const tenantRow = t.prisma.tenant.rows[0];
+    if (tenantRow === undefined) throw new Error("sin tenant");
+    tenantRow.settings = { registration: { enabled: true } };
+    await t.prisma.captchaSite.create({
+      data: {
+        tenantId: world.tenant.id,
+        name: "orden",
+        siteKey: "gck_orden_test",
+        secretHash: "x",
+        masterKeyVersion: 1,
+        allowedHosts: ["app.example.org"],
+        config: { enforcedActions: ["login", "register", "reset"] },
+      },
+    });
+    const http = (): ReturnType<typeof request> => request(t.app.getHttpServer());
+
+    // Registro: Origin ajeno -> 403 sin consumir; el mismo token con Origin válido -> 202.
+    const reg = await obtainToken(t, "gck_orden_test", { action: "register" });
+    const register = (origin: string): request.Test =>
+      http()
+        .post("/v1/tenants/demo/register")
+        .set("Origin", origin)
+        .set("X-Captcha-Token", reg)
+        .send({ email: "orden@example.com", password: "una frase larga y distinta 2026" });
+    await register("https://evil.example.net").expect(403);
+    await register(LOGIN_UI_ORIGIN).expect(202);
+    await register(LOGIN_UI_ORIGIN).expect(403); // ahora sí: reuso del token ya canjeado
+
+    // Reset: igual.
+    const rst = await obtainToken(t, "gck_orden_test", { action: "reset" });
+    const reset = (origin: string): request.Test =>
+      http()
+        .post("/v1/tenants/demo/password-reset/request")
+        .set("Origin", origin)
+        .set("X-Captcha-Token", rst)
+        .send({ email: "ana@example.com" });
+    await reset("https://evil.example.net").expect(403);
+    await reset(LOGIN_UI_ORIGIN).expect(202);
+
+    // Login: CSRF vencido/ajeno -> 403 sin consumir; el mismo token con el CSRF bueno -> 200.
+    const spa = await seedClient(t, world);
+    const id = await startInteraction(t, authorizeQuery({ client: spa, pkce: newPkce() }));
+    const good = await csrfFor(t, id);
+    const token = await obtainToken(t, "gck_orden_test", { action: "login" });
+    const login = (csrf: string): request.Test =>
+      postInteraction(t, id, "login", csrf, { email: "ana@example.com", password: PASSWORD }).set(
+        "X-Captcha-Token",
+        token,
+      );
+    await login("csrf.invalido").expect(403);
+    await login(good).expect(200);
+  });
+});

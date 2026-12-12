@@ -36,6 +36,13 @@ export interface CredentialStatusView {
   readonly kid?: string;
   readonly status: "active" | "suspended" | "revoked" | "expired";
   readonly generation?: number;
+  /** Para validadores remotos de GAK-1 (recalculan el secreto con un subárbol GKD-1 delegado). */
+  readonly env?: string;
+  readonly masterKeyVersion?: number;
+  /** `Tenant.publicId` del cliente. */
+  readonly tenant?: string;
+  /** Scopes efectivos del cliente (`dominio:acción`). */
+  readonly scopes?: readonly string[];
   readonly graceUntil: string | null;
   readonly expiresAt: string | null;
 }
@@ -90,6 +97,12 @@ export class CredentialsController {
       ...(credential?.kid === undefined || credential.kid === null ? {} : { kid: credential.kid }),
       status,
       ...(credential === null ? {} : { generation: credential.generation }),
+      ...(credential?.env === undefined || credential.env === null ? {} : { env: credential.env }),
+      ...(credential?.masterKeyVersion === undefined || credential.masterKeyVersion === null
+        ? {}
+        : { masterKeyVersion: credential.masterKeyVersion }),
+      tenant: caller.tenantPublicId,
+      scopes: client.scopes,
       graceUntil: credential?.graceUntil?.toISOString() ?? null,
       expiresAt: (credential?.expiresAt ?? client.expiresAt)?.toISOString() ?? null,
     };
