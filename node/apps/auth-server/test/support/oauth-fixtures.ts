@@ -16,6 +16,8 @@ import {
   pkceS256Challenge,
   sha256B64u,
   signJwt,
+  verifyAccessTokenStrict,
+  type PublicJwk,
 } from "@josepanz/guardian-core";
 import request from "supertest";
 import { KeyRingService } from "../../src/core/crypto/key-ring.service";
@@ -280,7 +282,7 @@ export interface KeyPair {
 
 export function ecKeyPair(): KeyPair {
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  const jwk = createPublicKey(publicKey).export({ format: "jwk" }) as Record<string, string>;
+  const jwk = publicKey.export({ format: "jwk" }) as Record<string, string>;
   return { privateKey, jwk };
 }
 
@@ -320,3 +322,57 @@ export function cookiesOf(res: { headers: Record<string, unknown> }): string[] {
   const raw = res.headers["set-cookie"];
   return Array.isArray(raw) ? raw.map(String) : [];
 }
+
+/** Verifica un access token con la JWKS publicada por el servidor (firma, iss, aud, tiempos). */
+export async function verifyAccessToken(
+  t: TestApp,
+  token: string,
+  audience: string,
+): Promise<JsonObject> {
+  const res = await request(t.app.getHttpServer()).get("/.well-known/jwks.json").expect(200);
+  const keys = (bodyOf(res).keys as unknown[]).map(asObject) as unknown as PublicJwk[];
+  return verifyAccessTokenStrict({
+    token,
+    jwks: keys,
+    issuer: ISSUER,
+    audience,
+    now: t.clock.nowSeconds(),
+  }).claims;
+}
+
+export async function seedClientJwk(
+  t: TestApp,
+  client: ClientSeed,
+  kid = "k1",
+): Promise<KeyPair & { readonly kid: string }> {
+  const key = ecKeyPair();
+  await t.prisma.clientJwk.create({
+    data: {
+      clientId: client.id,
+      kid,
+      alg: "ES256",
+      publicJwk: { ...key.jwk, kid, alg: "ES256" },
+    },
+  });
+  return { ...key, kid };
+}
+
+export function clientAssertion(
+  key: KeyPair & { readonly kid: string },
+  client: ClientSeed,
+  t: TestApp,
+  over: Record<string, unknown> = {},
+): Promise<string> {
+  const now = t.clock.nowSeconds();
+  return signedJwt(key, key.kid, {
+    iss: client.clientId,
+    sub: client.clientId,
+    aud: ISSUER,
+    iat: now,
+    exp: now + 60,
+    jti: b64uEncode(randomBytes(12)),
+    ...over,
+  });
+}
+
+export const ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
