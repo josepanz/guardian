@@ -1,0 +1,75 @@
+import request from "supertest";
+import { SigningKeyRotationScheduler } from "../../src/modules/signing-keys/signing-key-rotation.scheduler";
+import { createTestApp, type TestApp } from "../support/app";
+
+describe("discovery y JWKS (e2e, sin base)", () => {
+  let t: TestApp;
+
+  beforeAll(async () => {
+    t = await createTestApp({ ISSUER_URL: "https://auth.example.com" });
+  });
+  afterAll(async () => {
+    await t.app.close();
+  });
+
+  it("GET /.well-known/openid-configuration anuncia solo lo que existe", async () => {
+    const res = await request(t.app.getHttpServer())
+      .get("/.well-known/openid-configuration")
+      .expect(200)
+      .expect("Content-Type", /application\/json/);
+    expect(res.body).toEqual({
+      issuer: "https://auth.example.com",
+      jwks_uri: "https://auth.example.com/.well-known/jwks.json",
+      response_types_supported: [],
+      subject_types_supported: ["public"],
+      id_token_signing_alg_values_supported: ["ES256"],
+    });
+    expect(res.headers["cache-control"]).toBe("public, max-age=300");
+    expect(res.headers["access-control-allow-origin"]).toBe("*");
+    expect(res.headers["access-control-allow-credentials"]).toBeUndefined();
+  });
+
+  it("GET /.well-known/oauth-authorization-server (RFC 8414) con el mismo issuer", async () => {
+    const res = await request(t.app.getHttpServer())
+      .get("/.well-known/oauth-authorization-server")
+      .expect(200);
+    expect(res.body.issuer).toBe("https://auth.example.com");
+    expect(res.body.jwks_uri).toBe("https://auth.example.com/.well-known/jwks.json");
+    for (const absent of ["authorization_endpoint", "token_endpoint", "introspection_endpoint"]) {
+      expect(res.body).not.toHaveProperty(absent);
+    }
+  });
+
+  it("GET /.well-known/jwks.json publica la clave activa y nada privado", async () => {
+    const res = await request(t.app.getHttpServer()).get("/.well-known/jwks.json").expect(200);
+    expect(res.body.keys).toHaveLength(1);
+    const [key] = res.body.keys;
+    expect(key).toMatchObject({ kty: "EC", crv: "P-256", alg: "ES256", use: "sig" });
+    expect(typeof key.kid).toBe("string");
+    for (const priv of ["d", "p", "q", "dp", "dq", "qi"]) expect(key).not.toHaveProperty(priv);
+    expect(res.headers["cache-control"]).toBe("public, max-age=300");
+  });
+
+  it("tras rotar, la JWKS sigue publicando la retirada mientras quede un token vivo", async () => {
+    const before = (await request(t.app.getHttpServer()).get("/.well-known/jwks.json")).body.keys;
+    t.clock.advanceSeconds(30 * 86_400);
+    await t.app.get(SigningKeyRotationScheduler).tick();
+
+    const during = (await request(t.app.getHttpServer()).get("/.well-known/jwks.json")).body.keys;
+    expect(during).toHaveLength(2);
+    expect(during[1].kid).toBe(before[0].kid);
+    expect(during[0].kid).not.toBe(before[0].kid);
+
+    t.clock.advanceSeconds(961); // TTL máximo 900 + skew 60
+    const after = (await request(t.app.getHttpServer()).get("/.well-known/jwks.json")).body.keys;
+    expect(after).toHaveLength(1);
+    expect(after[0].kid).toBe(during[0].kid);
+  });
+
+  it("la clave de firma privada nunca sale por ningún endpoint .well-known", async () => {
+    for (const path of ["/.well-known/jwks.json", "/.well-known/openid-configuration"]) {
+      const res = await request(t.app.getHttpServer()).get(path);
+      expect(JSON.stringify(res.body)).not.toContain("gkb1.");
+    }
+  });
+});

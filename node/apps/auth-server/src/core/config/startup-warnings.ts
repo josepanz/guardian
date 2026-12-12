@@ -1,0 +1,25 @@
+// Advertencias de arranque. Patrón: función pura sobre la configuración — los kill-switches y los
+// fallbacks inseguros se permiten, pero NUNCA en silencio (regla de arquitectura 4 y 5).
+import type { AppConfig } from "./app-config";
+
+export function collectStartupWarnings(config: AppConfig): string[] {
+  const warnings: string[] = [];
+  if (config.redisUrl === undefined) {
+    warnings.push(
+      "REDIS_URL ausente: rate limit en memoria por pod; sin estado compartido entre réplicas",
+    );
+  }
+  if (config.masterKey.provider === "env") {
+    warnings.push("MASTER_KEY_PROVIDER=env: solo apto para desarrollo; usar `file` o un KMS");
+  }
+  if (!config.signing.rotationEnabled) {
+    warnings.push("SIGNING_ROTATION_ENABLED=false: la rotación automática de claves está apagada");
+  }
+  if (config.http.corsAllowedOrigins.length === 0) {
+    warnings.push("CORS_ALLOWED_ORIGINS vacía: se rechazan todos los orígenes cruzados");
+  }
+  if (!config.isProduction && config.issuer.startsWith("http:")) {
+    warnings.push("ISSUER_URL usa http: aceptable solo fuera de producción");
+  }
+  return warnings;
+}
