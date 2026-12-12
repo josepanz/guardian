@@ -3,6 +3,13 @@
 // identidad se inyectan como listas (`GRANT_HANDLERS`, `IDENTITY_SOURCES`); agregar uno es
 // registrarlo acá, sin tocar el endpoint ni el servicio de autenticación.
 import { Module } from "@nestjs/common";
+import { JitModule } from "../jit/jit.module";
+import { OutboundModule } from "../outbound/outbound.module";
+import { SsoService } from "../session/sso.service";
+import { AccountService } from "../users/account.service";
+import { LoginIpGuard } from "../users/login-ip-guard.service";
+import { PasswordPolicyService } from "../users/password-policy.service";
+import { UserTokenService } from "../users/user-token.service";
 import { PrismaApiKeyRegistry } from "../clients/api-key.registry";
 import { ClientAuthService } from "../clients/client-auth.service";
 import { AuthorizationCodeGrant } from "../grants/authorization-code.grant";
@@ -48,7 +55,7 @@ const GRANTS = [
 ];
 
 @Module({
-  imports: [SigningKeysModule],
+  imports: [SigningKeysModule, OutboundModule, JitModule],
   providers: [
     OpaqueTokenService,
     JtiService,
@@ -65,6 +72,11 @@ const GRANTS = [
     { provide: MfaGate, useClass: NoMfaGate },
     AuthenticationService,
     SessionService,
+    SsoService,
+    PasswordPolicyService,
+    UserTokenService,
+    LoginIpGuard,
+    AccountService,
     CsrfService,
     SessionCookiesService,
     TokenIssuerService,
@@ -95,6 +107,9 @@ const GRANTS = [
     BrandingService,
     CsrfService,
     SessionCookiesService,
+    SessionService,
+    SsoService,
+    AccountService,
     AccessTokenVerifierService,
     TokenEndpointService,
     TokenResponseService,

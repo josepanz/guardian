@@ -54,6 +54,7 @@ const schema = Joi.object<Record<string, unknown>>({
   CORS_ALLOWED_ORIGINS: Joi.string().allow("").default(""),
   THROTTLE_TTL_SECONDS: Joi.number().integer().min(1).max(3600).default(60),
   THROTTLE_LIMIT: Joi.number().integer().min(1).max(100_000).default(120),
+  FORM_THROTTLE_LIMIT: Joi.number().integer().min(1).max(10_000).default(10),
   MASTER_KEY_PROVIDER: Joi.string().valid("env", "file", "pkcs11").default("env"),
   MASTER_KEY_ALLOW_ENV_IN_PRODUCTION: Joi.boolean().default(false),
   MASTER_KEY_FILES: Joi.string().allow("").default(""),
@@ -75,6 +76,29 @@ const schema = Joi.object<Record<string, unknown>>({
   LOGIN_MAX_FAILED_ATTEMPTS: Joi.number().integer().min(3).max(50).default(5),
   LOGIN_LOCKOUT_SECONDS: Joi.number().integer().min(5).max(3600).default(30),
   LOGIN_LOCKOUT_MAX_SECONDS: Joi.number().integer().min(30).max(86_400).default(3600),
+  LOGIN_IP_MAX_FAILED_ATTEMPTS: Joi.number().integer().min(3).max(1000).default(20),
+  LOGIN_IP_LOCKOUT_SECONDS: Joi.number().integer().min(5).max(3600).default(60),
+  LOGIN_IP_LOCKOUT_MAX_SECONDS: Joi.number().integer().min(30).max(86_400).default(3600),
+  LOGIN_IP_WINDOW_SECONDS: Joi.number().integer().min(60).max(86_400).default(900),
+  PASSWORD_MAX_AGE_DAYS: Joi.number().integer().min(0).max(3650).default(0),
+  HIBP_ENABLED: Joi.boolean().default(false),
+  HIBP_API_URL: Joi.string()
+    .uri({ scheme: ["http", "https"] })
+    .default("https://api.pwnedpasswords.com/range"),
+  EMAIL_VERIFICATION_TTL_SECONDS: Joi.number().integer().min(300).max(604_800).default(86_400),
+  PASSWORD_RESET_TTL_SECONDS: Joi.number().integer().min(300).max(86_400).default(1800),
+  SSO_ENABLED: Joi.boolean().default(true),
+  SSO_TTL_SECONDS: Joi.number().integer().min(300).max(2_592_000).default(28_800),
+  PURGE_ENABLED: Joi.boolean().default(true),
+  PURGE_INTERVAL_SECONDS: Joi.number().integer().min(60).max(86_400).default(3600),
+  PURGE_REFRESH_RETENTION_SECONDS: Joi.number().integer().min(0).max(2_592_000).default(604_800),
+  OUTBOUND_ALLOWED_HOSTS: Joi.string().allow("").default(""),
+  OUTBOUND_TIMEOUT_MS: Joi.number().integer().min(500).max(30_000).default(5000),
+  OUTBOUND_MAX_RESPONSE_BYTES: Joi.number().integer().min(1024).max(5_242_880).default(262_144),
+  OUTBOUND_BREAKER_FAILURES: Joi.number().integer().min(1).max(100).default(5),
+  OUTBOUND_BREAKER_COOLDOWN_SECONDS: Joi.number().integer().min(1).max(3600).default(30),
+  MAKER_CHECKER_ENABLED: Joi.boolean().default(false),
+  MAKER_CHECKER_TTL_SECONDS: Joi.number().integer().min(300).max(2_592_000).default(86_400),
   OTEL_ENABLED: Joi.boolean().default(false),
   OTEL_SERVICE_NAME: Joi.string().default("guardian-auth-server"),
   OTEL_EXPORTER_OTLP_ENDPOINT: Joi.string()
@@ -179,6 +203,15 @@ export function parseEnv(raw: RawEnv): AppConfig {
     problems.push("MASTER_KEY_PROVIDER=env no se permite en producción");
   }
 
+  const outboundHosts = csv(str("OUTBOUND_ALLOWED_HOSTS") ?? "").map((h) => h.toLowerCase());
+  if (!outboundHosts.every((h) => /^[a-z0-9.-]+(:[0-9]{1,5})?$/.test(h))) {
+    problems.push("OUTBOUND_ALLOWED_HOSTS: se espera host o host:puerto, sin esquema ni path");
+  }
+  const hibpApiUrl = (env.HIBP_API_URL as string).replace(/\/+$/, "");
+  if (isProduction && !hibpApiUrl.startsWith("https:")) {
+    problems.push("HIBP_API_URL debe ser https en producción");
+  }
+
   const issuer = normalizeIssuer(str("ISSUER_URL"), isProduction, problems);
   const loginUiUrl = normalizeLoginUiUrl(str("LOGIN_UI_URL"), isProduction, problems);
   if (env.OTEL_ENABLED === true && str("OTEL_EXPORTER_OTLP_ENDPOINT") === undefined) {
@@ -204,6 +237,7 @@ export function parseEnv(raw: RawEnv): AppConfig {
     throttle: {
       ttlSeconds: env.THROTTLE_TTL_SECONDS as number,
       limit: env.THROTTLE_LIMIT as number,
+      formLimit: env.FORM_THROTTLE_LIMIT as number,
     },
     masterKey: { provider, env: rootEnv, files, states: rootStates },
     signing: {
@@ -228,6 +262,36 @@ export function parseEnv(raw: RawEnv): AppConfig {
       maxFailedAttempts: env.LOGIN_MAX_FAILED_ATTEMPTS as number,
       lockoutSeconds: env.LOGIN_LOCKOUT_SECONDS as number,
       lockoutMaxSeconds: env.LOGIN_LOCKOUT_MAX_SECONDS as number,
+      ipMaxFailedAttempts: env.LOGIN_IP_MAX_FAILED_ATTEMPTS as number,
+      ipLockoutSeconds: env.LOGIN_IP_LOCKOUT_SECONDS as number,
+      ipLockoutMaxSeconds: env.LOGIN_IP_LOCKOUT_MAX_SECONDS as number,
+      ipWindowSeconds: env.LOGIN_IP_WINDOW_SECONDS as number,
+    },
+    password: {
+      maxAgeDays: env.PASSWORD_MAX_AGE_DAYS as number,
+      hibpEnabled: env.HIBP_ENABLED as boolean,
+      hibpApiUrl,
+    },
+    userTokens: {
+      emailVerificationTtlSeconds: env.EMAIL_VERIFICATION_TTL_SECONDS as number,
+      passwordResetTtlSeconds: env.PASSWORD_RESET_TTL_SECONDS as number,
+    },
+    sso: { enabled: env.SSO_ENABLED as boolean, ttlSeconds: env.SSO_TTL_SECONDS as number },
+    purge: {
+      enabled: env.PURGE_ENABLED as boolean,
+      intervalSeconds: env.PURGE_INTERVAL_SECONDS as number,
+      refreshRetentionSeconds: env.PURGE_REFRESH_RETENTION_SECONDS as number,
+    },
+    outbound: {
+      allowedHosts: outboundHosts,
+      timeoutMs: env.OUTBOUND_TIMEOUT_MS as number,
+      maxResponseBytes: env.OUTBOUND_MAX_RESPONSE_BYTES as number,
+      breakerFailures: env.OUTBOUND_BREAKER_FAILURES as number,
+      breakerCooldownSeconds: env.OUTBOUND_BREAKER_COOLDOWN_SECONDS as number,
+    },
+    makerChecker: {
+      enabled: env.MAKER_CHECKER_ENABLED as boolean,
+      ttlSeconds: env.MAKER_CHECKER_TTL_SECONDS as number,
     },
     telemetry: {
       enabled: env.OTEL_ENABLED as boolean,

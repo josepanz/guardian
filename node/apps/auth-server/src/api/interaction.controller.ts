@@ -3,9 +3,9 @@
 // inexistente de vencido). Las operaciones que cambian estado exigen CSRF firmado (ligado al id)
 // y `Origin`/`Sec-Fetch-Site` válidos. Nunca devuelve códigos ni tokens: el final del flujo es
 // una navegación a `/oauth2/authorize/resume`.
-import { Body, Controller, Get, HttpCode, Param, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Post, Req, Res } from "@nestjs/common";
 import { IsBoolean, IsEmail, IsString, MaxLength, MinLength } from "class-validator";
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import { Public } from "../common/decorators/public.decorator";
 import { InteractionService } from "../modules/interaction/interaction.service";
 import { CsrfService } from "../modules/session/csrf.service";
@@ -52,14 +52,24 @@ export class InteractionController {
   @Get(":id")
   async describe(@Param("id") id: string): Promise<unknown> {
     const loaded = await this.interactions.load(id.slice(0, ID_MAX));
-    return { ...this.interactions.view(loaded), csrfToken: this.csrf.issue(id.slice(0, ID_MAX)) };
+    return {
+      ...(await this.interactions.view(loaded)),
+      csrfToken: this.csrf.issue(id.slice(0, ID_MAX)),
+    };
   }
 
   @Post(":id/login")
   @HttpCode(200)
-  login(@Req() req: Request, @Param("id") id: string, @Body() dto: LoginDto): Promise<unknown> {
+  async login(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Param("id") id: string,
+    @Body() dto: LoginDto,
+  ): Promise<unknown> {
     this.guard(req, id);
-    return this.interactions.login(id, dto.email, dto.password);
+    const { next, sso } = await this.interactions.login(id, dto.email, dto.password, req.ip);
+    if (sso !== undefined) res.append("Set-Cookie", sso.setCookie);
+    return next;
   }
 
   @Post(":id/consent")

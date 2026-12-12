@@ -29,6 +29,8 @@ export interface AppConfig {
   readonly throttle: {
     readonly ttlSeconds: number;
     readonly limit: number;
+    /** Límite por minuto e IP de los formularios públicos (registro, reset, verificación). */
+    readonly formLimit: number;
   };
   readonly masterKey: {
     readonly provider: MasterKeyProviderName;
@@ -64,6 +66,46 @@ export interface AppConfig {
     readonly maxFailedAttempts: number;
     readonly lockoutSeconds: number;
     readonly lockoutMaxSeconds: number;
+    /** Bloqueo progresivo por IP (se acumula entre cuentas). */
+    readonly ipMaxFailedAttempts: number;
+    readonly ipLockoutSeconds: number;
+    readonly ipLockoutMaxSeconds: number;
+    /** Sin fallos durante esta ventana, el contador de la IP vuelve a cero. */
+    readonly ipWindowSeconds: number;
+  };
+  readonly password: {
+    /** 0 = sin vencimiento (NIST 800-63B); solo se activa por configuración. */
+    readonly maxAgeDays: number;
+    readonly hibpEnabled: boolean;
+    readonly hibpApiUrl: string;
+  };
+  readonly userTokens: {
+    readonly emailVerificationTtlSeconds: number;
+    readonly passwordResetTtlSeconds: number;
+  };
+  readonly sso: {
+    readonly enabled: boolean;
+    /** Vida absoluta de la sesión de navegador. */
+    readonly ttlSeconds: number;
+  };
+  readonly purge: {
+    readonly enabled: boolean;
+    readonly intervalSeconds: number;
+    /** Cuánto se conservan los refresh tokens vencidos (detección de reuso tardío). */
+    readonly refreshRetentionSeconds: number;
+  };
+  /** Salida a la red hacia IdP, LDAP y verificadores remotos (anti-SSRF). */
+  readonly outbound: {
+    /** `host` o `host:puerto` permitidos; vacío = ninguna salida (fallo cerrado). */
+    readonly allowedHosts: readonly string[];
+    readonly timeoutMs: number;
+    readonly maxResponseBytes: number;
+    readonly breakerFailures: number;
+    readonly breakerCooldownSeconds: number;
+  };
+  readonly makerChecker: {
+    readonly enabled: boolean;
+    readonly ttlSeconds: number;
   };
   readonly telemetry: {
     readonly enabled: boolean;

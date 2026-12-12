@@ -12,6 +12,7 @@ import { GuardianThrottlerStorage } from "./core/redis/redis-throttler.storage";
 import { RedisModule } from "./core/redis/redis.module";
 import { AuditModule } from "./modules/audit/audit.module";
 import { MasterKeysModule } from "./modules/master-keys/master-keys.module";
+import { NotificationsModule } from "./modules/notifications/notifications.module";
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { MasterKeysModule } from "./modules/master-keys/master-keys.module";
       }),
     }),
     AuditModule,
+    NotificationsModule,
     MasterKeysModule,
     ApiModule,
   ],

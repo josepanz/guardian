@@ -15,6 +15,7 @@ import { AuditService } from "../audit/audit.service";
 import { CsrfService, type CsrfRequestContext } from "../session/csrf.service";
 import { SessionCookiesService } from "../session/session-cookies.service";
 import { SessionService } from "../session/session.service";
+import { SsoService } from "../session/sso.service";
 import { SigningKeysService } from "../signing-keys/signing-keys.service";
 import type { OAuthParams } from "./params";
 
@@ -28,6 +29,7 @@ export class LogoutService {
     private readonly csrf: CsrfService,
     private readonly cookies: SessionCookiesService,
     private readonly audit: AuditService,
+    private readonly sso: SsoService,
   ) {}
 
   private loggedOutUrl(): string {
@@ -57,7 +59,10 @@ export class LogoutService {
     }
     if (client === null || sid === undefined) return this.loggedOutUrl();
     const session = await this.sessions.findActive(sid, client.tenantId);
-    if (session !== null) await this.sessions.revoke(session.id);
+    if (session !== null) {
+      await this.sessions.revoke(session.id);
+      await this.sso.revokeAllForUser(session.userId);
+    }
     const target = params.get("post_logout_redirect_uri");
     if (target === undefined || !client.postLogoutRedirectUris.includes(target)) {
       return this.loggedOutUrl();
@@ -101,6 +106,7 @@ export class LogoutService {
     const session = client === null ? null : await this.sessions.findActive(sid, client.tenantId);
     if (session !== null) {
       await this.sessions.revoke(session.id);
+      await this.sso.revokeAllForUser(session.userId);
       await this.audit.recordSafe({
         scope: `scope:global`,
         tenantId: session.tenantId,

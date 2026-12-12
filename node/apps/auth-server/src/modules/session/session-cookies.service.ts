@@ -5,6 +5,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { serializeCookie } from "@josepanz/guardian-core";
 import type { Response } from "express";
 import { parseCookies } from "../../common/http/cookies";
+import { clearSsoCookie } from "../../common/http/sso-cookie";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 
 export const ACCESS_COOKIE = "__Host-gdn_at";
@@ -50,6 +51,7 @@ export class SessionCookiesService {
     const sameSite = this.config.oauth.cookieSameSite;
     res.append("Set-Cookie", serializeCookie({ kind: "access", value: "", maxAge: 0, sameSite }));
     res.append("Set-Cookie", serializeCookie({ kind: "refresh", value: "", maxAge: 0, sameSite }));
+    res.append("Set-Cookie", clearSsoCookie());
   }
 
   read(cookieHeader: string | undefined): { access?: string; refresh?: string } {

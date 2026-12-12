@@ -22,6 +22,26 @@ export interface AuthorizeParams {
   readonly codeChallenge: string;
   readonly audience: string | null;
   readonly dpopJkt: string | null;
+  /** `prompt` de OIDC Core §3.1.2.1 (`none`, `login`, `consent`, `select_account`). */
+  readonly prompt: readonly string[];
+  /** `max_age` en segundos (OIDC Core §3.1.2.1); `null` si no se pidió. */
+  readonly maxAge: number | null;
+}
+
+const PROMPTS = new Set(["none", "login", "consent", "select_account"]);
+
+/** `prompt` válido: valores conocidos y `none` nunca combinado con otro. */
+export function parsePrompt(raw: string | undefined): string[] | undefined {
+  if (raw === undefined) return [];
+  const values = [...new Set(raw.split(" ").filter((p) => p !== ""))];
+  if (!values.every((p) => PROMPTS.has(p))) return undefined;
+  return values.includes("none") && values.length > 1 ? undefined : values;
+}
+
+/** `max_age` entero no negativo (sin signos ni decimales); `undefined` si es inválido. */
+export function parseMaxAge(raw: string | undefined): number | null | undefined {
+  if (raw === undefined) return null;
+  return /^[0-9]{1,9}$/.test(raw) ? Number(raw) : undefined;
 }
 
 const strOrNull = (v: unknown): string | null => (typeof v === "string" ? v : null);
@@ -46,6 +66,10 @@ export function readAuthorizeParams(json: unknown): AuthorizeParams {
     codeChallenge,
     audience: strOrNull(j.audience),
     dpopJkt: strOrNull(j.dpopJkt),
+    prompt: Array.isArray(j.prompt)
+      ? (j.prompt as unknown[]).filter((p): p is string => typeof p === "string")
+      : [],
+    maxAge: typeof j.maxAge === "number" ? j.maxAge : null,
   };
 }
 
@@ -113,7 +137,9 @@ export class AuthorizeRequestService {
       return fail("invalid_request");
     }
     if (!isValidPkceChallenge(challenge)) return fail("invalid_request");
-    if (params.get("prompt") === "none") return fail("login_required");
+    const prompt = parsePrompt(params.get("prompt"));
+    const maxAge = parseMaxAge(params.get("max_age"));
+    if (prompt === undefined || maxAge === undefined) return fail("invalid_request");
     let scope: string;
     let audience: string[];
     try {
@@ -132,6 +158,8 @@ export class AuthorizeRequestService {
       codeChallenge: challenge,
       audience: params.has("resource") || params.has("audience") ? (audience[0] ?? null) : null,
       dpopJkt: jkt ?? null,
+      prompt,
+      maxAge,
     };
   }
 

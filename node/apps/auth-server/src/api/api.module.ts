@@ -3,6 +3,7 @@ import { DiscoveryModule } from "../modules/discovery/discovery.module";
 import { HealthModule } from "../modules/health/health.module";
 import { OAuthModule } from "../modules/oauth/oauth.module";
 import { SigningKeysModule } from "../modules/signing-keys/signing-keys.module";
+import { AccountController } from "./account.controller";
 import { DiscoveryController } from "./discovery.controller";
 import { HealthController } from "./health.controller";
 import { InteractionController } from "./interaction.controller";
@@ -23,6 +24,7 @@ import { UserinfoController } from "./userinfo.controller";
     InteractionController,
     TenantBrandingController,
     SessionController,
+    AccountController,
   ],
 })
 export class ApiModule {}
