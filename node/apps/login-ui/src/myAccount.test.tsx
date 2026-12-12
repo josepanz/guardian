@@ -19,7 +19,11 @@ interface Call {
   readonly path: string;
   readonly body: unknown;
 }
-type Reply = { status: number; body?: unknown; headers?: Record<string, string> };
+interface Reply {
+  status: number;
+  body?: unknown;
+  headers?: Record<string, string>;
+}
 type Handler = (c: Call) => Reply | undefined;
 
 const ME = {
@@ -98,6 +102,11 @@ beforeEach(() => {
   ME.mfa.factors = [];
   ME.mfa.recoveryRemaining = 0;
 });
+
+function need(el: HTMLElement | undefined): HTMLElement {
+  if (el === undefined) throw new Error("falta el elemento");
+  return el;
+}
 
 const TOTP_FACTOR = {
   id: "f-1",
@@ -373,7 +382,7 @@ describe("Mi cuenta: sesiones y contraseña", () => {
     const list = await screen.findByRole("list", { name: "Sesiones abiertas" });
     expect(within(list).getByText(/Mi App · esta sesión/)).toBeInTheDocument();
     const rows = within(list).getAllByRole("listitem");
-    await user.click(within(rows[1] as HTMLElement).getByRole("button", { name: "Cerrar" }));
+    await user.click(within(need(rows.at(1))).getByRole("button", { name: "Cerrar" }));
     await waitFor(() => {
       expect(calls.some((c) => c.method === "DELETE" && c.path === "/v1/me/sessions/s-old")).toBe(
         true,
@@ -392,7 +401,7 @@ describe("Mi cuenta: sesiones y contraseña", () => {
     );
     const list = await screen.findByRole("list", { name: "Sesiones abiertas" });
     const rows = within(list).getAllByRole("listitem");
-    await user.click(within(rows[0] as HTMLElement).getByRole("button", { name: "Cerrar" }));
+    await user.click(within(need(rows.at(0))).getByRole("button", { name: "Cerrar" }));
     await waitFor(() => {
       expect(go).toHaveBeenCalledWith("/logout");
     });
