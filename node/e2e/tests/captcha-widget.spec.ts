@@ -23,7 +23,11 @@ test.beforeAll(async () => {
   await new Promise<void>((resolve) => host.listen(5173, "127.0.0.1", resolve));
 });
 test.afterAll(async () => {
-  await new Promise<void>((resolve) => host.close(() => resolve()));
+  await new Promise<void>((resolve) =>
+    host.close(() => {
+      resolve();
+    }),
+  );
 });
 
 test("el widget se monta en un iframe del auth-server y entrega un token de un solo uso", async ({
