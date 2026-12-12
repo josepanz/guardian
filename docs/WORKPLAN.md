@@ -623,7 +623,7 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - [x] Oleada 1 — spec y vectores
 - [x] Oleada 2 — core Node
 - [x] Oleada 3 — core Java
-- [ ] Oleada 3b — post-cuántico (híbrido y PQ)
+- [x] Oleada 3b — post-cuántico (híbrido y PQ)
 - [ ] Oleada 4 — auth-server: fundaciones
 - [ ] Oleada 5 — grants OAuth 2.1
 - [ ] Oleada 6 — identidad y autorización
