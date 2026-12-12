@@ -2,6 +2,7 @@ package io.github.josepanz.guardian.core.pipeline;
 
 import io.github.josepanz.guardian.core.GuardianException;
 import io.github.josepanz.guardian.core.codec.B64u;
+import io.github.josepanz.guardian.core.confirm.Confirmation;
 import io.github.josepanz.guardian.core.introspection.IntrospectionClient;
 import io.github.josepanz.guardian.core.json.Json;
 import io.github.josepanz.guardian.core.jwks.RemoteJwkSource;
@@ -16,8 +17,9 @@ import java.util.regex.Pattern;
  * Verificador de Bearer (strategy con dos modos). Un JWT ({@code embedded}) se verifica contra la
  * JWKS remota con {@link AccessTokenVerifier} (que fija {@code alg}, {@code typ}, {@code iss} y
  * {@code aud}); un token opaco ({@code reference}) se introspecciona (RFC 7662). Cada modo es
- * opcional pero al menos uno debe estar configurado. Los tokens ligados por {@code cnf} (DPoP,
- * mTLS) se rechazan: este adapter no verifica la prueba de posesión (fallo cerrado).
+ * opcional pero al menos uno debe estar configurado. Los tokens ligados por {@code cnf} (DPoP RFC
+ * 9449, mTLS RFC 8705) se verifican con {@link Confirmation}; sin configuración de la prueba que
+ * corresponde, se rechazan (fallo cerrado).
  */
 public final class BearerCredentialVerifier implements CredentialVerifier {
 
@@ -30,6 +32,7 @@ public final class BearerCredentialVerifier implements CredentialVerifier {
   private final IntrospectionClient introspection;
   private final String expectedIssuer;
   private final String expectedAudience;
+  private final Confirmation.Options confirmation;
 
   /**
    * Crea el verificador.
@@ -46,6 +49,26 @@ public final class BearerCredentialVerifier implements CredentialVerifier {
       String audience,
       long leewaySeconds,
       IntrospectionClient introspection) {
+    this(jwks, issuer, audience, leewaySeconds, introspection, null);
+  }
+
+  /**
+   * Crea el verificador con verificación de {@code cnf}.
+   *
+   * @param jwks fuente JWKS o {@code null} para no aceptar JWT
+   * @param issuer emisor esperado (obligatorio si hay JWKS)
+   * @param audience audiencia esperada (obligatoria si hay JWKS)
+   * @param leewaySeconds tolerancia de reloj
+   * @param introspection cliente de introspección o {@code null} para no aceptar tokens opacos
+   * @param confirmation DPoP y/o mTLS para tokens con {@code cnf}, o {@code null} para rechazarlos
+   */
+  public BearerCredentialVerifier(
+      RemoteJwkSource jwks,
+      String issuer,
+      String audience,
+      long leewaySeconds,
+      IntrospectionClient introspection,
+      Confirmation.Options confirmation) {
     if (jwks == null && introspection == null) {
       throw new GuardianException("INVALID_PARAMS", "se requiere JWKS o introspección");
     }
@@ -59,6 +82,7 @@ public final class BearerCredentialVerifier implements CredentialVerifier {
     this.introspection = introspection;
     this.expectedIssuer = issuer;
     this.expectedAudience = audience;
+    this.confirmation = confirmation;
   }
 
   @Override
@@ -84,7 +108,10 @@ public final class BearerCredentialVerifier implements CredentialVerifier {
       throw new GuardianException("UNSUPPORTED_CREDENTIAL", "modo de token no configurado");
     }
     if (claims.containsKey("cnf")) {
-      throw new GuardianException("UNSUPPORTED_BINDING");
+      if (confirmation == null || credential.request() == null) {
+        throw new GuardianException("UNSUPPORTED_BINDING");
+      }
+      Confirmation.assertConfirmation(claims, token, credential.request(), now, confirmation);
     }
     return new VerifiedCredential(CredentialType.BEARER, claims);
   }

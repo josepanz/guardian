@@ -13,7 +13,8 @@ public final class Extractors {
   private Extractors() {}
 
   /**
-   * Extractor de {@code Authorization: Bearer}.
+   * Extractor de {@code Authorization: Bearer} (y {@code DPoP}, RFC 9449, que lleva el mismo
+   * token).
    *
    * @return extractor
    */
@@ -21,7 +22,8 @@ public final class Extractors {
     return new CredentialExtractor() {
       @Override
       public Credential extract(CredentialRequest r) {
-        return withScheme(r, "bearer ", CredentialType.BEARER);
+        Credential c = withScheme(r, "bearer ", CredentialType.BEARER);
+        return c != null ? c : withScheme(r, "dpop ", CredentialType.BEARER);
       }
     };
   }

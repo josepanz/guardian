@@ -92,6 +92,18 @@ public final class UrlConnectionTransport implements HttpTransport {
   }
 
   private void checkUrl(URI url) {
+    requireSecure(url, allowInsecureHttp);
+  }
+
+  /**
+   * Política de URL saliente: https siempre; http solo hacia loopback o con el modo explícito de
+   * pruebas locales.
+   *
+   * @param url destino
+   * @param allowInsecureHttp {@code true} para aceptar http hacia cualquier host
+   * @throws GuardianException {@code INSECURE_URL} si el destino no cumple
+   */
+  public static void requireSecure(URI url, boolean allowInsecureHttp) {
     String scheme = url.getScheme();
     String host = url.getHost();
     if (host == null || scheme == null) {
