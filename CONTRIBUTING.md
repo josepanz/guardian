@@ -23,7 +23,7 @@ Recursos: no corras build, test y lint en paralelo. Usá `--maxWorkers=2` en vit
 
 ## Flujo de ramas (gitflow)
 
-- Permanentes: `master` (estable), `develop` (prerelease `-develop.N`) y `qa` (prerelease `-qa.N`).
+- Permanentes: `master` (estable), `develop` (prerelease `-beta.N`, canal `beta`) y `qa` (release candidate `-rc.N`, canal `next`); `master` publica en `latest`.
 - Trabajo: `feature/<slug>`, `bugfix/<slug>` y `chore/<slug>` nacen de `develop` y vuelven con PR/MR y **merge commit**.
 - `release/<x.y>` va de `develop` a `qa` y luego a `master`.
 - `hotfix/<slug>` nace de `master` y se retroporta de forma obligatoria a `develop` y `qa`.

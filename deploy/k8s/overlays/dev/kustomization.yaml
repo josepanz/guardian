@@ -8,13 +8,13 @@ resources:
   - ../../base
 images:
   - name: ghcr.io/josepanz/guardian-auth-server
-    newTag: develop # guardian-auth-server
+    newTag: beta # guardian-auth-server
   - name: ghcr.io/josepanz/guardian-auth-server-migrate
-    newTag: develop # guardian-auth-server-migrate
+    newTag: beta # guardian-auth-server-migrate
   - name: ghcr.io/josepanz/guardian-login-ui
-    newTag: develop # guardian-login-ui
+    newTag: beta # guardian-login-ui
   - name: ghcr.io/josepanz/guardian-admin-console
-    newTag: develop # guardian-admin-console
+    newTag: beta # guardian-admin-console
 configMapGenerator:
   - name: guardian-config
     behavior: merge
