@@ -106,7 +106,9 @@ export class BffSession {
 
   constructor(private readonly o: BffOptions) {
     assertSecureUrl(o.authServerUrl, o.allowInsecureHttp);
-    this.#base = o.authServerUrl.replace(/\/+$/, "");
+    let end = o.authServerUrl.length;
+    while (end > 0 && o.authServerUrl.charCodeAt(end - 1) === 0x2f) end--;
+    this.#base = o.authServerUrl.slice(0, end);
     this.#versions = o.csrf.versions ?? [o.csrf.version];
   }
 

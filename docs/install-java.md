@@ -53,7 +53,7 @@ repositories {
 }
 ```
 
-Sin publicar todavía (desarrollo local): desde `java/`, `./gradlew publishToMavenLocal --max-workers=2` deja `0.0.0-SNAPSHOT` en `~/.m2`; en Gradle agregá `mavenLocal()` antes de `mavenCentral()`.
+Sin publicar todavía (desarrollo local): desde `java/`, `./gradlew publishToMavenLocal -Pversion=0.0.0-SNAPSHOT --max-workers=2` deja `0.0.0-SNAPSHOT` en `~/.m2`; en Gradle agregá `mavenLocal()` antes de `mavenCentral()`.
 
 ## 2. Qué artefacto usar
 

@@ -7,7 +7,7 @@ Dos programas con las librerías de guardian sobre Java 8:
 
 ## Requisitos
 
-- Artefactos en el repositorio local de Maven: desde `java/`, `./gradlew publishToMavenLocal --max-workers=2` (con JDK 21; publica `0.0.0-SNAPSHOT`).
+- Artefactos en el repositorio local de Maven: desde `java/`, `./gradlew publishToMavenLocal -Pversion=0.0.0-SNAPSHOT --max-workers=2` (con JDK 21; publica `0.0.0-SNAPSHOT`).
 - JDK 8 o superior para compilar y correr.
 - Un auth-server de guardian (el del `docker compose` del repo).
 
