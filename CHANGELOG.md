@@ -1,3 +1,10 @@
+## [1.0.2](https://github.com/josepanz/guardian/compare/v1.0.1...v1.0.2) (2026-12-12)
+
+### Bug Fixes
+
+* **deploy:** imagenes base en debian 13 y sin excepciones de trivy ([ff9fc9f](https://github.com/josepanz/guardian/commit/ff9fc9f065ef953e6750ed1f786d74984da98b46))
+* **pq:** migra a bouncy castle 1.87 ([f198c54](https://github.com/josepanz/guardian/commit/f198c54cf1bfb25356470b204974fff36325cc0e)), closes [#17](https://github.com/josepanz/guardian/issues/17)
+
 ## [1.0.1](https://github.com/josepanz/guardian/compare/v1.0.0...v1.0.1) (2026-12-12)
 
 ### Bug Fixes
