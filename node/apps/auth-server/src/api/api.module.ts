@@ -4,7 +4,16 @@ import { HealthModule } from "../modules/health/health.module";
 import { OAuthModule } from "../modules/oauth/oauth.module";
 import { SigningKeysModule } from "../modules/signing-keys/signing-keys.module";
 import { AdminModule } from "../modules/admin/admin.module";
+import { ApiClientsModule } from "../modules/api-clients/api-clients.module";
 import { AccountController } from "./account.controller";
+import { AdminApiClientsController } from "./admin/admin-api-clients.controller";
+import {
+  AdminClientProfilesController,
+  AdminConsumersController,
+  AdminM2mSourcesController,
+} from "./admin/admin-m2m.controller";
+import { ClientController } from "./client.controller";
+import { CredentialsController } from "./credentials.controller";
 import {
   AdminSourcesController,
   AdminMakerCheckerController,
@@ -26,7 +35,14 @@ import { TenantBrandingController } from "./tenant-branding.controller";
 import { UserinfoController } from "./userinfo.controller";
 
 @Module({
-  imports: [DiscoveryModule, HealthModule, SigningKeysModule, OAuthModule, AdminModule],
+  imports: [
+    DiscoveryModule,
+    HealthModule,
+    SigningKeysModule,
+    OAuthModule,
+    AdminModule,
+    ApiClientsModule,
+  ],
   controllers: [
     DiscoveryController,
     JwksController,
@@ -45,6 +61,12 @@ import { UserinfoController } from "./userinfo.controller";
     AdminRolesController,
     AdminSourcesController,
     AdminMakerCheckerController,
+    AdminConsumersController,
+    AdminM2mSourcesController,
+    AdminClientProfilesController,
+    AdminApiClientsController,
+    ClientController,
+    CredentialsController,
   ],
 })
 export class ApiModule {}
