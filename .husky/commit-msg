@@ -1,0 +1,2 @@
+#!/bin/sh
+cd node && pnpm exec commitlint --config commitlint.config.cjs --edit "$1"

@@ -1,0 +1,17 @@
+# Normalización de saltos de línea: todo LF en el repo y en el working tree.
+* text=auto eol=lf
+
+*.sh text eol=lf
+# Los scripts de shell deben ser ejecutables (git update-index --chmod=+x).
+gradlew text eol=lf
+*.bat text eol=crlf
+
+*.jar binary
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
+
+# Ruido en diffs y en estadísticas de lenguajes.
+pnpm-lock.yaml -diff linguist-generated
+spec/vectors/*.json linguist-generated
