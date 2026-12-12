@@ -652,7 +652,7 @@ Cada oleada indica: **Alcance**, **DoD específica** y **Commit(s)**. Todas cump
 - [x] Oleada 6 — identidad y autorización
 - [x] Oleada 7 — M2M y GRS-1
 - [x] Oleada 8 — MFA y notificaciones
-- [ ] Oleada 9 — captcha
+- [x] Oleada 9 — captcha
 - [ ] Oleada 10 — adapters Node y Java
 - [ ] Oleada 11 — DevOps
 - [ ] Oleada 12 — admin-console y hardening
