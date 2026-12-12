@@ -17,7 +17,7 @@ El proyecto usa una única versión semver para todo el repo (lockstep). Se da s
 
 **No abras issues ni PR públicos con detalles de una vulnerabilidad.**
 
-Usá el reporte privado de GitHub: pestaña **Security** del repositorio, luego **Report a vulnerability** (GitHub Security Advisories). Incluí, en lo posible:
+Usá el [reporte privado de GitHub](https://github.com/josepanz/guardian/security/advisories/new): pestaña **Security** del repositorio, luego **Report a vulnerability** (GitHub Security Advisories). Incluí, en lo posible:
 
 - componente y versión afectados (paquete npm, módulo Java o imagen);
 - descripción del impacto y condiciones de explotación;
