@@ -21,6 +21,7 @@
     "@aws-sdk/client-sesv2": "^3.1189.0",
     "@aws-sdk/client-sns": "^3.1189.0",
     "@infobip-api/sdk": "^0.3.2",
+    "@josepanz/guardian-captcha-widget": "workspace:*",
     "@josepanz/guardian-core": "workspace:*",
     "@nestjs/common": "^11.2.12",
     "@nestjs/core": "^11.2.12",
