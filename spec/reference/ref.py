@@ -360,7 +360,13 @@ def ev_gak_validate(i):
 # ---------------------------------------------------------------- GRS-1
 
 _UNRES = set(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-SCHEMES = {"GRS1-HMAC-SHA256": "hmac", "GRS1-ES256": "es256", "GRS1-ED25519": "ed25519"}
+SCHEMES = {
+    "GRS1-HMAC-SHA256": "hmac",
+    "GRS1-ES256": "es256",
+    "GRS1-ED25519": "ed25519",
+    "GRS1-MLDSA65": "mldsa65",  # post-cuantico (spec/PQ-PROFILES.md); vectores en spec/vectors/pq/
+}
+SIG_LEN = {"hmac": 32, "es256": 64, "ed25519": 64, "mldsa65": 3309}
 
 
 def pct_decode(s: str) -> bytes:
@@ -467,7 +473,7 @@ def grs_parse_auth(h: str):
         sig = b64u_dec(params["sig"])
     except GErr:
         raise GErr("BAD_SIGNATURE_FORMAT")
-    if len(sig) != (32 if SCHEMES[scheme] == "hmac" else 64):
+    if len(sig) != SIG_LEN[SCHEMES[scheme]]:
         raise GErr("BAD_SIGNATURE_FORMAT")
     return {**params, "scheme": scheme, "alg": SCHEMES[scheme], "names": names, "sig": sig}
 
@@ -484,6 +490,10 @@ def grs_sign_bytes(key, alg: str, canonical: str) -> bytes:
         return hmac256(unhex(key["key_hex"]), msg)
     if alg == "ed25519":
         return ed25519.Ed25519PrivateKey.from_private_bytes(unhex(key["seed_hex"])).sign(msg)
+    if alg == "mldsa65":
+        import pqref  # opcional: solo para los vectores post-cuanticos
+
+        return pqref.mldsa65_sign_det(unhex(key["seed_hex"]), msg, pqref.GRS_MLDSA_CTX)
     if alg == "es256":
         priv = ec.derive_private_key(int(key["scalar_hex"], 16), ec.SECP256R1())
         der = priv.sign(msg, ec.ECDSA(hashes.SHA256(), deterministic_signing=True))
@@ -543,6 +553,10 @@ def grs_verify(i):
     msg = canonical.encode("utf-8")
     if p["alg"] == "hmac":
         ok = ct_eq(hmac256(unhex(key["key_hex"]), msg), p["sig"])
+    elif p["alg"] == "mldsa65":
+        import pqref
+
+        ok = pqref.mldsa65_verify(unhex(key["public_hex"]), msg, p["sig"], pqref.GRS_MLDSA_CTX)
     else:
         try:
             if p["alg"] == "ed25519":
