@@ -1,6 +1,6 @@
 # Release lockstep: semantic-release (version unica) -> npm y Maven en GitHub Packages -> imagenes multi-arch
 # en ghcr con SBOM CycloneDX, firma cosign keyless y attestation de provenance.
-#   develop -> prerelease X.Y.Z-develop.N        qa -> prerelease X.Y.Z-qa.N
+#   develop -> X.Y.Z-beta.N (canal beta)        qa -> X.Y.Z-rc.N (canal next)
 #   master  -> release estable X.Y.Z (CHANGELOG y versiones commiteados de vuelta con [skip ci]).
 # El estable exige ademas la variable de repo STABLE_RELEASE_ENABLED=true (interruptor de emergencia).
 name: release
@@ -85,7 +85,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm --filter "./packages/*" build
-      - name: Publicar con dist-tag igual al canal (develop, qa o latest)
+      - name: Publicar con dist-tag igual al canal (beta, next o latest)
         working-directory: node
         env:
           NODE_AUTH_TOKEN: ${{ github.token }}

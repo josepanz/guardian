@@ -2,11 +2,11 @@
 
 ## Ramas permanentes
 
-| Rama      | Rol                  | Release                 |
-| --------- | -------------------- | ----------------------- |
-| `master`  | producción y estable | versión estable         |
-| `qa`      | validación previa    | prerelease `-qa.N`      |
-| `develop` | integración          | prerelease `-develop.N` |
+| Rama      | Rol                  | Release                  |
+| --------- | -------------------- | ------------------------ |
+| `master`  | producción y estable | versión estable          |
+| `qa`      | validación previa    | `-rc.N` (canal `next`)   |
+| `develop` | integración          | `-beta.N` (canal `beta`) |
 
 Las tres están protegidas: solo se cambian por PR/MR con CI verde y 1 revisión (el owner puede hacer bypass). El historial lineal **no** se exige porque se usan merge commits. Los tags los crea y firma semantic-release.
 
