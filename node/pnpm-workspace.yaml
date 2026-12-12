@@ -1,3 +1,6 @@
 packages:
   - "packages/*"
   - "apps/*"
+  - "../examples/node-nestjs"
+  - "../examples/node-express"
+  - "../examples/react-spa"

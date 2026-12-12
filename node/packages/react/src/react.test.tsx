@@ -292,6 +292,14 @@ describe("GuardianProvider, useHasPermission y RequirePermission", () => {
     expect(screen.getByTestId("has-fetch").textContent).toBe("function");
   });
 
+  it("acepta la forma OIDC de /userinfo (`sub`) sin permisos", async () => {
+    mount(bff({ sub: "u9" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("status").textContent).toBe("authenticated");
+    });
+    expect(screen.getByTestId("read").textContent).toBe("false");
+  });
+
   it("comodín recurso:*", async () => {
     mount(bff({ subject: "u1", permissions: ["orders:*"] }));
     await waitFor(() => {

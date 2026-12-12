@@ -1,0 +1,21 @@
+{
+  "name": "example-node-express",
+  "version": "0.0.0",
+  "private": true,
+  "description": "API Express protegida con @josepanz/guardian-express contra el auth-server.",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@josepanz/guardian-express": "workspace:*",
+    "express": "^5.2.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^22",
+    "typescript": "^5.9.3"
+  }
+}

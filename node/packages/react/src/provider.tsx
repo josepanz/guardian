@@ -40,9 +40,10 @@ export interface GuardianProviderProps extends GuardianHttpOptions {
   readonly children?: ReactNode;
 }
 
+/** Acepta `subject` o `sub` (OIDC `/userinfo`); `permissions` es opcional. */
 function parseSession(body: unknown): SessionInfo | undefined {
-  if (typeof body !== "object" || body === null || !("subject" in body)) return undefined;
-  const { subject } = body;
+  if (typeof body !== "object" || body === null) return undefined;
+  const subject = "subject" in body ? body.subject : "sub" in body ? body.sub : undefined;
   const permissions =
     "permissions" in body && Array.isArray(body.permissions) ? body.permissions : [];
   if (typeof subject !== "string" || subject === "") return undefined;
