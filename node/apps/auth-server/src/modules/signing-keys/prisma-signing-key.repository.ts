@@ -55,7 +55,7 @@ function storeOver(db: Db): SigningKeyStore {
           kid: key.kid,
           alg: key.alg,
           state: "active",
-          publicJwk: key.publicJwk as unknown as Prisma.InputJsonObject,
+          publicJwk: key.publicJwk,
           privateKeyBlock: key.privateKeyBlock,
           masterKeyVersion: key.masterKeyVersion,
           activatedAt: key.activatedAt,

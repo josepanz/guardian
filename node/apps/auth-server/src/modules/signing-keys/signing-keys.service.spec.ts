@@ -8,14 +8,14 @@ describe("SigningKeysService", () => {
     expect(await h.signing.rotateIfDue()).toBe("created");
     const { keys } = await h.signing.getJwks();
     expect(keys).toHaveLength(1);
-    expect(h.prisma.auditEvent.rows.map((r) => r["action"])).toEqual(["key.generate"]);
+    expect(h.prisma.auditEvent.rows.map((r) => r.action)).toEqual(["key.generate"]);
   });
 
   it("guarda la privada solo como bloque GKB-1 con usage sign y exportability none", async () => {
     const h = await buildHarness();
     await h.signing.rotateIfDue();
     const row = h.prisma.signingKey.rows[0];
-    const block = String(row?.["privateKeyBlock"]);
+    const block = String(row?.privateKeyBlock);
     expect(block.startsWith("gkb1.")).toBe(true);
     const wrapped = unwrapKey(h.keys.ring, block);
     expect(wrapped.header).toMatchObject({
@@ -74,7 +74,7 @@ describe("SigningKeysService", () => {
   it("rota al vencer: retira la vieja y la sigue publicando hasta verifyUntil", async () => {
     const h = await buildHarness();
     await h.signing.rotateIfDue();
-    const oldKid = String(h.prisma.signingKey.rows[0]?.["kid"]);
+    const oldKid = String(h.prisma.signingKey.rows[0]?.kid);
     h.clock.advanceSeconds(30 * 86_400);
     expect(await h.signing.rotateIfDue()).toBe("rotated");
 
@@ -82,7 +82,7 @@ describe("SigningKeysService", () => {
     expect(published).toHaveLength(2);
     expect(published[0]?.kid).not.toBe(oldKid); // la activa primero
     expect(published[1]?.kid).toBe(oldKid);
-    expect(h.prisma.signingKey.rows.filter((r) => r["state"] === "active")).toHaveLength(1);
+    expect(h.prisma.signingKey.rows.filter((r) => r.state === "active")).toHaveLength(1);
 
     // TTL máximo (900) + skew (60) = 960 s: justo antes sigue, justo después sale.
     h.clock.advanceSeconds(959);

@@ -6,9 +6,9 @@ import type { AuditInput } from "./audit.service";
 
 const ev = (n: number): AuditInput => ({
   scope: "tenant:demo",
-  actor: `user-${n}`,
+  actor: `user-${String(n)}`,
   action: "user.update",
-  resource: `user:${n}`,
+  resource: `user:${String(n)}`,
   outcome: "success",
 });
 
@@ -17,13 +17,13 @@ describe("AuditService", () => {
     const h = await buildHarness();
     for (let i = 1; i <= 3; i++) await h.audit.record(ev(i));
     const rows = h.prisma.auditEvent.rows;
-    expect(rows.map((r) => r["seq"])).toEqual([1, 2, 3]);
-    expect(rows[0]?.["prevHash"]).toBe(AUDIT_CHAIN_GENESIS);
-    expect(rows[1]?.["prevHash"]).toBe(rows[0]?.["hash"]);
-    expect(rows[2]?.["prevHash"]).toBe(rows[1]?.["hash"]);
+    expect(rows.map((r) => r.seq)).toEqual([1, 2, 3]);
+    expect(rows[0]?.prevHash).toBe(AUDIT_CHAIN_GENESIS);
+    expect(rows[1]?.prevHash).toBe(rows[0]?.hash);
+    expect(rows[2]?.prevHash).toBe(rows[1]?.hash);
     expect(await h.audit.verifyScope("tenant:demo")).toEqual({
       length: 3,
-      headHex: String(rows[2]?.["hash"]),
+      headHex: String(rows[2]?.hash),
     });
   });
 
@@ -31,14 +31,14 @@ describe("AuditService", () => {
     const h = await buildHarness();
     await h.audit.record(ev(1));
     await h.audit.record({ ...ev(2), scope: "tenant:otro" });
-    expect(h.prisma.auditEvent.rows.map((r) => r["seq"])).toEqual([1, 1]);
+    expect(h.prisma.auditEvent.rows.map((r) => r.seq)).toEqual([1, 1]);
   });
 
   it("detecta un evento alterado en la base", async () => {
     const h = await buildHarness();
     for (let i = 1; i <= 3; i++) await h.audit.record(ev(i));
     const middle = h.prisma.auditEvent.rows[1];
-    if (middle !== undefined) middle["actor"] = "intruso";
+    if (middle !== undefined) middle.actor = "intruso";
     await expect(h.audit.verifyScope("tenant:demo")).rejects.toMatchObject({
       code: "HASH_MISMATCH",
     } satisfies Partial<GuardianError>);
@@ -56,7 +56,7 @@ describe("AuditService", () => {
     await h.audit.record(ev(1));
     // Dos altas concurrentes: ambas leen seq=1; una choca con la restricción única y reintenta.
     await Promise.all([h.audit.record(ev(2)), h.audit.record(ev(3))]);
-    expect(h.prisma.auditEvent.rows.map((r) => r["seq"])).toEqual([1, 2, 3]);
+    expect(h.prisma.auditEvent.rows.map((r) => r.seq)).toEqual([1, 2, 3]);
     expect((await h.audit.verifyScope("tenant:demo")).length).toBe(3);
   });
 
@@ -91,7 +91,7 @@ describe("AuditSinkAdapter", () => {
     sink.record({ action: "export", actor: "a", kid: "k", at });
     await sink.flush();
     const rows = h.prisma.auditEvent.rows;
-    expect(rows.map((r) => r["action"])).toEqual(["key.reject", "key.export"]);
+    expect(rows.map((r) => r.action)).toEqual(["key.reject", "key.export"]);
     expect(rows[0]).toMatchObject({
       outcome: "denied",
       resource: "signing_key:k",

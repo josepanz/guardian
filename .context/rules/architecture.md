@@ -13,6 +13,8 @@ spec/  (normativo)  ->  node/packages/core   java/guardian-core
 - Un adapter depende del core de su lenguaje; el core no depende de nadie del repo. Prohibido el ciclo y prohibido que un adapter reimplemente criptografía.
 - `core` en Node: cero dependencias de producción salvo `jose`. En Java: nimbus-jose-jwt y bcprov (este último solo donde el JDK no cubre Argon2 o Ed25519 en Java 8). Toda dependencia nueva exige justificarla en la propuesta.
 - El `auth-server` consume `@josepanz/guardian-core`; no copia código del core.
+- **Fronteras entre paquetes Node (ESLint `no-restricted-imports`, por paquete):** `nestjs`, `express`, `client` y `react` no importan `node:crypto` ni `crypto` (la criptografía vive en el core) y solo consumen el core por su API pública, `@josepanz/guardian-core`; las rutas internas (`@josepanz/guardian-core/*`, `core/src`, `core/dist`) están prohibidas. La regla está en `node/eslint.config.mjs`; un cambio que la necesite relajada es un cambio de arquitectura y va en la propuesta de `openspec/`.
+- **Lint de tipos:** `strictTypeChecked` + `stylisticTypeChecked` con `projectService`; la familia `no-unsafe-*` en error. Los `eslint-disable` exigen descripción y regla explícita (plugin `eslint-comments`); se corrige con tipos y narrowing, no con disables.
 
 ## Patrones esperados
 

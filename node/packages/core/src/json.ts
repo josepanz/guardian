@@ -10,7 +10,7 @@ export class JsonFloat {
 export type JsonValue =
   null | boolean | number | string | JsonFloat | JsonValue[] | { [k: string]: JsonValue };
 
-export type JsonObject = { [k: string]: JsonValue };
+export type JsonObject = Record<string, JsonValue>;
 
 export function isJsonObject(v: unknown): v is JsonObject {
   return typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof JsonFloat);

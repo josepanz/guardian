@@ -15,6 +15,8 @@ describe("traceIdFrom", () => {
 
   it("expone el traceId solo dentro del contexto", () => {
     expect(currentTraceId()).toBeUndefined();
-    runWithContext({ traceId: "x" }, () => expect(currentTraceId()).toBe("x"));
+    runWithContext({ traceId: "x" }, () => {
+      expect(currentTraceId()).toBe("x");
+    });
   });
 });

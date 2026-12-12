@@ -62,7 +62,7 @@ export interface GrsRequest {
   readonly method: string;
   /** Request-target tal como llega: `/ruta?query`. */
   readonly target: string;
-  readonly headers: ReadonlyArray<readonly [string, string]>;
+  readonly headers: readonly (readonly [string, string])[];
   readonly body: Uint8Array;
 }
 
@@ -125,7 +125,7 @@ export function canonicalPath(path: string): string {
 
 export function canonicalQuery(query: string): string {
   if (hasControl(query) || query.includes("#")) return fail("BAD_QUERY");
-  const pairs: Array<[string, string]> = [];
+  const pairs: [string, string][] = [];
   for (const pair of query.split("&")) {
     if (pair === "") continue;
     const eq = pair.indexOf("=");

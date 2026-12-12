@@ -115,7 +115,7 @@ export class SigningKeysService implements OnApplicationBootstrap {
       action,
       resource: `signing_key:${generated.kid}`,
       outcome: "success",
-      reason: `alg=${generated.alg} mk=${version}${active === null ? "" : ` retired=${active.kid}`}`,
+      reason: `alg=${generated.alg} mk=${String(version)}${active === null ? "" : ` retired=${active.kid}`}`,
     });
     this.logger.log(
       `Clave de firma ${active === null ? "generada" : "rotada"}: kid=${generated.kid} alg=${generated.alg}`,

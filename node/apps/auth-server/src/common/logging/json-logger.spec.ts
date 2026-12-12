@@ -7,7 +7,9 @@ describe("JsonLogger", () => {
   it("escribe una línea JSON con nivel, mensaje, contexto y traceId", () => {
     const lines: string[] = [];
     const log = new JsonLogger("debug", (l) => lines.push(l), clock);
-    runWithContext({ traceId: "a".repeat(32) }, () => log.log("hola", "Ctx"));
+    runWithContext({ traceId: "a".repeat(32) }, () => {
+      log.log("hola", "Ctx");
+    });
     expect(JSON.parse(lines[0] ?? "")).toEqual({
       time: "2026-01-01T00:00:00.000Z",
       level: "info",

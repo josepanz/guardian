@@ -32,7 +32,7 @@ export function serializeCookie(o: CookieOptions): string {
   if (!/^[A-Za-z0-9._~-]*$/.test(o.value) || (o.value === "" && o.maxAge !== 0)) {
     return fail("INVALID_COOKIE_VALUE");
   }
-  return `${spec.name}=${o.value}; Path=${spec.path}; Max-Age=${o.maxAge}; Secure; HttpOnly; SameSite=${sameSite}`;
+  return `${spec.name}=${o.value}; Path=${spec.path}; Max-Age=${String(o.maxAge)}; Secure; HttpOnly; SameSite=${sameSite}`;
 }
 
 const ORIGIN_RE = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/;

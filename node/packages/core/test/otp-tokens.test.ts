@@ -68,16 +68,16 @@ describe("OTP", () => {
     expect(validateTotp(secret, { ...o, code: c, now: 1_000_000 + 30 }).step).toBe(step);
     expect(() =>
       validateTotp(secret, { ...o, code: c, now: 1_000_000, lastUsedStep: step }),
-    ).toThrowError(code("REPLAYED_STEP"));
-    expect(() => validateTotp(secret, { ...o, code: "12", now: 1 })).toThrowError(
+    ).toThrow(code("REPLAYED_STEP"));
+    expect(() => validateTotp(secret, { ...o, code: "12", now: 1 })).toThrow(
       code("INVALID_CODE_FORMAT"),
     );
-    expect(() => hotp(secret, -1, o)).toThrowError(code("INVALID_PARAMS"));
-    expect(() => hotp(Buffer.alloc(15), 1, o)).toThrowError(code("INVALID_PARAMS"));
-    expect(() => hotp(secret, 1, { digits: 7 as 6, algorithm: "SHA1" })).toThrowError(
+    expect(() => hotp(secret, -1, o)).toThrow(code("INVALID_PARAMS"));
+    expect(() => hotp(Buffer.alloc(15), 1, o)).toThrow(code("INVALID_PARAMS"));
+    expect(() => hotp(secret, 1, { digits: 7 as 6, algorithm: "SHA1" })).toThrow(
       code("INVALID_PARAMS"),
     );
-    expect(() => totp(secret, 10, { ...o, period: 0 })).toThrowError(code("INVALID_PARAMS"));
+    expect(() => totp(secret, 10, { ...o, period: 0 })).toThrow(code("INVALID_PARAMS"));
   });
 
   it("OTP por email/SMS: el hash depende del challengeId y se respeta el orden de rechazo", () => {
@@ -86,10 +86,12 @@ describe("OTP", () => {
     expect(otpHash(r, 2, "ch-2", "123456")).not.toBe(h);
     const state = { hash: h, expiresAt: 100, attempts: 4, maxAttempts: 5, consumed: false };
     const o = { ring: r, version: 2, challengeId: "ch-1", state, now: 10, code: "123456" };
-    expect(() => checkOtp(o)).not.toThrow();
-    expect(() => checkOtp({ ...o, state: { ...state, attempts: 5 } })).toThrowError(
-      code("TOO_MANY_ATTEMPTS"),
-    );
+    expect(() => {
+      checkOtp(o);
+    }).not.toThrow();
+    expect(() => {
+      checkOtp({ ...o, state: { ...state, attempts: 5 } });
+    }).toThrow(code("TOO_MANY_ATTEMPTS"));
   });
 });
 
@@ -114,28 +116,34 @@ describe("Refresh, Origin, cookies y CORS", () => {
     const results = await Promise.allSettled(Array.from({ length: 10 }, rotate));
     expect(results.filter((x) => x.status === "fulfilled")).toHaveLength(1);
     expect(await store.isFamilyRevoked("f1")).toBe(true);
-    expect(() => checkRefreshTokenFormat("grt1_corto")).toThrowError(code("BAD_FORMAT"));
-    expect(() => checkRefreshTokenFormat("xx_" + "A".repeat(43))).toThrowError(code("BAD_FORMAT"));
+    expect(() => {
+      checkRefreshTokenFormat("grt1_corto");
+    }).toThrow(code("BAD_FORMAT"));
+    expect(() => {
+      checkRefreshTokenFormat("xx_" + "A".repeat(43));
+    }).toThrow(code("BAD_FORMAT"));
   });
 
   it("origin, cookie y cors: casos borde", () => {
-    expect(() =>
-      checkOrigin({ origin: "null", allowedOrigins: ["https://a.example.com"] }),
-    ).toThrowError(code("ORIGIN_DENIED"));
-    expect(() => checkOrigin({ allowedOrigins: [], secFetchSite: "same-site" })).toThrowError(
-      code("ORIGIN_MISSING"),
-    );
-    expect(() => checkOrigin({ allowedOrigins: [], secFetchSite: "same-origin" })).not.toThrow();
+    expect(() => {
+      checkOrigin({ origin: "null", allowedOrigins: ["https://a.example.com"] });
+    }).toThrow(code("ORIGIN_DENIED"));
+    expect(() => {
+      checkOrigin({ allowedOrigins: [], secFetchSite: "same-site" });
+    }).toThrow(code("ORIGIN_MISSING"));
+    expect(() => {
+      checkOrigin({ allowedOrigins: [], secFetchSite: "same-origin" });
+    }).not.toThrow();
     expect(serializeCookie({ kind: "refresh", value: "", maxAge: 0 })).toContain("Max-Age=0");
-    expect(() => serializeCookie({ kind: "refresh", value: "", maxAge: 5 })).toThrowError(
+    expect(() => serializeCookie({ kind: "refresh", value: "", maxAge: 5 })).toThrow(
       code("INVALID_COOKIE_VALUE"),
     );
-    expect(() => serializeCookie({ kind: "otra" as "access", value: "a", maxAge: 5 })).toThrowError(
+    expect(() => serializeCookie({ kind: "otra" as "access", value: "a", maxAge: 5 })).toThrow(
       code("INVALID_PARAMS"),
     );
-    expect(() => assertOriginAllowlist(["https://a.example.com/path"])).toThrowError(
-      code("BAD_ORIGIN_CONFIG"),
-    );
+    expect(() => {
+      assertOriginAllowlist(["https://a.example.com/path"]);
+    }).toThrow(code("BAD_ORIGIN_CONFIG"));
     expect(corsHeaders(undefined, [])).toEqual({ Vary: "Origin" });
     expect(corsHeaders("https://evil.example.org", ["https://a.example.com"])).toEqual({
       Vary: "Origin",
@@ -183,22 +191,20 @@ describe("JWT estricto: RS256 y rechazos de algoritmo", () => {
     const o = { jwks: [jwk], issuer: "i", audience: "b", now };
     expect(verifyAccessTokenStrict({ ...o, token: `${h}.${p}.${sig}` }).sub).toBe("s");
     const zeros = b64uEncode(Buffer.alloc(256));
-    expect(() => verifyAccessTokenStrict({ ...o, token: `${h}.${p}.${zeros}` })).toThrowError(
+    expect(() => verifyAccessTokenStrict({ ...o, token: `${h}.${p}.${zeros}` })).toThrow(
       code("INVALID_SIGNATURE"),
     );
     const hs = enc({ alg: "HS256", kid: "rs", typ: "at+jwt" });
-    expect(() => verifyAccessTokenStrict({ ...o, token: `${hs}.${p}.${sig}` })).toThrowError(
+    expect(() => verifyAccessTokenStrict({ ...o, token: `${hs}.${p}.${sig}` })).toThrow(
       code("ALG_MISMATCH"),
     );
     const sym = { kid: "rs", kty: "oct", alg: "HS256" } as PublicJwk;
     expect(() =>
       verifyAccessTokenStrict({ ...o, jwks: [sym], token: `${hs}.${p}.${sig}` }),
-    ).toThrowError(code("ALG_MISMATCH"));
-    expect(() => verifyAccessTokenStrict({ ...o, token: "a.b" })).toThrowError(code("BAD_FORMAT"));
-    expect(() => verifyAccessTokenStrict({ ...o, token: "!!.b.c" })).toThrowError(
-      code("BAD_FORMAT"),
-    );
-    expect(() => verifyAccessTokenStrict({ ...o, token: `${enc([])}.${p}.${sig}` })).toThrowError(
+    ).toThrow(code("ALG_MISMATCH"));
+    expect(() => verifyAccessTokenStrict({ ...o, token: "a.b" })).toThrow(code("BAD_FORMAT"));
+    expect(() => verifyAccessTokenStrict({ ...o, token: "!!.b.c" })).toThrow(code("BAD_FORMAT"));
+    expect(() => verifyAccessTokenStrict({ ...o, token: `${enc([])}.${p}.${sig}` })).toThrow(
       code("BAD_FORMAT"),
     );
   });

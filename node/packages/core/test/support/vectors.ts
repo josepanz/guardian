@@ -55,20 +55,20 @@ export function toHexStr(b: Uint8Array): string {
 
 export function loadVectors(file: string): { algorithm: string; vectors: Vector[] } {
   const raw = rec(JSON.parse(readFileSync(resolve(VECTORS_DIR, file), "utf8")));
-  const vectors = arr(raw["vectors"]).map((v): Vector => {
+  const vectors = arr(raw.vectors).map((v): Vector => {
     const r = rec(v);
     return {
-      id: str(r["id"]),
-      operation: str(r["operation"]),
-      description: str(r["description"]),
-      inputs: rec(r["inputs"]),
-      expected: rec(r["expected"]),
+      id: str(r.id),
+      operation: str(r.operation),
+      description: str(r.description),
+      inputs: rec(r.inputs),
+      expected: rec(r.expected),
     };
   });
-  return { algorithm: str(raw["algorithm"]), vectors };
+  return { algorithm: str(raw.algorithm), vectors };
 }
 
-export type Handler = (inputs: Rec) => unknown | Promise<unknown>;
+export type Handler = (inputs: Rec) => unknown;
 
 /** `{ results: [...] }` de las operaciones `*-sequence`: acepta o rechaza con código. */
 export async function settle(fn: () => unknown): Promise<Rec> {
@@ -90,7 +90,7 @@ export function keyRingFor(rootHex: string, versions: unknown): KeyRing {
 /** Registra un `it` por vector y verifica que no quede ninguna operación sin handler. */
 export function runVectors(file: string, handlers: Record<string, Handler>): void {
   const { vectors } = loadVectors(file);
-  describe(`${file} (${vectors.length} vectores)`, () => {
+  describe(`${file} (${String(vectors.length)} vectores)`, () => {
     it("tiene handler para cada operación", () => {
       const missing = [...new Set(vectors.map((v) => v.operation))].filter(
         (op) => !Object.hasOwn(handlers, op),
@@ -101,7 +101,7 @@ export function runVectors(file: string, handlers: Record<string, Handler>): voi
       it(`${v.id} ${v.operation}: ${v.description}`, async () => {
         const handler = handlers[v.operation];
         if (handler === undefined) throw new Error(`sin handler: ${v.operation}`);
-        const code = v.expected["error"];
+        const code = v.expected.error;
         if (typeof code === "string") {
           await expect(Promise.resolve().then(() => handler(v.inputs))).rejects.toMatchObject({
             code,

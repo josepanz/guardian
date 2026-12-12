@@ -55,7 +55,7 @@ export function publicStatus(exception: unknown): number {
 
 function internalCode(exception: unknown): string {
   if (typeof exception === "object" && exception !== null && "code" in exception) {
-    const code = (exception as { code: unknown }).code;
+    const code = exception.code;
     if (typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code)) return code;
   }
   return exception instanceof Error ? exception.name : "UnknownError";
@@ -74,7 +74,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (res.headersSent) return;
 
     this.logger.warn(
-      `status=${status} method=${req.method} code=${internalCode(exception)}`,
+      `status=${String(status)} method=${req.method} code=${internalCode(exception)}`,
       "AllExceptionsFilter",
     );
 

@@ -1,6 +1,7 @@
 import request from "supertest";
 import { SigningKeyRotationScheduler } from "../../src/modules/signing-keys/signing-key-rotation.scheduler";
 import { createTestApp, type TestApp } from "../support/app";
+import { bodyOf, jwksKeysOf } from "../support/http";
 
 describe("discovery y JWKS (e2e, sin base)", () => {
   let t: TestApp;
@@ -33,8 +34,9 @@ describe("discovery y JWKS (e2e, sin base)", () => {
     const res = await request(t.app.getHttpServer())
       .get("/.well-known/oauth-authorization-server")
       .expect(200);
-    expect(res.body.issuer).toBe("https://auth.example.com");
-    expect(res.body.jwks_uri).toBe("https://auth.example.com/.well-known/jwks.json");
+    const body = bodyOf(res);
+    expect(body.issuer).toBe("https://auth.example.com");
+    expect(body.jwks_uri).toBe("https://auth.example.com/.well-known/jwks.json");
     for (const absent of ["authorization_endpoint", "token_endpoint", "introspection_endpoint"]) {
       expect(res.body).not.toHaveProperty(absent);
     }
@@ -42,28 +44,29 @@ describe("discovery y JWKS (e2e, sin base)", () => {
 
   it("GET /.well-known/jwks.json publica la clave activa y nada privado", async () => {
     const res = await request(t.app.getHttpServer()).get("/.well-known/jwks.json").expect(200);
-    expect(res.body.keys).toHaveLength(1);
-    const [key] = res.body.keys;
+    const keys = jwksKeysOf(res);
+    expect(keys).toHaveLength(1);
+    const key = keys[0];
     expect(key).toMatchObject({ kty: "EC", crv: "P-256", alg: "ES256", use: "sig" });
-    expect(typeof key.kid).toBe("string");
+    expect(typeof key?.kid).toBe("string");
     for (const priv of ["d", "p", "q", "dp", "dq", "qi"]) expect(key).not.toHaveProperty(priv);
     expect(res.headers["cache-control"]).toBe("public, max-age=300");
   });
 
   it("tras rotar, la JWKS sigue publicando la retirada mientras quede un token vivo", async () => {
-    const before = (await request(t.app.getHttpServer()).get("/.well-known/jwks.json")).body.keys;
+    const before = jwksKeysOf(await request(t.app.getHttpServer()).get("/.well-known/jwks.json"));
     t.clock.advanceSeconds(30 * 86_400);
     await t.app.get(SigningKeyRotationScheduler).tick();
 
-    const during = (await request(t.app.getHttpServer()).get("/.well-known/jwks.json")).body.keys;
+    const during = jwksKeysOf(await request(t.app.getHttpServer()).get("/.well-known/jwks.json"));
     expect(during).toHaveLength(2);
-    expect(during[1].kid).toBe(before[0].kid);
-    expect(during[0].kid).not.toBe(before[0].kid);
+    expect(during[1]?.kid).toBe(before[0]?.kid);
+    expect(during[0]?.kid).not.toBe(before[0]?.kid);
 
     t.clock.advanceSeconds(961); // TTL máximo 900 + skew 60
-    const after = (await request(t.app.getHttpServer()).get("/.well-known/jwks.json")).body.keys;
+    const after = jwksKeysOf(await request(t.app.getHttpServer()).get("/.well-known/jwks.json"));
     expect(after).toHaveLength(1);
-    expect(after[0].kid).toBe(during[0].kid);
+    expect(after[0]?.kid).toBe(during[0]?.kid);
   });
 
   it("la clave de firma privada nunca sale por ningún endpoint .well-known", async () => {

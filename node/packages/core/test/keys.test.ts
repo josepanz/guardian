@@ -37,9 +37,9 @@ describe("KeyRing", () => {
     expect(() => new KeyRing([{ version: 0, root: ROOT, state: "active" }])).toThrow(GuardianError);
     expect(
       () => new KeyRing([{ version: 1, root: ROOT.subarray(0, 31), state: "active" }]),
-    ).toThrowError(expect.objectContaining({ code: "ROOT_TOO_SHORT" }));
+    ).toThrow(expect.objectContaining({ code: "ROOT_TOO_SHORT" }));
     const dup = { version: 1, root: ROOT, state: "active" } as const;
-    expect(() => new KeyRing([dup, dup])).toThrowError(
+    expect(() => new KeyRing([dup, dup])).toThrow(
       expect.objectContaining({ code: "DUPLICATE_VERSION" }),
     );
   });
@@ -52,35 +52,33 @@ describe("KeyRing", () => {
     ]);
     expect(r.activeVersion()).toBe(3);
     expect(r.versions()).toEqual([1, 2, 3]);
-    expect(() => r.requireActive(2)).toThrowError(
-      expect.objectContaining({ code: "VERSION_NOT_ACTIVE" }),
-    );
-    expect(() => r.requireActive(9)).toThrowError(
-      expect.objectContaining({ code: "UNKNOWN_VERSION" }),
-    );
-    expect(() => r.requireReadable(1)).toThrowError(
-      expect.objectContaining({ code: "VERSION_RETIRED" }),
-    );
-    expect(() => r.requireReadable(9)).toThrowError(
-      expect.objectContaining({ code: "UNKNOWN_VERSION" }),
-    );
-    expect(() => r.derive("kek", 2, [], "issue")).toThrowError(
+    expect(() => {
+      r.requireActive(2);
+    }).toThrow(expect.objectContaining({ code: "VERSION_NOT_ACTIVE" }));
+    expect(() => {
+      r.requireActive(9);
+    }).toThrow(expect.objectContaining({ code: "UNKNOWN_VERSION" }));
+    expect(() => {
+      r.requireReadable(1);
+    }).toThrow(expect.objectContaining({ code: "VERSION_RETIRED" }));
+    expect(() => {
+      r.requireReadable(9);
+    }).toThrow(expect.objectContaining({ code: "UNKNOWN_VERSION" }));
+    expect(() => r.derive("kek", 2, [], "issue")).toThrow(
       expect.objectContaining({ code: "VERSION_NOT_ACTIVE" }),
     );
     expect(r.derive("kek", 2, [], "validate")).toHaveLength(32);
-    expect(() => r.derive("kek", 1, [], "validate")).toThrowError(
+    expect(() => r.derive("kek", 1, [], "validate")).toThrow(
       expect.objectContaining({ code: "VERSION_RETIRED" }),
     );
-    expect(() => r.derive("kek", 7, [], "validate")).toThrowError(
+    expect(() => r.derive("kek", 7, [], "validate")).toThrow(
       expect.objectContaining({ code: "UNKNOWN_VERSION" }),
     );
   });
 
   it("sin versión activa falla; destroy vacía el ring", () => {
     const r = new KeyRing([{ version: 1, root: ROOT, state: "verify-only" }]);
-    expect(() => r.activeVersion()).toThrowError(
-      expect.objectContaining({ code: "NO_ACTIVE_VERSION" }),
-    );
+    expect(() => r.activeVersion()).toThrow(expect.objectContaining({ code: "NO_ACTIVE_VERSION" }));
     r.destroy();
     expect(r.versions()).toEqual([]);
   });
@@ -105,17 +103,33 @@ describe("GKD-1 auxiliares", () => {
   });
 
   it("valida segmentos, versiones y política", () => {
-    expect(() => checkSegment(5)).toThrow();
-    expect(() => checkSegment("tenant:a\u0001b")).toThrow();
-    expect(() => checkSegment("tenant:" + "x".repeat(250))).toThrow();
-    expect(() => checkSegment("Tenant:a")).toThrow();
-    expect(() => checkSegment("tenant:")).toThrow();
-    expect(() => checkSegment("tenant:a:b")).not.toThrow();
+    expect(() => {
+      checkSegment(5);
+    }).toThrow();
+    expect(() => {
+      checkSegment("tenant:a\u0001b");
+    }).toThrow();
+    expect(() => {
+      checkSegment("tenant:" + "x".repeat(250));
+    }).toThrow();
+    expect(() => {
+      checkSegment("Tenant:a");
+    }).toThrow();
+    expect(() => {
+      checkSegment("tenant:");
+    }).toThrow();
+    expect(() => {
+      checkSegment("tenant:a:b");
+    }).not.toThrow();
     expect(() => decVersion(2 ** 32)).toThrow();
     expect(() => decVersion("1")).toThrow();
     expect(decVersion(2 ** 32 - 1)).toBe("4294967295");
-    expect(() => versionPolicy("bogus", "issue")).toThrow();
-    expect(() => versionPolicy("active", "bogus")).toThrow();
+    expect(() => {
+      versionPolicy("bogus", "issue");
+    }).toThrow();
+    expect(() => {
+      versionPolicy("active", "bogus");
+    }).toThrow();
   });
 });
 

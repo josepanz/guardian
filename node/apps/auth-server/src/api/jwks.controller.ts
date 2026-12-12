@@ -16,7 +16,10 @@ export class JwksController {
 
   @Get("jwks.json")
   async jwks(@Res({ passthrough: true }) res: Response): Promise<unknown> {
-    res.setHeader("Cache-Control", `public, max-age=${this.config.signing.jwksCacheSeconds}`);
+    res.setHeader(
+      "Cache-Control",
+      `public, max-age=${String(this.config.signing.jwksCacheSeconds)}`,
+    );
     return this.signingKeys.getJwks();
   }
 }

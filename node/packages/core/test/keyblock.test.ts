@@ -50,7 +50,7 @@ describe("WrappedKey (enforcement y auditoría)", () => {
   it("rechaza y audita (con KCV y motivo, sin material) un uso indebido", () => {
     const audit = new MemoryAuditSink();
     const w = unwrapKey(ring(), wrapKey(ring(), header(), KEY), audit);
-    expect(() => w.withKey("sign", { now: 1_700_000_000, actor: "svc" }, () => 1)).toThrowError(
+    expect(() => w.withKey("sign", { now: 1_700_000_000, actor: "svc" }, () => 1)).toThrow(
       code("USAGE_VIOLATION"),
     );
     expect(audit.events.at(-1)).toMatchObject({
@@ -66,8 +66,8 @@ describe("WrappedKey (enforcement y auditoría)", () => {
     const mk = (exportability: GkbHeader["exportability"]): WrappedKey =>
       unwrapKey(ring(), wrapKey(ring(), header({ exportability }), KEY));
     const ctx = { now: 1_700_000_000, actor: "a" };
-    expect(() => mk("none").exportKey(ctx)).toThrowError(code("EXPORT_DENIED"));
-    expect(() => mk("trusted").exportKey(ctx)).toThrowError(code("EXPORT_DENIED"));
+    expect(() => mk("none").exportKey(ctx)).toThrow(code("EXPORT_DENIED"));
+    expect(() => mk("trusted").exportKey(ctx)).toThrow(code("EXPORT_DENIED"));
     expect(
       mk("trusted")
         .exportKey({ ...ctx, destinationTrusted: true })
@@ -80,7 +80,7 @@ describe("WrappedKey (enforcement y auditoría)", () => {
     const w = unwrapKey(ring(), wrapKey(ring(), header({ notAfter: "2024-01-01T00:00:00Z" }), KEY));
     const at = notAfterEpoch("2024-01-01T00:00:00Z");
     expect(w.withKey("encrypt", { now: at, actor: "a" }, () => "ok")).toBe("ok");
-    expect(() => w.withKey("encrypt", { now: at + 1, actor: "a" }, () => 1)).toThrowError(
+    expect(() => w.withKey("encrypt", { now: at + 1, actor: "a" }, () => 1)).toThrow(
       code("EXPIRED"),
     );
   });
@@ -96,10 +96,10 @@ describe("WrappedKey (enforcement y auditoría)", () => {
     w.destroy("a", 3);
     expect(leaked.every((b) => b === 0)).toBe(true);
     expect(audit.events.filter((e) => e.action === "destroy")).toHaveLength(1);
-    expect(() => w.withKey("encrypt", { now: 1, actor: "a" }, () => 1)).toThrowError(
+    expect(() => w.withKey("encrypt", { now: 1, actor: "a" }, () => 1)).toThrow(
       code("KEY_DESTROYED"),
     );
-    expect(() => w.exportKey({ now: 1, actor: "a" })).toThrowError(code("KEY_DESTROYED"));
+    expect(() => w.exportKey({ now: 1, actor: "a" })).toThrow(code("KEY_DESTROYED"));
   });
 
   it("toString, toJSON e inspect enmascaran el material", () => {
@@ -113,17 +113,13 @@ describe("WrappedKey (enforcement y auditoría)", () => {
   });
 
   it("wrap exige versión activa; unwrap rechaza versión retirada o desconocida", () => {
-    expect(() => wrapKey(ring(), header({ version: 2 }), KEY)).toThrowError(
-      code("VERSION_NOT_ACTIVE"),
-    );
-    expect(() => wrapKey(ring(), header({ version: 9 }), KEY)).toThrowError(
-      code("UNKNOWN_VERSION"),
-    );
+    expect(() => wrapKey(ring(), header({ version: 2 }), KEY)).toThrow(code("VERSION_NOT_ACTIVE"));
+    expect(() => wrapKey(ring(), header({ version: 9 }), KEY)).toThrow(code("UNKNOWN_VERSION"));
     const block = wrapKey(ring(), header(), KEY);
     const retired = new KeyRing([{ version: 1, root: Buffer.alloc(32, 1), state: "retired" }]);
-    expect(() => unwrapRaw(retired, block)).toThrowError(code("VERSION_RETIRED"));
+    expect(() => unwrapRaw(retired, block)).toThrow(code("VERSION_RETIRED"));
     const unknown = new KeyRing([{ version: 5, root: Buffer.alloc(32, 1), state: "active" }]);
-    expect(() => unwrapRaw(unknown, block)).toThrowError(code("UNKNOWN_VERSION"));
+    expect(() => unwrapRaw(unknown, block)).toThrow(code("UNKNOWN_VERSION"));
   });
 });
 
@@ -131,17 +127,15 @@ describe("GKB-1 formato", () => {
   it("parseHeader rechaza prefijo, bytes sobrantes, truncados y UTF-8 inválido", () => {
     const hb = headerBytes(header());
     expect(parseHeader(hb)).toMatchObject({ kid: "kek-1", version: 1 });
-    expect(() => parseHeader(Buffer.concat([Buffer.from("XXXX"), hb.subarray(4)]))).toThrowError(
+    expect(() => parseHeader(Buffer.concat([Buffer.from("XXXX"), hb.subarray(4)]))).toThrow(
       code("BAD_HEADER"),
     );
-    expect(() => parseHeader(Buffer.concat([hb, Buffer.from([0])]))).toThrowError(
-      code("BAD_HEADER"),
-    );
-    expect(() => parseHeader(hb.subarray(0, hb.length - 3))).toThrowError(code("BAD_HEADER"));
-    expect(() => parseHeader(hb.subarray(0, 5))).toThrowError(code("BAD_HEADER"));
+    expect(() => parseHeader(Buffer.concat([hb, Buffer.from([0])]))).toThrow(code("BAD_HEADER"));
+    expect(() => parseHeader(hb.subarray(0, hb.length - 3))).toThrow(code("BAD_HEADER"));
+    expect(() => parseHeader(hb.subarray(0, 5))).toThrow(code("BAD_HEADER"));
     const bad = Buffer.from(hb);
     bad[bad.indexOf(Buffer.from("kek-1"))] = 0xff;
-    expect(() => parseHeader(bad)).toThrowError(code("BAD_HEADER"));
+    expect(() => parseHeader(bad)).toThrow(code("BAD_HEADER"));
     expect(toHex(hb).startsWith("474b4231")).toBe(true);
   });
 
@@ -156,19 +150,21 @@ describe("GKB-1 formato", () => {
       "2024-01-01 00:00:00Z",
       "2024-01-01T00:00:00+00:00",
     ]) {
-      expect(() => notAfterEpoch(s), s).toThrowError(code("INVALID_NOT_AFTER"));
+      expect(() => notAfterEpoch(s), s).toThrow(code("INVALID_NOT_AFTER"));
     }
     expect(notAfterEpoch("2024-02-29T00:00:00Z")).toBe(1709164800);
   });
 
   it("checkUse: operación desconocida y consistencia de atributos", () => {
-    expect(() => checkUse(header(), "constructor", 1)).toThrowError(code("INVALID_OPERATION"));
-    expect(() => checkUse(header({ usage: "sign", mode: "verify-only" }), "sign", 1)).toThrowError(
-      code("INCONSISTENT_ATTRIBUTES"),
-    );
-    expect(() => checkUse(header({ notAfter: 5 as unknown as string }), "encrypt", 1)).toThrowError(
-      code("INVALID_NOT_AFTER"),
-    );
+    expect(() => {
+      checkUse(header(), "constructor", 1);
+    }).toThrow(code("INVALID_OPERATION"));
+    expect(() => {
+      checkUse(header({ usage: "sign", mode: "verify-only" }), "sign", 1);
+    }).toThrow(code("INCONSISTENT_ATTRIBUTES"));
+    expect(() => {
+      checkUse(header({ notAfter: 5 as unknown as string }), "encrypt", 1);
+    }).toThrow(code("INVALID_NOT_AFTER"));
   });
 
   it("KCV: 6 hex; verifyKcv compara sin distinguir mayúsculas", () => {
@@ -181,9 +177,9 @@ describe("GKB-1 formato", () => {
   it("thumbprint: Ed25519 y miembros faltantes", () => {
     const t = jwkThumbprint({ kty: "OKP", crv: "Ed25519", x: "abc" });
     expect(t.canonical).toBe('{"crv":"Ed25519","kty":"OKP","x":"abc"}');
-    expect(() => jwkThumbprint({ kty: "EC", crv: "P-256", x: "a" })).toThrowError(
+    expect(() => jwkThumbprint({ kty: "EC", crv: "P-256", x: "a" })).toThrow(
       code("UNSUPPORTED_KEY"),
     );
-    expect(() => jwkThumbprint({ kty: "EC", crv: "P-256" })).toThrowError(code("UNSUPPORTED_KEY"));
+    expect(() => jwkThumbprint({ kty: "EC", crv: "P-256" })).toThrow(code("UNSUPPORTED_KEY"));
   });
 });

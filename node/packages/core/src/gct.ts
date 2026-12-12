@@ -5,7 +5,19 @@ import { b64uDecode, b64uEncode, concat, ctEqual, isInt, lp, toHex, utf8, wipe }
 import { fail, GuardianError } from "./errors.js";
 import type { KeyDeriver } from "./gkd.js";
 import { hmacSha256 } from "./hkdf.js";
-import { isJsonObject, parseStrictJsonBytes } from "./json.js";
+import { isJsonObject, parseStrictJsonBytes, type JsonObject } from "./json.js";
+
+/** Campo de texto del payload; cualquier otro tipo es un payload inválido (fallo cerrado). */
+function strField(o: JsonObject, key: string): string {
+  const v = o[key];
+  return typeof v === "string" ? v : fail("BAD_PAYLOAD");
+}
+
+/** Campo entero del payload (un `1.0` o un string no lo son). */
+function intField(o: JsonObject, key: string): number {
+  const v = o[key];
+  return isInt(v) ? v : fail("BAD_PAYLOAD");
+}
 
 export const GCT_FIELDS = [
   "v",
@@ -110,13 +122,12 @@ export function verifyCaptchaToken(ring: KeyDeriver, opts: VerifyCaptchaOptions)
   const payloadBytes = b64uDecode(payloadB64);
   const mac = b64uDecode(macB64);
   const p = parseStrictJsonBytes(payloadBytes);
-  if (!isJsonObject(p) || !isInt(p["v"]) || typeof p["sid"] !== "string")
-    return fail("BAD_PAYLOAD");
-  const version = p["v"];
+  if (!isJsonObject(p) || !isInt(p.v) || typeof p.sid !== "string") return fail("BAD_PAYLOAD");
+  const version = p.v;
   const st = ring.stateOf(version);
   if (st === undefined) fail("UNKNOWN_VERSION");
   if (st === "retired") fail("VERSION_RETIRED");
-  const key = ring.derive("captcha", version, [`site:${p["sid"]}`], "validate");
+  const key = ring.derive("captcha", version, [`site:${p.sid}`], "validate");
   let macOk: boolean;
   try {
     macOk = ctEqual(hmacSha256(key, concat(utf8("gct1."), utf8(payloadB64))), mac);
@@ -125,30 +136,23 @@ export function verifyCaptchaToken(ring: KeyDeriver, opts: VerifyCaptchaOptions)
   }
   if (!macOk) fail("INVALID_MAC");
 
-  const strs = ["sid", "cid", "kind", "act", "host", "ipH"] as const;
-  const ints = ["v", "lvl", "iat", "exp"] as const;
   const names = Object.keys(p);
-  if (
-    names.length !== GCT_FIELDS.length ||
-    !GCT_FIELDS.every((f) => names.includes(f)) ||
-    !strs.every((k) => typeof p[k] === "string") ||
-    !ints.every((k) => isInt(p[k])) ||
-    p["cid"] === ""
-  ) {
+  if (names.length !== GCT_FIELDS.length || !GCT_FIELDS.every((f) => names.includes(f))) {
     return fail("BAD_PAYLOAD");
   }
   const payload: CaptchaPayload = {
-    v: p["v"],
-    sid: String(p["sid"]),
-    cid: String(p["cid"]),
-    kind: String(p["kind"]),
-    lvl: Number(p["lvl"]),
-    act: String(p["act"]),
-    host: String(p["host"]),
-    ipH: String(p["ipH"]),
-    iat: Number(p["iat"]),
-    exp: Number(p["exp"]),
+    v: version,
+    sid: strField(p, "sid"),
+    cid: strField(p, "cid"),
+    kind: strField(p, "kind"),
+    lvl: intField(p, "lvl"),
+    act: strField(p, "act"),
+    host: strField(p, "host"),
+    ipH: strField(p, "ipH"),
+    iat: intField(p, "iat"),
+    exp: intField(p, "exp"),
   };
+  if (payload.cid === "") return fail("BAD_PAYLOAD");
   if (payload.sid !== opts.expectedSite) fail("SITE_MISMATCH");
   if (payload.exp <= payload.iat || payload.exp - payload.iat > GCT_MAX_TTL_SECONDS) {
     fail("INVALID_TTL");

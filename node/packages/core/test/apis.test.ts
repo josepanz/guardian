@@ -36,17 +36,17 @@ describe("GAK-1 API pública", () => {
     expect(k.hint).toBe(k.key.slice(-4));
     for (const out of [String(k), JSON.stringify(k.toJSON())]) expect(out).not.toContain(k.key);
     expect(parseApiKey(k.key, "acme").kid).toBe(k.kid);
-    expect(() => parseApiKey(k.key, "gdn")).toThrowError(code("PREFIX_MISMATCH"));
+    expect(() => parseApiKey(k.key, "gdn")).toThrow(code("PREFIX_MISMATCH"));
   });
 
   it("no emite con versiones verify-only ni con segmentos inválidos", () => {
-    expect(() => generateApiKey(ring(), { ...base, version: 1 })).toThrowError(
+    expect(() => generateApiKey(ring(), { ...base, version: 1 })).toThrow(
       code("VERSION_NOT_ACTIVE"),
     );
-    expect(() => generateApiKey(ring(), { ...base, version: 2, tenant: "" })).toThrowError(
+    expect(() => generateApiKey(ring(), { ...base, version: 2, tenant: "" })).toThrow(
       code("INVALID_SEGMENT"),
     );
-    expect(() => generateApiKey(ring(), { ...base, version: 2, generation: 0 })).toThrowError(
+    expect(() => generateApiKey(ring(), { ...base, version: 2, generation: 0 })).toThrow(
       code("INVALID_GENERATION"),
     );
   });
@@ -128,9 +128,9 @@ describe("GEE-1 API pública", () => {
   it("el IV es siempre nuevo y los errores de contexto son específicos", () => {
     const o = { context: "t.c", recordId: "r1", plaintext: Buffer.from("x") };
     expect(encrypt(ring(), o)).not.toBe(encrypt(ring(), o));
-    expect(() => encrypt(ring(), { ...o, context: "" })).toThrowError(code("INVALID_CONTEXT"));
-    expect(() => encrypt(ring(), { ...o, version: 1 })).toThrowError(code("VERSION_NOT_ACTIVE"));
-    expect(() => parseBlobVersion("gee1.99999999999.a.b")).toThrowError(code("BAD_FORMAT"));
+    expect(() => encrypt(ring(), { ...o, context: "" })).toThrow(code("INVALID_CONTEXT"));
+    expect(() => encrypt(ring(), { ...o, version: 1 })).toThrow(code("VERSION_NOT_ACTIVE"));
+    expect(() => parseBlobVersion("gee1.99999999999.a.b")).toThrow(code("BAD_FORMAT"));
   });
 });
 
@@ -161,7 +161,7 @@ describe("GCT-1 API pública", () => {
     });
     expect(ok.cid).toBe("c-1");
     const wrongIp = { token, expectedSite: "site-1", ip: "203.0.113.8", now: payload.iat };
-    expect(() => verifyCaptchaToken(r, wrongIp)).toThrowError(code("IP_MISMATCH"));
+    expect(() => verifyCaptchaToken(r, wrongIp)).toThrow(code("IP_MISMATCH"));
     const unbound = issueCaptchaToken(r, payload);
     expect(() =>
       verifyCaptchaToken(r, {
@@ -170,17 +170,17 @@ describe("GCT-1 API pública", () => {
         ip: "203.0.113.7",
         now: payload.iat,
       }),
-    ).toThrowError(code("IP_MISMATCH"));
+    ).toThrow(code("IP_MISMATCH"));
   });
 
   it("valida TTL y cid al emitir, y rechaza payloads mal formados", () => {
     const r = ring();
-    expect(() => issueCaptchaToken(r, { ...payload, exp: payload.iat + 601 })).toThrowError(
+    expect(() => issueCaptchaToken(r, { ...payload, exp: payload.iat + 601 })).toThrow(
       code("INVALID_TTL"),
     );
-    expect(() => issueCaptchaToken(r, { ...payload, cid: "" })).toThrowError(code("BAD_PAYLOAD"));
-    expect(() => issueFromRecord(r, { v: "2", sid: "s" })).toThrowError(code("BAD_PAYLOAD"));
-    expect(() => issueFromRecord(r, { ...payload, extra: 1 })).toThrowError(code("BAD_PAYLOAD"));
+    expect(() => issueCaptchaToken(r, { ...payload, cid: "" })).toThrow(code("BAD_PAYLOAD"));
+    expect(() => issueFromRecord(r, { v: "2", sid: "s" })).toThrow(code("BAD_PAYLOAD"));
+    expect(() => issueFromRecord(r, { ...payload, extra: 1 })).toThrow(code("BAD_PAYLOAD"));
   });
 
   it("el canje es de un solo uso incluso con ejecución concurrente", async () => {
@@ -221,22 +221,16 @@ describe("GCT-1 API pública", () => {
     const o = { expectedSite: "site-1", now: payload.iat };
     const tok = (s: string): string =>
       `gct1.${b64uEncode(Buffer.from(s))}.${b64uEncode(Buffer.alloc(32))}`;
-    expect(() => verifyCaptchaToken(r, { ...o, token: `${h}.${p}` })).toThrowError(
-      code("BAD_FORMAT"),
-    );
-    expect(() => verifyCaptchaToken(r, { ...o, token: tok("[1]") })).toThrowError(
-      code("BAD_PAYLOAD"),
-    );
-    expect(() =>
-      verifyCaptchaToken(r, { ...o, token: tok('{"v":2,"sid":"a","v":3}') }),
-    ).toThrowError(code("BAD_JSON"));
-    expect(() => verifyCaptchaToken(r, { ...o, token: tok("{nope") })).toThrowError(
+    expect(() => verifyCaptchaToken(r, { ...o, token: `${h}.${p}` })).toThrow(code("BAD_FORMAT"));
+    expect(() => verifyCaptchaToken(r, { ...o, token: tok("[1]") })).toThrow(code("BAD_PAYLOAD"));
+    expect(() => verifyCaptchaToken(r, { ...o, token: tok('{"v":2,"sid":"a","v":3}') })).toThrow(
       code("BAD_JSON"),
     );
-    expect(() => verifyCaptchaToken(r, { ...o, token: tok('{"v":2.5,"sid":"a"}') })).toThrowError(
+    expect(() => verifyCaptchaToken(r, { ...o, token: tok("{nope") })).toThrow(code("BAD_JSON"));
+    expect(() => verifyCaptchaToken(r, { ...o, token: tok('{"v":2.5,"sid":"a"}') })).toThrow(
       code("BAD_PAYLOAD"),
     );
-    expect(() => verifyCaptchaToken(r, { ...o, token: tok('{"v":2,"sid":"a"}') })).toThrowError(
+    expect(() => verifyCaptchaToken(r, { ...o, token: tok('{"v":2,"sid":"a"}') })).toThrow(
       code("INVALID_MAC"),
     );
   });

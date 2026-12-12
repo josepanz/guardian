@@ -9,6 +9,7 @@ module.exports = {
       1,
       "always",
       [
+        "node",
         "core",
         "core-node",
         "core-java",

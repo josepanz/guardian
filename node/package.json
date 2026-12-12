@@ -10,10 +10,10 @@
     "pnpm": ">=10"
   },
   "scripts": {
-    "build": "turbo run build",
-    "lint": "turbo run lint",
-    "test": "turbo run test",
-    "typecheck": "turbo run typecheck",
+    "build": "turbo run build --concurrency=1",
+    "lint": "turbo run lint --concurrency=1",
+    "test": "turbo run test --concurrency=1",
+    "typecheck": "turbo run typecheck --concurrency=1",
     "format": "prettier --write . --ignore-path ../.prettierignore",
     "format:check": "prettier --check . --ignore-path ../.prettierignore",
     "prepare": "cd .. && husky"
@@ -21,8 +21,10 @@
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
+    "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
     "@types/jest": "^30.0.0",
     "@types/node": "^22",
+    "cross-env": "^10.1.0",
     "eslint": "^10.17.0",
     "husky": "^9.1.7",
     "jest": "^30.5.2",

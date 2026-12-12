@@ -154,7 +154,7 @@ export class KeyRing implements KeyDeriver {
   activeVersion(): number {
     const active = this.versions().filter((v) => this.#entries.get(v)?.state === "active");
     const v = active[active.length - 1];
-    return v === undefined ? fail("NO_ACTIVE_VERSION") : v;
+    return v ?? fail("NO_ACTIVE_VERSION");
   }
 
   /** Para emitir/cifrar/firmar: versión conocida y `active`; todo lo demás es `VERSION_NOT_ACTIVE`. */

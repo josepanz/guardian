@@ -113,9 +113,9 @@ describe("perfiles", () => {
     expect(code(() => validatePolicy({ clients: { a: { b: "x" as never } } }))).toBe(
       "UNKNOWN_PROFILE",
     );
-    expect(code(() => validatePolicy({ tenants: [] as never }))).toBe("INVALID_POLICY");
-    expect(code(() => validatePolicy({ clients: 1 as never }))).toBe("INVALID_POLICY");
-    expect(code(() => validatePolicy(null as never))).toBe("INVALID_POLICY");
+    expect(code(() => validatePolicy({ tenants: [] }))).toBe("INVALID_POLICY");
+    expect(code(() => validatePolicy({ clients: 1 }))).toBe("INVALID_POLICY");
+    expect(code(() => validatePolicy(null))).toBe("INVALID_POLICY");
     expect(code(() => resolveProfile({ default: "x" as never }))).toBe("UNKNOWN_PROFILE");
   });
 

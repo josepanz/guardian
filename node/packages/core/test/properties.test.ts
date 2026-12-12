@@ -114,9 +114,7 @@ describe("GAK-1", () => {
           // un solo carácter alterado en el secreto lo descarta el CRC, sin tocar el registro
           const i = g.key.lastIndexOf("_", g.key.lastIndexOf("_") - 1) + 1;
           const flipped = g.key.slice(0, i) + (g.key[i] === "a" ? "b" : "a") + g.key.slice(i + 1);
-          expect(() => parseApiKey(flipped)).toThrowError(
-            expect.objectContaining({ code: "BAD_CRC" }),
-          );
+          expect(() => parseApiKey(flipped)).toThrow(expect.objectContaining({ code: "BAD_CRC" }));
         },
       ),
     );
@@ -157,9 +155,9 @@ describe("GKB-1", () => {
           w.withKey(usage, { now: 1, actor: "t" }, (k) => Buffer.from(k).equals(Buffer.from(key))),
         ).toBe(true);
         const other = usage === "sign" ? "verify" : "sign";
-        expect(() => checkUse(header, other, 1)).toThrowError(
-          expect.objectContaining({ code: "USAGE_VIOLATION" }),
-        );
+        expect(() => {
+          checkUse(header, other, 1);
+        }).toThrow(expect.objectContaining({ code: "USAGE_VIOLATION" }));
       }),
     );
   });
@@ -195,7 +193,7 @@ describe("SSS-1", () => {
           combineShares(pick.map((i) => shares[i] ?? "")).secret.equals(Buffer.from(secret)),
         ).toBe(true);
         if (few.length > 0) {
-          expect(() => combineShares(few.map((i) => shares[i] ?? ""))).toThrowError(
+          expect(() => combineShares(few.map((i) => shares[i] ?? ""))).toThrow(
             expect.objectContaining({ code: "INSUFFICIENT_SHARES" }),
           );
         }
@@ -211,7 +209,7 @@ describe("SSS-1", () => {
         const all = components.map((c) => c.component);
         const r = xorCombine(all, rootKcv);
         expect(r.root.equals(Buffer.from(root))).toBe(true);
-        expect(() => xorCombine(all.slice(1))).toThrowError(
+        expect(() => xorCombine(all.slice(1))).toThrow(
           expect.objectContaining({ code: "INSUFFICIENT_COMPONENTS" }),
         );
       }),
@@ -282,7 +280,7 @@ describe("GRS-1", () => {
               keys,
               now: ts,
             }),
-          ).toThrowError(expect.objectContaining({ code: "INVALID_SIGNATURE" }));
+          ).toThrow(expect.objectContaining({ code: "INVALID_SIGNATURE" }));
         },
       ),
     );
@@ -325,7 +323,10 @@ describe("GCT-1, CSRF y OTP", () => {
         const r = ring();
         const t = issueCsrfToken(r, 1, sid);
         verifyCsrfToken(r, [1, 2], t, sid);
-        if (other !== sid) expect(() => verifyCsrfToken(r, [1, 2], t, other)).toThrow();
+        if (other !== sid)
+          expect(() => {
+            verifyCsrfToken(r, [1, 2], t, other);
+          }).toThrow();
       }),
     );
   });

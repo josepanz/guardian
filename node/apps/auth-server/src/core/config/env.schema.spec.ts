@@ -39,7 +39,7 @@ describe("parseEnv", () => {
       throw new Error("debía fallar");
     } catch (e) {
       expect(e).toBeInstanceOf(ConfigError);
-      expect(String((e as Error).message)).not.toContain(secret);
+      expect((e as Error).message).not.toContain(secret);
     }
   });
 
@@ -142,9 +142,9 @@ describe(".env.template", () => {
 
   it("solo contiene placeholders: no arranca sin reemplazar la master key", () => {
     const values = Object.fromEntries(
-      [...template.matchAll(/^([A-Z][A-Z0-9_]+)=(.*)$/gm)].map((m) => [
-        m[1],
-        (m[2] ?? "").split("#")[0]?.trim(),
+      [...template.matchAll(/^([A-Z][A-Z0-9_]+)=(.*)$/gm)].map((m): [string, string] => [
+        m[1] ?? "",
+        (m[2] ?? "").split("#")[0]?.trim() ?? "",
       ]),
     );
     expect(() => parseEnv(values)).toThrow(/GUARDIAN_ROOT_V1/);

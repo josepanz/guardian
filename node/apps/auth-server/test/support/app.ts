@@ -41,7 +41,10 @@ export async function createTestApp(
     .overrideProvider(ClockService)
     .useValue(clock)
     .compile();
-  const app = moduleRef.createNestApplication<NestExpressApplication>({ bodyParser: false });
+  const app = moduleRef.createNestApplication<NestExpressApplication>(
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- opciones de Nest: clase de datos sin métodos, no exportada
+    { bodyParser: false },
+  );
   configureApp(app, config);
   await app.init();
   return { app, prisma, clock, config };
