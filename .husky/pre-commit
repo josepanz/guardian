@@ -1,2 +1,2 @@
 #!/bin/sh
-cd node && pnpm exec lint-staged --config lint-staged.config.mjs
+cd node && pnpm exec lint-staged --cwd .. --config lint-staged.config.mjs
