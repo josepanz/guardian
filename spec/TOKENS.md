@@ -37,6 +37,22 @@ JWT firmado (RFC 7519, serialización compacta JWS de RFC 7515), con `typ: "at+j
 
 Una implementación MUST validar `aud` siempre y MUST NOT aceptar un token cuyo `iss` no esté configurado.
 
+### 1.2 `acr` y `amr` (RFC 8176, RFC 9470)
+
+El `acr` NUNCA lo elige el cliente: el servidor lo deriva de los métodos (`amr`) realmente cumplidos en la autenticación y lo guarda en la sesión, de modo que también lo llevan los tokens renovados y la sesión SSO reutilizada.
+
+| `acr`                | Significado                                                                   |
+| -------------------- | ----------------------------------------------------------------------------- |
+| `urn:guardian:acr:1` | Un factor (contraseña o federación)                                           |
+| `urn:guardian:acr:2` | Contraseña más un segundo factor (TOTP, OTP por email o SMS)                  |
+| `urn:guardian:acr:3` | Contraseña más una clave WebAuthn con verificación de usuario (anti-phishing) |
+
+Los niveles se ordenan por el sufijo numérico: un token con nivel mayor cumple un mínimo menor. Un `acr` desconocido o ausente no cumple ningún mínimo.
+
+`amr`: `pwd`, `otp` (TOTP y OTP por email), `sms`, `hwk` (WebAuthn), `rec` (código de recuperación; valor propio, no registrado en RFC 8176) y `mfa`, que se agrega cuando el segundo factor cuenta. Un código de recuperación NO agrega `mfa` salvo que la política del tenant lo indique (`recoveryCountsAsMfa`).
+
+Step-up (RFC 9470): un endpoint puede exigir un `acr` mínimo y/o un `auth_time` reciente (`max_age`). Si el token no alcanza, responde `401` con `WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values="...", max_age="..."`. El cliente reautentica con `/oauth2/authorize` (`acr_values`, `max_age`); si la sesión SSO tiene un `acr` menor al pedido, el servidor abre una interacción de step-up en lugar de reutilizarla.
+
 ## 2. Refresh token
 
 - Formato opaco: `"grt1_" b64u(32 bytes aleatorios)` (43 caracteres de cuerpo). Otro prefijo o largo: `BAD_FORMAT`.

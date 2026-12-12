@@ -51,7 +51,12 @@ El secreto TOTP se guarda cifrado con GEE-1 (`context = "mfa_factor.secret"`, `r
 
 ## 5. WebAuthn
 
-Queda fuera de esta spec (oleada 8, con `@simplewebauthn/server`).
+La ceremonia (challenge, origen, rpId, firma y contador) la verifica `@simplewebauthn/server` en el auth-server; no es un algoritmo propio de guardian y no tiene vectores. Política fijada:
+
+- Verificación de usuario obligatoria (`userVerification: required`), attestation `none` y credenciales descubribles preferidas (passkeys).
+- Cada credencial es un factor (`MfaFactor`): id de credencial único, clave pública COSE, contador de firmas y transportes. El contador solo avanza (un contador que no avanza rechaza la autenticación), con una actualización condicional atómica.
+- El challenge se guarda en la interacción de login, vence a los 5 minutos y se consume una sola vez.
+- Una autenticación WebAuthn aporta `amr = hwk` y `mfa`; el `acr` resultante es el de mayor garantía (ver `TOKENS.md` §1.2).
 
 ## 6. Consideraciones de seguridad
 

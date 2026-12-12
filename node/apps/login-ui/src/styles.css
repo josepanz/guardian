@@ -186,3 +186,34 @@ button.secondary {
   color: var(--gd-primary);
   border: 1px solid var(--gd-primary);
 }
+
+.methods {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.methods button {
+  width: 100%;
+  text-align: left;
+}
+
+.qr {
+  display: block;
+  width: 14rem;
+  max-width: 100%;
+  margin: 0.75rem 0;
+  border: 1px solid var(--gd-muted);
+}
+
+.recovery-codes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 1rem 0;
+  padding: 0;
+  list-style: none;
+  font-family: ui-monospace, monospace;
+}

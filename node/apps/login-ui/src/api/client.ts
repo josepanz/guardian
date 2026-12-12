@@ -4,7 +4,9 @@
 // reintenta. Nunca se guardan tokens ni se lee `localStorage`: la UI no ve códigos de
 // autorización, secretos ni access tokens (el final del flujo es una navegación del navegador).
 export interface InteractionView {
-  readonly step: "login" | "consent";
+  readonly step: "login" | "mfa" | "enroll" | "consent";
+  /** La interacción reautentica una sesión existente con un segundo factor (RFC 9470). */
+  readonly stepUp: boolean;
   readonly tenant: { readonly slug: string; readonly name: string };
   readonly client: { readonly name: string };
   readonly scopes: readonly string[];
@@ -14,9 +16,38 @@ export interface InteractionView {
 }
 
 export type NextStep =
+  | { readonly next: "mfa" }
   | { readonly next: "consent" }
   | { readonly next: "resume"; readonly resumeUrl: string }
   | { readonly next: "redirect"; readonly redirectUrl: string };
+
+export type FactorType = "totp" | "email" | "sms" | "webauthn";
+
+export interface MfaMethod {
+  readonly id: string;
+  readonly type: FactorType;
+  readonly label: string | null;
+  /** Destino enmascarado (nunca el completo). */
+  readonly destination: string | null;
+}
+
+export interface MfaState {
+  readonly stepUp: boolean;
+  readonly mustEnroll: boolean;
+  readonly methods: readonly MfaMethod[];
+  readonly recovery: boolean;
+  readonly enrollable: readonly FactorType[];
+  readonly credentials: readonly { readonly id: string; readonly label: string | null }[];
+}
+
+/** Resultado de cerrar un factor: el siguiente paso y, al enrolar el primero, los códigos de recuperación. */
+export type MfaDone = NextStep & { readonly recoveryCodes?: readonly string[] };
+
+export interface TotpEnrollment {
+  readonly factorId: string;
+  readonly otpauthUri: string;
+  readonly secret: string;
+}
 
 export interface Branding {
   readonly slug: string;
@@ -54,7 +85,9 @@ function parseView(v: unknown): InteractionView | undefined {
   if (!isRecord(v) || !isRecord(v.tenant) || !isRecord(v.client)) return undefined;
   const { step, csrfToken, scopes } = v;
   const { slug, name } = v.tenant;
-  if (step !== "login" && step !== "consent") return undefined;
+  if (step !== "login" && step !== "mfa" && step !== "enroll" && step !== "consent") {
+    return undefined;
+  }
   if (typeof csrfToken !== "string" || !strings(scopes)) return undefined;
   if (typeof slug !== "string" || typeof name !== "string" || typeof v.client.name !== "string") {
     return undefined;
@@ -69,6 +102,7 @@ function parseView(v: unknown): InteractionView | undefined {
   return {
     step,
     csrfToken,
+    stepUp: v.stepUp === true,
     scopes,
     tenant: { slug, name },
     client: { name: v.client.name },
@@ -76,8 +110,46 @@ function parseView(v: unknown): InteractionView | undefined {
   };
 }
 
+const FACTOR_TYPES: readonly string[] = ["totp", "email", "sms", "webauthn"];
+
+function isFactorType(v: unknown): v is FactorType {
+  return typeof v === "string" && FACTOR_TYPES.includes(v);
+}
+
+function parseMfaState(v: unknown): MfaState | undefined {
+  if (!isRecord(v) || !Array.isArray(v.methods)) return undefined;
+  const methods = (v.methods as unknown[]).flatMap((m): MfaMethod[] =>
+    isRecord(m) && typeof m.id === "string" && isFactorType(m.type)
+      ? [
+          {
+            id: m.id,
+            type: m.type,
+            label: typeof m.label === "string" ? m.label : null,
+            destination: typeof m.destination === "string" ? m.destination : null,
+          },
+        ]
+      : [],
+  );
+  const credentials = Array.isArray(v.credentials)
+    ? (v.credentials as unknown[]).flatMap((c) =>
+        isRecord(c) && typeof c.id === "string"
+          ? [{ id: c.id, label: typeof c.label === "string" ? c.label : null }]
+          : [],
+      )
+    : [];
+  return {
+    stepUp: v.stepUp === true,
+    mustEnroll: v.mustEnroll === true,
+    methods,
+    recovery: v.recovery === true,
+    enrollable: Array.isArray(v.enrollable) ? (v.enrollable as unknown[]).filter(isFactorType) : [],
+    credentials,
+  };
+}
+
 function parseNext(v: unknown): NextStep | undefined {
   if (!isRecord(v)) return undefined;
+  if (v.next === "mfa") return { next: "mfa" };
   if (v.next === "consent") return { next: "consent" };
   if (v.next === "resume" && typeof v.resumeUrl === "string") {
     return { next: "resume", resumeUrl: v.resumeUrl };
@@ -156,11 +228,8 @@ export class GuardianApi {
     return view;
   }
 
-  async #post(
-    id: string,
-    step: "login" | "consent" | "federate",
-    payload: unknown,
-  ): Promise<NextStep> {
+  /** POST con CSRF automático (se renueva una sola vez ante 403); devuelve el cuerpo crudo. */
+  async #postRaw(id: string, step: string, payload: unknown): Promise<unknown> {
     const path = `/v1/interactions/${encodeURIComponent(id)}/${step}`;
     const send = async (): Promise<unknown> => {
       const csrf = this.#csrf.get(id) ?? (await this.getInteraction(id)).csrfToken;
@@ -175,17 +244,114 @@ export class GuardianApi {
       });
       return body;
     };
-    let body: unknown;
     try {
-      body = await send();
+      return await send();
     } catch (e) {
       if (!(e instanceof ApiError) || e.status !== 403) throw e;
       this.#csrf.delete(id); // token vencido o rotado: se renueva una sola vez
-      body = await send();
+      return send();
     }
-    const next = parseNext(body);
+  }
+
+  async #post(
+    id: string,
+    step: "login" | "consent" | "federate",
+    payload: unknown,
+  ): Promise<NextStep> {
+    const next = parseNext(await this.#postRaw(id, step, payload));
     if (next === undefined) throw new ApiError(502);
     return next;
+  }
+
+  async #postMfa(id: string, step: string, payload: unknown = {}): Promise<MfaDone> {
+    const body = await this.#postRaw(id, `mfa/${step}`, payload);
+    const next = parseNext(body);
+    if (next === undefined) throw new ApiError(502);
+    const codes = isRecord(body) && strings(body.recoveryCodes) ? body.recoveryCodes : undefined;
+    return codes === undefined ? next : { ...next, recoveryCodes: codes };
+  }
+
+  async getMfa(id: string): Promise<MfaState> {
+    const { body } = await this.#request(`/v1/interactions/${encodeURIComponent(id)}/mfa`, {
+      headers: { Accept: "application/json" },
+    });
+    const state = parseMfaState(body);
+    if (state === undefined) throw new ApiError(502);
+    return state;
+  }
+
+  async sendOtp(id: string, factorId: string): Promise<void> {
+    await this.#postRaw(id, "mfa/otp/send", { factorId });
+  }
+
+  verifyMfa(
+    id: string,
+    method: "totp" | "otp" | "recovery",
+    code: string,
+    factorId?: string,
+  ): Promise<MfaDone> {
+    return this.#postMfa(id, "verify", {
+      method,
+      code,
+      ...(factorId === undefined ? {} : { factorId }),
+    });
+  }
+
+  /** Opciones de la ceremonia de autenticación WebAuthn (JSON listo para `startAuthentication`). */
+  webauthnOptions(id: string): Promise<unknown> {
+    return this.#postRaw(id, "mfa/webauthn/options", {});
+  }
+
+  webauthnVerify(id: string, response: unknown): Promise<MfaDone> {
+    return this.#postMfa(id, "webauthn/verify", { response });
+  }
+
+  async enrollTotp(id: string): Promise<TotpEnrollment> {
+    const body = await this.#postRaw(id, "mfa/enroll/totp", {});
+    if (
+      !isRecord(body) ||
+      typeof body.factorId !== "string" ||
+      typeof body.otpauthUri !== "string" ||
+      typeof body.secret !== "string"
+    ) {
+      throw new ApiError(502);
+    }
+    return { factorId: body.factorId, otpauthUri: body.otpauthUri, secret: body.secret };
+  }
+
+  confirmTotp(id: string, factorId: string, code: string): Promise<MfaDone> {
+    return this.#postMfa(id, "enroll/totp/confirm", { factorId, code });
+  }
+
+  async enrollOtp(
+    id: string,
+    type: "email" | "sms",
+    phone?: string,
+  ): Promise<{ readonly factorId: string; readonly destination: string | null }> {
+    const body = await this.#postRaw(id, "mfa/enroll/otp", {
+      type,
+      ...(phone === undefined ? {} : { phone }),
+    });
+    if (!isRecord(body) || typeof body.factorId !== "string") throw new ApiError(502);
+    return {
+      factorId: body.factorId,
+      destination: typeof body.destination === "string" ? body.destination : null,
+    };
+  }
+
+  confirmOtp(id: string, factorId: string, code: string): Promise<MfaDone> {
+    return this.#postMfa(id, "enroll/otp/confirm", { factorId, code });
+  }
+
+  enrollWebauthnOptions(id: string): Promise<unknown> {
+    return this.#postRaw(id, "mfa/enroll/webauthn/options", {});
+  }
+
+  enrollWebauthnVerify(id: string, response: unknown, label?: string): Promise<MfaDone> {
+    return this.#postMfa(id, "enroll/webauthn/verify", {
+      response,
+      ...(label === undefined ? {} : { label }),
+    });
   }
 
   login(id: string, email: string, password: string): Promise<NextStep> {
