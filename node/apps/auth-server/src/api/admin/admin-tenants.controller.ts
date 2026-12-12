@@ -1,0 +1,119 @@
+// API de administración: tenants, catálogo de permisos y membresías. Capa `api`: solo HTTP; cada
+// ruta declara `@RequirePermissions` (el guard global la hace cumplir; anti-BFLA). El id de tenant
+// de la ruta es el público; si el llamador no es miembro, 404.
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Put,
+  Query,
+  Res,
+  Patch,
+} from "@nestjs/common";
+import type { Response } from "express";
+import { CurrentAdmin, type AdminPrincipal } from "../../common/auth/principal";
+import { RequirePermissions } from "../../common/decorators/require-permissions.decorator";
+import {
+  AdminMembershipsService,
+  type MembershipView,
+} from "../../modules/admin/admin-memberships.service";
+import type { Page } from "../../modules/admin/admin-support";
+import { AdminTenantsService, type TenantView } from "../../modules/admin/admin-tenants.service";
+import { AdminRolesService, type PermissionView } from "../../modules/admin/admin-roles.service";
+import { CreatePermissionDto, CreateTenantDto, PageQuery, UpdateTenantDto } from "./admin-dto";
+
+@Controller("v1/admin/tenants")
+export class AdminTenantsController {
+  constructor(private readonly tenants: AdminTenantsService) {}
+
+  @Get()
+  @RequirePermissions("tenants:read")
+  list(@CurrentAdmin() admin: AdminPrincipal, @Query() q: PageQuery): Promise<Page<TenantView>> {
+    return this.tenants.list(admin, q);
+  }
+
+  @Post()
+  @RequirePermissions("tenants:create")
+  async create(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Body() dto: CreateTenantDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<unknown> {
+    const result = await this.tenants.create(admin, dto);
+    res.status(result.status === "created" ? 201 : 202);
+    return result.status === "created"
+      ? result.tenant
+      : { status: "pending", requestId: result.requestId };
+  }
+
+  @Get(":tenantId")
+  @RequirePermissions("tenants:read")
+  get(@CurrentAdmin() admin: AdminPrincipal): Promise<TenantView> {
+    return this.tenants.get(admin.tenantId);
+  }
+
+  @Patch(":tenantId")
+  @RequirePermissions("tenants:update")
+  update(@CurrentAdmin() admin: AdminPrincipal, @Body() dto: UpdateTenantDto): Promise<TenantView> {
+    return this.tenants.update(admin, dto);
+  }
+
+  @Delete(":tenantId")
+  @HttpCode(204)
+  @RequirePermissions("tenants:delete")
+  remove(@CurrentAdmin() admin: AdminPrincipal): Promise<void> {
+    return this.tenants.remove(admin);
+  }
+}
+
+@Controller("v1/admin/permissions")
+export class AdminPermissionsController {
+  constructor(private readonly roles: AdminRolesService) {}
+
+  @Get()
+  @RequirePermissions("permissions:read")
+  list(@Query() q: PageQuery): Promise<Page<PermissionView>> {
+    return this.roles.listPermissions(q);
+  }
+
+  @Post()
+  @RequirePermissions("permissions:create")
+  create(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Body() dto: CreatePermissionDto,
+  ): Promise<PermissionView> {
+    return this.roles.createPermission(admin, dto);
+  }
+}
+
+@Controller("v1/admin/tenants/:tenantId/memberships")
+export class AdminMembershipsController {
+  constructor(private readonly memberships: AdminMembershipsService) {}
+
+  @Get()
+  @RequirePermissions("memberships:read")
+  list(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Query() q: PageQuery,
+  ): Promise<Page<MembershipView>> {
+    return this.memberships.list(admin.tenantId, q);
+  }
+
+  @Put(":userId")
+  @HttpCode(204)
+  @RequirePermissions("memberships:create")
+  add(@CurrentAdmin() admin: AdminPrincipal, @Param("userId") userId: string): Promise<void> {
+    return this.memberships.add(admin, userId);
+  }
+
+  @Delete(":userId")
+  @HttpCode(204)
+  @RequirePermissions("memberships:delete")
+  remove(@CurrentAdmin() admin: AdminPrincipal, @Param("userId") userId: string): Promise<void> {
+    return this.memberships.remove(admin, userId);
+  }
+}

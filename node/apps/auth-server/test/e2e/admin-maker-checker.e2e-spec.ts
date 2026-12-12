@@ -1,0 +1,216 @@
+// Maker-checker opcional (e2e, sin base): asignar roles privilegiados, conceder permisos directos y
+// crear tenants exigen la aprobación de una segunda persona distinta, dentro del mismo tenant.
+import {
+  api,
+  assign,
+  ensurePermission,
+  makeRole,
+  makeUser,
+  seedAdminTenant,
+  tokenFor,
+  type AdminTenant,
+  type Row,
+} from "../support/admin-fixtures";
+import { createTestApp, type TestApp } from "../support/app";
+import { asObject, bodyOf } from "../support/http";
+
+const base = (tenant: Row): string => `/v1/admin/tenants/${tenant.publicId}`;
+
+describe("maker-checker (e2e, sin base)", () => {
+  let t: TestApp;
+  let a: AdminTenant;
+  let b: AdminTenant;
+  let maker: ReturnType<typeof api>;
+  let checker: ReturnType<typeof api>;
+  let checker2: ReturnType<typeof api>;
+  let outsider: ReturnType<typeof api>;
+  let makerRow: Row;
+  let checkerRow: Row;
+
+  beforeAll(async () => {
+    t = await createTestApp({
+      THROTTLE_LIMIT: "5000",
+      MAKER_CHECKER_ENABLED: "true",
+      MAKER_CHECKER_TTL_SECONDS: "300",
+    });
+    a = await seedAdminTenant(t, "alfa");
+    b = await seedAdminTenant(t, "beta");
+    await ensurePermission(t, "users:read");
+    makerRow = a.admin;
+    checkerRow = await makeUser(t, a.tenant.id, "checker@alfa.example.com");
+    const checker2Row = await makeUser(t, a.tenant.id, "checker2@alfa.example.com");
+    for (const u of [checkerRow, checker2Row]) await assign(t, a.tenant.id, u.id, a.adminRole.id);
+    maker = api(t, await tokenFor(t, makerRow, a.tenant));
+    checker = api(t, await tokenFor(t, checkerRow, a.tenant));
+    checker2 = api(t, await tokenFor(t, checker2Row, a.tenant));
+    outsider = api(t, await tokenFor(t, b.admin, b.tenant));
+  });
+  afterAll(async () => {
+    await t.app.close();
+  });
+
+  const requests = (tenant: Row): string => `${base(tenant)}/maker-checker`;
+  const roleUrl = (user: Row, role: Row): string =>
+    `${base(a.tenant)}/users/${user.publicId}/roles/${role.publicId}`;
+
+  describe("rol privilegiado", () => {
+    it("queda pendiente, no tiene efecto hasta que otra persona lo aprueba y el maker no se aprueba a sí mismo", async () => {
+      const target = await makeUser(t, a.tenant.id, "nuevoadmin@alfa.example.com");
+      const targetApi = api(t, await tokenFor(t, target, a.tenant));
+      const res = await maker.put(roleUrl(target, a.adminRole)).expect(202);
+      const requestId = String(bodyOf(res).requestId);
+      expect(bodyOf(res)).toMatchObject({ status: "pending" });
+      expect(t.prisma.userRole.rows.some((r) => r.userId === target.id)).toBe(false);
+      await targetApi.get(`${base(a.tenant)}/users`).expect(403);
+
+      const pending = await checker.get(`${requests(a.tenant)}?status=pending`).expect(200);
+      const listed = (bodyOf(pending).items as unknown[]).map(asObject);
+      expect(listed.map((r) => r.id)).toContain(requestId);
+      expect(listed.find((r) => r.id === requestId)).toMatchObject({
+        action: "role.assign",
+        status: "pending",
+        requestedBy: `user:${makerRow.publicId}`,
+      });
+
+      await maker.post(`${requests(a.tenant)}/${requestId}/approve`).expect(409); // el maker no se aprueba
+      const approved = await checker.post(`${requests(a.tenant)}/${requestId}/approve`).expect(200);
+      expect(bodyOf(approved)).toMatchObject({
+        status: "approved",
+        decidedBy: `user:${checkerRow.publicId}`,
+      });
+      await targetApi.get(`${base(a.tenant)}/users`).expect(200);
+      // una vez decidido no se puede volver a decidir
+      await checker2.post(`${requests(a.tenant)}/${requestId}/approve`).expect(409);
+      await checker2.post(`${requests(a.tenant)}/${requestId}/reject`).expect(409);
+    });
+
+    it("rechazar no aplica nada y deja el motivo", async () => {
+      const target = await makeUser(t, a.tenant.id, "rechazado@alfa.example.com");
+      const requestId = String(
+        bodyOf(await maker.put(roleUrl(target, a.adminRole)).expect(202)).requestId,
+      );
+      const rejected = await checker
+        .post(`${requests(a.tenant)}/${requestId}/reject`, { reason: "sin justificación" })
+        .expect(200);
+      expect(bodyOf(rejected)).toMatchObject({ status: "rejected" });
+      expect(t.prisma.userRole.rows.some((r) => r.userId === target.id)).toBe(false);
+      const row = t.prisma.makerCheckerRequest.rows.find((r) => r.publicId === requestId);
+      expect(row?.reason).toBe("sin justificación");
+    });
+
+    it("dos aprobaciones simultáneas: gana una sola y el rol se aplica una vez", async () => {
+      const target = await makeUser(t, a.tenant.id, "carrera@alfa.example.com");
+      const requestId = String(
+        bodyOf(await maker.put(roleUrl(target, a.adminRole)).expect(202)).requestId,
+      );
+      const url = `${requests(a.tenant)}/${requestId}/approve`;
+      const results = await Promise.all([checker.post(url), checker2.post(url)]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      expect(t.prisma.userRole.rows.filter((r) => r.userId === target.id)).toHaveLength(1);
+    });
+
+    it("los roles no privilegiados se asignan directo, sin aprobación", async () => {
+      const target = await makeUser(t, a.tenant.id, "directo@alfa.example.com");
+      const plain = await makeRole(t, a.tenant.id, "lector-plano", ["users:read"]);
+      const res = await maker.put(roleUrl(target, plain)).expect(200);
+      expect(bodyOf(res)).toEqual({ status: "applied" });
+      expect(t.prisma.userRole.rows.some((r) => r.userId === target.id)).toBe(true);
+    });
+
+    it("un pedido vence: pasado el TTL ya no se puede aprobar", async () => {
+      const target = await makeUser(t, a.tenant.id, "vencido@alfa.example.com");
+      const requestId = String(
+        bodyOf(await maker.put(roleUrl(target, a.adminRole)).expect(202)).requestId,
+      );
+      t.clock.advanceSeconds(301);
+      await checker.post(`${requests(a.tenant)}/${requestId}/approve`).expect(409);
+      expect(t.prisma.userRole.rows.some((r) => r.userId === target.id)).toBe(false);
+    });
+  });
+
+  describe("permisos directos", () => {
+    it("siempre pasan por aprobación cuando el maker-checker está activo", async () => {
+      const target = await makeUser(t, a.tenant.id, "directa@alfa.example.com");
+      const targetApi = api(t, await tokenFor(t, target, a.tenant));
+      const res = await maker
+        .post(`${base(a.tenant)}/users/${target.publicId}/permissions`, {
+          permission: "users:read",
+          conditions: { ipRange: ["127.0.0.0/8", "::1/128"] },
+        })
+        .expect(202);
+      const requestId = String(bodyOf(res).requestId);
+      await targetApi.get(`${base(a.tenant)}/users`).expect(403);
+      await checker.post(`${requests(a.tenant)}/${requestId}/approve`).expect(200);
+      await targetApi.get(`${base(a.tenant)}/users`).expect(200);
+      const stored = t.prisma.userPermission.rows.find((p) => p.userId === target.id);
+      expect(stored?.conditions).toEqual({ ipRange: ["127.0.0.0/8", "::1/128"] });
+    });
+  });
+
+  describe("creación de tenants", () => {
+    it("queda pendiente en el tenant de origen y se aprovisiona al aprobarse, con el maker como administrador", async () => {
+      const res = await maker
+        .post("/v1/admin/tenants", { slug: "omega", name: "Omega" })
+        .expect(202);
+      const requestId = String(bodyOf(res).requestId);
+      expect(t.prisma.tenant.rows.some((x) => x.slug === "omega")).toBe(false);
+      await maker.post(`${requests(a.tenant)}/${requestId}/approve`).expect(409);
+      await checker.post(`${requests(a.tenant)}/${requestId}/approve`).expect(200);
+      const created = t.prisma.tenant.rows.find((x) => x.slug === "omega");
+      expect(created).toBeDefined();
+      const list = await maker.get("/v1/admin/tenants").expect(200);
+      const slugs = (bodyOf(list).items as unknown[]).map((x) => asObject(x).slug);
+      expect(slugs).toContain("omega");
+      await maker.get(`/v1/admin/tenants/${String(created?.publicId)}/users`).expect(200);
+      // el que aprobó NO queda como miembro del tenant nuevo
+      await checker.get(`/v1/admin/tenants/${String(created?.publicId)}/users`).expect(404);
+    });
+
+    it("quien no tiene maker-checker:approve no puede decidir (403)", async () => {
+      const weak = await makeUser(t, a.tenant.id, "debil@alfa.example.com");
+      const role = await makeRole(t, a.tenant.id, "ver-pedidos", ["maker-checker:read"]);
+      await assign(t, a.tenant.id, weak.id, role.id);
+      const weakApi = api(t, await tokenFor(t, weak, a.tenant));
+      const res = await maker
+        .post("/v1/admin/tenants", { slug: "sigma", name: "Sigma" })
+        .expect(202);
+      const requestId = String(bodyOf(res).requestId);
+      await weakApi.get(requests(a.tenant)).expect(200);
+      await weakApi.post(`${requests(a.tenant)}/${requestId}/approve`).expect(403);
+    });
+  });
+
+  describe("aislamiento y auditoría", () => {
+    it("los pedidos de un tenant no existen para otro (404) ni se ven en su listado", async () => {
+      const target = await makeUser(t, a.tenant.id, "aislado@alfa.example.com");
+      const requestId = String(
+        bodyOf(await maker.put(roleUrl(target, a.adminRole)).expect(202)).requestId,
+      );
+      await outsider.post(`${requests(a.tenant)}/${requestId}/approve`).expect(404); // no es miembro de alfa
+      await outsider.post(`${requests(b.tenant)}/${requestId}/approve`).expect(404); // su tenant, id ajeno
+      const own = await outsider.get(requests(b.tenant)).expect(200);
+      expect(JSON.stringify(own.body)).not.toContain(requestId);
+      await checker2.post(`${requests(a.tenant)}/id-que-no-existe/approve`).expect(404);
+    });
+
+    it("se audita cada paso, sin datos personales", () => {
+      const actions = t.prisma.auditEvent.rows.map((e) => e.action);
+      expect(actions).toEqual(
+        expect.arrayContaining([
+          "maker-checker.submit",
+          "maker-checker.approve",
+          "maker-checker.reject",
+        ]),
+      );
+      expect(JSON.stringify(t.prisma.auditEvent.rows)).not.toMatch(/@alfa\.example\.com/);
+    });
+
+    it("el override por tenant gana sobre la configuración global", async () => {
+      const row = t.prisma.tenant.rows.find((x) => x.id === a.tenant.id);
+      if (row !== undefined) row.settings = { makerChecker: { enabled: false } };
+      const target = await makeUser(t, a.tenant.id, "sinmc@alfa.example.com");
+      const res = await maker.put(roleUrl(target, a.adminRole)).expect(200);
+      expect(bodyOf(res)).toEqual({ status: "applied" });
+    });
+  });
+});

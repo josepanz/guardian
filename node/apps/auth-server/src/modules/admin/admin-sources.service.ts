@@ -1,0 +1,407 @@
+// Administración de fuentes de identidad y de sus rulesets JIT. Patrón: servicio de aplicación con
+// validación por tipo de fuente (strategy de validadores):
+//  - la `config` es no secreta (el secreto va aparte, cifrado con GEE-1, y NUNCA se devuelve);
+//  - toda URL de salida (IdP, JWKS, LDAP, verificador) debe estar en la allowlist de salida
+//    (anti-SSRF, regla API7) y ser https en producción;
+//  - `remote_verifier` genera la clave compartida si no se aporta y la muestra UNA vez;
+//  - reglas: operadores equals | suffix | glob | regex; las regex se compilan con RE2 al guardarlas
+//    (una regex inválida o no compatible con RE2 se rechaza).
+import { ConflictException, Inject, Injectable } from "@nestjs/common";
+import type {
+  IdentitySource,
+  IdentitySourceKind,
+  IdentitySourceRule,
+  Prisma,
+} from "@prisma/client";
+import { randomToken, randomUuid } from "@josepanz/guardian-core";
+import type { AdminPrincipal } from "../../common/auth/principal";
+import { PolicyViolationException } from "../../common/http/problem.exceptions";
+import { APP_CONFIG, type AppConfig } from "../../core/config";
+import { PrismaService } from "../../core/prisma/prisma.service";
+import { AuditService } from "../audit/audit.service";
+import { asConfig, cfgString, type ConfigObject } from "../identity/source-config";
+import { SourceSecretService } from "../identity/source-secret.service";
+import { isValidRegex, MAX_PATTERN_LENGTH } from "../jit/rule-matcher";
+import { OutboundService } from "../outbound/outbound.service";
+import {
+  decodeCursor,
+  isUniqueViolation,
+  notFound,
+  pageLimit,
+  toPage,
+  type Page,
+} from "./admin-support";
+
+export interface SourceView {
+  readonly id: string;
+  readonly kind: string;
+  readonly name: string;
+  readonly enabled: boolean;
+  readonly priority: number;
+  readonly config: ConfigObject;
+  readonly hasSecret: boolean;
+  readonly createdAt: string;
+}
+
+export interface RuleView {
+  readonly id: string;
+  readonly effect: string;
+  readonly field: string;
+  readonly operator: string;
+  readonly pattern: string;
+  readonly priority: number;
+  readonly enabled: boolean;
+}
+
+export interface CreateSourceInput {
+  readonly kind: IdentitySourceKind;
+  readonly name: string;
+  readonly enabled?: boolean | undefined;
+  readonly priority?: number | undefined;
+  readonly config?: Record<string, unknown> | undefined;
+  readonly secret?: string | undefined;
+}
+
+export interface UpdateSourceInput {
+  readonly name?: string | undefined;
+  readonly enabled?: boolean | undefined;
+  readonly priority?: number | undefined;
+  readonly config?: Record<string, unknown> | undefined;
+  readonly secret?: string | undefined;
+  readonly rotateSecret?: boolean | undefined;
+}
+
+export interface CreateRuleInput {
+  readonly effect: "allow" | "deny";
+  readonly field: "email" | "domain";
+  readonly operator: "equals" | "suffix" | "glob" | "regex";
+  readonly pattern: string;
+  readonly priority?: number | undefined;
+  readonly enabled?: boolean | undefined;
+}
+
+export type UpdateRuleInput = Partial<CreateRuleInput>;
+
+/** Copia profunda a JSON puro (descarta lo no serializable) para guardarla en una columna Json. */
+function toJson(config: ConfigObject): Prisma.InputJsonObject {
+  // JSON.parse devuelve `any`: el resultado es JSON puro por construcción.
+  return JSON.parse(JSON.stringify(config)) as Prisma.InputJsonObject;
+}
+
+const MAX_CONFIG_BYTES = 8192;
+const SECRET_LIKE = /secret|password|passwd|credential|private|api_?key/i;
+
+const sourceView = (s: IdentitySource): SourceView => ({
+  id: s.publicId,
+  kind: s.kind,
+  name: s.name,
+  enabled: s.enabled,
+  priority: s.priority,
+  config: asConfig(s.config),
+  hasSecret: s.secretCiphertext !== null,
+  createdAt: s.createdAt.toISOString(),
+});
+
+const ruleView = (r: IdentitySourceRule): RuleView => ({
+  id: r.publicId,
+  effect: r.effect,
+  field: r.field,
+  operator: r.operator,
+  pattern: r.pattern,
+  priority: r.priority,
+  enabled: r.enabled,
+});
+
+@Injectable()
+export class AdminSourcesService {
+  constructor(
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly secrets: SourceSecretService,
+    private readonly outbound: OutboundService,
+  ) {}
+
+  private record(caller: AdminPrincipal, action: string, resource: string): Promise<void> {
+    return this.audit.recordSafe({
+      scope: `tenant:${caller.tenantPublicId}`,
+      tenantId: caller.tenantId,
+      actor: `user:${caller.userPublicId}`,
+      action: `admin.identity-sources.${action}`,
+      resource,
+      outcome: "success",
+    });
+  }
+
+  private async find(tenantId: string, publicId: string): Promise<IdentitySource> {
+    const row = await this.prisma.identitySource.findFirst({
+      where: { tenantId, publicId: publicId.slice(0, 64) },
+    });
+    return row ?? notFound();
+  }
+
+  // ------------------------------------------------------------------ validación de config
+
+  /** Campos inválidos de la config según el tipo de fuente (nombres, nunca valores). */
+  private configProblems(
+    kind: IdentitySourceKind,
+    config: ConfigObject,
+    hasSecret: boolean,
+  ): string[] {
+    const problems: string[] = [];
+    if (JSON.stringify(config).length > MAX_CONFIG_BYTES) problems.push("config.size");
+    for (const key of Object.keys(config))
+      if (SECRET_LIKE.test(key)) problems.push(`config.${key}`);
+    const url = (key: string, schemes: readonly string[]): void => {
+      const raw = cfgString(config, key);
+      if (raw === undefined) {
+        problems.push(`config.${key}`);
+        return;
+      }
+      try {
+        const parsed = new URL(raw);
+        if (!schemes.includes(parsed.protocol)) problems.push(`config.${key}`);
+        else if (
+          this.config.isProduction &&
+          (parsed.protocol === "http:" || parsed.protocol === "ldap:")
+        ) {
+          if (!(parsed.protocol === "ldap:" && config.startTls === true))
+            problems.push(`config.${key}`);
+        }
+        if (key !== "authorizationEndpoint") this.outbound.assertHostAllowed(parsed.host);
+      } catch {
+        problems.push(`config.${key}`);
+      }
+    };
+    switch (kind) {
+      case "ldap":
+        url("url", ["ldap:", "ldaps:"]);
+        if (cfgString(config, "baseDn") === undefined) problems.push("config.baseDn");
+        if (cfgString(config, "bindDn") !== undefined && !hasSecret) problems.push("secret");
+        break;
+      case "oidc_federation":
+        url("authorizationEndpoint", ["https:", "http:"]);
+        url("tokenEndpoint", ["https:", "http:"]);
+        if (cfgString(config, "issuer") === undefined) problems.push("config.issuer");
+        if (cfgString(config, "clientId") === undefined) problems.push("config.clientId");
+        if (cfgString(config, "jwksUri") !== undefined) url("jwksUri", ["https:", "http:"]);
+        else if (config.jwks === undefined) problems.push("config.jwks");
+        break;
+      case "remote_verifier":
+        url("url", ["https:", "http:"]);
+        break;
+      case "internal":
+      case "trusted_issuer":
+        break;
+    }
+    return problems;
+  }
+
+  private assertValidConfig(
+    kind: IdentitySourceKind,
+    config: ConfigObject,
+    hasSecret: boolean,
+  ): void {
+    const problems = this.configProblems(kind, config, hasSecret);
+    if (problems.length > 0) throw new PolicyViolationException("SOURCE_CONFIG", problems);
+  }
+
+  // ------------------------------------------------------------------ fuentes
+
+  async list(
+    tenantId: string,
+    opts: { limit?: number | undefined; cursor?: string | undefined },
+  ): Promise<Page<SourceView>> {
+    const limit = pageLimit(opts.limit);
+    const after = decodeCursor(opts.cursor);
+    const rows = await this.prisma.identitySource.findMany({
+      where: { tenantId, ...(after === undefined ? {} : { id: { gt: after } }) },
+      orderBy: { id: "asc" },
+      take: limit + 1,
+    });
+    return toPage(rows, limit, sourceView);
+  }
+
+  async get(tenantId: string, publicId: string): Promise<SourceView> {
+    return sourceView(await this.find(tenantId, publicId));
+  }
+
+  /** Devuelve la fuente y, solo si se generó una clave compartida, el secreto (una única vez). */
+  async create(
+    caller: AdminPrincipal,
+    input: CreateSourceInput,
+  ): Promise<{ source: SourceView; secret?: string }> {
+    const config = asConfig(input.config);
+    let secret = input.secret;
+    let generated: string | undefined;
+    if (secret === undefined && input.kind === "remote_verifier") {
+      generated = randomToken(32);
+      secret = generated;
+    }
+    this.assertValidConfig(input.kind, config, secret !== undefined);
+    const id = randomUuid();
+    try {
+      const row = await this.prisma.identitySource.create({
+        data: {
+          id,
+          tenantId: caller.tenantId,
+          kind: input.kind,
+          name: input.name,
+          enabled: input.enabled ?? true,
+          priority: input.priority ?? 100,
+          config: toJson(config),
+          secretCiphertext: secret === undefined ? null : this.secrets.seal(id, secret),
+        },
+      });
+      await this.record(caller, "create", `identity-source:${row.publicId}`);
+      return { source: sourceView(row), ...(generated === undefined ? {} : { secret: generated }) };
+    } catch (e) {
+      if (isUniqueViolation(e)) throw new ConflictException();
+      throw e;
+    }
+  }
+
+  async update(
+    caller: AdminPrincipal,
+    publicId: string,
+    input: UpdateSourceInput,
+  ): Promise<{ source: SourceView; secret?: string }> {
+    const row = await this.find(caller.tenantId, publicId);
+    const config = input.config === undefined ? asConfig(row.config) : asConfig(input.config);
+    let secret = input.secret;
+    let generated: string | undefined;
+    if (input.rotateSecret === true && row.kind === "remote_verifier") {
+      generated = randomToken(32);
+      secret = generated;
+    }
+    this.assertValidConfig(row.kind, config, secret !== undefined || row.secretCiphertext !== null);
+    try {
+      const updated = await this.prisma.identitySource.update({
+        where: { id: row.id },
+        data: {
+          ...(input.name === undefined ? {} : { name: input.name }),
+          ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
+          ...(input.priority === undefined ? {} : { priority: input.priority }),
+          ...(input.config === undefined ? {} : { config: toJson(config) }),
+          ...(secret === undefined ? {} : { secretCiphertext: this.secrets.seal(row.id, secret) }),
+        },
+      });
+      await this.record(caller, "update", `identity-source:${updated.publicId}`);
+      return {
+        source: sourceView(updated),
+        ...(generated === undefined ? {} : { secret: generated }),
+      };
+    } catch (e) {
+      if (isUniqueViolation(e)) throw new ConflictException();
+      throw e;
+    }
+  }
+
+  async remove(caller: AdminPrincipal, publicId: string): Promise<void> {
+    const row = await this.find(caller.tenantId, publicId);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.identitySourceRule.deleteMany({ where: { identitySourceId: row.id } });
+      await tx.identitySource.delete({ where: { id: row.id } });
+    });
+    await this.record(caller, "delete", `identity-source:${row.publicId}`);
+  }
+
+  // ------------------------------------------------------------------ rulesets JIT
+
+  private assertValidRule(rule: Pick<CreateRuleInput, "operator" | "pattern">): void {
+    const { operator, pattern } = rule;
+    const bad =
+      pattern.trim() === "" ||
+      pattern.length > MAX_PATTERN_LENGTH ||
+      (operator === "regex" && !isValidRegex(pattern));
+    if (bad) throw new PolicyViolationException("RULE_PATTERN", ["pattern"]);
+  }
+
+  async listRules(
+    tenantId: string,
+    sourcePublicId: string,
+    opts: { limit?: number | undefined; cursor?: string | undefined },
+  ): Promise<Page<RuleView>> {
+    const source = await this.find(tenantId, sourcePublicId);
+    const limit = pageLimit(opts.limit);
+    const after = decodeCursor(opts.cursor);
+    const rows = await this.prisma.identitySourceRule.findMany({
+      where: {
+        identitySourceId: source.id,
+        tenantId,
+        ...(after === undefined ? {} : { id: { gt: after } }),
+      },
+      orderBy: { id: "asc" },
+      take: limit + 1,
+    });
+    return toPage(rows, limit, ruleView);
+  }
+
+  async createRule(
+    caller: AdminPrincipal,
+    sourcePublicId: string,
+    input: CreateRuleInput,
+  ): Promise<RuleView> {
+    const source = await this.find(caller.tenantId, sourcePublicId);
+    this.assertValidRule(input);
+    const row = await this.prisma.identitySourceRule.create({
+      data: {
+        tenantId: caller.tenantId,
+        identitySourceId: source.id,
+        effect: input.effect,
+        field: input.field,
+        operator: input.operator,
+        pattern: input.pattern,
+        priority: input.priority ?? 100,
+        enabled: input.enabled ?? true,
+      },
+    });
+    await this.record(caller, "rules.create", `identity-source:${source.publicId}`);
+    return ruleView(row);
+  }
+
+  private async findRule(tenantId: string, source: IdentitySource, rulePublicId: string) {
+    const row = await this.prisma.identitySourceRule.findFirst({
+      where: { publicId: rulePublicId.slice(0, 64), identitySourceId: source.id, tenantId },
+    });
+    return row ?? notFound();
+  }
+
+  async updateRule(
+    caller: AdminPrincipal,
+    sourcePublicId: string,
+    rulePublicId: string,
+    input: UpdateRuleInput,
+  ): Promise<RuleView> {
+    const source = await this.find(caller.tenantId, sourcePublicId);
+    const rule = await this.findRule(caller.tenantId, source, rulePublicId);
+    this.assertValidRule({
+      operator: input.operator ?? rule.operator,
+      pattern: input.pattern ?? rule.pattern,
+    });
+    const row = await this.prisma.identitySourceRule.update({
+      where: { id: rule.id },
+      data: {
+        ...(input.effect === undefined ? {} : { effect: input.effect }),
+        ...(input.field === undefined ? {} : { field: input.field }),
+        ...(input.operator === undefined ? {} : { operator: input.operator }),
+        ...(input.pattern === undefined ? {} : { pattern: input.pattern }),
+        ...(input.priority === undefined ? {} : { priority: input.priority }),
+        ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
+      },
+    });
+    await this.record(caller, "rules.update", `identity-source:${source.publicId}`);
+    return ruleView(row);
+  }
+
+  async deleteRule(
+    caller: AdminPrincipal,
+    sourcePublicId: string,
+    rulePublicId: string,
+  ): Promise<void> {
+    const source = await this.find(caller.tenantId, sourcePublicId);
+    const rule = await this.findRule(caller.tenantId, source, rulePublicId);
+    await this.prisma.identitySourceRule.delete({ where: { id: rule.id } });
+    await this.record(caller, "rules.delete", `identity-source:${source.publicId}`);
+  }
+}

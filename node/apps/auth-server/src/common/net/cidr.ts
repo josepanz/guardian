@@ -60,3 +60,14 @@ export function ipInCidr(ip: string, cidr: string): boolean {
 export function ipInAnyCidr(ip: string | undefined, ranges: readonly string[]): boolean {
   return ip === undefined ? false : ranges.some((r) => ipInCidr(ip, r));
 }
+
+/** `true` si `value` es una IP o un CIDR bien formado (para validar condiciones al guardarlas). */
+export function isValidCidr(value: string): boolean {
+  const [range, prefix, ...extra] = value.split("/");
+  if (range === undefined || extra.length > 0) return false;
+  const parsed = parseIp(range);
+  if (parsed === undefined) return false;
+  if (prefix === undefined) return true;
+  const n = Number(prefix);
+  return /^[0-9]{1,3}$/.test(prefix) && n >= 0 && n <= parsed.bits;
+}

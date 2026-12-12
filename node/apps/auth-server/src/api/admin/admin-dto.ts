@@ -1,0 +1,310 @@
+// DTO de entrada de la API de administración. Patrón: validación en el borde con class-validator
+// (el pipe global usa whitelist + forbidNonWhitelisted: un campo no declarado es 400 y nunca se
+// refleja el valor recibido).
+import { Transform, Type } from "class-transformer";
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsObject,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from "class-validator";
+
+export class PageQuery {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  cursor?: string;
+}
+
+export class MakerCheckerQuery extends PageQuery {
+  @IsOptional()
+  @IsIn(["pending", "approved", "rejected", "expired"])
+  status?: "pending" | "approved" | "rejected" | "expired";
+}
+
+const SLUG = /^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$/;
+
+export class CreateTenantDto {
+  @Matches(SLUG)
+  slug!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(120)
+  name!: string;
+}
+
+export class UpdateTenantDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(120)
+  name?: string;
+
+  @IsOptional()
+  @IsIn(["active", "suspended"])
+  status?: "active" | "suspended";
+}
+
+const trim = ({ value }: { value: unknown }): unknown =>
+  typeof value === "string" ? value.trim() : value;
+
+export class CreateUserDto {
+  @Transform(trim)
+  @IsString()
+  @MaxLength(254)
+  @Matches(/^[^\s@]{1,64}@[^\s@]{1,189}$/)
+  email!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  displayName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
+  password?: string;
+}
+
+export class UpdateUserDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  displayName?: string;
+
+  @IsOptional()
+  @IsIn(["active", "disabled"])
+  status?: "active" | "disabled";
+}
+
+const PERMISSION_KEY = /^[a-z][a-z0-9-]*:([a-z][a-z0-9-]*|\*)$/;
+
+export class CreateRoleDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  description?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  privileged?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @Matches(PERMISSION_KEY, { each: true })
+  permissions?: string[];
+}
+
+export class UpdateRoleDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  description?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  privileged?: boolean;
+}
+
+export class SetRolePermissionsDto {
+  @IsArray()
+  @ArrayMaxSize(200)
+  @Matches(PERMISSION_KEY, { each: true })
+  permissions!: string[];
+}
+
+export class CreatePermissionDto {
+  @Matches(PERMISSION_KEY)
+  key!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  description?: string;
+}
+
+export class AssignRoleDto {
+  @IsOptional()
+  @IsISO8601()
+  expiresAt?: string;
+}
+
+export class GrantPermissionDto {
+  @Matches(PERMISSION_KEY)
+  permission!: string;
+
+  @IsOptional()
+  @IsObject()
+  conditions?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsISO8601()
+  expiresAt?: string;
+}
+
+const SOURCE_KINDS = [
+  "internal",
+  "oidc_federation",
+  "ldap",
+  "remote_verifier",
+  "trusted_issuer",
+] as const;
+
+export class CreateSourceDto {
+  @IsIn(SOURCE_KINDS)
+  kind!: (typeof SOURCE_KINDS)[number];
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  name!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(10_000)
+  priority?: number;
+
+  @IsOptional()
+  @IsObject()
+  config?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(512)
+  secret?: string;
+}
+
+export class UpdateSourceDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  name?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(10_000)
+  priority?: number;
+
+  @IsOptional()
+  @IsObject()
+  config?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(512)
+  secret?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  rotateSecret?: boolean;
+}
+
+export class CreateRuleDto {
+  @IsIn(["allow", "deny"])
+  effect!: "allow" | "deny";
+
+  @IsIn(["email", "domain"])
+  field!: "email" | "domain";
+
+  @IsIn(["equals", "suffix", "glob", "regex"])
+  operator!: "equals" | "suffix" | "glob" | "regex";
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(256)
+  pattern!: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(10_000)
+  priority?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+}
+
+export class UpdateRuleDto {
+  @IsOptional()
+  @IsIn(["allow", "deny"])
+  effect?: "allow" | "deny";
+
+  @IsOptional()
+  @IsIn(["email", "domain"])
+  field?: "email" | "domain";
+
+  @IsOptional()
+  @IsIn(["equals", "suffix", "glob", "regex"])
+  operator?: "equals" | "suffix" | "glob" | "regex";
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(256)
+  pattern?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(10_000)
+  priority?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+}
+
+export class DecisionDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  reason?: string;
+}

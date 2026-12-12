@@ -2,6 +2,13 @@
 CREATE TYPE "user_token_purpose" AS ENUM ('email_verification', 'password_reset');
 
 -- AlterTable
+-- public_id: el valor por defecto (nanoid) lo genera Prisma en el cliente; para filas existentes se
+-- rellena en la base y recién después se exige NOT NULL (expand y contract).
+ALTER TABLE "identity_source_rule" ADD COLUMN     "public_id" TEXT;
+UPDATE "identity_source_rule" SET "public_id" = substr(md5(random()::text || "id"::text), 1, 21) WHERE "public_id" IS NULL;
+ALTER TABLE "identity_source_rule" ALTER COLUMN "public_id" SET NOT NULL;
+
+-- AlterTable
 ALTER TABLE "role" ADD COLUMN     "privileged" BOOLEAN NOT NULL DEFAULT false;
 
 -- AlterTable
@@ -107,6 +114,9 @@ CREATE INDEX "federation_transaction_tenant_id_idx" ON "federation_transaction"(
 
 -- CreateIndex
 CREATE INDEX "federation_transaction_expires_at_idx" ON "federation_transaction"("expires_at");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "identity_source_rule_public_id_key" ON "identity_source_rule"("public_id");
 
 -- AddForeignKey
 ALTER TABLE "user_token" ADD CONSTRAINT "user_token_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE;

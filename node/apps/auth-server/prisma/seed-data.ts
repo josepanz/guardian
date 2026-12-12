@@ -43,22 +43,7 @@ export function resolveSeedSettings(env: RawEnv): SeedSettings {
 
 export const TENANT_SEED = { slug: "demo", name: "Demo" } as const;
 
-/** Catálogo de permisos `recurso:acción` (comodín `recurso:*`). */
-export const ADMIN_PERMISSIONS: readonly string[] = [
-  "tenants:*",
-  "users:*",
-  "roles:*",
-  "clients:*",
-  "api-clients:*",
-  "client-profiles:*",
-  "identity-sources:*",
-  "signing-keys:*",
-  "captcha:*",
-  "audit:read",
-  "sessions:*",
-  "consumers:*",
-  "sources:*",
-];
+export { ADMIN_PERMISSIONS } from "../src/modules/authz/permission-catalog";
 
 export const ADMIN_ROLE = {
   name: "admin",

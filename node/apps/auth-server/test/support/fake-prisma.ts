@@ -125,7 +125,10 @@ function sortRows(rows: Row[], orderBy: unknown): Row[] {
 /** Aplica un `data` de Prisma, con soporte de `{ increment: n }`. */
 function applyData(row: Row, data: Row): void {
   for (const [k, v] of Object.entries(data)) {
-    if (v !== null && typeof v === "object" && !(v instanceof Date) && "increment" in v) {
+    // `Prisma.DbNull` / `Prisma.JsonNull` equivalen a NULL en la columna.
+    if (v !== null && typeof v === "object" && v.constructor.name.includes("Null")) {
+      row[k] = null;
+    } else if (v !== null && typeof v === "object" && !(v instanceof Date) && "increment" in v) {
       row[k] = (typeof row[k] === "number" ? row[k] : 0) + Number(v.increment);
     } else {
       row[k] = v;
@@ -338,7 +341,11 @@ export class FakePrisma {
     config: {},
     secretCiphertext: null,
   }));
-  readonly identitySourceRule = new Table([], undefined, () => ({ enabled: true, priority: 100 }));
+  readonly identitySourceRule = new Table([], undefined, () => ({
+    publicId: nanoid(),
+    enabled: true,
+    priority: 100,
+  }));
   readonly userToken = new Table([["tokenHash"]], undefined, () => ({ usedAt: null }));
   readonly loginIpLock = new Table([["keyHash"]], undefined, () => ({
     failures: 0,

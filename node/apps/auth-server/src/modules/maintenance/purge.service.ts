@@ -1,0 +1,80 @@
+// Purga programada de filas vencidas. Patrón: job idempotente bajo advisory lock — cada pod lo
+// dispara, pero `pg_try_advisory_xact_lock` (id propio en core/prisma/advisory-locks.ts) deja que
+// purgue uno solo; el resto sale sin hacer nada. Borra solo lo que ya no sirve para nada:
+// `jti_record`, `par_request`, `oauth_interaction`, códigos de autorización, tokens de usuario
+// (verificación y reset), transacciones de federación, sesiones de navegador vencidas, access
+// tokens revocados ya vencidos, bloqueos por IP fuera de ventana y refresh tokens vencidos hace
+// más de `PURGE_REFRESH_RETENTION_SECONDS` (se conservan un tiempo para detectar reuso tardío).
+// Además marca como `expired` los pedidos maker-checker vencidos. Solo registra conteos.
+import { Inject, Injectable, Logger } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import { APP_CONFIG, type AppConfig } from "../../core/config";
+import { ClockService } from "../../core/crypto/clock.service";
+import { ADVISORY_LOCKS } from "../../core/prisma/advisory-locks";
+import { PrismaService } from "../../core/prisma/prisma.service";
+
+export type PurgeResult =
+  | { readonly purged: false }
+  | { readonly purged: true; readonly counts: Readonly<Record<string, number>> };
+
+const TX_TIMEOUT_MS = 60_000;
+
+@Injectable()
+export class PurgeService {
+  private readonly logger = new Logger(PurgeService.name);
+
+  constructor(
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly prisma: PrismaService,
+    private readonly clock: ClockService,
+  ) {}
+
+  async run(): Promise<PurgeResult> {
+    const now = this.clock.nowDate();
+    const refreshCutoff = new Date(
+      now.getTime() - this.config.purge.refreshRetentionSeconds * 1000,
+    );
+    const ipCutoff = new Date(
+      now.getTime() -
+        Math.max(this.config.login.ipWindowSeconds, this.config.login.ipLockoutMaxSeconds) * 1000,
+    );
+    const result = await this.prisma.$transaction(
+      async (tx): Promise<PurgeResult> => {
+        const rows = await tx.$queryRaw<{ locked: boolean }[]>(
+          Prisma.sql`SELECT pg_try_advisory_xact_lock(${ADVISORY_LOCKS.EXPIRED_ROWS_PURGE}::bigint) AS locked`,
+        );
+        if (rows[0]?.locked !== true) return { purged: false };
+        const expired = { expiresAt: { lt: now } };
+        const counts: Record<string, number> = {
+          jtiRecord: (await tx.jtiRecord.deleteMany({ where: expired })).count,
+          parRequest: (await tx.parRequest.deleteMany({ where: expired })).count,
+          oauthInteraction: (await tx.oAuthInteraction.deleteMany({ where: expired })).count,
+          authorizationCode: (await tx.authorizationCode.deleteMany({ where: expired })).count,
+          userToken: (await tx.userToken.deleteMany({ where: expired })).count,
+          federationTransaction: (await tx.federationTransaction.deleteMany({ where: expired }))
+            .count,
+          ssoSession: (await tx.ssoSession.deleteMany({ where: expired })).count,
+          revokedToken: (await tx.revokedToken.deleteMany({ where: expired })).count,
+          refreshToken: (
+            await tx.refreshToken.deleteMany({ where: { expiresAt: { lt: refreshCutoff } } })
+          ).count,
+          loginIpLock: (await tx.loginIpLock.deleteMany({ where: { updatedAt: { lt: ipCutoff } } }))
+            .count,
+        };
+        counts.makerCheckerExpired = (
+          await tx.makerCheckerRequest.updateMany({
+            where: { status: "pending", expiresAt: { lt: now } },
+            data: { status: "expired" },
+          })
+        ).count;
+        return { purged: true, counts };
+      },
+      { timeout: TX_TIMEOUT_MS },
+    );
+    if (result.purged) {
+      const total = Object.values(result.counts).reduce((a, b) => a + b, 0);
+      if (total > 0) this.logger.log(`Purga de filas vencidas: ${JSON.stringify(result.counts)}`);
+    }
+    return result;
+  }
+}

@@ -1,0 +1,158 @@
+// Administración de usuarios de un tenant. Patrón: servicio de aplicación — todo acotado por
+// `tenantId` (anti-BOLA: un usuario de otro tenant es 404). El alta crea usuario, credencial
+// (con la política NIST) y membresía en una transacción; desactivar o borrar revoca sus sesiones.
+// Salida con DTO explícito: nunca hashes ni campos internos.
+import { ConflictException, Injectable } from "@nestjs/common";
+import type { User } from "@prisma/client";
+import { hashPassword } from "@josepanz/guardian-core";
+import type { AdminPrincipal } from "../../common/auth/principal";
+import { PolicyViolationException } from "../../common/http/problem.exceptions";
+import { PrismaService } from "../../core/prisma/prisma.service";
+import { AuditService } from "../audit/audit.service";
+import { SessionService } from "../session/session.service";
+import { PasswordPolicyService } from "../users/password-policy.service";
+import {
+  decodeCursor,
+  isUniqueViolation,
+  notFound,
+  pageLimit,
+  toPage,
+  type Page,
+} from "./admin-support";
+
+export interface UserView {
+  readonly id: string;
+  readonly email: string;
+  readonly displayName: string | null;
+  readonly status: string;
+  readonly emailVerified: boolean;
+  readonly createdAt: string;
+  readonly lastLoginAt: string | null;
+}
+
+const view = (u: User): UserView => ({
+  id: u.publicId,
+  email: u.email,
+  displayName: u.displayName,
+  status: u.status,
+  emailVerified: u.emailVerified,
+  createdAt: u.createdAt.toISOString(),
+  lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
+});
+
+@Injectable()
+export class AdminUsersService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly policy: PasswordPolicyService,
+    private readonly sessions: SessionService,
+    private readonly audit: AuditService,
+  ) {}
+
+  private async find(tenantId: string, publicId: string): Promise<User> {
+    const user = await this.prisma.user.findFirst({
+      where: { tenantId, publicId: publicId.slice(0, 64), deletedAt: null },
+    });
+    return user ?? notFound();
+  }
+
+  private record(caller: AdminPrincipal, action: string, user: User): Promise<void> {
+    return this.audit.recordSafe({
+      scope: `tenant:${caller.tenantPublicId}`,
+      tenantId: caller.tenantId,
+      actor: `user:${caller.userPublicId}`,
+      action: `admin.users.${action}`,
+      resource: `user:${user.publicId}`,
+      outcome: "success",
+    });
+  }
+
+  async list(
+    tenantId: string,
+    opts: { limit?: number | undefined; cursor?: string | undefined },
+  ): Promise<Page<UserView>> {
+    const limit = pageLimit(opts.limit);
+    const after = decodeCursor(opts.cursor);
+    const rows = await this.prisma.user.findMany({
+      where: { tenantId, deletedAt: null, ...(after === undefined ? {} : { id: { gt: after } }) },
+      orderBy: { id: "asc" },
+      take: limit + 1,
+    });
+    return toPage(rows, limit, view);
+  }
+
+  async get(tenantId: string, publicId: string): Promise<UserView> {
+    return view(await this.find(tenantId, publicId));
+  }
+
+  async create(
+    caller: AdminPrincipal,
+    input: { email: string; displayName?: string | undefined; password?: string | undefined },
+  ): Promise<UserView> {
+    const email = input.email.trim().toLowerCase();
+    if (input.password !== undefined) {
+      const verdict = await this.policy.check(input.password, [email, email.split("@")[0] ?? ""]);
+      if (!verdict.ok) throw new PolicyViolationException("PASSWORD_POLICY", verdict.reasons);
+    }
+    const passwordHash =
+      input.password === undefined ? undefined : await hashPassword(input.password);
+    const source = await this.prisma.identitySource.findFirst({
+      where: { tenantId: caller.tenantId, kind: "internal" },
+    });
+    try {
+      const user = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: {
+            tenantId: caller.tenantId,
+            identitySourceId: source?.id ?? null,
+            email,
+            displayName: input.displayName ?? null,
+            status: "active",
+          },
+        });
+        if (passwordHash !== undefined) {
+          await tx.userCredential.create({ data: { userId: created.id, passwordHash } });
+        }
+        await tx.tenantMembership.create({
+          data: { tenantId: caller.tenantId, userId: created.id },
+        });
+        return created;
+      });
+      await this.record(caller, "create", user);
+      return view(user);
+    } catch (e) {
+      if (isUniqueViolation(e)) throw new ConflictException();
+      throw e;
+    }
+  }
+
+  async update(
+    caller: AdminPrincipal,
+    publicId: string,
+    input: { displayName?: string | undefined; status?: "active" | "disabled" | undefined },
+  ): Promise<UserView> {
+    const user = await this.find(caller.tenantId, publicId);
+    if (input.status === "disabled" && user.id === caller.userId) throw new ConflictException();
+    const updated = await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        ...(input.displayName === undefined ? {} : { displayName: input.displayName }),
+        ...(input.status === undefined ? {} : { status: input.status }),
+      },
+    });
+    if (input.status === "disabled") await this.sessions.revokeAllForUser(user.id);
+    await this.record(caller, "update", updated);
+    return view(updated);
+  }
+
+  async remove(caller: AdminPrincipal, publicId: string): Promise<void> {
+    const user = await this.find(caller.tenantId, publicId);
+    if (user.id === caller.userId) throw new ConflictException();
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { status: "disabled", deletedAt: new Date() },
+    });
+    await this.sessions.revokeAllForUser(user.id);
+    await this.record(caller, "delete", user);
+  }
+}

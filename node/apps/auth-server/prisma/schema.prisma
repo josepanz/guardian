@@ -298,6 +298,7 @@ model IdentitySource {
 
 model IdentitySourceRule {
   id               String       @id @default(uuid(7)) @db.Uuid
+  publicId         String       @unique @default(nanoid()) @map("public_id")
   tenantId         String       @map("tenant_id") @db.Uuid
   identitySourceId String       @map("identity_source_id") @db.Uuid
   effect           RuleEffect

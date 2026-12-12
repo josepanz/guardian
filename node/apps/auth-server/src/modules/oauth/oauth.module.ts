@@ -120,6 +120,7 @@ const GRANTS = [
     AccountService,
     FederationService,
     SourceSecretService,
+    PasswordPolicyService,
     AccessTokenVerifierService,
     TokenEndpointService,
     TokenResponseService,

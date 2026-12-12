@@ -97,6 +97,7 @@ const schema = Joi.object<Record<string, unknown>>({
   OUTBOUND_MAX_RESPONSE_BYTES: Joi.number().integer().min(1024).max(5_242_880).default(262_144),
   OUTBOUND_BREAKER_FAILURES: Joi.number().integer().min(1).max(100).default(5),
   OUTBOUND_BREAKER_COOLDOWN_SECONDS: Joi.number().integer().min(1).max(3600).default(30),
+  ADMIN_API_AUDIENCE: Joi.string().max(512).allow(""),
   MAKER_CHECKER_ENABLED: Joi.boolean().default(false),
   MAKER_CHECKER_TTL_SECONDS: Joi.number().integer().min(300).max(2_592_000).default(86_400),
   OTEL_ENABLED: Joi.boolean().default(false),
@@ -289,6 +290,7 @@ export function parseEnv(raw: RawEnv): AppConfig {
       breakerFailures: env.OUTBOUND_BREAKER_FAILURES as number,
       breakerCooldownSeconds: env.OUTBOUND_BREAKER_COOLDOWN_SECONDS as number,
     },
+    adminApi: { audience: str("ADMIN_API_AUDIENCE") ?? `${issuer}/v1/admin` },
     makerChecker: {
       enabled: env.MAKER_CHECKER_ENABLED as boolean,
       ttlSeconds: env.MAKER_CHECKER_TTL_SECONDS as number,

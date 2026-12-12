@@ -103,6 +103,10 @@ export interface AppConfig {
     readonly breakerFailures: number;
     readonly breakerCooldownSeconds: number;
   };
+  readonly adminApi: {
+    /** `aud` que debe llevar el access token para usar la API de administración. */
+    readonly audience: string;
+  };
   readonly makerChecker: {
     readonly enabled: boolean;
     readonly ttlSeconds: number;
