@@ -1,6 +1,6 @@
 // Playwright contra la pila REAL: auth-server compilado (PostgreSQL y Redis reales, migraciones y seed
 // ya aplicados por el pipeline) y login-ui servido con `vite preview` (el proxy same-origin es el del
-// propio vite.config.ts). Variables: DATABASE_URL, REDIS_URL y GUARDIAN_ROOT_V1 (en CI las pone el job).
+// propio vite.config.ts) y admin-console en :5175 (misma tecnica). Variables: DATABASE_URL, REDIS_URL y GUARDIAN_ROOT_V1 (en CI las pone el job).
 import { defineConfig, devices } from "@playwright/test";
 
 const env = {
@@ -9,8 +9,10 @@ const env = {
   PORT: "3000",
   ISSUER_URL: "http://localhost:3000",
   LOGIN_UI_URL: "http://localhost:5174",
+  ADMIN_CONSOLE_URL: "http://localhost:5175",
   LOG_LEVEL: "warn",
   THROTTLE_LIMIT: "100000",
+  FORM_THROTTLE_LIMIT: "10000",
 };
 
 export default defineConfig({
@@ -34,6 +36,13 @@ export default defineConfig({
       command:
         "pnpm --filter @josepanz/guardian-login-ui exec vite preview --port 5174 --strictPort",
       url: "http://localhost:5174/",
+      reuseExistingServer: process.env.CI === undefined,
+      timeout: 60_000,
+    },
+    {
+      command:
+        "pnpm --filter @josepanz/guardian-admin-console exec vite preview --port 5175 --strictPort",
+      url: "http://localhost:5175/",
       reuseExistingServer: process.env.CI === undefined,
       timeout: 60_000,
     },

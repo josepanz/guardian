@@ -6,6 +6,7 @@ import { OutboundModule } from "../outbound/outbound.module";
 import { AdminApiClientsService } from "./admin-api-clients.service";
 import { AdminClientProfilesService } from "./admin-client-profiles.service";
 import { AdminConsumersService, AdminM2mSourcesService } from "./admin-consumers.service";
+import { AdminPlatformService } from "./admin-platform.service";
 import { AdminMembershipsService } from "./admin-memberships.service";
 import { AdminRolesService } from "./admin-roles.service";
 import { AdminSourcesService } from "./admin-sources.service";
@@ -24,6 +25,7 @@ const SERVICES = [
   AdminM2mSourcesService,
   AdminClientProfilesService,
   AdminApiClientsService,
+  AdminPlatformService,
 ];
 
 @Module({

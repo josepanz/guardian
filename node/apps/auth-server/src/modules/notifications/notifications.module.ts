@@ -10,6 +10,6 @@ import { NotificationService } from "./notification.service";
     NotificationService,
     { provide: NotificationPort, useExisting: NotificationService },
   ],
-  exports: [NotificationPort, ConsoleNotificationAdapter],
+  exports: [NotificationPort, NotificationService, ConsoleNotificationAdapter],
 })
 export class NotificationsModule {}

@@ -22,6 +22,7 @@ configMapGenerator:
       - LOG_LEVEL=info
       - ISSUER_URL=https://auth.qa.example.com
       - LOGIN_UI_URL=https://login.qa.example.com
+      - ADMIN_CONSOLE_URL=https://admin.qa.example.com
       - CORS_ALLOWED_ORIGINS=https://app.qa.example.com
       - MASTER_KEY_PROVIDER=env
       - MASTER_KEY_ALLOW_ENV_IN_PRODUCTION=true

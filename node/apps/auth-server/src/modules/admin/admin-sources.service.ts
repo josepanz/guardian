@@ -40,6 +40,8 @@ export interface SourceView {
   readonly priority: number;
   readonly config: ConfigObject;
   readonly hasSecret: boolean;
+  /** Política MFA del login federado (solo significativa en `oidc_federation`). */
+  readonly federatedMfaPolicy: "trust_idp_amr" | "require_local_mfa";
   readonly createdAt: string;
 }
 
@@ -60,6 +62,7 @@ export interface CreateSourceInput {
   readonly priority?: number | undefined;
   readonly config?: Record<string, unknown> | undefined;
   readonly secret?: string | undefined;
+  readonly federatedMfaPolicy?: "trust_idp_amr" | "require_local_mfa" | undefined;
 }
 
 export interface UpdateSourceInput {
@@ -69,6 +72,7 @@ export interface UpdateSourceInput {
   readonly config?: Record<string, unknown> | undefined;
   readonly secret?: string | undefined;
   readonly rotateSecret?: boolean | undefined;
+  readonly federatedMfaPolicy?: "trust_idp_amr" | "require_local_mfa" | undefined;
 }
 
 export interface CreateRuleInput {
@@ -99,6 +103,7 @@ const sourceView = (s: IdentitySource): SourceView => ({
   priority: s.priority,
   config: asConfig(s.config),
   hasSecret: s.secretCiphertext !== null,
+  federatedMfaPolicy: s.federatedMfaPolicy,
   createdAt: s.createdAt.toISOString(),
 });
 
@@ -250,6 +255,9 @@ export class AdminSourcesService {
           enabled: input.enabled ?? true,
           priority: input.priority ?? 100,
           config: toJson(config),
+          ...(input.federatedMfaPolicy === undefined
+            ? {}
+            : { federatedMfaPolicy: input.federatedMfaPolicy }),
           secretCiphertext: secret === undefined ? null : this.secrets.seal(id, secret),
         },
       });
@@ -283,6 +291,9 @@ export class AdminSourcesService {
           ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
           ...(input.priority === undefined ? {} : { priority: input.priority }),
           ...(input.config === undefined ? {} : { config: toJson(config) }),
+          ...(input.federatedMfaPolicy === undefined
+            ? {}
+            : { federatedMfaPolicy: input.federatedMfaPolicy }),
           ...(secret === undefined ? {} : { secretCiphertext: this.secrets.seal(row.id, secret) }),
         },
       });

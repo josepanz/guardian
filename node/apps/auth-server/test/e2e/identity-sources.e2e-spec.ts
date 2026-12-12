@@ -487,6 +487,160 @@ describe("oidc-federation (IdP falso con jose)", () => {
     expect((await begin()).res.status).toBe(404);
     if (row !== undefined) row.enabled = true;
   });
+
+  describe("política de MFA del login federado (federatedMfaPolicy)", () => {
+    const setPolicy = (policy: "trust_idp_amr" | "require_local_mfa"): void => {
+      const row = env.t.prisma.identitySource.rows.find((r) => r.id === source.id);
+      if (row !== undefined) row.federatedMfaPolicy = policy;
+    };
+    const setTenantMfa = (mode: "off" | "optional" | "required"): void => {
+      const row = env.t.prisma.tenant.rows.find((r) => r.id === env.world.tenant.id);
+      if (row !== undefined) row.settings = { mfa: { mode } };
+    };
+    afterEach(() => {
+      setPolicy("require_local_mfa");
+      setTenantMfa("optional");
+    });
+
+    const stepOf = async (interactionId: string): Promise<string> =>
+      String(
+        bodyOf(
+          await request(env.t.app.getHttpServer())
+            .get(`/v1/interactions/${interactionId}`)
+            .expect(200),
+        ).step,
+      );
+
+    const sessionOf = (email: string) => {
+      const user = env.t.prisma.user.rows.find((u) => u.email === email);
+      return env.t.prisma.session.rows.findLast((s) => s.userId === user?.id);
+    };
+
+    it("el default es require_local_mfa y la fuente lo expone la fila (nunca confía sin pedirlo)", () => {
+      const row = env.t.prisma.identitySource.rows.find((r) => r.id === source.id);
+      expect(row?.federatedMfaPolicy ?? "require_local_mfa").toBe("require_local_mfa");
+    });
+
+    it("require_local_mfa: aunque el IdP diga `mfa`, con MFA requerido se pide el factor local (sin cookie SSO)", async () => {
+      setTenantMfa("required");
+      const flow = await authorizeAtIdp({
+        sub: "mfa-local-1",
+        email: "local1@example.com",
+        emailVerified: true,
+        amr: ["mfa", "hwk"],
+      });
+      const cb = await callback({ code: flow.code, state: flow.state }).expect(302);
+      const loc = new URL(String(cb.headers.location));
+      expect(`${loc.origin}${loc.pathname}`).toBe(`${LOGIN_UI_ORIGIN}/login`);
+      expect(loc.searchParams.get("interaction_id")).toBe(flow.interactionId);
+      expect(cb.headers["set-cookie"]).toBeUndefined();
+      expect(await stepOf(flow.interactionId)).toBe("enroll");
+      expect(sessionOf("local1@example.com")).toBeUndefined();
+    });
+
+    it("require_local_mfa con MFA opcional y sin factores: entra, pero el `amr` del IdP no se copia", async () => {
+      const flow = await authorizeAtIdp({
+        sub: "mfa-local-2",
+        email: "local2@example.com",
+        emailVerified: true,
+        amr: ["mfa", "hwk"],
+      });
+      const cb = await callback({ code: flow.code, state: flow.state }).expect(302);
+      expect(String(cb.headers.location)).toContain("/oauth2/authorize/resume");
+      expect(sessionOf("local2@example.com")?.amr).toEqual(["fed"]);
+    });
+
+    it("trust_idp_amr con `amr` fuerte del IdP: no pide factor local y la sesión lleva fed + amr + mfa (acr 2)", async () => {
+      setPolicy("trust_idp_amr");
+      setTenantMfa("required");
+      const flow = await authorizeAtIdp({
+        sub: "mfa-trust-1",
+        email: "trust1@example.com",
+        emailVerified: true,
+        amr: ["pwd", "otp", "javascript:alert(1)"],
+      });
+      const cb = await callback({ code: flow.code, state: flow.state }).expect(302);
+      const resume = new URL(String(cb.headers.location));
+      expect(`${resume.origin}${resume.pathname}`).toBe(`${ISSUER}/oauth2/authorize/resume`);
+      expect(sessionOf("trust1@example.com")?.amr).toEqual(["fed", "otp", "mfa"]);
+      const done = await request(env.t.app.getHttpServer())
+        .get(resume.pathname + resume.search)
+        .expect(302);
+      const code = new URL(String(done.headers.location)).searchParams.get("code") ?? "";
+      const tokens = bodyOf(await redeem(env.t, env.spa, { code, pkce: flow.pkce }).expect(200));
+      expect(decodeJwt(String(tokens.id_token)).payload.acr).toBe("urn:guardian:acr:2");
+    });
+
+    it("trust_idp_amr pero el IdP no declara un segundo factor (ausente o solo pwd): rige la política local", async () => {
+      setPolicy("trust_idp_amr");
+      setTenantMfa("required");
+      for (const [sub, amr] of [
+        ["mfa-trust-2", undefined],
+        ["mfa-trust-3", ["pwd"]],
+        ["mfa-trust-4", "mfa"], // no es una lista: se ignora
+      ] as const) {
+        const flow = await authorizeAtIdp({
+          sub,
+          email: `${sub}@example.com`,
+          emailVerified: true,
+          ...(amr === undefined ? {} : { amr: amr as never }),
+        });
+        const cb = await callback({ code: flow.code, state: flow.state }).expect(302);
+        expect(new URL(String(cb.headers.location)).pathname).toBe("/login");
+        expect(await stepOf(flow.interactionId)).toBe("enroll");
+      }
+    });
+
+    it("con un factor local activo: reta el factor y la sesión lleva fed + otp + mfa recién al verificarlo", async () => {
+      const { MfaService } = await import("../../src/modules/mfa/mfa.service");
+      const { totp } = await import("@josepanz/guardian-core");
+      const { base32Decode } = await import("../../src/modules/mfa/base32");
+      // El usuario federado ya existe (JIT) y enrola un TOTP.
+      const first = await authorizeAtIdp({
+        sub: "mfa-chal-1",
+        email: "chal1@example.com",
+        emailVerified: true,
+      });
+      await callback({ code: first.code, state: first.state }).expect(302);
+      const user = env.t.prisma.user.rows.find((u) => u.email === "chal1@example.com");
+      const mfa = env.t.app.get(MfaService);
+      const enrollment = await mfa.enrollTotp(user as never);
+      const secret = base32Decode(enrollment.secretBase32);
+      const clock = () => env.t.clock.nowSeconds();
+      expect(
+        await mfa.confirmTotp(
+          user as never,
+          enrollment.factor.publicId,
+          totp(secret, clock(), { digits: 6, algorithm: "SHA1" }).code,
+        ),
+      ).not.toBeNull();
+
+      const flow = await authorizeAtIdp({
+        sub: "mfa-chal-1",
+        email: "chal1@example.com",
+        emailVerified: true,
+      });
+      const cb = await callback({ code: flow.code, state: flow.state }).expect(302);
+      expect(new URL(String(cb.headers.location)).pathname).toBe("/login");
+      expect(await stepOf(flow.interactionId)).toBe("mfa");
+      const before = env.t.prisma.session.rows.filter((s) => s.userId === user?.id).length;
+      env.t.clock.advanceSeconds(31); // otro paso de TOTP (el anterior ya se usó)
+      const verify = await request(env.t.app.getHttpServer())
+        .post(`/v1/interactions/${flow.interactionId}/mfa/verify`)
+        .set("Origin", LOGIN_UI_ORIGIN)
+        .set("X-CSRF-Token", flow.csrf)
+        .send({
+          method: "totp",
+          code: totp(secret, clock(), { digits: 6, algorithm: "SHA1" }).code,
+        })
+        .expect(200);
+      expect(bodyOf(verify).next).toBe("resume");
+      expect(env.t.prisma.session.rows.filter((s) => s.userId === user?.id)).toHaveLength(
+        before + 1,
+      );
+      expect(sessionOf("chal1@example.com")?.amr).toEqual(["fed", "otp", "mfa"]);
+    });
+  });
 });
 
 describe("remote-verifier (GRS-1 firmado de ida y vuelta)", () => {

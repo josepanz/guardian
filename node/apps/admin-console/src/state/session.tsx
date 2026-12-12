@@ -1,0 +1,158 @@
+// Sesión de la consola: quién es el administrador, qué puede ver (los permisos solo guían la UI; el
+// servidor decide) y sobre qué tenant opera. Patrón: context + proveedor. Sin sesión inicia el login
+// BFF del servidor una sola vez (con `?login=failed` muestra el error y un botón: sin bucles). El
+// step-up (RFC 9470) es global: cualquier acción que el servidor rechace con
+// `insufficient_user_authentication` muestra un aviso con el botón que reautentica.
+import { hasPermission } from "@josepanz/guardian-react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  ApiError,
+  StepUpRequiredError,
+  bffLoginUrl,
+  type ConsoleApi,
+  type StepUpChallenge,
+} from "../api/http";
+import { me as parseMe, type Me } from "../api/models";
+
+interface SessionValue {
+  readonly me: Me;
+  readonly api: ConsoleApi;
+  /** Tenant sobre el que se opera (id público). */
+  readonly tenantId: string;
+  readonly setTenantId: (id: string) => void;
+  readonly can: (permission: string) => boolean;
+  readonly stepUp: StepUpChallenge | undefined;
+  /** Traduce un error a mensaje; si es step-up lo deja como aviso global y devuelve `undefined`. */
+  readonly describe: (e: unknown) => string | undefined;
+  readonly reauthenticate: () => void;
+  readonly clearStepUp: () => void;
+  readonly logout: () => Promise<void>;
+}
+
+const Ctx = createContext<SessionValue | undefined>(undefined);
+
+export function useSession(): SessionValue {
+  const v = useContext(Ctx);
+  if (v === undefined) throw new Error("useSession requiere <SessionProvider>");
+  return v;
+}
+
+/** Mensaje genérico por estado HTTP: el cuerpo del servidor nunca llega a la pantalla. */
+export function messageFor(e: unknown): string {
+  const status = e instanceof ApiError ? e.status : 0;
+  const trace = e instanceof ApiError && e.traceId !== undefined ? ` (traza ${e.traceId})` : "";
+  if (status === 400 || status === 422) return `Los datos no son válidos.${trace}`;
+  if (status === 403) return `No tenés permiso para esta operación.${trace}`;
+  if (status === 404) return `No existe o no es de este tenant.${trace}`;
+  if (status === 409) return `La operación entra en conflicto con el estado actual.${trace}`;
+  if (status === 429) return "Demasiados intentos. Esperá un momento.";
+  return `No pudimos completar la operación.${trace}`;
+}
+
+type Phase = "loading" | "anonymous" | "failed" | "ready";
+
+export function SessionProvider(props: {
+  readonly api: ConsoleApi;
+  readonly clientId: string;
+  readonly go: (url: string) => void;
+  readonly loginFailed: boolean;
+  readonly children: ReactNode;
+}) {
+  const { api, clientId, go, loginFailed } = props;
+  const [phase, setPhase] = useState<Phase>("loading");
+  const [me, setMe] = useState<Me | undefined>(undefined);
+  const [tenantId, setTenantId] = useState<string | undefined>(undefined);
+  const [stepUp, setStepUp] = useState<StepUpChallenge | undefined>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get("/v1/me", parseMe)
+      .then((value) => {
+        if (cancelled) return;
+        setMe(value);
+        setTenantId(value.tenant.id);
+        setPhase("ready");
+      })
+      .catch((e: unknown) => {
+        if (!cancelled)
+          setPhase(e instanceof ApiError && e.status === 401 ? "anonymous" : "failed");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+
+  const returnTo =
+    window.location.pathname + window.location.search.replace(/[?&]login=failed/, "");
+  useEffect(() => {
+    if (phase === "anonymous" && !loginFailed) go(bffLoginUrl(clientId, returnTo));
+  }, [phase, loginFailed, clientId, returnTo, go]);
+
+  const describe = useCallback((e: unknown): string | undefined => {
+    if (e instanceof StepUpRequiredError) {
+      setStepUp(e.challenge);
+      return undefined;
+    }
+    if (e instanceof ApiError && e.status === 401) {
+      setPhase("anonymous");
+      return undefined;
+    }
+    return messageFor(e);
+  }, []);
+
+  const value = useMemo<SessionValue | undefined>(() => {
+    if (me === undefined || tenantId === undefined) return undefined;
+    return {
+      me,
+      api,
+      tenantId,
+      setTenantId,
+      can: (permission) => hasPermission(me.permissions, permission),
+      stepUp,
+      describe,
+      reauthenticate: () => {
+        go(bffLoginUrl(clientId, returnTo, stepUp));
+      },
+      clearStepUp: () => {
+        setStepUp(undefined);
+      },
+      logout: async () => {
+        await api.logout();
+        go("/");
+      },
+    };
+  }, [me, tenantId, api, stepUp, describe, go, clientId, returnTo]);
+
+  if (phase === "ready" && value !== undefined)
+    return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
+  return (
+    <main className="card">
+      <h1>Consola de administración</h1>
+      {phase === "loading" && <p>Cargando…</p>}
+      {(loginFailed || phase === "failed") && (
+        <p role="alert" className="alert">
+          No pudimos iniciar tu sesión. Intentá de nuevo.
+        </p>
+      )}
+      {phase === "anonymous" && (
+        <button
+          type="button"
+          onClick={() => {
+            go(bffLoginUrl(clientId, returnTo));
+          }}
+        >
+          Iniciar sesión
+        </button>
+      )}
+    </main>
+  );
+}

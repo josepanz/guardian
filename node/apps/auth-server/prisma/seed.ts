@@ -9,6 +9,8 @@ import {
   ADMIN_PERMISSIONS,
   ADMIN_ROLE,
   API_CLIENT_SEED,
+  PLATFORM_PERMISSIONS,
+  bffClientSeeds,
   CLIENT_PROFILE_SEEDS,
   CONSUMER_SEED,
   M2M_CLIENT_SEED,
@@ -63,7 +65,7 @@ async function main(): Promise<void> {
           create: { tenantId: tenant.id, ...ADMIN_ROLE, system: true, privileged: true },
           update: {},
         });
-        for (const key of ADMIN_PERMISSIONS) {
+        for (const key of [...ADMIN_PERMISSIONS, ...PLATFORM_PERMISSIONS]) {
           const permission = await tx.permission.upsert({
             where: { key },
             create: { key },
@@ -96,6 +98,27 @@ async function main(): Promise<void> {
               scopes: [...c.scopes],
               audiences: [...c.audiences],
               tokenEndpointAuthMethod: c.tokenEndpointAuthMethod,
+            },
+            update: {},
+          });
+        }
+
+        for (const c of bffClientSeeds(readProcessEnv())) {
+          await tx.client.upsert({
+            where: { clientId: c.clientId },
+            create: {
+              tenantId: tenant.id,
+              clientId: c.clientId,
+              name: c.name,
+              type: "public",
+              cookieSession: true,
+              redirectUris: [...c.redirectUris],
+              postLogoutRedirectUris: [...c.postLogoutRedirectUris],
+              allowedOrigins: [...c.allowedOrigins],
+              grantTypes: ["authorization_code", "refresh_token"],
+              scopes: [...c.scopes],
+              audiences: [...c.audiences],
+              tokenEndpointAuthMethod: "none",
             },
             update: {},
           });
@@ -152,7 +175,7 @@ async function main(): Promise<void> {
       },
       { timeout: 60_000 },
     );
-    process.stdout.write("Seed demo aplicado (tenant demo, admin, 2 clients, 3 client profiles)\n");
+    process.stdout.write("Seed demo aplicado (tenant demo, admin, 4 clients, 3 client profiles)\n");
   } finally {
     await prisma.$disconnect();
   }

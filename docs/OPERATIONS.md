@@ -123,3 +123,12 @@ Clasificar primero qué se filtró y aplicar la fila correspondiente. Medir siem
 - Logs JSON sin PII; el `traceId` de los errores del cliente correlaciona con el log del server.
 - Tras cada despliegue: `kubectl -n guardian-<env> get pods,hpa,pdb`, `kubectl -n guardian-<env> logs job/guardian-migrate` y los logs de los CronJobs (`guardian-purge`).
 - Límites: cada pod tiene requests y limits; el HPA escala por CPU (70 %) y memoria (80 %). Si el HPA topa en el máximo, revisar primero Argon2id (CPU) antes de subir el tope.
+
+## 8. Consola, "Mi cuenta" y sesión BFF
+
+- Variables: `ADMIN_CONSOLE_URL` (origen de admin-console; https en producción, sin default en producción: sin ella la consola no se acepta como origen), `SELF_API_AUDIENCE` (default `<ISSUER_URL>/v1/me`) y `ADMIN_API_AUDIENCE`.
+- Clientes BFF: el seed crea `guardian-console` y `guardian-account` (públicos, `cookieSession`, redirect `<origen de la UI>/v1/bff/callback`). Para otro tenant u origen se crea un cliente equivalente; el host de la petición debe coincidir con un `redirect_uri` registrado, así que el proxy debe conservar `Host` (nginx: `$http_host`).
+- Operador de plataforma: los permisos `master-keys:read` y `notification-providers:read` los recibe solo el admin del tenant demo (seed). Los tenants nuevos no los reciben; asignarlos a mano a quien opere la plataforma.
+- Passkey como primer factor: `PATCH /v1/admin/tenants/:id` con `{ "passkeyLogin": true }` (o la consola); exige step-up. Requiere que `WEBAUTHN_RP_ID` y los orígenes correspondan al login-ui (por defecto se derivan de `LOGIN_UI_URL`).
+- Política MFA de una fuente federada: `federatedMfaPolicy` en la fuente (`require_local_mfa` por defecto). Cambiarla a `trust_idp_amr` exige step-up y queda auditado.
+- Verificar la cadena de auditoría: consola (Auditoría → Verificar cadena) o `POST /v1/admin/tenants/:t/audit/verify`. Un resultado `ok: false` es un incidente: tratar como manipulación (sección 6).

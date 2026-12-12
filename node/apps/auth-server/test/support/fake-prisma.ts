@@ -358,6 +358,10 @@ export class FakePrisma {
     publicId: nanoid(),
     revokedAt: null,
     amr: [],
+    acr: null,
+    clientId: null,
+    authTime: fakeNow(),
+    lastSeenAt: fakeNow(),
   }));
   readonly oAuthInteraction = new Table([["idHash"]], undefined, () => ({
     status: "pending",
@@ -409,6 +413,7 @@ export class FakePrisma {
     priority: 100,
     config: {},
     secretCiphertext: null,
+    federatedMfaPolicy: "require_local_mfa",
   }));
   readonly identitySourceRule = new Table([], undefined, () => ({
     publicId: nanoid(),

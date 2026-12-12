@@ -4,7 +4,11 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { useBranding } from "../branding/BrandingProvider";
 import { useI18n } from "../i18n/I18nProvider";
 
-export function Layout(props: { readonly title: string; readonly children: ReactNode }) {
+export function Layout(props: {
+  readonly title: string;
+  readonly wide?: boolean;
+  readonly children: ReactNode;
+}) {
   const { t } = useI18n();
   const { logoUrl, name } = useBranding();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -17,7 +21,7 @@ export function Layout(props: { readonly title: string; readonly children: React
       <a className="skip-link" href="#main">
         {t("app.skip")}
       </a>
-      <main id="main" className="card">
+      <main id="main" className={props.wide === true ? "card wide" : "card"}>
         {logoUrl !== undefined && <img className="logo" src={logoUrl} alt={name ?? ""} />}
         <h1 ref={heading} tabIndex={-1}>
           {props.title}

@@ -32,7 +32,7 @@ test("login correcto termina en el redirect del cliente con code y state", async
   // El servidor responde al `resume` con un 302 al redirect_uri: se lee el Location (el origen del
   // redirect no existe, asi que no se sigue la navegacion).
   const resume = page.waitForResponse((r) => r.url().includes("/oauth2/authorize/resume"));
-  await page.getByRole("button", { name: "Ingresar" }).click();
+  await page.getByRole("button", { name: "Ingresar", exact: true }).click();
   const approve = page.getByRole("button", { name: "Permitir" });
   let response = await Promise.race([
     resume,
@@ -56,7 +56,7 @@ test("contrasena incorrecta muestra un error generico y no redirige", async ({ p
   await page.goto(authorizeUrl("st-bad"));
   await page.getByLabel("Correo electrónico").fill(EMAIL);
   await page.getByLabel("Contraseña").fill("una-clave-incorrecta-123");
-  await page.getByRole("button", { name: "Ingresar" }).click();
+  await page.getByRole("button", { name: "Ingresar", exact: true }).click();
   await expect(page.getByText("Correo o contraseña incorrectos.")).toBeVisible();
   expect(page.url()).not.toContain("localhost:5173");
 });

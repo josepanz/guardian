@@ -13,6 +13,8 @@ export interface InteractionView {
   readonly csrfToken: string;
   /** Fuentes de federación habilitadas (botones "continuar con..."). */
   readonly federation: readonly { readonly id: string; readonly name: string }[];
+  /** El tenant permite entrar sin contraseña con una passkey. */
+  readonly passkeyLogin: boolean;
 }
 
 export type NextStep =
@@ -112,6 +114,7 @@ function parseView(v: unknown): InteractionView | undefined {
     tenant: { slug, name },
     client: { name: v.client.name },
     federation,
+    passkeyLogin: v.passkeyLogin === true,
   };
 }
 
@@ -392,6 +395,18 @@ export class GuardianApi {
       { email, password },
       captchaToken === undefined ? {} : { [CAPTCHA_HEADER]: captchaToken },
     );
+  }
+
+  /** Opciones de la ceremonia de passkey como primer factor (JSON para `startAuthentication`). */
+  passkeyOptions(id: string): Promise<unknown> {
+    return this.#postRaw(id, "passkey/options", {});
+  }
+
+  /** Cierra el login con la aserción de la passkey; el siguiente paso lo decide el servidor. */
+  async passkeyVerify(id: string, response: unknown): Promise<NextStep> {
+    const next = parseNext(await this.#postRaw(id, "passkey/verify", { response }));
+    if (next === undefined) throw new ApiError(502);
+    return next;
   }
 
   federate(id: string, sourceId: string): Promise<NextStep> {

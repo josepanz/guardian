@@ -23,6 +23,7 @@ configMapGenerator:
       - LOG_LEVEL=debug
       - ISSUER_URL=https://auth.dev.example.com
       - LOGIN_UI_URL=https://login.dev.example.com
+      - ADMIN_CONSOLE_URL=https://admin.dev.example.com
       - CORS_ALLOWED_ORIGINS=https://app.dev.example.com
       - MASTER_KEY_PROVIDER=env
 patches:

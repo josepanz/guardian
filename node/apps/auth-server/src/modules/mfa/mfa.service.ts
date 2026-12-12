@@ -24,6 +24,7 @@ import {
   type EffectivePolicy,
   type FactorKind,
 } from "./mfa-policy";
+import { parseAuthSettings } from "../tenants/auth-settings";
 import { OtpService } from "./otp.service";
 import { RecoveryService } from "./recovery.service";
 import { TotpService, type TotpEnrollment } from "./totp.service";
@@ -47,6 +48,22 @@ export interface MfaStateView {
   /** Tipos de factor que el usuario puede enrolar (vacío si ya tiene uno usable). */
   readonly enrollable: readonly FactorKind[];
   readonly credentials: readonly CredentialView[];
+}
+
+/** Factor activo del usuario tal como lo ve "Mi cuenta" (nunca secretos ni clave pública). */
+export interface SelfFactorView extends FactorView {
+  readonly createdAt: Date;
+  /** `false` si la política del tenant (o de sus roles) ya no admite este tipo de factor. */
+  readonly usable: boolean;
+}
+
+export interface SelfMfaView {
+  readonly mode: EffectivePolicy["mode"];
+  readonly allowedFactors: readonly FactorKind[];
+  readonly factors: readonly SelfFactorView[];
+  readonly recoveryRemaining: number;
+  /** El tenant permite entrar sin contraseña con una passkey. */
+  readonly passkeyLogin: boolean;
 }
 
 const AMR_BY_TYPE: Readonly<Record<FactorKind, string>> = {
@@ -130,6 +147,37 @@ export class MfaService extends MfaGate {
     };
   }
 
+  /** Vista de autoservicio: todos los factores activos, usables o no según la política. */
+  async describeSelf(user: User, tenant: Tenant): Promise<SelfMfaView> {
+    const policy = await this.policyFor(user, tenant);
+    const rows = await this.prisma.mfaFactor.findMany({
+      where: { userId: user.id, enabled: true },
+      orderBy: { createdAt: "asc" },
+    });
+    return {
+      mode: policy.mode,
+      allowedFactors: policy.allowedFactors,
+      factors: rows.map((f) => ({
+        id: f.publicId,
+        type: f.type,
+        label: f.label,
+        destination: f.destinationMasked,
+        createdAt: f.createdAt,
+        usable: (policy.allowedFactors as readonly string[]).includes(f.type),
+      })),
+      recoveryRemaining: await this.recovery.remaining(user.id),
+      passkeyLogin:
+        parseAuthSettings(tenant.settings).passkeyLogin &&
+        policy.allowedFactors.includes("webauthn"),
+    };
+  }
+
+  /** ¿Puede entrar sin contraseña con passkey? (flag del tenant + `webauthn` permitido al usuario). */
+  async passkeyLoginAllowed(user: User, tenant: Tenant): Promise<boolean> {
+    if (!parseAuthSettings(tenant.settings).passkeyLogin) return false;
+    return (await this.policyFor(user, tenant)).allowedFactors.includes("webauthn");
+  }
+
   // ------------------------------------------------------------------ verificación
 
   private async factorById(user: User, publicId: string, policy: EffectivePolicy) {
@@ -194,6 +242,39 @@ export class MfaService extends MfaGate {
     const policy = await this.policyFor(user, tenant);
     if (!policy.allowedFactors.includes(type) || policy.mode === "off") return false;
     return (await this.usableFactors(user, policy)).length === 0;
+  }
+
+  /**
+   * Autoservicio: agregar un factor (también con otros ya activos) es posible si la política admite
+   * el tipo y MFA no está apagado. La prueba de reautenticación la exige quien llama (step-up).
+   */
+  async canEnrollSelf(user: User, tenant: Tenant, type: FactorKind): Promise<boolean> {
+    const policy = await this.policyFor(user, tenant);
+    return policy.mode !== "off" && policy.allowedFactors.includes(type);
+  }
+
+  /** Confirma un factor email/SMS pendiente sin exigir que el usuario no tenga otros (autoservicio). */
+  async confirmOtpSelf(
+    user: User,
+    tenant: Tenant,
+    factorPublicId: string,
+    code: string,
+  ): Promise<MfaFactor | null> {
+    const factor =
+      (await this.pendingFactor(user, factorPublicId, "email")) ??
+      (await this.pendingFactor(user, factorPublicId, "sms"));
+    if (factor === null || !(await this.canEnrollSelf(user, tenant, factor.type))) return null;
+    if (!(await this.otp.verify(user.id, factor.id, code))) return null;
+    const activated = await this.prisma.mfaFactor.updateMany({
+      where: { id: factor.id, enabled: false },
+      data: { enabled: true, verifiedAt: this.clock.nowDate() },
+    });
+    return activated.count === 1 ? factor : null;
+  }
+
+  /** Confirma un TOTP pendiente (autoservicio): la política ya se comprobó al iniciar. */
+  confirmTotpSelf(user: User, factorPublicId: string, code: string): Promise<MfaFactor | null> {
+    return this.confirmTotp(user, factorPublicId, code);
   }
 
   enrollTotp(user: User): Promise<TotpEnrollment> {

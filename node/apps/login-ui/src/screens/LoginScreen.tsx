@@ -2,6 +2,7 @@
 // envía email y contraseña y la UI sigue el `next` del servidor: `consent` -> pantalla de
 // consentimiento; `resume` -> navegación al servidor, que emite el código y redirige al cliente.
 // Los errores son genéricos (no se distingue usuario inexistente de contraseña mala).
+import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
 import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 import { ApiError, type GuardianApi, type InteractionView } from "../api/client";
 import { useBranding } from "../branding/BrandingProvider";
@@ -98,6 +99,43 @@ export function LoginScreen(props: {
     }
   }
 
+  /** Login sin contraseña: la ceremonia WebAuthn identifica al usuario (credencial descubrible). */
+  async function passkey(): Promise<void> {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const options = await api.passkeyOptions(interactionId);
+      let response;
+      try {
+        response = await startAuthentication({
+          optionsJSON: options as Parameters<typeof startAuthentication>[0]["optionsJSON"],
+        });
+      } catch {
+        setError(t("login.passkey.failed"));
+        return;
+      }
+      const next = await api.passkeyVerify(interactionId, response);
+      if (next.next === "consent" || next.next === "mfa") {
+        navigate(`/${next.next}?interaction_id=${encodeURIComponent(interactionId)}`);
+        return;
+      }
+      const target = targetFor(next);
+      if (target === undefined) throw new ApiError(502);
+      go(target);
+    } catch (e) {
+      const status = e instanceof ApiError ? e.status : 0;
+      setError(
+        status === 401
+          ? t("login.passkey.failed")
+          : status === 404
+            ? t("login.error.expired")
+            : t("login.error.generic"),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function federate(sourceId: string): Promise<void> {
     setBusy(true);
     setError(undefined);
@@ -151,6 +189,19 @@ export function LoginScreen(props: {
           {busy ? t("login.submitting") : t("login.submit")}
         </button>
       </form>
+      {view.passkeyLogin && (
+        <section aria-label={t("login.passkey")} className="federation">
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || !browserSupportsWebAuthn()}
+            onClick={() => void passkey()}
+          >
+            {t("login.passkey")}
+          </button>
+          {!browserSupportsWebAuthn() && <p className="hint">{t("login.passkey.unsupported")}</p>}
+        </section>
+      )}
       {view.federation.length > 0 && (
         <section aria-label={t("login.federation")} className="federation">
           {view.federation.map((source) => (
