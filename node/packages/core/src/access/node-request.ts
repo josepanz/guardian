@@ -5,11 +5,11 @@ import type { GuardianRequest } from "./pipeline.js";
 
 export interface NodeRequestLike {
   readonly method: string;
-  readonly originalUrl?: string;
-  readonly url?: string;
+  readonly originalUrl?: string | undefined;
+  readonly url?: string | undefined;
   readonly headers: Readonly<Record<string, string | string[] | undefined>>;
-  readonly rawHeaders?: readonly string[];
-  readonly ip?: string;
+  readonly rawHeaders?: readonly string[] | undefined;
+  readonly ip?: string | undefined;
   readonly rawBody?: Uint8Array | undefined;
   readonly socket?: { readonly remoteAddress?: string | undefined };
 }
