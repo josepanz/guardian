@@ -210,6 +210,8 @@ export {
 export type { RefreshRecord, RefreshStore, RotateOptions } from "./refresh.js";
 export { checkOrigin, issueCsrfToken, verifyCsrfToken } from "./csrf.js";
 export { assertOriginAllowlist, corsHeaders, serializeCookie } from "./cookies.js";
+export { BffSession } from "./bff.js";
+export type { BffOptions, BffRequest, BffResponse, BffTokens } from "./bff.js";
 export {
   ACCESS_TOKEN_TYP,
   createRemoteJwksVerifier,
