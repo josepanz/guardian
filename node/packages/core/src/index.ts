@@ -122,6 +122,18 @@ export type {
   UseContext,
 } from "./gkb.js";
 export { MemoryAuditSink, NULL_AUDIT } from "./audit.js";
+export {
+  AUDIT_CHAIN_GENESIS,
+  AUDIT_OUTCOMES,
+  auditChainHash,
+  verifyAuditChain,
+} from "./audit-chain.js";
+export type {
+  AuditChainEvent,
+  AuditOutcome,
+  SealedAuditEvent,
+  VerifyChainOptions,
+} from "./audit-chain.js";
 export type { AuditAction, AuditEvent, AuditSink } from "./audit.js";
 
 export { combineShares, parseShare, splitSecret, xorCombine, xorSplit } from "./sss.js";

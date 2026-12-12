@@ -1,0 +1,113 @@
+// Implementación Prisma del repositorio de claves. El lock es `pg_try_advisory_xact_lock` dentro
+// de una transacción interactiva: se libera solo al terminar y es seguro con pools de conexiones
+// (a diferencia del lock de sesión). El id está documentado en core/prisma/advisory-locks.ts.
+import { Injectable } from "@nestjs/common";
+import { Prisma, type SigningKey } from "@prisma/client";
+import { ADVISORY_LOCKS } from "../../core/prisma/advisory-locks";
+import { PrismaService } from "../../core/prisma/prisma.service";
+import type { PublicSigningJwk } from "./key-material";
+import {
+  type LockResult,
+  type NewSigningKey,
+  type SigningKeyRecord,
+  SigningKeyRepository,
+  type SigningKeyStore,
+} from "./signing-key.repository";
+
+// La generación de RSA y el desenvuelto pueden tardar más que el timeout por defecto (5 s).
+const ROTATION_TX_TIMEOUT_MS = 20_000;
+
+type Db = Pick<PrismaService, "signingKey">;
+
+function isPublicJwk(v: Prisma.JsonValue): v is Prisma.JsonObject {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function toRecord(row: SigningKey): SigningKeyRecord {
+  if (!isPublicJwk(row.publicJwk) || row.alg === "EdDSA") throw new Error("SIGNING_KEY_CORRUPT");
+  return {
+    id: row.id,
+    kid: row.kid,
+    alg: row.alg,
+    state: row.state,
+    // La columna solo la escribe este repositorio con la forma de PublicSigningJwk.
+    publicJwk: row.publicJwk as unknown as PublicSigningJwk,
+    privateKeyBlock: row.privateKeyBlock,
+    masterKeyVersion: row.masterKeyVersion,
+    activatedAt: row.activatedAt,
+    retiredAt: row.retiredAt,
+    verifyUntil: row.verifyUntil,
+  };
+}
+
+function storeOver(db: Db): SigningKeyStore {
+  return {
+    async findActive() {
+      const row = await db.signingKey.findFirst({
+        where: { state: "active" },
+        orderBy: { activatedAt: "desc" },
+      });
+      return row === null ? null : toRecord(row);
+    },
+    async insertActive(key: NewSigningKey) {
+      const row = await db.signingKey.create({
+        data: {
+          kid: key.kid,
+          alg: key.alg,
+          state: "active",
+          publicJwk: key.publicJwk as unknown as Prisma.InputJsonObject,
+          privateKeyBlock: key.privateKeyBlock,
+          masterKeyVersion: key.masterKeyVersion,
+          activatedAt: key.activatedAt,
+        },
+      });
+      return toRecord(row);
+    },
+    async retire(id, retiredAt, verifyUntil) {
+      await db.signingKey.update({
+        where: { id },
+        data: { state: "retired", retiredAt, verifyUntil },
+      });
+    },
+  };
+}
+
+@Injectable()
+export class PrismaSigningKeyRepository extends SigningKeyRepository {
+  constructor(private readonly prisma: PrismaService) {
+    super();
+  }
+
+  findActive(): Promise<SigningKeyRecord | null> {
+    return storeOver(this.prisma).findActive();
+  }
+
+  insertActive(key: NewSigningKey): Promise<SigningKeyRecord> {
+    return storeOver(this.prisma).insertActive(key);
+  }
+
+  retire(id: string, retiredAt: Date, verifyUntil: Date): Promise<void> {
+    return storeOver(this.prisma).retire(id, retiredAt, verifyUntil);
+  }
+
+  async listPublishable(now: Date): Promise<SigningKeyRecord[]> {
+    const rows = await this.prisma.signingKey.findMany({
+      where: { OR: [{ state: "active" }, { state: "retired", verifyUntil: { gt: now } }] },
+      orderBy: [{ state: "asc" }, { activatedAt: "desc" }],
+    });
+    return rows.map(toRecord);
+  }
+
+  async withRotationLock<T>(fn: (store: SigningKeyStore) => Promise<T>): Promise<LockResult<T>> {
+    return this.prisma.$transaction(
+      async (tx): Promise<LockResult<T>> => {
+        const rows = await tx.$queryRaw<{ locked: boolean }[]>(
+          Prisma.sql`SELECT pg_try_advisory_xact_lock(${ADVISORY_LOCKS.SIGNING_KEY_ROTATION}::bigint) AS locked`,
+        );
+        if (rows[0]?.locked !== true) return { acquired: false };
+        return { acquired: true, value: await fn(storeOver(tx)) };
+      },
+      { timeout: ROTATION_TX_TIMEOUT_MS },
+    );
+  }
+}

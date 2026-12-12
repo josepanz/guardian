@@ -4,9 +4,11 @@
     "module": "CommonJS",
     "moduleResolution": "Node10",
     "verbatimModuleSyntax": false,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
     "rootDir": ".",
     "noEmit": true,
     "types": ["jest", "node"]
   },
-  "include": ["src"]
+  "include": ["src", "test", "prisma"]
 }

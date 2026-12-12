@@ -23,6 +23,8 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+!.env.template
+!node/apps/auth-server/prisma/.env
 *.pem
 *.key
 *.p12

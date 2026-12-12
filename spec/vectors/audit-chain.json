@@ -1,0 +1,1255 @@
+{
+  "algorithm": "AUDIT-CHAIN (cadena de auditoría con hash encadenado)",
+  "spec": "spec/AUDIT-CHAIN.md",
+  "format": 1,
+  "vectors": [
+    {
+      "id": "audit-chain-001",
+      "operation": "audit-chain-hash",
+      "description": "primer evento: prev = GENESIS",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 1,
+          "at": 1700000000,
+          "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": ""
+        }
+      },
+      "expected": {
+        "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+      }
+    },
+    {
+      "id": "audit-chain-002",
+      "operation": "audit-chain-hash",
+      "description": "evento encadenado, resource vacío",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 2,
+          "at": 1700000060,
+          "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+          "actor": "user-7",
+          "action": "auth.denied",
+          "resource": "",
+          "outcome": "denied",
+          "reason": "sign:MODE_VIOLATION"
+        }
+      },
+      "expected": {
+        "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+      }
+    },
+    {
+      "id": "audit-chain-003",
+      "operation": "audit-chain-hash",
+      "description": "unicode en actor y resource",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 3,
+          "at": 1700000120,
+          "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+          "actor": "sistema-日本",
+          "action": "key.destroy",
+          "resource": "signing_key:ñ",
+          "outcome": "success",
+          "reason": ""
+        }
+      },
+      "expected": {
+        "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+      }
+    },
+    {
+      "id": "audit-chain-004",
+      "operation": "audit-chain-hash",
+      "description": "ámbito global",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "scope:global",
+        "event": {
+          "seq": 1,
+          "at": 1700000000,
+          "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": ""
+        }
+      },
+      "expected": {
+        "hash_hex": "8c7b3e8fbf16bd5d7f28b848b29d4fa5bf59ef7ee116ae2c068ce1d8361ce21e"
+      }
+    },
+    {
+      "id": "audit-chain-005",
+      "operation": "audit-chain-hash",
+      "description": "otra versión de master key",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 2,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 1,
+          "at": 1700000000,
+          "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": ""
+        }
+      },
+      "expected": {
+        "hash_hex": "1dafa05c4093c5ce4014b06944628e4a19640d7f3f401f08c8f44770f35935e4"
+      }
+    },
+    {
+      "id": "audit-chain-006",
+      "operation": "audit-chain-hash",
+      "description": "otra ROOT",
+      "inputs": {
+        "root_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 1,
+          "at": 1700000000,
+          "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": ""
+        }
+      },
+      "expected": {
+        "hash_hex": "5aba658d79460d36694d6e326ba1ba20dbf8f95c8937335550acf746ccc7b3a0"
+      }
+    },
+    {
+      "id": "audit-chain-007",
+      "operation": "audit-chain-hash",
+      "description": "versión verify-only no emite",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "verify-only",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 1,
+          "at": 1700000000,
+          "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": ""
+        }
+      },
+      "expected": {
+        "error": "VERSION_NOT_ACTIVE"
+      }
+    },
+    {
+      "id": "audit-chain-008",
+      "operation": "audit-chain-hash",
+      "description": "versión retired no emite",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "retired",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 1,
+          "at": 1700000000,
+          "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": ""
+        }
+      },
+      "expected": {
+        "error": "VERSION_RETIRED"
+      }
+    },
+    {
+      "id": "audit-chain-009",
+      "operation": "audit-chain-hash",
+      "description": "ámbito sin tipo:valor",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "global",
+        "event": {
+          "seq": 1,
+          "at": 1700000000,
+          "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": ""
+        }
+      },
+      "expected": {
+        "error": "INVALID_SEGMENT"
+      }
+    },
+    {
+      "id": "audit-chain-010",
+      "operation": "audit-chain-hash",
+      "description": "prev de largo incorrecto",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 1,
+          "at": 1700000000,
+          "prev_hex": "00",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": ""
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-011",
+      "operation": "audit-chain-hash",
+      "description": "prev en mayúsculas",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 1,
+          "at": 1700000000,
+          "prev_hex": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": ""
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-012",
+      "operation": "audit-chain-hash",
+      "description": "seq 0",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 0,
+          "at": 1700000000,
+          "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": ""
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-013",
+      "operation": "audit-chain-hash",
+      "description": "at negativo",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 1,
+          "at": -1,
+          "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": ""
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-014",
+      "operation": "audit-chain-hash",
+      "description": "actor vacío",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 1,
+          "at": 1700000000,
+          "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "actor": "",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": ""
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-015",
+      "operation": "audit-chain-hash",
+      "description": "action vacía",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 1,
+          "at": 1700000000,
+          "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "actor": "admin-1",
+          "action": "",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": ""
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-016",
+      "operation": "audit-chain-hash",
+      "description": "outcome fuera de lista",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 1,
+          "at": 1700000000,
+          "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "ok",
+          "reason": ""
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-017",
+      "operation": "audit-chain-hash",
+      "description": "carácter de control en reason",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 1,
+          "at": 1700000000,
+          "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": "a\nb"
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-018",
+      "operation": "audit-chain-hash",
+      "description": "campo de más de 1024 bytes",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 1,
+          "at": 1700000000,
+          "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "outcome": "success",
+          "reason": ""
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-019",
+      "operation": "audit-chain-verify",
+      "description": "cadena válida de 3 eventos",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+          },
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          }
+        ]
+      },
+      "expected": {
+        "valid": true,
+        "length": 3,
+        "head_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+      }
+    },
+    {
+      "id": "audit-chain-020",
+      "operation": "audit-chain-verify",
+      "description": "tramo con ancla",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 2,
+        "anchor_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+        "events": [
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          }
+        ]
+      },
+      "expected": {
+        "valid": true,
+        "length": 2,
+        "head_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+      }
+    },
+    {
+      "id": "audit-chain-021",
+      "operation": "audit-chain-verify",
+      "description": "tramo vacío devuelve el ancla",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": []
+      },
+      "expected": {
+        "valid": true,
+        "length": 0,
+        "head_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "id": "audit-chain-022",
+      "operation": "audit-chain-verify",
+      "description": "versión verify-only todavía valida",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "verify-only",
+          "2": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+          },
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          }
+        ]
+      },
+      "expected": {
+        "valid": true,
+        "length": 3,
+        "head_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+      }
+    },
+    {
+      "id": "audit-chain-023",
+      "operation": "audit-chain-verify",
+      "description": "evento alterado (actor)",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+          },
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-8",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          }
+        ]
+      },
+      "expected": {
+        "error": "HASH_MISMATCH"
+      }
+    },
+    {
+      "id": "audit-chain-024",
+      "operation": "audit-chain-verify",
+      "description": "evento alterado (resultado)",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "failure",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+          },
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          }
+        ]
+      },
+      "expected": {
+        "error": "HASH_MISMATCH"
+      }
+    },
+    {
+      "id": "audit-chain-025",
+      "operation": "audit-chain-verify",
+      "description": "prev roto",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+          },
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          }
+        ]
+      },
+      "expected": {
+        "error": "PREV_MISMATCH"
+      }
+    },
+    {
+      "id": "audit-chain-026",
+      "operation": "audit-chain-verify",
+      "description": "evento intermedio borrado: hueco de seq",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          }
+        ]
+      },
+      "expected": {
+        "error": "SEQ_GAP"
+      }
+    },
+    {
+      "id": "audit-chain-027",
+      "operation": "audit-chain-verify",
+      "description": "eventos reordenados",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          }
+        ]
+      },
+      "expected": {
+        "error": "SEQ_GAP"
+      }
+    },
+    {
+      "id": "audit-chain-028",
+      "operation": "audit-chain-verify",
+      "description": "la cadena no empieza en el ancla",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+          },
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          }
+        ]
+      },
+      "expected": {
+        "error": "PREV_MISMATCH"
+      }
+    },
+    {
+      "id": "audit-chain-029",
+      "operation": "audit-chain-verify",
+      "description": "ancla de otro tramo",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 2,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          }
+        ]
+      },
+      "expected": {
+        "error": "PREV_MISMATCH"
+      }
+    },
+    {
+      "id": "audit-chain-030",
+      "operation": "audit-chain-verify",
+      "description": "ámbito equivocado",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:otro",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+          },
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          }
+        ]
+      },
+      "expected": {
+        "error": "HASH_MISMATCH"
+      }
+    },
+    {
+      "id": "audit-chain-031",
+      "operation": "audit-chain-verify",
+      "description": "versión retired",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "retired"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+          },
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          }
+        ]
+      },
+      "expected": {
+        "error": "VERSION_RETIRED"
+      }
+    },
+    {
+      "id": "audit-chain-032",
+      "operation": "audit-chain-verify",
+      "description": "versión desconocida",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "2": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+          },
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          }
+        ]
+      },
+      "expected": {
+        "error": "UNKNOWN_VERSION"
+      }
+    },
+    {
+      "id": "audit-chain-033",
+      "operation": "audit-chain-verify",
+      "description": "hash con mayúsculas",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3B91C37EB8D45F9CBE06D2CAFA690C58944039279D459667A437EF36AA529132"
+          },
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          }
+        ]
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-034",
+      "operation": "audit-chain-verify",
+      "description": "ROOT distinta",
+      "inputs": {
+        "root_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+          },
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          }
+        ]
+      },
+      "expected": {
+        "error": "HASH_MISMATCH"
+      }
+    }
+  ]
+}

@@ -19,6 +19,7 @@ MUST, SHOULD y MAY se interpretan según RFC 2119 / RFC 8174.
 | [PQ-PROFILES](PQ-PROFILES.md) | Perfiles `classic`, `hybrid` y `pq`; JWS híbrido, JWK `AKP`, `GRS1-MLDSA65`, SLH-DSA                           |
 | [OTP](OTP.md)                 | HOTP, TOTP, OTP por email/SMS y códigos de recuperación                                                        |
 | [TOKENS](TOKENS.md)           | JWT de acceso, refresh, cookies BFF, CSRF y CORS                                                               |
+| [AUDIT-CHAIN](AUDIT-CHAIN.md) | Cadena de auditoría con hash encadenado (MAC con clave por ámbito); Java pendiente                             |
 
 GHE-1 y los perfiles post-cuánticos (`spec/vectors/pq/`) son de la oleada 3b. **Advertencia:** PQC se estandarizó en 2024, las librerías son nuevas y JOSE para ML-DSA sigue en draft; por eso el perfil por defecto es `classic` y `hybrid` se recomienda para datos de larga vida.
 
@@ -26,18 +27,19 @@ GHE-1 y los perfiles post-cuánticos (`spec/vectors/pq/`) son de la oleada 3b. *
 
 `spec/vectors/*.json` los genera `spec/reference/generate.py`: una implementación de referencia independiente (Python 3.11 o superior, solo stdlib y `cryptography`) que no comparte código con Node ni con Java. **Nunca se editan a mano.**
 
-| Archivo       | Algoritmo                                                   | Vectores | Negativos |
-| ------------- | ----------------------------------------------------------- | -------- | --------- |
-| `hkdf.json`   | HKDF-SHA256 (sanidad del generador)                         | 8        | 1         |
-| `gkd1.json`   | GKD-1                                                       | 29       | 15        |
-| `gak1.json`   | GAK-1                                                       | 39       | 23        |
-| `grs1.json`   | GRS-1                                                       | 57       | 26        |
-| `gee1.json`   | GEE-1                                                       | 27       | 17        |
-| `gct1.json`   | GCT-1                                                       | 28       | 17        |
-| `gkb1.json`   | GKB-1                                                       | 43       | 24        |
-| `sss1.json`   | SSS-1                                                       | 44       | 19        |
-| `otp.json`    | OTP (HOTP, TOTP, OTP de email/SMS, códigos de recuperación) | 69       | 19        |
-| `tokens.json` | TOKENS (refresh, CSRF, cookies, CORS, JWT de acceso)        | 58       | 37        |
+| Archivo            | Algoritmo                                                   | Vectores | Negativos |
+| ------------------ | ----------------------------------------------------------- | -------- | --------- |
+| `hkdf.json`        | HKDF-SHA256 (sanidad del generador)                         | 8        | 1         |
+| `gkd1.json`        | GKD-1                                                       | 29       | 15        |
+| `gak1.json`        | GAK-1                                                       | 39       | 23        |
+| `grs1.json`        | GRS-1                                                       | 57       | 26        |
+| `gee1.json`        | GEE-1                                                       | 27       | 17        |
+| `gct1.json`        | GCT-1                                                       | 28       | 17        |
+| `gkb1.json`        | GKB-1                                                       | 43       | 24        |
+| `sss1.json`        | SSS-1                                                       | 44       | 19        |
+| `otp.json`         | OTP (HOTP, TOTP, OTP de email/SMS, códigos de recuperación) | 69       | 19        |
+| `tokens.json`      | TOKENS (refresh, CSRF, cookies, CORS, JWT de acceso)        | 58       | 37        |
+| `audit-chain.json` | AUDIT-CHAIN (hash encadenado; solo Node por ahora)          | 34       | 24        |
 
 Los vectores post-cuánticos viven en `spec/vectors/pq/` (procedencia en `pq/SOURCES.md`):
 

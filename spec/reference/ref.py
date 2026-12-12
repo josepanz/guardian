@@ -1428,6 +1428,92 @@ def ev_jwt_verify(i):
     return {"valid": True, "sub": p["sub"], "jti": p["jti"]}
 
 
+# ---------------------------------------------------------------- AUDIT-CHAIN
+
+AC_GENESIS = "0" * 64
+AC_OUTCOMES = ["success", "failure", "denied"]
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+def _ac_text(x, required: bool) -> str:
+    if not isinstance(x, str) or (required and x == "") or has_control(x) or len(x.encode("utf-8")) > 1024:
+        raise GErr("BAD_FORMAT")
+    return x
+
+
+def _ac_int(x, minimum: int) -> int:
+    if isinstance(x, bool) or not isinstance(x, int) or x < minimum or x > 2**53 - 1:
+        raise GErr("BAD_FORMAT")
+    return x
+
+
+def ac_canon(e: dict) -> bytes:
+    if not isinstance(e.get("prev_hex"), str) or not _HEX64.fullmatch(e["prev_hex"]):
+        raise GErr("BAD_FORMAT")
+    if e.get("outcome") not in AC_OUTCOMES:
+        raise GErr("BAD_FORMAT")
+    return (
+        b"AC1"
+        + lp(e["prev_hex"])
+        + lp(str(_ac_int(e["seq"], 1)))
+        + lp(str(_ac_int(e["at"], 0)))
+        + lp(_ac_text(e["actor"], True))
+        + lp(_ac_text(e["action"], True))
+        + lp(_ac_text(e["resource"], False))
+        + lp(e["outcome"])
+        + lp(_ac_text(e["reason"], False))
+    )
+
+
+def _ac_scope(scope) -> str:
+    check_segment(scope)
+    return scope
+
+
+def ac_hash(root: bytes, version, scope: str, e: dict) -> str:
+    canon = ac_canon(e)
+    return hmac256(gkd_sk(root, "audit-chain", version, [_ac_scope(scope)]), canon).hex()
+
+
+def ev_audit_chain_hash(i):
+    st = i.get("state", "active")
+    if st == "retired":
+        raise GErr("VERSION_RETIRED")
+    if st != "active":
+        raise GErr("VERSION_NOT_ACTIVE")
+    return {"hash_hex": ac_hash(unhex(i["root_hex"]), i["version"], i["scope"], i["event"])}
+
+
+def ev_audit_chain_verify(i):
+    root = unhex(i["root_hex"])
+    states = i["versions"]
+    anchor = i["anchor_hex"]
+    if not isinstance(anchor, str) or not _HEX64.fullmatch(anchor):
+        raise GErr("BAD_FORMAT")
+    expected_seq, prev = i["start_seq"], anchor
+    head = anchor
+    for ev in i["events"]:
+        for f in ("hash_hex", "prev_hex"):
+            if not isinstance(ev.get(f), str) or not _HEX64.fullmatch(ev[f]):
+                raise GErr("BAD_FORMAT")
+        canon = ac_canon(ev)
+        st = states.get(str(ev["version"]))
+        if st is None:
+            raise GErr("UNKNOWN_VERSION")
+        if st == "retired":
+            raise GErr("VERSION_RETIRED")
+        if ev["seq"] != expected_seq:
+            raise GErr("SEQ_GAP")
+        if not ct_eq(ev["prev_hex"], prev):
+            raise GErr("PREV_MISMATCH")
+        k = gkd_sk(root, "audit-chain", ev["version"], [_ac_scope(i["scope"])])
+        if not ct_eq(hmac256(k, canon).hex(), ev["hash_hex"]):
+            raise GErr("HASH_MISMATCH")
+        prev = head = ev["hash_hex"]
+        expected_seq += 1
+    return {"valid": True, "length": len(i["events"]), "head_hex": head}
+
+
 # ---------------------------------------------------------------- registro
 
 OPS = {}

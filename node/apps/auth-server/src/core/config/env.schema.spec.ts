@@ -1,0 +1,153 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ConfigError, KNOWN_ENV_VARS, parseEnv } from "./env.schema";
+
+const BASE = {
+  DATABASE_URL: "postgresql://u:p@localhost:5432/db",
+  GUARDIAN_ROOT_V1: "ab".repeat(32),
+};
+
+describe("parseEnv", () => {
+  it("aplica defaults seguros con el mínimo de variables", () => {
+    const c = parseEnv(BASE);
+    expect(c.nodeEnv).toBe("development");
+    expect(c.signing.alg).toBe("ES256");
+    expect(c.signing.rotationEnabled).toBe(true);
+    expect(c.redisUrl).toBeUndefined();
+    expect(c.http.corsAllowedOrigins).toEqual([]);
+    expect(c.http.trustedProxies).toEqual([]);
+    expect(c.issuer).toBe("http://localhost:3000");
+    expect(c.telemetry.enabled).toBe(false);
+  });
+
+  it("exige DATABASE_URL", () => {
+    expect(() => parseEnv({ GUARDIAN_ROOT_V1: BASE.GUARDIAN_ROOT_V1 })).toThrow(ConfigError);
+  });
+
+  it("exige al menos una master key con el provider env", () => {
+    expect(() => parseEnv({ DATABASE_URL: BASE.DATABASE_URL })).toThrow(/GUARDIAN_ROOT_V/);
+  });
+
+  it("rechaza una master key corta", () => {
+    expect(() => parseEnv({ ...BASE, GUARDIAN_ROOT_V1: "abcd" })).toThrow(ConfigError);
+  });
+
+  it("no incluye los valores en el mensaje de error", () => {
+    const secret = "zz-valor-secreto";
+    try {
+      parseEnv({ ...BASE, GUARDIAN_ROOT_V2: secret, PORT: secret });
+      throw new Error("debía fallar");
+    } catch (e) {
+      expect(e).toBeInstanceOf(ConfigError);
+      expect(String((e as Error).message)).not.toContain(secret);
+    }
+  });
+
+  it("recoge las versiones de ROOT y los estados", () => {
+    const c = parseEnv({
+      ...BASE,
+      GUARDIAN_ROOT_V2: "cd".repeat(32),
+      GUARDIAN_ROOT_STATES: "1:verify-only,2:active",
+    });
+    expect(Object.keys(c.masterKey.env).sort()).toEqual([
+      "GUARDIAN_ROOT_STATES",
+      "GUARDIAN_ROOT_V1",
+      "GUARDIAN_ROOT_V2",
+    ]);
+    expect(c.masterKey.states).toBe("1:verify-only,2:active");
+  });
+
+  it("en producción exige ISSUER_URL https y prohíbe el provider env", () => {
+    expect(() => parseEnv({ ...BASE, NODE_ENV: "production" })).toThrow(/ISSUER_URL/);
+    expect(() =>
+      parseEnv({ ...BASE, NODE_ENV: "production", ISSUER_URL: "http://auth.example.com" }),
+    ).toThrow(/https/);
+    expect(() =>
+      parseEnv({ ...BASE, NODE_ENV: "production", ISSUER_URL: "https://auth.example.com" }),
+    ).toThrow(/MASTER_KEY_PROVIDER=env/);
+  });
+
+  it("permite env en producción solo con el kill-switch explícito", () => {
+    const c = parseEnv({
+      ...BASE,
+      NODE_ENV: "production",
+      ISSUER_URL: "https://auth.example.com/",
+      MASTER_KEY_ALLOW_ENV_IN_PRODUCTION: "true",
+    });
+    expect(c.issuer).toBe("https://auth.example.com");
+    expect(c.http.hsts).toBe(true);
+  });
+
+  it("valida el provider file", () => {
+    const base = { DATABASE_URL: BASE.DATABASE_URL, MASTER_KEY_PROVIDER: "file" };
+    expect(() => parseEnv(base)).toThrow(/MASTER_KEY_FILES/);
+    expect(() => parseEnv({ ...base, MASTER_KEY_FILES: "basura" })).toThrow(/MASTER_KEY_FILES/);
+    const c = parseEnv({ ...base, MASTER_KEY_FILES: "1:/run/secrets/a,2:/run/secrets/b" });
+    expect(c.masterKey.files).toEqual({ 1: "/run/secrets/a", 2: "/run/secrets/b" });
+  });
+
+  it("valida la allowlist CORS y los proxies de confianza", () => {
+    expect(() => parseEnv({ ...BASE, CORS_ALLOWED_ORIGINS: "*" })).toThrow(/CORS/);
+    expect(() =>
+      parseEnv({ ...BASE, CORS_ALLOWED_ORIGINS: "https://app.example.com/ruta" }),
+    ).toThrow(/CORS/);
+    expect(() => parseEnv({ ...BASE, TRUSTED_PROXIES: "10.0.0.0/99" })).toThrow(/TRUSTED_PROXIES/);
+    const c = parseEnv({
+      ...BASE,
+      CORS_ALLOWED_ORIGINS: "https://app.example.com, https://admin.example.com:8443",
+      TRUSTED_PROXIES: "10.0.0.0/8,::1",
+    });
+    expect(c.http.corsAllowedOrigins).toEqual([
+      "https://app.example.com",
+      "https://admin.example.com:8443",
+    ]);
+    expect(c.http.trustedProxies).toEqual(["10.0.0.0/8", "::1"]);
+  });
+
+  it("acota los rangos de TTL y rotación", () => {
+    expect(() => parseEnv({ ...BASE, ACCESS_TOKEN_MAX_TTL_SECONDS: "10" })).toThrow(ConfigError);
+    expect(() => parseEnv({ ...BASE, SIGNING_KEY_ROTATION_DAYS: "0" })).toThrow(ConfigError);
+    expect(() => parseEnv({ ...BASE, SIGNING_ALG: "HS256" })).toThrow(ConfigError);
+    expect(parseEnv({ ...BASE, SIGNING_ALG: "RS256" }).signing.alg).toBe("RS256");
+  });
+
+  it("OTEL_ENABLED exige endpoint", () => {
+    expect(() => parseEnv({ ...BASE, OTEL_ENABLED: "true" })).toThrow(/OTEL/);
+    const c = parseEnv({
+      ...BASE,
+      OTEL_ENABLED: "true",
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.example.com:4318",
+    });
+    expect(c.telemetry.enabled).toBe(true);
+  });
+
+  it("trata REDIS_URL vacía como no configurada", () => {
+    expect(parseEnv({ ...BASE, REDIS_URL: "" }).redisUrl).toBeUndefined();
+    expect(parseEnv({ ...BASE, REDIS_URL: "redis://localhost:6379" }).redisUrl).toBe(
+      "redis://localhost:6379",
+    );
+  });
+});
+
+describe(".env.template", () => {
+  const template = readFileSync(join(__dirname, "../../../.env.template"), "utf8");
+  const documented = new Set(
+    [...template.matchAll(/^#?\s*([A-Z][A-Z0-9_]+)=/gm)].map((m) => m[1] ?? ""),
+  );
+
+  it("documenta TODAS las variables que valida el esquema", () => {
+    const missing = KNOWN_ENV_VARS.filter((k) => !documented.has(k));
+    expect(missing).toEqual([]);
+  });
+
+  it("solo contiene placeholders: no arranca sin reemplazar la master key", () => {
+    const values = Object.fromEntries(
+      [...template.matchAll(/^([A-Z][A-Z0-9_]+)=(.*)$/gm)].map((m) => [
+        m[1],
+        (m[2] ?? "").split("#")[0]?.trim(),
+      ]),
+    );
+    expect(() => parseEnv(values)).toThrow(/GUARDIAN_ROOT_V1/);
+    expect(parseEnv({ ...values, GUARDIAN_ROOT_V1: "ab".repeat(32) }).signing.alg).toBe("ES256");
+  });
+});
