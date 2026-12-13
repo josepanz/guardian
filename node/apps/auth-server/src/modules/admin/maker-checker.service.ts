@@ -14,7 +14,12 @@ import { AuditService } from "../audit/audit.service";
 import { asConfig, cfgBool, cfgObject } from "../identity/source-config";
 import { decodeCursor, notFound, pageLimit, toPage, type Page } from "./admin-support";
 
-export type MakerAction = "tenant.create" | "role.assign" | "permission.grant";
+export type MakerAction =
+  | "tenant.create"
+  | "role.assign"
+  | "permission.grant"
+  | "notification-provider.create"
+  | "notification-provider.update";
 
 export interface ExecutionActor {
   readonly userId: string;

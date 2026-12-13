@@ -33,7 +33,8 @@ import { RequirePermissions } from "../../common/decorators/require-permissions.
 import type { Page } from "../../modules/admin/admin-support";
 import type { MetricBucketView } from "../../modules/captcha/captcha-metrics.service";
 import { CaptchaSiteService, type SiteView } from "../../modules/captcha/captcha-site.service";
-import { PageQuery } from "./admin-dto";
+import { AdminVisibilityService } from "../../modules/admin/admin-visibility.service";
+import { IncludeDeletedQuery } from "./admin-dto";
 
 export class CreateCaptchaSiteDto {
   @IsString()
@@ -97,12 +98,29 @@ export class MetricsQuery {
 
 @Controller("v1/admin/tenants/:tenantId/captcha-sites")
 export class AdminCaptchaController {
-  constructor(private readonly sites: CaptchaSiteService) {}
+  constructor(
+    private readonly sites: CaptchaSiteService,
+    private readonly visibility: AdminVisibilityService,
+  ) {}
 
   @Get()
   @RequirePermissions("captcha:read")
-  list(@CurrentAdmin() admin: AdminPrincipal, @Query() q: PageQuery): Promise<Page<SiteView>> {
-    return this.sites.list(admin.tenantId, q);
+  async list(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Query() q: IncludeDeletedQuery,
+  ): Promise<Page<SiteView>> {
+    return this.sites.list(admin.tenantId, await this.visibility.options(admin, q));
+  }
+
+  /** Restaura un sitio borrado (vuelve `suspended`). */
+  @Post(":siteId/restore")
+  @HttpCode(200)
+  @RequirePermissions("captcha:update")
+  restore(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("siteId") siteId: string,
+  ): Promise<SiteView> {
+    return this.sites.restore(admin, siteId);
   }
 
   @Post()

@@ -20,6 +20,7 @@ import {
   notFound,
   pageLimit,
   toPage,
+  type ListOptions,
   type Page,
 } from "./admin-support";
 import { validateMfaPolicyDocument } from "../mfa/mfa-policy";
@@ -35,6 +36,7 @@ export interface TenantView {
   readonly name: string;
   readonly status: string;
   readonly createdAt: string;
+  readonly deletedAt: string | null;
   /** Política MFA vigente (documento de `settings.mfa`) o `null` si usa los defaults. */
   readonly mfa: Record<string, unknown> | null;
   /** Login sin contraseña con passkey habilitado para el tenant. */
@@ -50,6 +52,7 @@ const view = (t: Tenant): TenantView => ({
   name: t.name,
   status: t.status,
   createdAt: t.createdAt.toISOString(),
+  deletedAt: t.deletedAt?.toISOString() ?? null,
   mfa: viewMfa(t.settings),
   passkeyLogin: parseAuthSettings(t.settings).passkeyLogin,
 });
@@ -72,10 +75,7 @@ export class AdminTenantsService implements OnModuleInit {
     );
   }
 
-  async list(
-    caller: AdminPrincipal,
-    opts: { limit?: number | undefined; cursor?: string | undefined },
-  ): Promise<Page<TenantView>> {
+  async list(caller: AdminPrincipal, opts: ListOptions): Promise<Page<TenantView>> {
     const limit = pageLimit(opts.limit);
     const after = decodeCursor(opts.cursor);
     const memberships = await this.prisma.tenantMembership.findMany({
@@ -84,8 +84,7 @@ export class AdminTenantsService implements OnModuleInit {
     const rows = await this.prisma.tenant.findMany({
       where: {
         id: { in: memberships.map((m) => m.tenantId) },
-        status: { not: "deleted" },
-        deletedAt: null,
+        ...(opts.includeDeleted === true ? {} : { status: { not: "deleted" }, deletedAt: null }),
         ...(after === undefined ? {} : { AND: [{ id: { gt: after } }] }),
       },
       orderBy: { id: "asc" },
@@ -216,6 +215,39 @@ export class AdminTenantsService implements OnModuleInit {
       outcome: "success",
     });
     return view(updated);
+  }
+
+  /**
+   * Restaura un tenant borrado (vuelve `active`). Lo pide un miembro del tenant borrado desde otro
+   * tenant de origen: el guard no deja operar sobre un tenant borrado, así que la ruta no lleva
+   * `:tenantId` y el tenant a restaurar se indica por su id público. Lo ajeno y lo inexistente son
+   * 404; si no estaba borrado, 409.
+   */
+  async restore(caller: AdminPrincipal, publicId: string): Promise<TenantView> {
+    const tenant = await this.prisma.tenant.findFirst({
+      where: { publicId: publicId.slice(0, 64) },
+    });
+    const member =
+      tenant === null
+        ? null
+        : await this.prisma.tenantMembership.findFirst({
+            where: { tenantId: tenant.id, userId: caller.userId },
+          });
+    if (tenant === null || member === null) return notFound();
+    if (tenant.deletedAt === null) throw new ConflictException();
+    const restored = await this.prisma.tenant.update({
+      where: { id: tenant.id },
+      data: { status: "active", deletedAt: null },
+    });
+    await this.audit.recordSafe({
+      scope: `tenant:${caller.tenantPublicId}`,
+      tenantId: caller.tenantId,
+      actor: `user:${caller.userPublicId}`,
+      action: "admin.tenants.restore",
+      resource: `tenant:${restored.publicId}`,
+      outcome: "success",
+    });
+    return view(restored);
   }
 
   async remove(caller: AdminPrincipal): Promise<void> {

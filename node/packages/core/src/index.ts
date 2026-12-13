@@ -165,6 +165,8 @@ export {
 } from "./audit-chain.js";
 export type {
   AuditChainEvent,
+  AuditChainV2,
+  AuditDetailValue,
   AuditOutcome,
   SealedAuditEvent,
   VerifyChainOptions,

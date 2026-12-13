@@ -1063,6 +1063,45 @@ def audit_chain_vectors():
     vv("versión desconocida", neg=True, versions={"2": "active"})
     vv("hash con mayúsculas", neg=True, events=[{**chain[0], "hash_hex": h1.upper()}, chain[1], chain[2]])
     vv("ROOT distinta", neg=True, root_hex=h(ROOT2))
+
+    # ---- ac2 (eventos con catálogo: code, trace_id y detail entran al MAC) ----
+    TR = "4bf92f3577b34da6a3ce929d0e0e4736"
+
+    def ev2(seq, at, prev, code, trace_id=TR, detail=None, **kw):
+        e = ev(seq, at, prev, **kw)
+        e.update({"code": code, "trace_id": trace_id, "detail": {} if detail is None else detail})
+        return e
+
+    a1 = ev2(4, 1700000180, h3, "LOGIN_FAILED", actor="anonymous", action="login", resource="client:web", outcome="failure",
+             reason="LOGIN_FAILED", detail={"attempts": 3, "locked": False, "channel": "password"})
+    ha1 = hv(a1, "ac2: code, trace_id y detail (string, entero y booleano)")["hash_hex"]
+    a2 = ev2(5, 1700000240, ha1, "CONFIG_UPDATED", detail={"resource": "tenant", "verb": "update"})
+    ha2 = hv(a2, "ac2 encadenado a otro ac2")["hash_hex"]
+    hv(ev2(4, 1700000180, h3, "LOGIN_FAILED", trace_id="", detail={}, actor="anonymous", action="login", outcome="failure"),
+       "ac2: trace_id y detail vacíos")
+    hv(ev2(4, 1700000180, h3, "KEY_ROTATED", detail={"zeta": 1, "alfa": "x", "mid": True}), "ac2: el orden de las claves del detail no cambia el hash")
+    hv(ev2(4, 1700000180, h3, "KEY_ROTATED", detail={"alfa": "x", "mid": True, "zeta": 1}), "ac2: mismas entradas en otro orden: mismo hash")
+    hv(ev2(4, 1700000180, h3, "KEY_ROTATED", detail={"negativo": -5, "texto": "ñandú-日本"}), "ac2: entero negativo y unicode en el detail")
+    hv({**a1, "code": "login_failed"}, "ac2: code en minúsculas", neg=True)
+    hv({**a1, "code": ""}, "ac2: code vacío", neg=True)
+    hv({**a1, "code": "A" * 65}, "ac2: code de más de 64", neg=True)
+    hv({**a1, "detail": {"Mala": "x"}}, "ac2: clave del detail con mayúscula inicial", neg=True)
+    hv({**a1, "detail": {"k": 1.5}}, "ac2: valor del detail que no es string, entero ni booleano", neg=True)
+    hv({**a1, "detail": {"k": None}}, "ac2: valor nulo en el detail", neg=True)
+    hv({**a1, "detail": {"k": "a\nb"}}, "ac2: carácter de control en un valor del detail", neg=True)
+    hv({**a1, "detail": {"k": "x" * 129}}, "ac2: valor del detail de más de 128 bytes", neg=True)
+    hv({**a1, "detail": {f"k{i}": i for i in range(17)}}, "ac2: más de 16 entradas en el detail", neg=True)
+    hv({**a1, "detail": [1]}, "ac2: detail que no es un objeto", neg=True)
+    hv({**a1, "trace_id": "a\nb"}, "ac2: carácter de control en trace_id", neg=True)
+
+    mixed = chain + [{**a1, "version": 1, "hash_hex": ha1}, {**a2, "version": 1, "hash_hex": ha2}]
+    vv("cadena mezclada ac1 y ac2", events=mixed, expect={"valid": True, "length": 5, "head_hex": ha2})
+    vv("tramo ac2 con ancla ac1", start_seq=4, anchor_hex=h3, events=mixed[3:], expect={"valid": True, "length": 2, "head_hex": ha2})
+    vv("ac2 alterado (code)", neg=True, events=chain + [{**mixed[3], "code": "LOGIN_BLOCKED"}, mixed[4]])
+    vv("ac2 alterado (detail)", neg=True, events=chain + [{**mixed[3], "detail": {"attempts": 4, "locked": False, "channel": "password"}}, mixed[4]])
+    vv("ac2 alterado (trace_id)", neg=True, events=chain + [mixed[3], {**mixed[4], "trace_id": "0" * 32}])
+    vv("ac2 al que se le quita el code (queda como ac1)", neg=True, events=chain + [{k: x for k, x in mixed[3].items() if k != "code"}, mixed[4]])
+    vv("ac1 al que se le agrega un code", neg=True, events=[{**chain[0], "code": "KEY_ROTATED"}, chain[1], chain[2]])
     return v.doc()
 
 

@@ -9,15 +9,19 @@ import { ApiClientsModule } from "../modules/api-clients/api-clients.module";
 import {
   AdminAuditController,
   AdminMasterKeysController,
-  AdminNotificationProvidersController,
   AdminNotificationsController,
 } from "./admin/admin-platform.controller";
+import { AdminNotificationProvidersController } from "./admin/admin-notification-providers.controller";
 import { DataAuditModule } from "../modules/data-audit/data-audit.module";
 import {
   AdminDataAuditController,
   AdminPlatformDataAuditController,
 } from "./admin/admin-data-audit.controller";
 import { AuthzModule } from "../modules/authz/authz.module";
+import {
+  AdminPlatformLoginPolicyController,
+  AdminTenantLoginPolicyController,
+} from "./admin/admin-login-policy.controller";
 import { BffController } from "./bff.controller";
 import { MeController } from "./me.controller";
 import { AdminCaptchaController } from "./admin/admin-captcha.controller";
@@ -49,7 +53,11 @@ import { MfaInteractionController } from "./mfa-interaction.controller";
 import { JwksController } from "./jwks.controller";
 import { OAuthController } from "./oauth.controller";
 import { SessionController } from "./session.controller";
-import { TenantBrandingController } from "./tenant-branding.controller";
+import { PlatformBrandingController, TenantBrandingController } from "./tenant-branding.controller";
+import {
+  AdminPlatformBrandingController,
+  AdminTenantBrandingController,
+} from "./admin/admin-branding.controller";
 import { UserinfoController } from "./userinfo.controller";
 
 @Module({
@@ -73,6 +81,9 @@ import { UserinfoController } from "./userinfo.controller";
     InteractionController,
     MfaInteractionController,
     TenantBrandingController,
+    PlatformBrandingController,
+    AdminTenantBrandingController,
+    AdminPlatformBrandingController,
     SessionController,
     BffController,
     MeController,
@@ -96,6 +107,8 @@ import { UserinfoController } from "./userinfo.controller";
     AdminAuditController,
     AdminDataAuditController,
     AdminPlatformDataAuditController,
+    AdminTenantLoginPolicyController,
+    AdminPlatformLoginPolicyController,
     CaptchaController,
     TenantCaptchaController,
     ClientController,

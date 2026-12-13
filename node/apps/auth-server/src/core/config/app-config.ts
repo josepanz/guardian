@@ -98,6 +98,8 @@ export interface AppConfig {
     /** Cuánto se conservan los refresh tokens vencidos (detección de reuso tardío). */
     readonly refreshRetentionSeconds: number;
   };
+  /** Branding (oleada 14b): orígenes https desde los que se admite la hoja de estilos de la fuente. */
+  readonly branding: { readonly fontOrigins: readonly string[] };
   /** Auditoría de datos (oleada 14a): retención del log y anclaje periódico en `audit_event`. */
   readonly dataAudit: {
     readonly retentionDays: number;

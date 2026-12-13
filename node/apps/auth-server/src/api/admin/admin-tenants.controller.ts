@@ -41,12 +41,33 @@ const STEP_UP_MAX_AGE_SECONDS = 900;
 
 @Controller("v1/admin/tenants")
 export class AdminTenantsController {
-  constructor(private readonly tenants: AdminTenantsService) {}
+  constructor(
+    private readonly tenants: AdminTenantsService,
+    private readonly visibility: AdminVisibilityService,
+  ) {}
 
   @Get()
   @RequirePermissions("tenants:read")
-  list(@CurrentAdmin() admin: AdminPrincipal, @Query() q: PageQuery): Promise<Page<TenantView>> {
-    return this.tenants.list(admin, q);
+  async list(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Query() q: IncludeDeletedQuery,
+  ): Promise<Page<TenantView>> {
+    return this.tenants.list(admin, await this.visibility.options(admin, q));
+  }
+
+  /**
+   * Restaura un tenant borrado. El parámetro NO se llama `tenantId` a propósito: el guard no
+   * resuelve tenants borrados, y los permisos se evalúan en el tenant de origen de quien llama.
+   */
+  @Post(":deletedTenant/restore")
+  @HttpCode(200)
+  @RequirePermissions("tenants:update")
+  @StepUp({ acr: ACR_MFA, maxAge: STEP_UP_MAX_AGE_SECONDS })
+  restore(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("deletedTenant") deletedTenant: string,
+  ): Promise<TenantView> {
+    return this.tenants.restore(admin, deletedTenant);
   }
 
   @Post()

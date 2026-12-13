@@ -8,6 +8,7 @@ import { PasswordVerifier, hashPassword, needsRehash } from "@josepanz/guardian-
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import { LoginPolicyService } from "../login-policy/login-policy.service";
 import type { IdentitySource, PasswordCredentials, SourceAuthResult } from "./identity-source";
 
 const DAY_MS = 86_400_000;
@@ -23,6 +24,7 @@ export class InternalIdentitySource implements IdentitySource {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly prisma: PrismaService,
     private readonly clock: ClockService,
+    private readonly policy: LoginPolicyService,
   ) {}
 
   async authenticate(c: PasswordCredentials): Promise<SourceAuthResult> {
@@ -46,7 +48,7 @@ export class InternalIdentitySource implements IdentitySource {
     const locked = user.lockedUntil !== null && user.lockedUntil.getTime() > now.getTime();
     if (user.status !== "active" || locked) return { ok: false };
     if (!valid) {
-      await this.registerFailure(user.id, user.failedLoginCount + 1, now);
+      await this.registerFailure(user.id, user.tenantId, user.failedLoginCount + 1, now);
       return { ok: false };
     }
     const maxAge = this.config.password.maxAgeDays;
@@ -70,8 +72,15 @@ export class InternalIdentitySource implements IdentitySource {
   }
 
   /** Backoff exponencial: tras `maxFailedAttempts` fallos, base x 2^(exceso), con tope. */
-  private async registerFailure(userId: string, failures: number, now: Date): Promise<void> {
-    const { maxFailedAttempts, lockoutSeconds, lockoutMaxSeconds } = this.config.login;
+  private async registerFailure(
+    userId: string,
+    tenantId: string,
+    failures: number,
+    now: Date,
+  ): Promise<void> {
+    // Base de datos del tenant sobre entorno (con caché corta).
+    const { maxFailedAttempts, lockoutSeconds, lockoutMaxSeconds } =
+      await this.policy.effectiveForTenant(tenantId);
     const excess = failures - maxFailedAttempts;
     const lockedUntil =
       excess >= 0

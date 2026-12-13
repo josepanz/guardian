@@ -5,8 +5,11 @@ import { isIP } from "node:net";
 import { assertOriginAllowlist } from "@josepanz/guardian-core";
 import Joi from "joi";
 import { buildCaptchaConfig, captchaKeys } from "./captcha.schema";
+import { LOGIN_LIMITS, type Range } from "./login-limits";
 import { buildMfaConfig, buildNotificationsConfig, mfaNotifyKeys } from "./mfa-notify.schema";
 import type { AppConfig, MasterKeyProviderName, NodeEnv, SigningAlgorithm } from "./app-config";
+
+const range = (r: Range): Joi.NumberSchema => Joi.number().integer().min(r.min).max(r.max);
 
 export type RawEnv = Readonly<Record<string, string | undefined>>;
 
@@ -54,6 +57,7 @@ const schema = Joi.object<Record<string, unknown>>({
   BODY_LIMIT_BYTES: Joi.number().integer().min(1024).max(10_485_760).default(102_400),
   TRUSTED_PROXIES: Joi.string().allow("").default(""),
   CORS_ALLOWED_ORIGINS: Joi.string().allow("").default(""),
+  GUARDIAN_BRANDING_FONT_ORIGINS: Joi.string().allow("").default(""),
   THROTTLE_TTL_SECONDS: Joi.number().integer().min(1).max(3600).default(60),
   THROTTLE_LIMIT: Joi.number().integer().min(1).max(100_000).default(120),
   FORM_THROTTLE_LIMIT: Joi.number().integer().min(1).max(10_000).default(10),
@@ -79,12 +83,12 @@ const schema = Joi.object<Record<string, unknown>>({
   DPOP_MAX_AGE_SECONDS: Joi.number().integer().min(10).max(300).default(60),
   CLIENT_ASSERTION_MAX_SECONDS: Joi.number().integer().min(30).max(600).default(300),
   COOKIE_SAME_SITE: Joi.string().valid("Strict", "Lax").default("Strict"),
-  LOGIN_MAX_FAILED_ATTEMPTS: Joi.number().integer().min(3).max(50).default(5),
-  LOGIN_LOCKOUT_SECONDS: Joi.number().integer().min(5).max(3600).default(30),
-  LOGIN_LOCKOUT_MAX_SECONDS: Joi.number().integer().min(30).max(86_400).default(3600),
-  LOGIN_IP_MAX_FAILED_ATTEMPTS: Joi.number().integer().min(3).max(1000).default(20),
-  LOGIN_IP_LOCKOUT_SECONDS: Joi.number().integer().min(5).max(3600).default(60),
-  LOGIN_IP_LOCKOUT_MAX_SECONDS: Joi.number().integer().min(30).max(86_400).default(3600),
+  LOGIN_MAX_FAILED_ATTEMPTS: range(LOGIN_LIMITS.maxFailedAttempts).default(5),
+  LOGIN_LOCKOUT_SECONDS: range(LOGIN_LIMITS.lockoutSeconds).default(30),
+  LOGIN_LOCKOUT_MAX_SECONDS: range(LOGIN_LIMITS.lockoutMaxSeconds).default(3600),
+  LOGIN_IP_MAX_FAILED_ATTEMPTS: range(LOGIN_LIMITS.ipMaxFailedAttempts).default(20),
+  LOGIN_IP_LOCKOUT_SECONDS: range(LOGIN_LIMITS.ipLockoutSeconds).default(60),
+  LOGIN_IP_LOCKOUT_MAX_SECONDS: range(LOGIN_LIMITS.ipLockoutMaxSeconds).default(3600),
   LOGIN_IP_WINDOW_SECONDS: Joi.number().integer().min(60).max(86_400).default(900),
   PASSWORD_MAX_AGE_DAYS: Joi.number().integer().min(0).max(3650).default(0),
   HIBP_ENABLED: Joi.boolean().default(false),
@@ -267,6 +271,19 @@ export function parseEnv(input: RawEnv): AppConfig {
     problems.push("CORS_ALLOWED_ORIGINS: origen inválido (esquema://host[:puerto], sin path)");
   }
 
+  const fontOrigins = csv(str("GUARDIAN_BRANDING_FONT_ORIGINS") ?? "").map((o) => {
+    try {
+      const u = new URL(o);
+      if (u.protocol === "https:" && u.origin === o.replace(/\/$/, "")) return u.origin;
+    } catch {
+      // cae al problema de abajo
+    }
+    problems.push(
+      "GUARDIAN_BRANDING_FONT_ORIGINS: origen https inválido (https://host[:puerto], sin path)",
+    );
+    return o;
+  });
+
   const rootEnv: Record<string, string | undefined> = {};
   for (const [name, v] of Object.entries(env)) {
     if (ROOT_VAR.test(name) && typeof v === "string") rootEnv[name] = v;
@@ -396,6 +413,7 @@ export function parseEnv(input: RawEnv): AppConfig {
       sseHeartbeatSeconds: env.SSE_HEARTBEAT_SECONDS as number,
       eventRetentionSeconds: env.CREDENTIAL_EVENT_RETENTION_SECONDS as number,
     },
+    branding: { fontOrigins },
     mfa,
     captcha: buildCaptchaConfig(env),
     notifications,

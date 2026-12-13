@@ -1447,14 +1447,44 @@ def _ac_int(x, minimum: int) -> int:
     return x
 
 
+_AC_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+_AC_DETAIL_KEY = re.compile(r"[a-z][A-Za-z0-9]{0,31}")
+AC_DETAIL_MAX_ENTRIES = 16
+AC_DETAIL_VALUE_MAX = 128
+
+
+def ac_detail(d) -> bytes:
+    """Detalle tipado (ac2): entradas ordenadas por clave (bytes), cada una LP(clave) || LP(tag) || LP(valor)."""
+    if not isinstance(d, dict) or len(d) > AC_DETAIL_MAX_ENTRIES:
+        raise GErr("BAD_FORMAT")
+    out = b""
+    for k in sorted(d, key=lambda x: x.encode("utf-8") if isinstance(x, str) else b""):
+        if not isinstance(k, str) or not _AC_DETAIL_KEY.fullmatch(k):
+            raise GErr("BAD_FORMAT")
+        v = d[k]
+        if isinstance(v, bool):
+            tag, val = "b", "true" if v else "false"
+        elif isinstance(v, int):
+            if abs(v) > 2**53 - 1:
+                raise GErr("BAD_FORMAT")
+            tag, val = "i", str(v)
+        elif isinstance(v, str):
+            if has_control(v) or len(v.encode("utf-8")) > AC_DETAIL_VALUE_MAX:
+                raise GErr("BAD_FORMAT")
+            tag, val = "s", v
+        else:
+            raise GErr("BAD_FORMAT")
+        out += lp(k) + lp(tag) + lp(val)
+    return out
+
+
 def ac_canon(e: dict) -> bytes:
     if not isinstance(e.get("prev_hex"), str) or not _HEX64.fullmatch(e["prev_hex"]):
         raise GErr("BAD_FORMAT")
     if e.get("outcome") not in AC_OUTCOMES:
         raise GErr("BAD_FORMAT")
-    return (
-        b"AC1"
-        + lp(e["prev_hex"])
+    base = (
+        lp(e["prev_hex"])
         + lp(str(_ac_int(e["seq"], 1)))
         + lp(str(_ac_int(e["at"], 0)))
         + lp(_ac_text(e["actor"], True))
@@ -1463,6 +1493,12 @@ def ac_canon(e: dict) -> bytes:
         + lp(e["outcome"])
         + lp(_ac_text(e["reason"], False))
     )
+    if "code" not in e:  # ac1: los eventos viejos no cambian
+        return b"AC1" + base
+    code = e["code"]
+    if not isinstance(code, str) or not _AC_CODE.fullmatch(code):
+        raise GErr("BAD_FORMAT")
+    return b"AC2" + base + lp(code) + lp(_ac_text(e.get("trace_id", ""), False)) + lp(ac_detail(e.get("detail", {})))
 
 
 def _ac_scope(scope) -> str:

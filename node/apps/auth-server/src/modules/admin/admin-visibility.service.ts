@@ -29,6 +29,16 @@ export class AdminVisibilityService {
     };
   }
 
+  /** Exige un permiso adicional dentro de una ruta ya autorizada (403 si falta; no se degrada). */
+  async requirePermission(caller: AdminPrincipal, permission: string): Promise<void> {
+    const allowed = await this.authz.hasPermissions(caller.userId, caller.tenantId, [permission], {
+      tenantPublicId: caller.tenantPublicId,
+      subjectPublicId: caller.userPublicId,
+      ip: caller.ip,
+    });
+    if (!allowed) throw new ForbiddenException();
+  }
+
   /** `true` solo si lo pidieron y están autorizados; `false` si no lo pidieron. */
   async includeDeleted(caller: AdminPrincipal, requested: boolean | undefined): Promise<boolean> {
     if (requested !== true) return false;
