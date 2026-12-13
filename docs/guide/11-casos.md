@@ -66,27 +66,26 @@ curl -sS -X PUT "$AS/v1/admin/tenants/$T/users/$USER_ID/roles/$ROLE_ID" \
 
 ### Paso 2. Registrar el cliente BFF
 
-El BFF solo sirve a clientes **públicos** con `cookie_session`, `authorization_code` y un `redirect_uri` cuyo path sea `/v1/bff/callback` en el host de la SPA. No hay endpoint de administración para este tipo de cliente (el seed crea `guardian-console` y `guardian-account`, ver la sección 8 de [Operación](../OPERATIONS.md)), así que para tu aplicación se inserta por SQL en la base de guardian:
+El BFF solo sirve a clientes **públicos** con `cookieSession`, `authorization_code` y un `redirect_uri` cuyo path sea `/v1/bff/callback` en el host de la SPA. Se registra por API (`POST /v1/admin/tenants/$T/clients`, permiso `clients:create`, step-up) o en la consola (pantalla "Clientes OAuth"); el `clientId` lo genera el servidor. Las redirect URIs son de **coincidencia exacta** (sin comodines) y `https` en producción:
 
-```sql
-INSERT INTO client (
-  id, public_id, tenant_id, client_id, name, type,
-  redirect_uris, post_logout_redirect_uris, allowed_origins,
-  grant_types, scopes, audiences, token_endpoint_auth_method, cookie_session, updated_at
-)
-SELECT
-  gen_random_uuid(), 'cli_' || substr(md5(random()::text), 1, 12), t.id, 'portal-web', 'Portal web', 'public',
-  ARRAY['https://app.example.com/v1/bff/callback'],
-  ARRAY['https://app.example.com/'],
-  ARRAY['https://app.example.com'],
-  ARRAY['authorization_code', 'refresh_token'],
-  ARRAY['openid', 'profile', 'email'],
-  ARRAY['https://api.example.com'],
-  'none', true, now()
-FROM tenant t WHERE t.slug = 'acme';
+```bash
+curl -sS -X POST "$AS/v1/admin/tenants/$T/clients" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "name": "Portal web", "type": "public", "cookieSession": true,
+    "grantTypes": ["authorization_code", "refresh_token"],
+    "redirectUris": ["https://app.example.com/v1/bff/callback"],
+    "postLogoutRedirectUris": ["https://app.example.com/"],
+    "allowedOrigins": ["https://app.example.com"],
+    "scopes": ["openid", "profile", "email"],
+    "audiences": ["https://api.example.com"]
+  }'
+# 201 {"clientId":"cl_...", ...}   -> es el client_id que usa la SPA
 ```
 
-La audiencia (`audiences`) es la que tu API exigirá en el token. El resto de las columnas toma sus valores por defecto (TTL del access token de 600 s, refresh idle de 7 días).
+En los ejemplos de este caso `portal-web` representa ese `clientId` (el valor `cl_...` que devolvió la API).
+
+La audiencia (`audiences`) es la que tu API exigirá en el token. El resto toma sus valores por defecto (TTL del access token de 600 s, refresh idle de 7 días).
 
 ### Paso 3. La SPA
 

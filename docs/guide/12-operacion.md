@@ -77,7 +77,9 @@ Automática (`SIGNING_ROTATION_ENABLED=true` por defecto): la clave siguiente se
 curl -s https://auth.example.com/.well-known/jwks.json   # activa y, durante la rotación, la pendiente
 ```
 
-Variables: `SIGNING_ALG` (`ES256` o `RS256`), `SIGNING_KEY_ROTATION_DAYS` (1 a 365, por defecto 30), `SIGNING_ROTATION_CHECK_SECONDS` (60 a 86400, por defecto 3600). Los adapters cachean la JWKS (`JWKS_CACHE_SECONDS`): dejá pasar un ciclo antes de retirar la anterior. No hay endpoint de rotación manual; el procedimiento de emergencia está en [OPERATIONS.md](../OPERATIONS.md) (sección 6).
+Variables: `SIGNING_ALG` (`ES256` o `RS256`), `SIGNING_KEY_ROTATION_DAYS` (1 a 365, por defecto 30), `SIGNING_ROTATION_CHECK_SECONDS` (60 a 86400, por defecto 3600). Los adapters cachean la JWKS (`JWKS_CACHE_SECONDS`): dejá pasar un ciclo antes de retirar la anterior.
+
+Rotación y retiro **a pedido** por API o por consola (pantalla "Claves de firma"), con permisos de plataforma y step-up MFA: `GET /v1/admin/signing-keys` lista estados sin material privado; `POST /v1/admin/signing-keys/rotate` **pre-publica** la clave siguiente en la JWKS (se activa pasado el margen de `2 x JWKS_CACHE_SECONDS`); `POST /v1/admin/signing-keys/:kid/retire` cancela una pendiente o corta ya la publicación de una retirada (clave comprometida). La activa no se retira: primero se rota. Detalle en [4b, sección 20](04b-api-administracion.md). El procedimiento de emergencia completo está en [OPERATIONS.md](../OPERATIONS.md) (sección 6).
 
 ### Master key
 

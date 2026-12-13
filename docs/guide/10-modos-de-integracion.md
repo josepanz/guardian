@@ -34,8 +34,8 @@ flowchart TD
 
 Dos aclaraciones que evitan sorpresas, verificadas contra el código:
 
-- **guardian no traduce atributos externos a roles ni a claims arbitrarios.** Las fuentes externas aportan tres datos al usuario aprovisionado: `email`, nombre y si el email está verificado (se eligen con `claimMapping`, `emailClaim` y `nameClaim`). Las reglas de la fuente (`/rules`) solo deciden **si** se aprovisiona (allow o deny por email o dominio). Los roles y permisos los asigna siempre el RBAC de guardian, por API o por consola. Ver [10.3.5](#1035-roles-para-usuarios-aprovisionados).
-- **No hay endpoint de administración para registrar un `trusted_issuer` ni un cliente OAuth de tipo `authorization_code`.** Esas dos altas se hacen por SQL (modo 3) o con el seed (clientes de ejemplo). Los pasos exactos están más abajo.
+- **Los atributos externos se traducen con reglas `map`.** Las fuentes externas aportan al usuario aprovisionado `email`, nombre y si el email está verificado (se eligen con `claimMapping`, `emailClaim` y `nameClaim`). Las reglas de la fuente (`/rules`) deciden **si** se aprovisiona (allow o deny por email o dominio) y las reglas `map` (`/map-rules`) traducen atributos (grupos, departamento...) a un **rol del tenant** o a un **claim** del token, en el aprovisionamiento y en cada login. Ver [10.3.5](#1035-roles-para-usuarios-aprovisionados) y la [sección 6.2 de la API de administración](./04b-api-administracion.md).
+- **Clientes OAuth y emisores de confianza se registran por API y por consola** (`/clients` y `/trusted-issuers`, permisos `clients:*` y `trusted-issuers:*`): ya no hace falta SQL ni seed. Los pasos están más abajo y en la [sección 17 y 18 de la API de administración](./04b-api-administracion.md).
 
 En todos los ejemplos, `$ADMIN_TOKEN` es un access token de un usuario con los permisos indicados (audiencia `ADMIN_API_AUDIENCE`, por defecto `<ISSUER_URL>/v1/admin`), `$AS` es el origen del auth-server (`https://auth.example.com`) y `$T` es el id público del tenant.
 
@@ -106,7 +106,7 @@ El detalle de cada paso está en [Flujos](./05-flujos.md).
 
    Permisos: `users:create` y `roles:assign`.
 
-5. **Registrar el cliente OAuth** de tu aplicación. Para una SPA con sesión BFF necesitás un cliente público con `cookie_session`; no hay endpoint para crearlo, así que se inserta por SQL (ver el [caso 1 de los casos completos](./11-casos.md#111-spa-react-con-bff)). Para un servicio máquina a máquina usá un API Client (`POST /v1/admin/tenants/:t/api-clients`), que crea el cliente OAuth solo ([caso M2M](./11-casos.md#114-m2m-node-a-node-client_credentials-y-grs-1)).
+5. **Registrar el cliente OAuth** de tu aplicación por API (`POST /v1/admin/tenants/$T/clients`, permiso `clients:create`, step-up). Para una SPA con sesión BFF, un cliente público con `cookieSession: true` y la redirect URI `https://<host de la SPA>/v1/bff/callback` (ver el [caso 1 de los casos completos](./11-casos.md#111-spa-react-con-bff)); el `clientId` lo genera el servidor. Para un servicio máquina a máquina podés usar un cliente confidencial con `client_credentials` (el secreto se muestra una sola vez) o un API Client (`POST /v1/admin/tenants/:t/api-clients`), que crea su cliente OAuth solo ([caso M2M](./11-casos.md#114-m2m-node-a-node-client_credentials-y-grs-1)).
 6. **Proteger tu API** con `@josepanz/guardian-express` o `@josepanz/guardian-nestjs`, validando contra la JWKS del auth-server.
 
 ### Ejemplo Node: la API
@@ -472,14 +472,30 @@ Las `regex` corren con RE2 (tiempo lineal, sin lookaround ni backreferences) y d
 
 ### 10.3.5 Roles para usuarios aprovisionados
 
-Un usuario JIT nace **sin roles**. Asignalos por API cuando corresponda (el mapeo "este grupo del IdP equivale a este rol" lo hace tu proceso, no guardian):
+Un usuario JIT nace **sin roles**, salvo los que mapeen las reglas `map` de su fuente. Hay dos formas, que se pueden combinar.
+
+**Con reglas `map` (recomendado).** Una regla traduce un atributo del usuario externo a un rol del tenant o a un claim, y se reevalúa en cada login: si el IdP deja de afirmar el grupo, se quita el rol.
+
+```bash
+# grupo "lectores" del IdP (o memberOf de LDAP, o claim "groups") -> rol "lector" del tenant
+curl -sS -X POST "$AS/v1/admin/tenants/$T/identity-sources/$SRC/map-rules" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"attribute":"groups","operator":"equals","pattern":"lectores","action":"assign_role","target":"'$ROLE_ID'"}'
+
+# grupos que terminan en "-ops" -> claim "dept" = "operaciones" en los tokens
+curl -sS -X POST "$AS/v1/admin/tenants/$T/identity-sources/$SRC/map-rules" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"attribute":"groups","operator":"suffix","pattern":"-ops","action":"add_claim","target":"dept","claimValue":"operaciones"}'
+```
+
+Reglas de seguridad: los claims salen de una allowlist (`GUARDIAN_MAPPED_CLAIMS_ALLOWED`, vacía por defecto), nunca pueden ser reservados (`sub`, `iss`, `aud`, `exp`, `iat`, `nbf`, `jti`, `scope`, `cnf`, `tenant`...), una regla no asigna roles `privileged` ni de sistema (esos van por maker-checker) y solo se tocan los roles que puso el mapeo: lo asignado a mano se respeta. Las regex corren con RE2. El detalle está en la [sección 6.2 de la API de administración](./04b-api-administracion.md).
+
+**A mano.** Para lo que no depende de atributos, asigná el rol por API (`roles:assign`):
 
 ```bash
 curl -sS -X PUT "$AS/v1/admin/tenants/$T/users/$USER_ID/roles/$ROLE_ID" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{}'
 ```
-
-Un patrón simple es un job que lista los usuarios nuevos (`GET /v1/admin/tenants/:t/users`) y asigna roles según los datos de tu sistema; el permiso necesario es `roles:assign`.
 
 ## 10.4 Modo 3: IdP propio con `trusted_issuer` y token exchange
 
@@ -515,58 +531,53 @@ Reglas que impone el código (`token-exchange.grant.ts` y `trusted-issuer.servic
 
 ### Pasos
 
-**Paso 1. Registrar el emisor.** No existe endpoint de administración para esto en la versión actual: se inserta en la tabla `trusted_issuer` (la auditoría de datos registra el alta igual, por trigger). Conectate a la base de guardian con un usuario con permiso de escritura:
+**Paso 1. Registrar el emisor** con la API (`POST /v1/admin/tenants/$T/trusted-issuers`, permiso `trusted-issuers:create`, step-up; también está en la consola, pantalla "Emisores de confianza"). Primero hace falta el cliente que canjea (paso 2), porque el emisor lo autoriza por `allowedClientIds`.
 
-```sql
-INSERT INTO trusted_issuer (
-  id, public_id, tenant_id, issuer, jwks,
-  allowed_algs, allowed_audiences, allowed_client_ids,
-  subject_claim, required_claims, claim_mapping, updated_at
-)
-SELECT
-  gen_random_uuid(), 'ti_' || substr(md5(random()::text), 1, 12), t.id,
-  'https://idp.example.org',
-  '{"keys":[{"kty":"EC","crv":"P-256","kid":"idp-2026","alg":"ES256","use":"sig","x":"<x base64url>","y":"<y base64url>"}]}'::jsonb,
-  ARRAY['ES256'],
-  ARRAY['guardian'],
-  ARRAY['portal-exchange'],
-  'sub',
-  '{"tenant":["acme"]}'::jsonb,
-  '{"email":"email","name":"name","emailVerified":"email_verified"}'::jsonb,
-  now()
-FROM tenant t WHERE t.slug = 'acme';
+```bash
+curl -sS -X POST "$AS/v1/admin/tenants/$T/trusted-issuers" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "issuer": "https://idp.example.org",
+    "jwks": {"keys": [{"kty":"EC","crv":"P-256","kid":"idp-2026","alg":"ES256","use":"sig","x":"<x base64url>","y":"<y base64url>"}]},
+    "allowedAlgs": ["ES256"],
+    "allowedAudiences": ["guardian"],
+    "allowedClientIds": ["'$CLIENT_ID'"],
+    "subjectClaim": "sub",
+    "requiredClaims": {"tenant": ["acme"]},
+    "claimMapping": {"email": "email", "name": "name", "emailVerified": "email_verified"}
+  }'
 ```
 
-| Columna              | Significado                                                                                      |
-| -------------------- | ------------------------------------------------------------------------------------------------ |
-| `issuer`             | Valor exacto de `iss` del JWT                                                                    |
-| `jwks`               | JWKS pública del emisor (objeto con `keys`); es la única fuente de claves                        |
-| `allowed_algs`       | Algoritmos aceptados (`ES256`, `EdDSA`, `RS256`)                                                 |
-| `allowed_audiences`  | `aud` aceptados en el JWT del tercero                                                            |
-| `allowed_client_ids` | `client_id` de guardian autorizados a presentar tokens de este emisor                            |
-| `subject_claim`      | Claim que identifica al usuario (por defecto `sub`); se compara con `externalId`                 |
-| `required_claims`    | Claims que deben cumplirse                                                                       |
-| `claim_mapping`      | De qué claims salen `email`, `name` y `emailVerified` para el JIT                                |
-| `identity_source_id` | Opcional: fuente `trusted_issuer` cuyas reglas deciden el JIT; sin ella, el usuario debe existir |
+| Campo              | Significado                                                                                                                                                      |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `issuer`           | Valor exacto de `iss` del JWT (URL https sin query ni fragmento); no cambia                                                                                      |
+| `jwks`             | JWKS pública del emisor (objeto con `keys`); es la única fuente de claves y se rota reemplazándola con `PATCH`                                                   |
+| `allowedAlgs`      | Algoritmos aceptados (`ES256`, `EdDSA`, `RS256`); cada uno necesita una clave compatible                                                                         |
+| `allowedAudiences` | `aud` aceptados en el JWT del tercero (al menos uno)                                                                                                             |
+| `allowedClientIds` | `client_id` de guardian **de este tenant** autorizados a presentar tokens de este emisor                                                                         |
+| `subjectClaim`     | Claim que identifica al usuario (por defecto `sub`); se compara con `externalId`                                                                                 |
+| `requiredClaims`   | Claims que deben cumplirse                                                                                                                                       |
+| `claimMapping`     | De qué claims salen `email`, `name` y `emailVerified` para el JIT                                                                                                |
+| `identitySourceId` | Opcional: id público de una fuente `trusted_issuer` cuyas reglas deciden el JIT (y cuyas reglas `map` asignan roles y claims); sin ella, el usuario debe existir |
 
-Si querés aprovisionamiento JIT, creá antes una fuente `kind: "trusted_issuer"` por la API (sin `config` obligatoria) con sus reglas, y poné su id interno en `identity_source_id`.
+Si querés aprovisionamiento JIT, creá antes una fuente `kind: "trusted_issuer"` por la API (sin `config` obligatoria) con sus reglas y poné su id público en `identitySourceId`.
 
-**Paso 2. Habilitar el cliente que canjea.** Creá un API Client en modo `client_credentials` (`POST /v1/admin/tenants/$T/api-clients`, ver el [caso M2M](./11-casos.md#114-m2m-node-a-node-client_credentials-y-grs-1)); eso crea el cliente OAuth confidencial con el `client_id` que devuelve. Luego agregale el grant (tampoco hay endpoint para esto):
+**Paso 2. Crear el cliente que canjea.** Un cliente OAuth **confidencial** con el grant de token exchange (`POST /v1/admin/tenants/$T/clients`); el secreto se muestra **una sola vez** y el `clientId` lo genera el servidor:
 
-```sql
-UPDATE client
-   SET grant_types = array_append(grant_types, 'urn:ietf:params:oauth:grant-type:token-exchange'),
-       audiences   = array_append(audiences, 'https://api.example.com'),
-       scopes      = array_append(scopes, 'orders:read')
- WHERE client_id = 'portal-exchange'
-   AND NOT ('urn:ietf:params:oauth:grant-type:token-exchange' = ANY (grant_types));
+```bash
+curl -sS -X POST "$AS/v1/admin/tenants/$T/clients" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"Portal (canje)","type":"confidential",
+       "grantTypes":["urn:ietf:params:oauth:grant-type:token-exchange"],
+       "scopes":["orders:read"],"audiences":["https://api.example.com"]}'
+# 201 {"clientId":"cl_...","secret":"gcs1_...", ...}   -> guardá clientId y secret
 ```
 
 **Paso 3. Canjear.**
 
 ```bash
 curl -sS -X POST "$AS/oauth2/token" \
-  -u "portal-exchange:$CLIENT_SECRET" \
+  -u "$CLIENT_ID:$CLIENT_SECRET" \
   -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
   -d subject_token="$IDP_JWT" \
   -d subject_token_type=urn:ietf:params:oauth:token-type:jwt \
@@ -586,7 +597,7 @@ Respuesta:
 }
 ```
 
-El access token incluye `"act": { "sub": "portal-exchange" }`. Con `actor_token` (un access token propio de otro servicio) el `act.sub` es el de ese actor. Errores frecuentes (`invalid_grant` con una razón en el log del servidor, nunca en la respuesta): `ISSUER_NOT_TRUSTED`, `ISSUER_CLIENT_NOT_ALLOWED`, `ISSUER_WITHOUT_AUDIENCES`, `ASSERTION_CLAIMS`, `ASSERTION_EXPIRED`, `SUBJECT_UNKNOWN`; `invalid_scope` si pedís más de lo permitido; `invalid_target` si la audiencia no está en el cliente.
+El access token incluye `"act": { "sub": "<clientId del cliente que canjea>" }`. Con `actor_token` (un access token propio de otro servicio) el `act.sub` es el de ese actor. Errores frecuentes (`invalid_grant` con una razón en el log del servidor, nunca en la respuesta): `ISSUER_NOT_TRUSTED`, `ISSUER_CLIENT_NOT_ALLOWED`, `ISSUER_WITHOUT_AUDIENCES`, `ASSERTION_CLAIMS`, `ASSERTION_EXPIRED`, `SUBJECT_UNKNOWN`; `invalid_scope` si pedís más de lo permitido; `invalid_target` si la audiencia no está en el cliente.
 
 ### Ejemplo Node: el servicio que canjea y la API que consume
 

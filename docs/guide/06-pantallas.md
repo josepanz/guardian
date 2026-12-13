@@ -199,23 +199,28 @@ SPA React para administradores, servida por nginx en el mismo origen que su BFF 
 
 Hay un tenant operativo seleccionable (los endpoints `/v1/admin/tenants/:tenantId/...`), y los datos de pantalla se paginan por cursor; los listados tienen el filtro "incluir eliminados" cuando el usuario tiene permiso de auditoría y las filas eliminadas se pueden restaurar donde el API lo ofrece.
 
-| Ruta            | Título             | `screenId`           | Permiso del menú              |
-| --------------- | ------------------ | -------------------- | ----------------------------- |
-| `/`             | Inicio             | `admin-home`         | (cualquier admin autenticado) |
-| `/tenants`      | Tenants            | `admin-tenants`      | `tenants:read`                |
-| `/users`        | Usuarios           | `admin-users`        | `users:read`                  |
-| `/roles`        | Roles              | `admin-roles`        | `roles:read`                  |
-| `/clients`      | Clients            | `admin-clients`      | `api-clients:read`            |
-| `/consumers`    | Consumers          | `admin-consumers`    | `consumers:read`              |
-| `/sources`      | Identidades        | `admin-sources`      | `identity-sources:read`       |
-| `/captcha`      | Captcha            | `admin-captcha`      | `captcha:read`                |
-| `/login-policy` | Política de login  | `admin-login-policy` | `login-policy:read`           |
-| `/providers`    | Notificaciones     | `admin-providers`    | `notification-providers:read` |
-| `/master-keys`  | Master keys        | `admin-master-keys`  | `master-keys:read`            |
-| `/branding`     | Branding           | `admin-branding`     | `branding:read`               |
-| `/audit`        | Auditoría          | `admin-audit`        | `audit:read`                  |
-| `/data-audit`   | Auditoría de datos | `admin-data-audit`   | `data-audit:read`             |
-| `/approvals`    | Aprobaciones       | `admin-approvals`    | `maker-checker:read`          |
+| Ruta               | Título                | `screenId`              | Permiso del menú              |
+| ------------------ | --------------------- | ----------------------- | ----------------------------- |
+| `/`                | Inicio                | `admin-home`            | (cualquier admin autenticado) |
+| `/tenants`         | Tenants               | `admin-tenants`         | `tenants:read`                |
+| `/users`           | Usuarios              | `admin-users`           | `users:read`                  |
+| `/roles`           | Roles                 | `admin-roles`           | `roles:read`                  |
+| `/clients`         | Clients               | `admin-clients`         | `api-clients:read`            |
+| `/oauth-clients`   | Clientes OAuth        | `admin-oauth-clients`   | `clients:read`                |
+| `/trusted-issuers` | Emisores de confianza | `admin-trusted-issuers` | `trusted-issuers:read`        |
+| `/webhooks`        | Webhooks              | `admin-webhooks`        | `webhooks:read`               |
+| `/consumers`       | Consumers             | `admin-consumers`       | `consumers:read`              |
+| `/sources`         | Identidades           | `admin-sources`         | `identity-sources:read`       |
+| `/captcha`         | Captcha               | `admin-captcha`         | `captcha:read`                |
+| `/login-policy`    | Política de login     | `admin-login-policy`    | `login-policy:read`           |
+| `/providers`       | Notificaciones        | `admin-providers`       | `notification-providers:read` |
+| `/master-keys`     | Master keys           | `admin-master-keys`     | `master-keys:read`            |
+| `/signing-keys`    | Claves de firma       | `admin-signing-keys`    | `signing-keys:read`           |
+| `/maintenance`     | Mantenimiento         | `admin-maintenance`     | `maintenance:purge`           |
+| `/branding`        | Branding              | `admin-branding`        | `branding:read`               |
+| `/audit`           | Auditoría             | `admin-audit`           | `audit:read`                  |
+| `/data-audit`      | Auditoría de datos    | `admin-data-audit`      | `data-audit:read`             |
+| `/approvals`       | Aprobaciones          | `admin-approvals`       | `maker-checker:read`          |
 
 Todas las pantallas aceptan los tokens globales del branding de plataforma y overrides `screens.<screenId>` con el `screenId` de la tabla. Los textos de la consola no son personalizables por API (los `texts` aplican a login-ui); se cambian con `custom.css` solo en estilo.
 
@@ -239,13 +244,33 @@ Roles y sus permisos `recurso:acción`. Los roles de sistema (`system`) no se ed
 
 API clients (los 4 modos: `basic`, `api_key`, `client_credentials`, `signed`), perfiles de cliente y credenciales: crear, regenerar el secreto con período de gracia, cambiar estado con motivo y emitir una API key. **El secreto se muestra una sola vez** en un bloque `gd-secret` y no se vuelve a poder ver. Permisos: `api-clients:create|update|delete`, `client-profiles:update`. Endpoints bajo `/v1/admin/tenants/:tenantId/api-clients`, `.../credentials` y `.../client-profiles`.
 
+### Clientes OAuth — `admin-oauth-clients`
+
+Clientes OAuth registrados del tenant (distintos de los API clients de "Clients"): alta con nombre, tipo (público o confidencial), método de autenticación, **grants** de una allowlist (`implicit` y `password` no existen) y **redirect URIs exactas**, una por línea (sin comodines; `https` en producción), orígenes CORS, scopes y audiencias. En cada fila: activar o inactivar, **Credenciales de <nombre>** (rotar el secreto con período de gracia, agregar y retirar claves públicas de `private_key_jwt`), borrar y restaurar. **El secreto se muestra una sola vez** (bloque `gd-secret`, "Secreto del cliente" o "Secreto nuevo"). Restaurar deja el cliente suspendido y sin credenciales. Permisos: `clients:create|update|delete`; crear, cambiar y rotar exigen step-up. Endpoints bajo `/v1/admin/tenants/:tenantId/clients` ([4b, sección 17](04b-api-administracion.md)).
+
+### Emisores de confianza — `admin-trusted-issuers`
+
+Terceros cuyos JWT guardian acepta en token exchange y jwt-bearer: emisor (`iss`), **JWKS registrada** (JSON, solo claves públicas; rotarla es reemplazar el juego), algoritmos, audiencias, `client_id` autorizados del mismo tenant y claim del sujeto. Editar manda solo lo completado (la JWKS vacía conserva la actual); activar o inactivar, borrar y restaurar (vuelve suspendido). Permisos: `trusted-issuers:create|update|delete` con step-up. Endpoints bajo `/v1/admin/tenants/:tenantId/trusted-issuers` ([4b, sección 18](04b-api-administracion.md)).
+
+### Webhooks — `admin-webhooks`
+
+Endpoints de webhook del tenant: nombre, URL `https` (el host debe estar en la allowlist de salida) y eventos, uno por línea. **La clave de firma se muestra una sola vez** (`kid` y clave) al crear, al **rotar** (confirmación) y al restaurar (el restore rota la clave). También pausar, activar o inactivar y borrar. Permisos: `webhooks:create|update|delete`; crear y rotar exigen step-up. Endpoints bajo `/v1/admin/tenants/:tenantId/webhooks` ([4b, sección 19](04b-api-administracion.md)).
+
+### Claves de firma — `admin-signing-keys`
+
+Las claves de la JWKS con su estado (activa, pendiente, retirada) y si se publican. **Rotar** pre-publica la clave siguiente y se activa pasado el margen de la caché de la JWKS; **Retirar** cancela una pendiente o corta ya la publicación de una retirada. La activa no se retira. Nunca muestra material privado. Permisos de plataforma `signing-keys:read|rotate|retire`; rotar y retirar piden step-up. Endpoints `/v1/admin/signing-keys` ([4b, sección 20](04b-api-administracion.md)).
+
+### Mantenimiento — `admin-maintenance`
+
+**Purgar ahora** (con confirmación) dispara la misma tarea del job periódico y del CronJob y muestra solo conteos por tabla (o avisa que otro proceso ya purga). Permiso de plataforma `maintenance:purge` con step-up. Endpoint `POST /v1/admin/maintenance/purge`.
+
 ### Consumers — `admin-consumers`
 
 Dos listas: consumers (sistemas que llaman) y sources (sistemas que exponen APIs). Permisos: `consumers:*` y `sources:*`. Endpoints `/v1/admin/tenants/:tenantId/consumers` y `/sources`.
 
 ### Identidades — `admin-sources`
 
-Fuentes de identidad (`internal`, `oidc-federation`, `ldap`, `remote-verifier`, `trusted-issuer`) y sus reglas JIT. Permisos: `identity-sources:create|update|delete`. Endpoints bajo `/v1/admin/tenants/:tenantId/identity-sources`.
+Fuentes de identidad (`internal`, `oidc-federation`, `ldap`, `remote-verifier`, `trusted-issuer`) y sus reglas JIT. En cada fuente que no es `internal` está **Reglas de mapeo de <fuente>**: atributo del usuario externo (grupos, departamento...) a un rol del tenant o a un claim, con operador (`equals`, `suffix`, `glob`, `regex` RE2), activar o inactivar, borrar y restaurar. El servidor rechaza roles privilegiados, claims reservados y claims fuera de la allowlist, y muestra las razones cerradas. Permisos: `identity-sources:create|update|delete`. Endpoints bajo `/v1/admin/tenants/:tenantId/identity-sources`.
 
 ### Captcha — `admin-captcha`
 
@@ -281,7 +306,7 @@ sequenceDiagram
 
 ### Branding — `admin-branding`
 
-Editor de tokens con **vista previa en vivo** (`gd-preview`, `gd-branding`), selector de destino (tenant o plataforma) y de pantalla para los overrides. Lee `GET /v1/admin/tenants/:tenantId/branding` (o el público `GET /v1/platform/branding`) y guarda con `PUT` (reemplaza el documento completo). Si el contraste no cumple AA, el servidor responde 422 y la pantalla lista los motivos. Permisos: `branding:read|update` (tenant) y `platform-settings:read|update` (plataforma).
+Editor de tokens con **vista previa en vivo** (`gd-preview`, `gd-branding`), selector de destino (tenant o plataforma) y de pantalla para los overrides. Lee `GET /v1/admin/tenants/:tenantId/branding` (o `GET /v1/admin/platform/branding`, el documento guardado de la plataforma) y guarda con `PUT` (reemplaza el documento completo). Si el contraste no cumple AA, el servidor responde 422 y la pantalla lista los motivos. Permisos: `branding:read|update` (tenant) y `platform-settings:read|update` (plataforma).
 
 ### Auditoría — `admin-audit`
 
@@ -293,7 +318,7 @@ Cambios de configuración (tabla, registro, actor, rango) con el diff antes/desp
 
 ### Aprobaciones — `admin-approvals`
 
-Solicitudes maker-checker pendientes: aprobar o rechazar (permiso `maker-checker:approve`). El solicitante no puede aprobar lo suyo. Endpoints bajo `/v1/admin/tenants/:tenantId/maker-checker`.
+Arriba, la **política de doble control del tenant**: si está activo (o rige la variable de entorno) y para qué acciones (`tenant.create`, `role.assign`, `permission.grant`, `notification-provider.create|update`); las de master key son siempre obligatorias y se listan aparte. Guardar o volver a los valores por defecto exige `maker-checker:configure` y step-up. Debajo, las solicitudes pendientes: aprobar o rechazar (permiso `maker-checker:approve`); el solicitante no puede aprobar lo suyo. Endpoints bajo `/v1/admin/tenants/:tenantId/maker-checker` (y `.../policy`).
 
 ### Ejemplos de `custom.css` para la consola
 

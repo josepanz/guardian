@@ -303,6 +303,29 @@ sequenceDiagram
 - Las dos claves salen de HKDF del secreto compartido (32 bytes o más, GEE-1 en reposo) con `info` distinta por dirección: la firma de un sentido no vale en el otro. Una respuesta sin firma válida, fuera de skew o sin el nonce correcto se rechaza. `4xx` del integrador significa credenciales rechazadas.
 - Timeout, tope de tamaño, allowlist de hosts y circuit breaker salen de `OUTBOUND_*` (fallo cerrado). Contrato completo en [REMOTE-VERIFIER](../../spec/REMOTE-VERIFIER.md).
 
+### Mapeo de atributos a roles y claims
+
+Las cuatro fuentes externas (OIDC, LDAP, verificador remoto y emisor de confianza) pasan por el mismo resolvedor de usuarios. Si la fuente tiene reglas `map`, en cada login se evalúan sobre los atributos que la fuente acaba de entregar (los claims del `id_token`, los atributos LDAP pedidos, los `claims` del verificador o el payload del JWT del emisor) y se **resincroniza** el resultado.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant F as Fuente externa
+  participant AS as auth-server
+  participant DB as PostgreSQL
+  F-->>AS: identidad y atributos (grupos, departamento...)
+  AS->>AS: usuario vinculado o JIT (reglas allow/deny)
+  AS->>DB: lee las reglas map vivas de la fuente
+  AS->>AS: evalúa (RE2): roles y claims resultantes
+  AS->>DB: transacción: agrega o quita user_role (assigned_by map:fuente) y actualiza user.mapped_claims
+  AS->>DB: evento IDENTITY_MAPPING_SYNCED si algo cambió
+  AS-->>F: tokens con los claims mapeados (allowlist vigente)
+```
+
+- Solo se tocan los `user_role` que puso el mapeo; lo asignado a mano se respeta y un rol que el usuario ya tenía por otra vía no se "adopta".
+- Nunca asigna roles `privileged` ni de sistema, y los claims salen de `GUARDIAN_MAPPED_CLAIMS_ALLOWED` sin poder tocar los reservados (`sub`, `iss`, `aud`, `exp`, `iat`, `nbf`, `jti`, `scope`, `cnf`, `tenant`...). Al emitir el token se revalida contra la allowlist vigente.
+- Fallo cerrado: sin atributos o sin coincidencia, el usuario pierde lo que se mapeaba. Reglas y esquema en [4b, sección 6.2](04b-api-administracion.md).
+
 ---
 
 ## 5.9 MFA
@@ -522,7 +545,7 @@ sequenceDiagram
 
 ## 5.13 Maker-checker
 
-Doble control opcional para cambios sensibles. Se activa globalmente con `MAKER_CHECKER_ENABLED=true` o por tenant (`settings.makerChecker.enabled`). Las acciones soportadas son `tenant.create`, `role.assign`, `permission.grant`, `notification-provider.create`, `notification-provider.update`, `master-key.rotate` y `master-key.retire`. Las dos últimas pasan **siempre** por maker-checker, con el interruptor que sea.
+Doble control opcional para cambios sensibles. Se activa globalmente con `MAKER_CHECKER_ENABLED=true` o por tenant con la política `GET/PUT /v1/admin/tenants/:tenantId/maker-checker/policy` (`settings.makerChecker`: `enabled` y qué acciones; ver [4b, sección 14.1](04b-api-administracion.md)). Las acciones soportadas son `tenant.create`, `role.assign`, `permission.grant`, `notification-provider.create`, `notification-provider.update`, `master-key.rotate` y `master-key.retire`. Las dos últimas pasan **siempre** por maker-checker, con el interruptor que sea.
 
 ```mermaid
 sequenceDiagram
@@ -620,6 +643,7 @@ stateDiagram-v2
 - La clave siguiente se genera y se publica en la JWKS como `pending` **al menos 2 x `JWKS_CACHE_SECONDS`** antes de activarse, para que los verificadores con caché ya la conozcan. Nunca se firma con una `pending` ni con una `retired`.
 - La retirada permanece en la JWKS hasta `retiredAt` más el TTL máximo del token más el skew. A lo sumo hay una `active` y una `pending`; la rotación corre bajo advisory lock y es idempotente (varias réplicas no la duplican). Cambiar `SIGNING_ALG` fuerza la rotación.
 - La privada vive solo como bloque GKB-1 (`sign`, no exportable). Los verificadores no hacen nada: leen `GET /.well-known/jwks.json` y respetan `JWKS_CACHE_SECONDS`.
+- **A pedido:** `POST /v1/admin/signing-keys/rotate` (202, step-up) pre-publica ya la clave siguiente y el job la activa pasado el margen; `POST /v1/admin/signing-keys/:kid/retire` cancela una pendiente o corta la publicación de una retirada (la activa no se retira). Una sola pendiente a la vez. Ver [4b, sección 20](04b-api-administracion.md).
 
 ---
 

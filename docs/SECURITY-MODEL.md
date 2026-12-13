@@ -127,5 +127,5 @@ flowchart TD
 ## 6. Qué no hace guardian
 
 - No protege contra un navegador o dispositivo comprometido.
-- No implementa funciones de pago ni HSM (queda para una etapa aparte; `pkcs11` está declarado y lanza `NotImplemented`).
+- No implementa funciones de pago ni HSM (PKCS#11, tanto para la ROOT como para la KEK, es roadmap por decisión del dueño): con `MASTER_KEY_PROVIDER=pkcs11` el auth-server **no arranca** y dice por qué; las librerías conservan `Pkcs11MasterKeyProvider` como contrato declarado que lanza `NotImplemented`.
 - La consola no muestra material de clave. Con los providers `env`/`file` la rotación es una ceremonia fuera de línea; con `db` se rota y retira por la API con maker-checker (`docs/OPERATIONS.md`).

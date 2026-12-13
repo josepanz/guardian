@@ -105,6 +105,7 @@ La base está en `deploy/k8s/base` y los overlays en `deploy/k8s/overlays/{dev,q
 | `hpa.yaml`                                                                   | HPA por CPU 70 % y memoria 80 %, 2 a 6 réplicas (los overlays lo ajustan)                                                                                                                                                                 |
 | `pdb.yaml`                                                                   | `minAvailable: 1`                                                                                                                                                                                                                         |
 | `migrate-job.yaml`                                                           | Job `guardian-migrate` con la imagen `migrate`, solo con `GUARDIAN_DATABASE_URL`                                                                                                                                                          |
+| `components/seed` (opcional)                                                 | Job `guardian-seed` con la CLI `guardian-seed` (tenant de plataforma y primer administrador); se activa por overlay. Ver el primer arranque                                                                                               |
 | `cronjobs.yaml`                                                              | `guardian-purge` (cada hora, `maintenance.js purge`) y `guardian-master-keys-retire` (diario, `maintenance.js master-keys-sync`)                                                                                                          |
 | `ui.yaml`, `ui-theme.yaml`                                                   | login-ui y admin-console; `ConfigMap/guardian-ui-csp` (orígenes de la CSP) y un ConfigMap de `custom.css` por UI                                                                                                                          |
 | `networkpolicy.yaml`                                                         | default-deny, DNS y entrada al auth-server solo desde las UIs y el ingress controller. Ajustá los egress a tu base, Redis y SMTP                                                                                                          |
@@ -175,17 +176,40 @@ Siempre en un paso aparte del arranque:
 
 1. Migraciones aplicadas.
 2. Master key disponible (sección siguiente). Sin ella el server no arranca.
-3. Datos iniciales: el seed crea el tenant `demo`, un administrador con todos los permisos, un cliente SPA, un cliente M2M y tres perfiles de cliente de ejemplo. Es idempotente y se corre desde el repo (necesita `tsx`):
+3. Datos iniciales con **`guardian-seed`**, una CLI de la imagen del server (`node dist/cli/seed.js`, también `guardian-seed` si instalás el paquete). Crea el **tenant de plataforma** (por defecto `platform`), su fuente interna, el **primer administrador** (contraseña Argon2id, correo verificado), el rol `admin` con todo el catálogo de permisos (los de tenant y los de plataforma) y los clientes BFF de las UIs (`guardian-console` y `guardian-account`, con los orígenes de `ISSUER_URL`, `ADMIN_CONSOLE_URL` y `LOGIN_UI_URL`). Es **idempotente** y está pensada para correr como Job o servicio de una sola pasada:
 
-```bash
-cd node
-export GUARDIAN_DATABASE_URL='postgresql://guardian:CAMBIAR@localhost:5432/guardian?schema=guardian'
-export SEED_ADMIN_EMAIL=admin@example.com       # por defecto admin@example.com
-export SEED_ADMIN_PASSWORD='una-contraseña-larga-y-unica'   # 12 a 128 caracteres
-pnpm --filter @josepanz/guardian-auth-server db:seed
-```
+   | Variable                                                             | Obligatoria       | Efecto                                                                                                                                    |
+   | -------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+   | `GUARDIAN_SEED_ADMIN_EMAIL`                                          | sí                | Correo del primer administrador                                                                                                           |
+   | `GUARDIAN_SEED_ADMIN_PASSWORD` o `GUARDIAN_SEED_ADMIN_PASSWORD_FILE` | sí                | Contraseña (12 a 128 caracteres). **Sin valor por defecto, ni en desarrollo.** Preferí el archivo montado: no aparece en `env` ni en `ps` |
+   | `GUARDIAN_SEED_TENANT_SLUG`, `GUARDIAN_SEED_TENANT_NAME`             | no                | Tenant de plataforma (`platform` y `Platform` por defecto)                                                                                |
+   | `GUARDIAN_SEED_ADMIN_NAME`                                           | no                | Nombre visible (`Admin`)                                                                                                                  |
+   | `GUARDIAN_SEED_FILE` o `--file <seed.json>`                          | no                | JSON `{ "tenant": {...}, "admin": { "email", "displayName", "passwordFile" } }`; las variables tienen precedencia                         |
+   | `GUARDIAN_SEED_CONFIRM` o `--confirm <slug>`                         | **en producción** | Debe ser **exactamente** el slug del tenant: evita sembrar una base equivocada                                                            |
 
-En `NODE_ENV=production` el seed exige `SEED_ADMIN_PASSWORD` y rechaza la contraseña por defecto de desarrollo. Los orígenes de los clientes del seed salen de `ISSUER_URL`, `ADMIN_CONSOLE_URL` y `LOGIN_UI_URL`, y las audiencias de `ADMIN_API_AUDIENCE` y `SELF_API_AUDIENCE`, así que exportalas igual que en el server. La imagen runtime no incluye el seed: se corre una vez desde un checkout o desde un contenedor de trabajo con el repo. Después del primer ingreso cambiá la contraseña del administrador.
+   Además necesita la configuración normal del server (`GUARDIAN_DATABASE_URL`, la master key y las URL, que se validan igual). `--dry-run` muestra qué haría sin escribir. La contraseña no se acepta por argumento de línea de comandos.
+
+   ```bash
+   # Docker suelto (después de las migraciones)
+   docker run --rm --network guardian \
+     -e GUARDIAN_DATABASE_URL='postgresql://guardian:CAMBIAR@postgres:5432/guardian?schema=guardian' \
+     -e GUARDIAN_ROOT_V1=<hex> -e ISSUER_URL=https://auth.example.com \
+     -e GUARDIAN_SEED_ADMIN_EMAIL=admin@example.com \
+     -v "$PWD/seed-password:/run/secrets/seed-password:ro" \
+     -e GUARDIAN_SEED_ADMIN_PASSWORD_FILE=/run/secrets/seed-password \
+     --entrypoint /nodejs/bin/node ghcr.io/josepanz/guardian-auth-server:<tag> dist/cli/seed.js
+
+   # Compose local: servicio opcional del perfil `seed`
+   docker compose --profile core up -d
+   GUARDIAN_SEED_ADMIN_EMAIL=admin@example.com GUARDIAN_SEED_ADMIN_PASSWORD='una-contraseña-larga-y-unica' \
+     docker compose --profile seed run --rm seed
+   ```
+
+   En **Kubernetes** hay un componente opcional (`deploy/k8s/components/seed`) con el Job `guardian-seed` que monta la contraseña desde `Secret/guardian-seed` (clave `admin-password`, ejemplo en `secret.example.yaml`) y usa el mismo ConfigMap y Secret que el server. Se activa desde un overlay con `components: [../../components/seed]`; en producción deja `GUARDIAN_SEED_CONFIRM` igual al slug.
+
+   Qué garantiza: no pisa lo que ya existe (ni la contraseña), **no resucita** un tenant o un administrador con borrado lógico (falla con un código claro), completa en el rol `admin` los permisos que falten (por eso reejecutarlo tras actualizar le da al administrador los permisos nuevos) y todo cambio queda en la auditoría de datos con el actor `system:guardian-seed`. Varios Jobs a la vez se serializan con un advisory lock. La salida es solo estados y conteos; nunca la contraseña ni su hash. Códigos de salida: 0 ok, 1 error de ejecución, 2 configuración o uso inválido. Después del primer ingreso, enrolá el segundo factor del administrador (la consola exige MFA para lo sensible).
+
+   El seed **demo** del repo (`pnpm --filter @josepanz/guardian-auth-server db:seed`, con `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD`) sigue existiendo solo para desarrollo: crea el tenant `demo`, un cliente SPA, uno M2M y los tres perfiles de ejemplo, y no va en la imagen.
 
 4. Verificación: `GET /health/ready` en 200, `GET /.well-known/openid-configuration` con el `issuer` esperado y login en la admin-console.
 
@@ -197,12 +221,14 @@ La master key (ROOT) es la raíz de toda derivación GKD-1 y de los envoltorios 
 | -------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `env`    | `GUARDIAN_ROOT_V<n>` (hex de al menos 32 bytes) y opcionalmente `GUARDIAN_ROOT_STATES` | Desarrollo. En `NODE_ENV=production` se rechaza salvo `MASTER_KEY_ALLOW_ENV_IN_PRODUCTION=true` |
 | `file`   | `MASTER_KEY_FILES=1:/ruta/v1,2:/ruta/v2`, un archivo por versión                       | Producción sin HSM: montá un Secret como archivo                                                |
-| `pkcs11` | Declarado para un HSM                                                                  | Todavía sin implementar: el arranque falla con `NOT_IMPLEMENTED`                                |
+| `pkcs11` | HSM (**roadmap**, fuera de alcance por ahora)                                          | Sin implementar: el arranque falla con un error claro (ver abajo)                               |
 | `db`     | ROOT cifradas en la tabla `master_key_version` con una KEK externa                     | Producción con rotación por API y maker-checker                                                 |
 
 ```bash
 openssl rand -hex 32     # una ROOT o una KEK de 32 bytes en hex
 ```
+
+**PKCS#11 (ROOT y KEK en un HSM) es roadmap y no está implementado**, por decisión del dueño del proyecto. Con `MASTER_KEY_PROVIDER=pkcs11` el servidor **no arranca** y dice por qué, antes de tocar nada: `MASTER_KEY_PROVIDER=pkcs11 no está implementado todavía (HSM en el roadmap): usar env (solo desarrollo), file o db`. No hay fallback silencioso a otro provider. La KEK del provider `db` tampoco se puede leer de un HSM todavía (solo `GUARDIAN_KEK_FILES` o `GUARDIAN_KEK_V<n>`). Las librerías Node y Java conservan la clase `Pkcs11MasterKeyProvider` como contrato declarado: `load()` falla con `NOT_IMPLEMENTED`.
 
 ### Provider `db`
 
@@ -229,7 +255,7 @@ Detrás de un balanceador o ingress, el auth-server tiene que saber de quién co
 - [ ] `TRUSTED_PROXIES` ajustado; `CORS_ALLOWED_ORIGINS` con los orígenes reales.
 - [ ] Notificaciones reales configuradas (por entorno `NOTIFY_*` o por la API de proveedores). Con proveedor `console` el servidor no debe usarse en producción.
 - [ ] `PURGE_ENABLED=false` en los pods y CronJobs activos (así viene en el ConfigMap base).
-- [ ] Contraseña del admin del seed cambiada; `SEED_ADMIN_PASSWORD` no por defecto.
+- [ ] Seed corrido con `guardian-seed` (contraseña por archivo montado, `GUARDIAN_SEED_CONFIRM` igual al slug); contraseña del administrador cambiada y su segundo factor enrolado.
 - [ ] Tags de imagen explícitos (nunca `latest`), imágenes verificadas.
 - [ ] NetworkPolicy con egress ajustado a la base, Redis y SMTP; PDB y HPA activos.
 - [ ] `OTEL_ENABLED` y `OTEL_EXPORTER_OTLP_ENDPOINT` si hay observabilidad ([12. Operación](12-operacion.md)).

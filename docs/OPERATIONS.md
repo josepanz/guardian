@@ -25,6 +25,7 @@ docker compose --profile full down -v         # baja todo y borra el volumen de 
 
 - `migrate` corre una vez (`prisma migrate deploy`) y el server arranca solo si terminó bien (`service_completed_successfully`). Las migraciones **nunca** corren en el arranque del server.
 - Datos demo: `pnpm --filter @josepanz/guardian-auth-server db:seed` desde `node/` con `GUARDIAN_DATABASE_URL` apuntando a la base. El seed usa una contraseña de admin de desarrollo que avisa por stderr: definir `SEED_ADMIN_PASSWORD`.
+- Alta inicial real (tenant de plataforma y primer administrador): CLI `guardian-seed` de la imagen del server (`node dist/cli/seed.js`), idempotente, sin contraseña por defecto y con confirmación en producción (`GUARDIAN_SEED_CONFIRM` = slug del tenant). En compose es el servicio opcional del perfil `seed` y en Kubernetes el componente `deploy/k8s/components/seed`. Ver `docs/guide/01-instalacion.md`.
 - Mailpit recibe los correos en `http://127.0.0.1:8025`.
 - El runtime es distroless no-root con filesystem de solo lectura. Para depurar, usar `--build-arg RUNTIME_IMAGE=node:24.24.0-alpine` (alpine, usuario no-root) en un build aparte.
 
@@ -151,7 +152,7 @@ Clasificar primero qué se filtró y aplicar la fila correspondiente. Medir siem
 
 - Variables: `ADMIN_CONSOLE_URL` (origen de admin-console; https en producción, sin default en producción: sin ella la consola no se acepta como origen), `SELF_API_AUDIENCE` (default `<ISSUER_URL>/v1/me`) y `ADMIN_API_AUDIENCE`.
 - Clientes BFF: el seed crea `guardian-console` y `guardian-account` (públicos, `cookieSession`, redirect `<origen de la UI>/v1/bff/callback`). Para otro tenant u origen se crea un cliente equivalente; el host de la petición debe coincidir con un `redirect_uri` registrado, así que el proxy debe conservar `Host` (nginx: `$http_host`).
-- Operador de plataforma: los permisos `master-keys:read` y `notification-providers:read` los recibe solo el admin del tenant demo (seed). Los tenants nuevos no los reciben; asignarlos a mano a quien opere la plataforma.
+- Operador de plataforma: los permisos de plataforma (`master-keys:*`, `notification-providers:*`, `signing-keys:read|rotate|retire`, `maintenance:purge`, `platform-settings:*`) los recibe solo el admin del tenant de plataforma (`guardian-seed`) o del demo. Los tenants nuevos no los reciben; asignarlos a mano a quien opere la plataforma.
 - Passkey como primer factor: `PATCH /v1/admin/tenants/:id` con `{ "passkeyLogin": true }` (o la consola); exige step-up. Requiere que `WEBAUTHN_RP_ID` y los orígenes correspondan al login-ui (por defecto se derivan de `LOGIN_UI_URL`).
 - Política MFA de una fuente federada: `federatedMfaPolicy` en la fuente (`require_local_mfa` por defecto). Cambiarla a `trust_idp_amr` exige step-up y queda auditado.
 - Verificar la cadena de auditoría: consola (Auditoría → Verificar cadena) o `POST /v1/admin/tenants/:t/audit/verify`. Un resultado `ok: false` es un incidente: tratar como manipulación (sección 6).
