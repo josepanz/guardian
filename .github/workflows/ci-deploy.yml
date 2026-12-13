@@ -61,6 +61,13 @@ jobs:
             kubectl kustomize "deploy/k8s/overlays/$env" > "/tmp/$env.yaml"
             echo "$env: $(grep -c '^kind:' "/tmp/$env.yaml") recursos"
           done
+      - name: kustomize del componente opcional de seed (sobre el overlay prod)
+        run: |
+          tmp="$(mktemp -d -p deploy/k8s/overlays)"
+          printf '%s\n' 'apiVersion: kustomize.config.k8s.io/v1beta1' 'kind: Kustomization' \
+            'resources: [../prod]' 'components: [../../components/seed]' > "$tmp/kustomization.yaml"
+          kubectl kustomize "$tmp" | grep -q 'name: guardian-seed$'
+          rm -rf "$tmp"
 
   images:
     name: build de imagenes y humo con compose

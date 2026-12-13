@@ -97,7 +97,7 @@ describe("bffClientSeeds", () => {
   it("los permisos de plataforma son acciones acotadas, sin comodines", () => {
     expect(
       PLATFORM_PERMISSIONS.every((p) =>
-        /:(read|verify|create|update|delete|test|rotate|retire)$/.test(p),
+        /:(read|verify|create|update|delete|test|rotate|retire|purge)$/.test(p),
       ),
     ).toBe(true);
   });
