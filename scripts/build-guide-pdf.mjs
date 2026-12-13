@@ -8,11 +8,26 @@
 // Dependencias (devDependencies de node/): marked, mermaid y @playwright/test (node/e2e). Navegador:
 //   cd node/e2e && pnpm exec playwright install chromium
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// Versión de la portada: GUIDE_VERSION o el último tag estable (vX.Y.Z, sin prereleases).
+const guideVersion = (() => {
+  if (process.env.GUIDE_VERSION) return process.env.GUIDE_VERSION;
+  try {
+    const tag = execFileSync(
+      "git",
+      ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "--exclude", "*-*"],
+      { cwd: root, encoding: "utf8" },
+    ).trim();
+    return tag.replace(/^v/, "").replace(/\.0$/, "");
+  } catch {
+    return "";
+  }
+})();
 const guideDir = resolve(root, "docs/guide");
 const nodeDir = resolve(root, "node");
 const argOut = process.argv.indexOf("--out");
@@ -110,7 +125,7 @@ const cover = `<section class="cover">
   <p class="kicker">guardian</p>
   <h1>Guía de implementación</h1>
   <p class="sub">Servidor de autorización OAuth 2.1 / OIDC y librerías Node y Java para proteger APIs, SPAs y servicios.</p>
-  <p class="meta">Versión 1.1</p>
+  ${guideVersion ? `<p class="meta">Versión ${guideVersion}</p>` : ""}
 </section>`;
 
 const css = `
