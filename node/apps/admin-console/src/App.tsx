@@ -11,6 +11,7 @@ import { I18nProvider, useI18n } from "./i18n/I18nProvider";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { AuditPage } from "./pages/AuditPage";
 import { BrandingPage } from "./pages/BrandingPage";
+import { CaptchaConfigPage } from "./pages/CaptchaConfigPage";
 import { CaptchaPage } from "./pages/CaptchaPage";
 import { ClientsPage } from "./pages/ClientsPage";
 import { ConsumersPage } from "./pages/ConsumersPage";
@@ -28,7 +29,7 @@ import { TenantsPage } from "./pages/TenantsPage";
 import { TrustedIssuersPage } from "./pages/TrustedIssuersPage";
 import { UsersPage } from "./pages/UsersPage";
 import { WebhooksPage } from "./pages/WebhooksPage";
-import { ROUTES, resolveRoute, type RouteName } from "./router";
+import { ROUTES, captchaConfigSiteId, resolveRoute, type RouteName } from "./router";
 import { SessionProvider, useSession } from "./state/session";
 
 /** Cliente BFF de la consola (ver seed: `guardian-console`). */
@@ -87,12 +88,20 @@ function Routes(props: { readonly location: Location; readonly navigate: (path: 
   const { can } = useSession();
   const { t } = useI18n();
   const route = resolveRoute(props.location.pathname);
-  const def = ROUTES.find((r) => r.name === route);
+  // La configuración por sitio es una ruta dinámica: comparte el permiso de lectura de `captcha`.
+  const def = ROUTES.find((r) => r.name === (route === "captcha-config" ? "captcha" : route));
+  const titleKey =
+    route === "captcha-config" ? "captchaCfg.title" : (def?.titleKey ?? "app.notFound");
   const allowed = def !== undefined && (def.permission === undefined || can(def.permission));
   return (
-    <Layout route={route} title={t(def?.titleKey ?? "app.notFound")} navigate={props.navigate}>
+    <Layout route={route} title={t(titleKey)} navigate={props.navigate}>
       {allowed ? (
-        <Screen route={route} search={props.location.search} navigate={props.navigate} />
+        <Screen
+          route={route}
+          pathname={props.location.pathname}
+          search={props.location.search}
+          navigate={props.navigate}
+        />
       ) : (
         <p>{def === undefined ? t("app.screenMissing") : t("app.forbidden")}</p>
       )}
@@ -102,6 +111,7 @@ function Routes(props: { readonly location: Location; readonly navigate: (path: 
 
 function Screen(props: {
   readonly route: RouteName;
+  readonly pathname: string;
   readonly search: string;
   readonly navigate: (path: string) => void;
 }): ReactNode {
@@ -127,7 +137,15 @@ function Screen(props: {
     case "sources":
       return <SourcesPage />;
     case "captcha":
-      return <CaptchaPage />;
+      return <CaptchaPage navigate={props.navigate} />;
+    case "captcha-config":
+      return (
+        <CaptchaConfigPage
+          key={props.pathname}
+          siteId={captchaConfigSiteId(props.pathname) ?? ""}
+          navigate={props.navigate}
+        />
+      );
     case "providers":
       return <ProvidersPage />;
     case "master-keys":

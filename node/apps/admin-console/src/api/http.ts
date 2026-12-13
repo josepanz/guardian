@@ -66,13 +66,19 @@ function reasonsOf(body: unknown): readonly string[] {
 export class ConsoleApi {
   constructor(private readonly doFetch: FetchLike) {}
 
-  async request(method: string, path: string, body?: unknown): Promise<Reply> {
+  async request(
+    method: string,
+    path: string,
+    body?: unknown,
+    extra: Readonly<Record<string, string>> = {},
+  ): Promise<Reply> {
     let res: Response;
     try {
       res = await this.doFetch(path, {
         method,
         headers: {
           Accept: "application/json",
+          ...extra,
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -119,8 +125,12 @@ export class ConsoleApi {
     return this.request("PUT", path, body);
   }
 
-  patch(path: string, body: unknown): Promise<Reply> {
-    return this.request("PATCH", path, body);
+  patch(
+    path: string,
+    body: unknown,
+    headers: Readonly<Record<string, string>> = {},
+  ): Promise<Reply> {
+    return this.request("PATCH", path, body, headers);
   }
 
   async delete(path: string): Promise<void> {

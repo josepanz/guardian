@@ -21,7 +21,7 @@ import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 
-export function CaptchaPage() {
+export function CaptchaPage(props: { readonly navigate?: (path: string) => void }) {
   const { api, can, tenantId } = useSession();
   const { t, when } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
@@ -85,6 +85,21 @@ export function CaptchaPage() {
             { header: t("captcha.col.hosts"), cell: (s) => s.allowedHosts.join(", ") },
             { header: t("captcha.col.state"), cell: (s) => stateLabel(t, s.status, s.deletedAt) },
             { header: t("captcha.col.grace"), cell: (s) => when(s.secretGraceUntil) },
+            {
+              header: t("captcha.col.config"),
+              cell: (s) =>
+                s.deletedAt === null && props.navigate !== undefined ? (
+                  <a
+                    href={`/captcha/${encodeURIComponent(s.id)}/config`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      props.navigate?.(`/captcha/${encodeURIComponent(s.id)}/config`);
+                    }}
+                  >
+                    {t("captcha.configure", { name: s.name })}
+                  </a>
+                ) : null,
+            },
             {
               header: t("captcha.col.actions"),
               cell: (s) =>
