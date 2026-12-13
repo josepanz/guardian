@@ -18,7 +18,7 @@ export function GuardianCaptcha(props: GuardianCaptchaProps) {
   const host = useRef<HTMLDivElement>(null);
   const handlers = useRef(props);
   handlers.current = props;
-  const { sitekey, baseUrl, action, locale, theme, refreshBeforeSeconds } = props;
+  const { sitekey, baseUrl, action, locale, theme, primary, radius, refreshBeforeSeconds } = props;
 
   useEffect(() => {
     const container = host.current;
@@ -29,6 +29,8 @@ export function GuardianCaptcha(props: GuardianCaptchaProps) {
       ...(action === undefined ? {} : { action }),
       ...(locale === undefined ? {} : { locale }),
       ...(theme === undefined ? {} : { theme }),
+      ...(primary === undefined ? {} : { primary }),
+      ...(radius === undefined ? {} : { radius }),
       ...(refreshBeforeSeconds === undefined ? {} : { refreshBeforeSeconds }),
       callback: (token) => {
         handlers.current.onToken?.(token);
@@ -43,7 +45,7 @@ export function GuardianCaptcha(props: GuardianCaptchaProps) {
     return () => {
       widget.remove();
     };
-  }, [sitekey, baseUrl, action, locale, theme, refreshBeforeSeconds]);
+  }, [sitekey, baseUrl, action, locale, theme, primary, radius, refreshBeforeSeconds]);
 
   return (
     <div ref={host} {...(props.className === undefined ? {} : { className: props.className })} />

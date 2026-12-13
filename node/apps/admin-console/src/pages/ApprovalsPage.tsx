@@ -52,8 +52,9 @@ export function ApprovalsPage() {
             header: "Acciones",
             cell: (r) =>
               r.status === "pending" && can("maker-checker:approve") ? (
-                <span className="row-actions">
+                <span className="gd-row-actions">
                   <button
+                    className="gd-button"
                     type="button"
                     disabled={action.busy}
                     onClick={() => {
@@ -64,7 +65,7 @@ export function ApprovalsPage() {
                   </button>
                   <button
                     type="button"
-                    className="secondary"
+                    className="gd-button gd-button--secondary"
                     disabled={action.busy}
                     onClick={() => {
                       decide(r.id, "reject");

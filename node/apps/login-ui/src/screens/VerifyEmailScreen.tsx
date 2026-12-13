@@ -41,11 +41,11 @@ export function VerifyEmailScreen(props: {
   }, [api, tenant, token]);
 
   return (
-    <Layout title={t("verify.title")}>
+    <Layout screen="login" title={t("verify.title")}>
       {state === "working" && <p>{t("common.loading")}</p>}
       {state === "ok" && <p role="status">{t("verify.ok")}</p>}
       <Alert message={state === "failed" ? t("verify.failed") : undefined} />
-      <nav className="links">
+      <nav className="gd-links">
         <a href={back}>{t("stub.back")}</a>
       </nav>
     </Layout>

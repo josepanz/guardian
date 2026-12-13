@@ -32,7 +32,7 @@ COPY node/tsconfig.base.json ./
 COPY node/packages/core packages/core
 COPY node/packages/react packages/react
 COPY node/apps/admin-console apps/admin-console
-# `vite build` inyecta la CSP como meta (csp.ts); no se hace `tsc` aparte: el CI ya tipa.
+# `vite build` agrega el link de /theme/custom.css (csp.ts); la CSP la arma nginx al arrancar. Sin `tsc` aparte: el CI ya tipa.
 RUN pnpm --filter "@josepanz/guardian-admin-console^..." run build \
     && pnpm --filter @josepanz/guardian-admin-console exec vite build
 
@@ -45,9 +45,14 @@ LABEL org.opencontainers.image.title="guardian-admin-console" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
-ENV AUTH_SERVER_UPSTREAM=http://auth-server:3000
-COPY deploy/docker/nginx/security-headers.conf /etc/nginx/guardian/security-headers.conf
+ENV AUTH_SERVER_UPSTREAM=http://auth-server:3000 \
+    GUARDIAN_CSP_FRAME_SRC="'none'"
+# CSP por entorno: guardian-csp.envsh valida GUARDIAN_CSP_{FONT,STYLE,IMG}_ORIGINS y el entrypoint de
+# nginx renderiza las plantillas con envsubst en conf.d (tmpfs/emptyDir: la raiz sigue de solo lectura).
+COPY --chmod=0755 deploy/docker/nginx/guardian-csp.envsh /docker-entrypoint.d/15-guardian-csp.envsh
 COPY deploy/docker/nginx/default.conf.template /etc/nginx/templates/default.conf.template
+COPY deploy/docker/nginx/security-headers.conf.template /etc/nginx/templates/guardian/security-headers.conf.template
+COPY deploy/docker/nginx/theme-config.json.template /etc/nginx/templates/guardian/theme-config.json.template
 COPY --from=build /repo/node/apps/admin-console/dist /usr/share/nginx/html
 USER 101
 EXPOSE 8080

@@ -8,12 +8,15 @@ import { CaptchaApi, type Challenge } from "./api";
 import { t } from "./i18n";
 import { isTrustedMessage, NAMESPACE, parseParentMessage, type FrameMessage } from "./protocol";
 import { solvePow } from "./pow";
+import { framePalette, type FramePalette, type ThemeTokens } from "./theme";
 
 export interface FrameConfig {
   readonly sitekey: string;
   readonly parentOrigin: string;
   readonly action: string;
   readonly locale: string;
+  /** Tokens de tema ya validados (`theme`, `primary`, `radius`). */
+  readonly theme?: ThemeTokens;
 }
 
 type Style = Partial<Record<string, string>>;
@@ -29,10 +32,9 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-const BASE: Style = {
+const BASE_FONT: Style = {
   "font-family": "system-ui, sans-serif",
   "font-size": "14px",
-  color: "#1a1a1a",
 };
 
 export class FrameApp {
@@ -40,6 +42,9 @@ export class FrameApp {
   private readonly honeypot: HTMLInputElement;
   private readonly box: HTMLElement;
   private running = false;
+  private readonly pal: FramePalette;
+  private readonly radius: string;
+  private readonly base: Style;
 
   constructor(
     private readonly root: HTMLElement,
@@ -48,7 +53,20 @@ export class FrameApp {
     base: string,
   ) {
     this.api = new CaptchaApi(base, cfg.sitekey);
-    this.box = el("div", { ...BASE, padding: "8px", "box-sizing": "border-box" });
+    const tokens = cfg.theme ?? {};
+    const prefersDark =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches;
+    this.pal = framePalette(tokens, prefersDark);
+    this.radius = `${String(tokens.radius ?? 6)}px`;
+    this.base = { ...BASE_FONT, color: this.pal.text };
+    this.box = el("div", {
+      ...this.base,
+      padding: "8px",
+      "box-sizing": "border-box",
+      background: this.pal.bg,
+      "border-radius": this.radius,
+    });
     this.honeypot = el("input", {
       position: "absolute",
       left: "-10000px",
@@ -154,14 +172,29 @@ export class FrameApp {
 
   private collectText(label: string): Promise<unknown> {
     return new Promise((resolve) => {
-      const input = el("input", { ...BASE, padding: "4px", width: "120px" });
+      const input = el("input", {
+        ...this.base,
+        padding: "4px",
+        width: "120px",
+        background: this.pal.bg === "transparent" ? "#ffffff" : this.pal.track,
+        border: `1px solid ${this.pal.border}`,
+        "border-radius": this.radius,
+      });
       input.type = "text";
       input.autocomplete = "off";
       input.placeholder = t(this.cfg.locale, "answer");
       input.setAttribute("aria-label", label);
       const button = el(
         "button",
-        { ...BASE, padding: "4px 10px", margin: "0 0 0 6px" },
+        {
+          ...this.base,
+          padding: "4px 10px",
+          margin: "0 0 0 6px",
+          background: this.pal.primary,
+          color: "#ffffff",
+          border: "0",
+          "border-radius": this.radius,
+        },
         t(this.cfg.locale, "submit"),
       );
       button.type = "button";
@@ -185,7 +218,7 @@ export class FrameApp {
         position: "relative",
         width: `${String(width + 30)}px`,
         height: "30px",
-        background: "#e5e7eb",
+        background: this.pal.track,
         "border-radius": "15px",
         "touch-action": "none",
       });
@@ -195,7 +228,7 @@ export class FrameApp {
         top: "3px",
         width: "24px",
         height: "24px",
-        border: "2px dashed #6b7280",
+        border: `2px dashed ${this.pal.border}`,
         "border-radius": "12px",
         "box-sizing": "border-box",
       });
@@ -205,7 +238,7 @@ export class FrameApp {
         top: "0px",
         width: "30px",
         height: "30px",
-        background: "#2563eb",
+        background: this.pal.primary,
         "border-radius": "15px",
         cursor: "grab",
       });

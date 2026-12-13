@@ -7,6 +7,7 @@
 import { defineGuardianCaptcha, setDefaultBaseUrl } from "./element";
 import { FrameApp } from "./frame-app";
 import { originOf } from "./protocol";
+import { themeFromData } from "./theme";
 import { createApi, type CaptchaApiSurface } from "./turnstile-compat";
 
 declare global {
@@ -26,7 +27,13 @@ function boot(script: HTMLScriptElement): void {
       return;
     new FrameApp(
       root,
-      { sitekey, parentOrigin, action: action ?? "default", locale: locale ?? "es" },
+      {
+        sitekey,
+        parentOrigin,
+        action: action ?? "default",
+        locale: locale ?? "es",
+        theme: themeFromData(data),
+      },
       parent,
       window.location.origin,
     ).start();

@@ -2,7 +2,7 @@
 // inyectado ni evaluación dinámica, y el HTML base sin scripts ni estilos en línea.
 import { describe, expect, it } from "vitest";
 import indexHtml from "../index.html?raw";
-import { buildCsp, injectCspMeta } from "../csp";
+import { buildCsp } from "../csp";
 
 const sources = import.meta.glob(["./**/*.{ts,tsx}", "!./**/*.test.{ts,tsx}", "!./test/**"], {
   query: "?raw",
@@ -44,6 +44,5 @@ describe("guardas estáticas", () => {
     expect(csp).toContain("frame-src 'none'");
     expect(csp).toContain("object-src 'none'");
     expect(csp).not.toMatch(/unsafe-inline|unsafe-eval|\*/);
-    expect(injectCspMeta("<head>\n</head>")).toContain(`content="${csp}"`);
   });
 });

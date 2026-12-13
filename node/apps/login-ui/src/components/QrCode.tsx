@@ -20,7 +20,7 @@ export function QrCode(props: { readonly value: string; readonly label: string }
   const full = size + QUIET_ZONE * 2;
   return (
     <svg
-      className="qr"
+      className="gd-qr"
       role="img"
       aria-label={props.label}
       viewBox={`${String(-QUIET_ZONE)} ${String(-QUIET_ZONE)} ${String(full)} ${String(full)}`}

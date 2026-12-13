@@ -3,11 +3,20 @@
 // `<input type="hidden">` con el token (`guardian-captcha-response`, y `cf-turnstile-response` en
 // modo compatible) y emite eventos `gdn-captcha-token`, `gdn-captcha-error` y `gdn-captcha-expired`.
 import { CaptchaWidget, type WidgetOptions } from "./controller";
+import { parseThemeTokens } from "./theme";
 
 export const ELEMENT_NAME = "guardian-captcha";
 
 export class GuardianCaptchaElement extends HTMLElement {
-  static readonly observedAttributes = ["sitekey", "base-url", "action", "locale", "theme"];
+  static readonly observedAttributes = [
+    "sitekey",
+    "base-url",
+    "action",
+    "locale",
+    "theme",
+    "primary",
+    "radius",
+  ];
   private widget: CaptchaWidget | undefined;
   private readonly field = document.createElement("input");
 
@@ -39,13 +48,18 @@ export class GuardianCaptchaElement extends HTMLElement {
     if (sitekey === null || baseUrl === undefined) return;
     const action = this.getAttribute("action");
     const locale = this.getAttribute("locale");
-    const theme = this.getAttribute("theme");
+    // Tokens de tema validados (valores fuera de forma se descartan; ver theme.ts).
+    const tokens = parseThemeTokens({
+      theme: this.getAttribute("theme"),
+      primary: this.getAttribute("primary"),
+      radius: this.getAttribute("radius"),
+    });
     const opts: WidgetOptions = {
       sitekey,
       baseUrl,
       ...(action === null ? {} : { action }),
       ...(locale === null ? {} : { locale }),
-      ...(theme === "light" || theme === "dark" || theme === "auto" ? { theme } : {}),
+      ...tokens,
       callback: (token) => {
         this.field.value = token;
         this.dispatchEvent(

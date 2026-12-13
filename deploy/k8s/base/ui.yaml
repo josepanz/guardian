@@ -40,6 +40,9 @@ spec:
           env:
             - name: AUTH_SERVER_UPSTREAM
               value: http://guardian-auth-server
+          envFrom:
+            - configMapRef:
+                name: guardian-ui-csp
           resources:
             requests:
               cpu: 20m
@@ -68,10 +71,12 @@ spec:
             - { name: conf, mountPath: /etc/nginx/conf.d }
             - { name: cache, mountPath: /var/cache/nginx }
             - { name: tmp, mountPath: /tmp }
+            - { name: theme, mountPath: /usr/share/nginx/html/theme, readOnly: true }
       volumes:
         - { name: conf, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
         - { name: cache, emptyDir: { sizeLimit: 64Mi } }
         - { name: tmp, emptyDir: { sizeLimit: 16Mi } }
+        - { name: theme, configMap: { name: guardian-login-ui-theme } }
 ---
 apiVersion: v1
 kind: Service
@@ -124,6 +129,9 @@ spec:
           env:
             - name: AUTH_SERVER_UPSTREAM
               value: http://guardian-auth-server
+          envFrom:
+            - configMapRef:
+                name: guardian-ui-csp
           resources:
             requests:
               cpu: 20m
@@ -152,10 +160,12 @@ spec:
             - { name: conf, mountPath: /etc/nginx/conf.d }
             - { name: cache, mountPath: /var/cache/nginx }
             - { name: tmp, mountPath: /tmp }
+            - { name: theme, mountPath: /usr/share/nginx/html/theme, readOnly: true }
       volumes:
         - { name: conf, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
         - { name: cache, emptyDir: { sizeLimit: 64Mi } }
         - { name: tmp, emptyDir: { sizeLimit: 16Mi } }
+        - { name: theme, configMap: { name: guardian-admin-console-theme } }
 ---
 apiVersion: v1
 kind: Service

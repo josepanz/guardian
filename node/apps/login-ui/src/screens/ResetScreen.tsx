@@ -70,23 +70,26 @@ export function ResetScreen(props: {
 
   if (tenant === undefined) {
     return (
-      <Layout title={t("error.title")}>
+      <Layout screen="recovery" title={t("error.title")}>
         <p>{t("error.body")}</p>
       </Layout>
     );
   }
   if (done) {
     return (
-      <Layout title={token === undefined ? t("reset.sent.title") : t("reset.done.title")}>
+      <Layout
+        screen="recovery"
+        title={token === undefined ? t("reset.sent.title") : t("reset.done.title")}
+      >
         <p role="status">{token === undefined ? t("reset.sent.body") : t("reset.done.body")}</p>
-        <nav className="links">
+        <nav className="gd-links">
           <a href={back}>{t("stub.back")}</a>
         </nav>
       </Layout>
     );
   }
   return (
-    <Layout title={token === undefined ? t("reset.title") : t("reset.new.title")}>
+    <Layout screen="recovery" title={token === undefined ? t("reset.title") : t("reset.new.title")}>
       <Alert message={errors.length === 0 ? undefined : errors.join(" ")} />
       <form onSubmit={(e) => void submit(e)} noValidate aria-busy={busy}>
         {token === undefined ? (
@@ -112,7 +115,7 @@ export function ResetScreen(props: {
               required
               aria-describedby="password-hint"
             />
-            <p id="password-hint" className="hint">
+            <p id="password-hint" className="gd-hint">
               {t("password.hint")}
             </p>
           </>
@@ -126,6 +129,7 @@ export function ResetScreen(props: {
           onChange={setCaptcha}
         />
         <button
+          className="gd-button"
           type="submit"
           disabled={
             busy || (token === undefined && captcha.required && captcha.token === undefined)
@@ -138,7 +142,7 @@ export function ResetScreen(props: {
               : t("reset.new.submit")}
         </button>
       </form>
-      <nav className="links">
+      <nav className="gd-links">
         <a href={back}>{t("stub.back")}</a>
       </nav>
     </Layout>

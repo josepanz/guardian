@@ -4,14 +4,17 @@
 import { useState, type SyntheticEvent } from "react";
 import { page, record, str } from "../api/parse";
 import { captchaSite } from "../api/models";
-import { tenantPath } from "../api/http";
+import { query, tenantPath } from "../api/http";
 import {
   ActionStatus,
   ConfirmButton,
   DataTable,
   Field,
+  IncludeDeletedToggle,
+  LifecycleActions,
   SecretOnce,
   Section,
+  stateLabel,
   when,
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
@@ -20,16 +23,14 @@ import { useSession } from "../state/session";
 
 export function CaptchaPage() {
   const { api, can, tenantId } = useSession();
+  const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
     (c) =>
       api.get(
-        tenantPath(
-          tenantId,
-          `/captcha-sites${c === undefined ? "" : `?cursor=${encodeURIComponent(c)}`}`,
-        ),
+        tenantPath(tenantId, `/captcha-sites${query({ cursor: c, includeDeleted: withDeleted })}`),
         page(captchaSite),
       ),
-    `captcha:${tenantId}`,
+    `captcha:${tenantId}:${String(withDeleted)}`,
   );
   const [secret, setSecret] = useState<{ title: string; value: string } | undefined>(undefined);
   const action = useAction();
@@ -71,6 +72,7 @@ export function CaptchaPage() {
       )}
       <ActionStatus action={action} />
       <Section title="Sitios de captcha">
+        <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
           caption={`Sitios de ${tenantId}`}
           list={list}
@@ -79,45 +81,74 @@ export function CaptchaPage() {
             { header: "Nombre", cell: (s) => s.name },
             { header: "Sitekey", cell: (s) => <code>{s.siteKey}</code> },
             { header: "Hosts", cell: (s) => s.allowedHosts.join(", ") },
-            { header: "Estado", cell: (s) => s.status },
+            { header: "Estado", cell: (s) => stateLabel(s.status, s.deletedAt) },
             { header: "Gracia de la secreta", cell: (s) => when(s.secretGraceUntil) },
             {
               header: "Acciones",
               cell: (s) =>
                 can("captcha:update") ? (
-                  <span className="row-actions">
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={action.busy}
-                      onClick={() => {
+                  <span className="gd-row-actions">
+                    <LifecycleActions
+                      name={s.name}
+                      status={s.status}
+                      deletedAt={s.deletedAt}
+                      inactive="suspended"
+                      canUpdate
+                      busy={action.busy}
+                      onStatus={(status) => {
                         void action
-                          .run(async () => {
-                            const res = await api.post(`${base(s.id)}/rotate-secret`, {});
-                            const value = str(record(res.body)?.secret);
-                            if (value !== undefined)
-                              setSecret({ title: `Secreta nueva de ${s.name}`, value });
-                          }, "Secreta rotada.")
+                          .run(
+                            async () => {
+                              await api.patch(base(s.id), { status });
+                            },
+                            status === "active" ? "Sitio activado." : "Sitio inactivado.",
+                          )
                           .then(list.reload);
                       }}
-                    >
-                      Rotar secreta de {s.name}
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={action.busy}
-                      onClick={() => {
+                      onRestore={() => {
                         void action
                           .run(async () => {
-                            await api.post(`${base(s.id)}/rotate-sitekey`, {});
-                          }, "Sitekey rotada.")
+                            await api.post(`${base(s.id)}/restore`, {});
+                          }, "Sitio restaurado.")
                           .then(list.reload);
                       }}
-                    >
-                      Rotar sitekey de {s.name}
-                    </button>
-                    {can("captcha:delete") && (
+                    />
+                    {s.deletedAt === null && (
+                      <>
+                        <button
+                          type="button"
+                          className="gd-button gd-button--secondary"
+                          disabled={action.busy}
+                          onClick={() => {
+                            void action
+                              .run(async () => {
+                                const res = await api.post(`${base(s.id)}/rotate-secret`, {});
+                                const value = str(record(res.body)?.secret);
+                                if (value !== undefined)
+                                  setSecret({ title: `Secreta nueva de ${s.name}`, value });
+                              }, "Secreta rotada.")
+                              .then(list.reload);
+                          }}
+                        >
+                          Rotar secreta de {s.name}
+                        </button>
+                        <button
+                          type="button"
+                          className="gd-button gd-button--secondary"
+                          disabled={action.busy}
+                          onClick={() => {
+                            void action
+                              .run(async () => {
+                                await api.post(`${base(s.id)}/rotate-sitekey`, {});
+                              }, "Sitekey rotada.")
+                              .then(list.reload);
+                          }}
+                        >
+                          Rotar sitekey de {s.name}
+                        </button>
+                      </>
+                    )}
+                    {s.deletedAt === null && can("captcha:delete") && (
                       <ConfirmButton
                         label={`Eliminar sitio ${s.name}`}
                         onConfirm={() => {
@@ -145,7 +176,7 @@ export function CaptchaPage() {
           >
             <Field label="Nombre del sitio" name="name" maxLength={100} required />
             <Field label="Hosts permitidos (separados por coma)" name="hosts" required />
-            <button type="submit" disabled={action.busy}>
+            <button className="gd-button" type="submit" disabled={action.busy}>
               Crear sitio
             </button>
           </form>

@@ -51,13 +51,12 @@ export interface TotpEnrollment {
   readonly secret: string;
 }
 
+/** Branding público del tenant: identidad y el documento crudo, que se valida al aplicarlo. */
 export interface Branding {
   readonly slug: string;
   readonly name: string;
-  readonly logoUrl?: string;
-  readonly primaryColor?: string;
-  readonly accentColor?: string;
-  readonly texts?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /** Documento completo (tokens globales y `screens.<screenId>`); `parseBrandingTokens` lo revalida. */
+  readonly tokens: unknown;
 }
 
 /** Acciones del tenant que exigen captcha y la sitekey pública que debe usar cada una. */
@@ -170,23 +169,7 @@ function parseNext(v: unknown): NextStep | undefined {
 
 function parseBranding(v: unknown): Branding | undefined {
   if (!isRecord(v) || typeof v.slug !== "string" || typeof v.name !== "string") return undefined;
-  const texts: Record<string, Record<string, string>> = {};
-  if (isRecord(v.texts)) {
-    for (const [lang, bundle] of Object.entries(v.texts)) {
-      if (!isRecord(bundle)) continue;
-      texts[lang] = Object.fromEntries(
-        Object.entries(bundle).filter((e): e is [string, string] => typeof e[1] === "string"),
-      );
-    }
-  }
-  return {
-    slug: v.slug,
-    name: v.name,
-    ...(typeof v.logoUrl === "string" ? { logoUrl: v.logoUrl } : {}),
-    ...(typeof v.primaryColor === "string" ? { primaryColor: v.primaryColor } : {}),
-    ...(typeof v.accentColor === "string" ? { accentColor: v.accentColor } : {}),
-    ...(Object.keys(texts).length > 0 ? { texts } : {}),
-  };
+  return { slug: v.slug, name: v.name, tokens: v };
 }
 
 function parseCaptchaPolicy(v: unknown): CaptchaPolicy {

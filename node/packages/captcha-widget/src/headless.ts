@@ -1,0 +1,74 @@
+// Entrada headless (`@josepanz/guardian-captcha-widget/headless`): SOLO la lógica del captcha, sin
+// iframe ni DOM propio, para UIs propias. Patrón: orquestador con estrategia de respuesta — el
+// llamador implementa `answer(challenge)` para los desafíos interactivos (aritmética, acertijo,
+// slider, gateway); el PoW se resuelve solo. Debe correr en el origen del servidor de captcha (o con
+// CORS habilitado por la política del sitio): el servidor sigue verificando TODO y el token es de
+// un solo uso (GCT-1).
+import { CaptchaApi, type Challenge } from "./api";
+import { solvePow } from "./pow";
+
+export { CaptchaApi, parseChallenge } from "./api";
+export type { Challenge, SolveResponse } from "./api";
+export { leadingZeroBits, solvePow } from "./pow";
+export { parseThemeTokens, themeFromData, themeQuery } from "./theme";
+export type { ThemeMode, ThemeTokens } from "./theme";
+export { isTrustedMessage, parseFrameMessage, parseParentMessage, NAMESPACE } from "./protocol";
+
+export interface HeadlessCaptchaOptions {
+  readonly sitekey: string;
+  /** Origen del servidor de captcha. */
+  readonly baseUrl: string;
+  /** Host del sitio que usa el captcha (debe figurar en los hostnames del sitio). */
+  readonly host: string;
+  readonly action?: string;
+  readonly locale?: string;
+  /** Respuesta a un desafío no automático; el PoW no pasa por acá. */
+  readonly answer: (challenge: Challenge) => Promise<unknown>;
+  /** Campo señuelo (honeypot): déjalo vacío salvo que tu UI lo muestre. */
+  readonly honeypot?: string;
+  /** Intentos máximos (default 3). */
+  readonly attempts?: number;
+}
+
+export interface CaptchaToken {
+  readonly token: string;
+  /** Epoch en segundos. */
+  readonly expiresAt: number;
+}
+
+/** Quita las barras finales en tiempo lineal (sin regex, evita backtracking). */
+function stripTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url.charCodeAt(end - 1) === 47) end--;
+  return url.slice(0, end);
+}
+
+/** Corre el flujo issue -> solve -> redeem y devuelve el token, o `undefined` si no se resolvió. */
+export async function runHeadlessCaptcha(
+  options: HeadlessCaptchaOptions,
+  api: CaptchaApi = new CaptchaApi(stripTrailingSlashes(options.baseUrl), options.sitekey),
+): Promise<CaptchaToken | undefined> {
+  const action = options.action ?? "default";
+  const locale = options.locale ?? "es";
+  const hp = options.honeypot ?? "";
+  let challenge = await api.issue(options.host, action, locale, hp);
+  for (let attempt = 0; attempt < (options.attempts ?? 3); attempt++) {
+    const answer = await collect(challenge, options);
+    const res = await api.solve(challenge.challenge, answer, hp);
+    if (res.success) return api.redeem(res.ticket);
+    challenge = res.next ?? (await api.issue(options.host, action, locale, hp));
+  }
+  return undefined;
+}
+
+/** PoW automático; el resto lo decide la UI. Params inválidos son un error (no se adivinan). */
+export function collect(
+  challenge: Challenge,
+  options: Pick<HeadlessCaptchaOptions, "answer">,
+): Promise<unknown> {
+  if (challenge.kind !== "pow") return options.answer(challenge);
+  const { seed, bits } = challenge.params;
+  if (typeof seed !== "string" || typeof bits !== "number")
+    return Promise.reject(new Error("bad-params"));
+  return solvePow(seed, bits).then((nonce) => ({ nonce }));
+}

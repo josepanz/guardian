@@ -28,6 +28,7 @@ export class SendgridEmailProvider implements NotificationProvider {
       from: this.from,
       subject: message.subject,
       text: message.text,
+      ...(message.html === undefined ? {} : { html: message.html }),
     });
   }
 }

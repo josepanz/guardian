@@ -112,7 +112,7 @@ test("master keys (solo versión, estado y KCV) y verificación de la cadena de 
   await expect(table.locator("code").first()).toHaveText(/^[0-9a-f]{6}$/);
   await expect(page.locator("body")).not.toContainText("a1b2c3d4e5f60718");
 
-  await page.getByRole("link", { name: "Auditoría" }).click();
+  await page.getByRole("link", { name: "Auditoría", exact: true }).click();
   await expect(page.getByRole("table", { name: "Eventos de auditoría" })).toBeVisible();
   await page.getByRole("button", { name: "Verificar cadena" }).click();
   await expect(page.getByRole("status")).toContainText("Cadena íntegra");
