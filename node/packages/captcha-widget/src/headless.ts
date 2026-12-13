@@ -36,10 +36,17 @@ export interface CaptchaToken {
   readonly expiresAt: number;
 }
 
+/** Quita las barras finales en tiempo lineal (sin regex, evita backtracking). */
+function stripTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url.charCodeAt(end - 1) === 47) end--;
+  return url.slice(0, end);
+}
+
 /** Corre el flujo issue -> solve -> redeem y devuelve el token, o `undefined` si no se resolvió. */
 export async function runHeadlessCaptcha(
   options: HeadlessCaptchaOptions,
-  api: CaptchaApi = new CaptchaApi(options.baseUrl.replace(/\/+$/, ""), options.sitekey),
+  api: CaptchaApi = new CaptchaApi(stripTrailingSlashes(options.baseUrl), options.sitekey),
 ): Promise<CaptchaToken | undefined> {
   const action = options.action ?? "default";
   const locale = options.locale ?? "es";
