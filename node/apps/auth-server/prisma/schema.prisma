@@ -52,6 +52,16 @@ enum FederatedMfaPolicy {
   @@map("federated_mfa_policy")
 }
 
+// Estado de las entidades de configuración sin interruptor propio (role, permission). `deleted` va
+// junto con `deleted_at`.
+enum ConfigStatus {
+  active
+  disabled
+  deleted
+
+  @@map("config_status")
+}
+
 enum RuleEffect {
   allow
   deny
@@ -321,6 +331,7 @@ model IdentitySource {
   secretCiphertext   String?            @map("secret_ciphertext")
   // Solo aplica a `oidc_federation`: qué hacer con el MFA tras un login federado.
   federatedMfaPolicy FederatedMfaPolicy @default(require_local_mfa) @map("federated_mfa_policy")
+  deletedAt          DateTime?          @map("deleted_at") @db.Timestamptz(3)
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
   // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
@@ -338,7 +349,7 @@ model IdentitySource {
   users                  User[]
   federationTransactions FederationTransaction[]
 
-  @@unique([tenantId, name])
+  // Único parcial (WHERE deleted_at IS NULL) solo en SQL: ver migración 20261220000100.
   @@index([tenantId])
   @@map("identity_source")
 }
@@ -355,6 +366,7 @@ model IdentitySourceRule {
   pattern          String
   priority         Int          @default(100)
   enabled          Boolean      @default(true)
+  deletedAt        DateTime?    @map("deleted_at") @db.Timestamptz(3)
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
   // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
@@ -525,7 +537,7 @@ model Consumer {
   tenant     Tenant      @relation(fields: [tenantId], references: [id])
   apiClients ApiClient[]
 
-  @@unique([tenantId, name])
+  // Único parcial (WHERE deleted_at IS NULL) solo en SQL: ver migración 20261220000100.
   @@index([tenantId])
   @@map("consumer")
 }
@@ -547,6 +559,7 @@ model ClientProfile {
   requireExpiry           Boolean    @default(false) @map("require_expiry")
   maxExpiryDays           Int?       @map("max_expiry_days")
   enabled                 Boolean    @default(true)
+  deletedAt               DateTime?  @map("deleted_at") @db.Timestamptz(3)
   createdAt               DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt               DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
   // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
@@ -562,7 +575,7 @@ model ClientProfile {
   tenant     Tenant      @relation(fields: [tenantId], references: [id])
   apiClients ApiClient[]
 
-  @@unique([tenantId, name])
+  // Único parcial (WHERE deleted_at IS NULL) solo en SQL: ver migración 20261220000100.
   @@index([tenantId])
   @@map("client_profile")
 }
@@ -828,52 +841,56 @@ model ConsentGrant {
 // ------------------------------------------------------------------ autorización (RBAC)
 
 model Role {
-  id              String    @id @default(uuid(7)) @db.Uuid
-  publicId        String    @unique @default(nanoid()) @map("public_id")
-  tenantId        String    @map("tenant_id") @db.Uuid
+  id              String       @id @default(uuid(7)) @db.Uuid
+  publicId        String       @unique @default(nanoid()) @map("public_id")
+  tenantId        String       @map("tenant_id") @db.Uuid
   name            String
   description     String?
   // Los roles de sistema no se editan ni se borran por API.
-  system          Boolean   @default(false)
+  system          Boolean      @default(false)
   // Rol de administración: asignarlo exige maker-checker cuando está activo.
-  privileged      Boolean   @default(false)
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  privileged      Boolean      @default(false)
+  status          ConfigStatus @default(active)
+  deletedAt       DateTime?    @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
   // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
   // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
-  createdBy       String?   @map("created_by")
-  lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
-  lastChangedBy   String?   @map("last_changed_by")
-  changedReason   String?   @map("changed_reason")
-  audVersion      Int       @default(1) @map("aud_version")
+  createdBy       String?      @map("created_by")
+  lastChangedAt   DateTime?    @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?      @map("last_changed_by")
+  changedReason   String?      @map("changed_reason")
+  audVersion      Int          @default(1) @map("aud_version")
   checksum        String?
-  changeSignature String?   @map("change_signature")
+  changeSignature String?      @map("change_signature")
 
   tenant      Tenant           @relation(fields: [tenantId], references: [id])
   permissions RolePermission[]
   users       UserRole[]
 
-  @@unique([tenantId, name])
+  // Único parcial (WHERE deleted_at IS NULL) solo en SQL: ver migración 20261220000100.
   @@index([tenantId])
   @@map("role")
 }
 
 // `recurso:acción` o `recurso:*`. Catálogo global (no es dato de un tenant).
 model Permission {
-  id              String    @id @default(uuid(7)) @db.Uuid
-  key             String    @unique
+  id              String       @id @default(uuid(7)) @db.Uuid
+  key             String
   description     String?
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  status          ConfigStatus @default(active)
+  deletedAt       DateTime?    @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
   // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
   // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
-  createdBy       String?   @map("created_by")
-  lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
-  lastChangedBy   String?   @map("last_changed_by")
-  changedReason   String?   @map("changed_reason")
-  audVersion      Int       @default(1) @map("aud_version")
+  createdBy       String?      @map("created_by")
+  lastChangedAt   DateTime?    @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?      @map("last_changed_by")
+  changedReason   String?      @map("changed_reason")
+  audVersion      Int          @default(1) @map("aud_version")
   checksum        String?
-  changeSignature String?   @map("change_signature")
+  changeSignature String?      @map("change_signature")
 
   roles RolePermission[]
   users UserPermission[]

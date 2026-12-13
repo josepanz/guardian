@@ -25,6 +25,7 @@ import { PolicyEvaluator } from "../authz/policy-evaluator";
 import {
   decodeCursor,
   isUniqueViolation,
+  type ListOptions,
   notFound,
   pageLimit,
   toPage,
@@ -38,6 +39,8 @@ export interface RoleView {
   readonly description: string | null;
   readonly system: boolean;
   readonly privileged: boolean;
+  readonly status: string;
+  readonly deletedAt: string | null;
   readonly permissions: readonly string[];
 }
 
@@ -45,6 +48,8 @@ export interface PermissionView {
   readonly id: string;
   readonly key: string;
   readonly description: string | null;
+  readonly status: string;
+  readonly deletedAt: string | null;
 }
 
 export type ChangeResult =
@@ -54,6 +59,8 @@ const permView = (p: Permission): PermissionView => ({
   id: p.id,
   key: p.key,
   description: p.description,
+  status: p.status,
+  deletedAt: p.deletedAt?.toISOString() ?? null,
 });
 
 @Injectable()
@@ -90,14 +97,14 @@ export class AdminRolesService implements OnModuleInit {
 
   // ------------------------------------------------------------------ catálogo
 
-  async listPermissions(opts: {
-    limit?: number | undefined;
-    cursor?: string | undefined;
-  }): Promise<Page<PermissionView>> {
+  async listPermissions(opts: ListOptions): Promise<Page<PermissionView>> {
     const limit = pageLimit(opts.limit);
     const after = decodeCursor(opts.cursor);
     const rows = await this.prisma.permission.findMany({
-      where: after === undefined ? {} : { id: { gt: after } },
+      where: {
+        ...(opts.includeDeleted === true ? {} : { deletedAt: null }),
+        ...(after === undefined ? {} : { id: { gt: after } }),
+      },
       orderBy: { id: "asc" },
       take: limit + 1,
     });
@@ -119,6 +126,47 @@ export class AdminRolesService implements OnModuleInit {
       if (isUniqueViolation(e)) throw new ConflictException();
       throw e;
     }
+  }
+
+  private async findPermission(id: string): Promise<Permission> {
+    const row = await this.prisma.permission.findFirst({
+      where: { id: id.slice(0, 64), deletedAt: null },
+    });
+    return row ?? notFound();
+  }
+
+  /** Cambia la descripción y/o el estado (`active` | `disabled`) de un permiso del catálogo. */
+  async updatePermission(
+    caller: AdminPrincipal,
+    id: string,
+    input: { description?: string | undefined; status?: "active" | "disabled" | undefined },
+  ): Promise<PermissionView> {
+    const row = await this.findPermission(id);
+    const updated = await this.prisma.permission.update({
+      where: { id: row.id },
+      data: {
+        ...(input.description === undefined ? {} : { description: input.description }),
+        ...(input.status === undefined ? {} : { status: input.status }),
+      },
+    });
+    await this.record(caller, "permissions.update", `permission:${updated.id}`);
+    return permView(updated);
+  }
+
+  /** Borrado lógico; un permiso asignado a un rol o a un usuario no se borra (409). */
+  async deletePermission(caller: AdminPrincipal, id: string): Promise<void> {
+    const row = await this.findPermission(id);
+    await this.prisma.$transaction(async (tx) => {
+      const assigned =
+        (await tx.rolePermission.count({ where: { permissionId: row.id } })) +
+        (await tx.userPermission.count({ where: { permissionId: row.id } }));
+      if (assigned > 0) throw new ConflictException();
+      await tx.permission.update({
+        where: { id: row.id },
+        data: { status: "deleted", deletedAt: this.clock.nowDate() },
+      });
+    });
+    await this.record(caller, "permissions.delete", `permission:${row.id}`);
   }
 
   // ------------------------------------------------------------------ roles
@@ -152,13 +200,19 @@ export class AdminRolesService implements OnModuleInit {
       description: role.description,
       system: role.system,
       privileged: role.privileged,
+      status: role.status,
+      deletedAt: role.deletedAt?.toISOString() ?? null,
       permissions: [...keys].sort(),
     };
   }
 
-  private async findRole(tenantId: string, publicId: string): Promise<Role> {
+  private async findRole(tenantId: string, publicId: string, withDeleted = false): Promise<Role> {
     const role = await this.prisma.role.findFirst({
-      where: { tenantId, publicId: publicId.slice(0, 64) },
+      where: {
+        tenantId,
+        publicId: publicId.slice(0, 64),
+        ...(withDeleted ? {} : { deletedAt: null }),
+      },
     });
     return role ?? notFound();
   }
@@ -179,19 +233,22 @@ export class AdminRolesService implements OnModuleInit {
     const rows =
       unique.length === 0
         ? []
-        : await this.prisma.permission.findMany({ where: { key: { in: unique } } });
+        : await this.prisma.permission.findMany({
+            where: { key: { in: unique }, deletedAt: null },
+          });
     if (rows.length !== unique.length) throw new BadRequestException();
     return rows;
   }
 
-  async listRoles(
-    tenantId: string,
-    opts: { limit?: number | undefined; cursor?: string | undefined },
-  ): Promise<Page<RoleView>> {
+  async listRoles(tenantId: string, opts: ListOptions): Promise<Page<RoleView>> {
     const limit = pageLimit(opts.limit);
     const after = decodeCursor(opts.cursor);
     const rows = await this.prisma.role.findMany({
-      where: { tenantId, ...(after === undefined ? {} : { id: { gt: after } }) },
+      where: {
+        tenantId,
+        ...(opts.includeDeleted === true ? {} : { deletedAt: null }),
+        ...(after === undefined ? {} : { id: { gt: after } }),
+      },
       orderBy: { id: "asc" },
       take: limit + 1,
     });
@@ -199,8 +256,8 @@ export class AdminRolesService implements OnModuleInit {
     return toPage(rows, limit, (r) => this.toRoleView(r, keys.get(r.id) ?? []));
   }
 
-  async getRole(tenantId: string, publicId: string): Promise<RoleView> {
-    return this.roleView(await this.findRole(tenantId, publicId));
+  async getRole(tenantId: string, publicId: string, withDeleted = false): Promise<RoleView> {
+    return this.roleView(await this.findRole(tenantId, publicId, withDeleted));
   }
 
   async createRole(
@@ -250,6 +307,7 @@ export class AdminRolesService implements OnModuleInit {
       name?: string | undefined;
       description?: string | undefined;
       privileged?: boolean | undefined;
+      status?: "active" | "disabled" | undefined;
     },
   ): Promise<RoleView> {
     const role = await this.findRole(caller.tenantId, publicId);
@@ -261,6 +319,7 @@ export class AdminRolesService implements OnModuleInit {
           ...(input.name === undefined ? {} : { name: input.name }),
           ...(input.description === undefined ? {} : { description: input.description }),
           ...(input.privileged === undefined ? {} : { privileged: input.privileged }),
+          ...(input.status === undefined ? {} : { status: input.status }),
         },
       });
       await this.record(caller, "roles.update", `role:${updated.publicId}`);
@@ -299,12 +358,34 @@ export class AdminRolesService implements OnModuleInit {
   async deleteRole(caller: AdminPrincipal, publicId: string): Promise<void> {
     const role = await this.findRole(caller.tenantId, publicId);
     if (role.system) throw new ConflictException();
+    // Borrado lógico: las asignaciones y los permisos del rol son vínculos y se borran físicamente
+    // (el trigger de auditoría los registra); restaurar el rol no los repone.
     await this.prisma.$transaction(async (tx) => {
       await tx.userRole.deleteMany({ where: { roleId: role.id } });
       await tx.rolePermission.deleteMany({ where: { roleId: role.id } });
-      await tx.role.delete({ where: { id: role.id } });
+      await tx.role.update({
+        where: { id: role.id },
+        data: { status: "deleted", deletedAt: this.clock.nowDate() },
+      });
     });
     await this.record(caller, "roles.delete", `role:${role.publicId}`);
+  }
+
+  /** Restaura un rol borrado (activo, sin asignaciones). 409 si no estaba borrado o el nombre se reusó. */
+  async restoreRole(caller: AdminPrincipal, publicId: string): Promise<RoleView> {
+    const role = await this.findRole(caller.tenantId, publicId, true);
+    if (role.deletedAt === null) throw new ConflictException();
+    try {
+      const restored = await this.prisma.role.update({
+        where: { id: role.id },
+        data: { status: "active", deletedAt: null },
+      });
+      await this.record(caller, "roles.restore", `role:${restored.publicId}`);
+      return await this.roleView(restored);
+    } catch (e) {
+      if (isUniqueViolation(e)) throw new ConflictException();
+      throw e;
+    }
   }
 
   // ------------------------------------------------------------------ asignaciones

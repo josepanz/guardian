@@ -26,7 +26,8 @@ import {
   type SourceView,
 } from "../../modules/admin/admin-consumers.service";
 import type { Page } from "../../modules/admin/admin-support";
-import { PageQuery } from "./admin-dto";
+import { AdminVisibilityService } from "../../modules/admin/admin-visibility.service";
+import { IncludeDeletedQuery, PageQuery } from "./admin-dto";
 import {
   CreateConsumerDto,
   CreateM2mSourceDto,
@@ -140,12 +141,18 @@ export class AdminM2mSourcesController {
 
 @Controller("v1/admin/tenants/:tenantId/client-profiles")
 export class AdminClientProfilesController {
-  constructor(private readonly profiles: AdminClientProfilesService) {}
+  constructor(
+    private readonly profiles: AdminClientProfilesService,
+    private readonly visibility: AdminVisibilityService,
+  ) {}
 
   @Get()
   @RequirePermissions("client-profiles:read")
-  list(@CurrentAdmin() admin: AdminPrincipal, @Query() q: PageQuery): Promise<Page<ProfileView>> {
-    return this.profiles.list(admin.tenantId, q);
+  async list(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Query() q: IncludeDeletedQuery,
+  ): Promise<Page<ProfileView>> {
+    return this.profiles.list(admin.tenantId, await this.visibility.options(admin, q));
   }
 
   @Post()

@@ -54,6 +54,7 @@ export interface ApiClientView {
   readonly statusChangedBy: string | null;
   readonly statusChangedAt: string | null;
   readonly lastUsedAt: string | null;
+  readonly deletedAt: string | null;
   readonly createdAt: string;
 }
 
@@ -96,6 +97,7 @@ export interface ApiClientListOptions {
   readonly cursor?: string | undefined;
   readonly status?: "active" | "suspended" | "revoked" | undefined;
   readonly consumerId?: string | undefined;
+  readonly includeDeleted?: boolean | undefined;
 }
 
 const iso = (d: Date | null): string | null => (d === null ? null : d.toISOString());
@@ -137,13 +139,22 @@ export class AdminApiClientsService {
       statusChangedBy: c.statusChangedBy,
       statusChangedAt: iso(c.statusChangedAt),
       lastUsedAt: iso(c.lastUsedAt),
+      deletedAt: iso(c.deletedAt),
       createdAt: c.createdAt.toISOString(),
     };
   }
 
-  private async findOwned(tenantId: string, publicId: string): Promise<ApiClient> {
+  private async findOwned(
+    tenantId: string,
+    publicId: string,
+    withDeleted = false,
+  ): Promise<ApiClient> {
     const row = await this.prisma.apiClient.findFirst({
-      where: { publicId: publicId.slice(0, 64), tenantId, deletedAt: null },
+      where: {
+        publicId: publicId.slice(0, 64),
+        tenantId,
+        ...(withDeleted ? {} : { deletedAt: null }),
+      },
     });
     return row ?? notFound();
   }
@@ -162,7 +173,7 @@ export class AdminApiClientsService {
     const rows = await this.prisma.apiClient.findMany({
       where: {
         tenantId,
-        deletedAt: null,
+        ...(opts.includeDeleted === true ? {} : { deletedAt: null }),
         ...(opts.status === undefined ? {} : { status: opts.status }),
         ...consumerFilter,
         ...(after === undefined ? {} : { AND: [{ id: { gt: after } }] }),
@@ -177,8 +188,8 @@ export class AdminApiClientsService {
     };
   }
 
-  async get(tenantId: string, id: string): Promise<ApiClientView> {
-    return this.view(await this.findOwned(tenantId, id));
+  async get(tenantId: string, id: string, withDeleted = false): Promise<ApiClientView> {
+    return this.view(await this.findOwned(tenantId, id, withDeleted));
   }
 
   // ------------------------------------------------------------------ alta
@@ -342,6 +353,37 @@ export class AdminApiClientsService {
     });
     await this.publish(current, "client.deleted", "DELETED");
     await this.record(admin, "delete", current.publicId);
+  }
+
+  /**
+   * Restaura un cliente borrado. Vuelve `suspended` (fallo cerrado: sus credenciales siguen
+   * revocadas; se reactiva y se le emiten credenciales nuevas a propósito). 409 si no estaba borrado.
+   */
+  async restore(admin: AdminPrincipal, id: string): Promise<ApiClientView> {
+    const current = await this.findOwned(admin.tenantId, id, true);
+    if (current.deletedAt === null) throw new ConflictException();
+    const now = this.clock.nowDate();
+    const restored = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.apiClient.update({
+        where: { id: current.id },
+        data: {
+          deletedAt: null,
+          status: "suspended",
+          statusReason: "RESTORED",
+          statusChangedBy: `user:${admin.userPublicId}`,
+          statusChangedAt: now,
+        },
+      });
+      if (current.oauthClientId !== null) {
+        await tx.client.updateMany({
+          where: { id: current.oauthClientId },
+          data: { status: "suspended", deletedAt: null },
+        });
+      }
+      return row;
+    });
+    await this.record(admin, "restore", restored.publicId);
+    return this.view(restored);
   }
 
   // ------------------------------------------------------------------ secreto

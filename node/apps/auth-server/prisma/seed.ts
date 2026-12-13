@@ -39,11 +39,14 @@ async function main(): Promise<void> {
           update: {},
         });
 
-        const source = await tx.identitySource.upsert({
-          where: { tenantId_name: { tenantId: tenant.id, name: "internal" } },
-          create: { tenantId: tenant.id, kind: "internal", name: "internal", priority: 10 },
-          update: {},
-        });
+        // Los únicos de nombre son parciales (solo filas vivas): no hay `upsert` por clave compuesta.
+        const source =
+          (await tx.identitySource.findFirst({
+            where: { tenantId: tenant.id, name: "internal", deletedAt: null },
+          })) ??
+          (await tx.identitySource.create({
+            data: { tenantId: tenant.id, kind: "internal", name: "internal", priority: 10 },
+          }));
 
         const user = await tx.user.upsert({
           where: { tenantId_email: { tenantId: tenant.id, email: settings.adminEmail } },
@@ -63,17 +66,17 @@ async function main(): Promise<void> {
           update: {},
         });
 
-        const role = await tx.role.upsert({
-          where: { tenantId_name: { tenantId: tenant.id, name: ADMIN_ROLE.name } },
-          create: { tenantId: tenant.id, ...ADMIN_ROLE, system: true, privileged: true },
-          update: {},
-        });
+        const role =
+          (await tx.role.findFirst({
+            where: { tenantId: tenant.id, name: ADMIN_ROLE.name, deletedAt: null },
+          })) ??
+          (await tx.role.create({
+            data: { tenantId: tenant.id, ...ADMIN_ROLE, system: true, privileged: true },
+          }));
         for (const key of [...ADMIN_PERMISSIONS, ...PLATFORM_PERMISSIONS]) {
-          const permission = await tx.permission.upsert({
-            where: { key },
-            create: { key },
-            update: {},
-          });
+          const permission =
+            (await tx.permission.findFirst({ where: { key, deletedAt: null } })) ??
+            (await tx.permission.create({ data: { key } }));
           await tx.rolePermission.upsert({
             where: { roleId_permissionId: { roleId: role.id, permissionId: permission.id } },
             create: { roleId: role.id, permissionId: permission.id },
@@ -129,23 +132,26 @@ async function main(): Promise<void> {
 
         const profiles = new Map<string, string>();
         for (const p of CLIENT_PROFILE_SEEDS) {
-          const row = await tx.clientProfile.upsert({
-            where: { tenantId_name: { tenantId: tenant.id, name: p.name } },
-            create: {
-              tenantId: tenant.id,
-              name: p.name,
-              description: p.description,
-              allowedAuthModes: [...p.allowedAuthModes],
-              allowedTokenAuthMethods: [...p.allowedTokenAuthMethods],
-              defaultScopes: [...p.defaultScopes],
-              requireIp: p.requireIp,
-              rateLimitPerMinute: p.rateLimitPerMinute,
-              burst: p.burst,
-              requireExpiry: p.requireExpiry,
-              maxExpiryDays: p.maxExpiryDays,
-            },
-            update: {},
+          const existing = await tx.clientProfile.findFirst({
+            where: { tenantId: tenant.id, name: p.name, deletedAt: null },
           });
+          const row =
+            existing ??
+            (await tx.clientProfile.create({
+              data: {
+                tenantId: tenant.id,
+                name: p.name,
+                description: p.description,
+                allowedAuthModes: [...p.allowedAuthModes],
+                allowedTokenAuthMethods: [...p.allowedTokenAuthMethods],
+                defaultScopes: [...p.defaultScopes],
+                requireIp: p.requireIp,
+                rateLimitPerMinute: p.rateLimitPerMinute,
+                burst: p.burst,
+                requireExpiry: p.requireExpiry,
+                maxExpiryDays: p.maxExpiryDays,
+              },
+            }));
           profiles.set(p.name, row.id);
         }
 
@@ -154,11 +160,10 @@ async function main(): Promise<void> {
           create: { tenantId: tenant.id, ...SOURCE_SEED },
           update: {},
         });
-        const consumer = await tx.consumer.upsert({
-          where: { tenantId_name: { tenantId: tenant.id, name: CONSUMER_SEED.name } },
-          create: { tenantId: tenant.id, ...CONSUMER_SEED },
-          update: {},
-        });
+        const consumer =
+          (await tx.consumer.findFirst({
+            where: { tenantId: tenant.id, name: CONSUMER_SEED.name, deletedAt: null },
+          })) ?? (await tx.consumer.create({ data: { tenantId: tenant.id, ...CONSUMER_SEED } }));
         await tx.apiClient.upsert({
           where: { clientId: API_CLIENT_SEED.clientId },
           create: {
