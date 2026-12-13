@@ -124,6 +124,16 @@ Clasificar primero qué se filtró y aplicar la fila correspondiente. Medir siem
 - Tras cada despliegue: `kubectl -n guardian-<env> get pods,hpa,pdb`, `kubectl -n guardian-<env> logs job/guardian-migrate` y los logs de los CronJobs (`guardian-purge`).
 - Límites: cada pod tiene requests y limits; el HPA escala por CPU (70 %) y memoria (80 %). Si el HPA topa en el máximo, revisar primero Argon2id (CPU) antes de subir el tope.
 
+## 7b. Auditoría de datos (`data_audit_log`)
+
+- Cada alta, cambio o baja de una tabla de configuración (tenant, usuario, rol, permiso, fuente de identidad y reglas, cliente, perfil, consumer, API client y credenciales, sitio de captcha, webhook, emisor de confianza y las tablas de vínculo) la registra un trigger de la base (`fn_guardian_data_audit`), no el código: lo que se escriba por fuera de la aplicación también queda.
+- Quién cambia viaja en la transacción: la API de administración toma el usuario del token, el trace id, la IP, el user agent y el motivo del encabezado opcional `X-Change-Reason` (hasta 200 caracteres). Sin contexto, el actor es `system:<application_name>`.
+- El log es append-only (el trigger rechaza `UPDATE`, `DELETE` y `TRUNCATE`). La única excepción es la purga por retención (`GUARDIAN_DATA_AUDIT_RETENTION_DAYS`, 365 por defecto), que recorta el prefijo más viejo desde el job de purga con el rol de sesión `guardian.purge`.
+- `old_data` y `new_data` nunca llevan secretos: se excluyen las columnas de `data_audit_redaction`, las que terminan en `_hash`, `_block` o `_encrypted` y las que empiezan con `secret`. Para ocultar otra columna basta un `INSERT` en esa tabla desde una migración.
+- Integridad: cada registro lleva una cadena de firmas (`sha256`, verificable sin clave) y el log una cadena global de hashes. Cada `GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS` el servidor ancla la cabeza en la cadena `audit_event` del ámbito global (sellada con HMAC de clave derivada de la master key); también se puede forzar con `node dist/cli/maintenance.js data-audit-anchor`.
+- Consulta: `GET /v1/admin/tenants/:tenantId/data-audit` (permiso `data-audit:read`; filtros `table`, `recordId`, `actor`, `from`, `to`, paginación por `before`). Verificación de las dos cadenas y de los anclajes: `POST /v1/admin/platform/data-audit/verify` (permiso de plataforma `data-audit:verify`). Detecta edición de filas, huecos y truncado de la cola respecto del último anclaje.
+- Una migración que agregue una tabla auditada incluye las columnas estándar (`created_by`, `last_changed_at`, `last_changed_by`, `changed_reason`, `aud_version`, `checksum`, `change_signature`) y termina con `SELECT fn_guardian_data_audit_sync();`.
+
 ## 8. Consola, "Mi cuenta" y sesión BFF
 
 - Variables: `ADMIN_CONSOLE_URL` (origen de admin-console; https en producción, sin default en producción: sin ella la consola no se acepta como origen), `SELF_API_AUDIENCE` (default `<ISSUER_URL>/v1/me`) y `ADMIN_API_AUDIENCE`.

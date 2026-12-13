@@ -61,6 +61,7 @@ La plantilla completa y comentada es [`.env.template`](.env.template) y la valid
 | API Clients          | `CLIENT_API_AUDIENCE`, `ADMIN_API_AUDIENCE`, `SELF_API_AUDIENCE`, `API_KEY_PREFIX`, `API_KEY_ENV`, `GRS_SKEW_SECONDS`                                               |
 | MFA y notificaciones | `MFA_DEFAULT_MODE`, `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `NOTIFY_SMS_PROVIDERS`, `NOTIFY_EMAIL_PROVIDERS`, proveedores (Twilio, Infobip, SNS, SMTP, SES, SendGrid) |
 | Captcha              | `CAPTCHA_TOKEN_TTL_SECONDS`, `CAPTCHA_CHALLENGE_TTL_SECONDS`, límites `CAPTCHA_*_RATE_LIMIT`                                                                        |
+| Auditoría de datos   | `GUARDIAN_DATA_AUDIT_RETENTION_DAYS` (365), `GUARDIAN_DATA_AUDIT_ANCHOR_ENABLED`, `GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS`                                     |
 | Telemetría           | `OTEL_ENABLED`, `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`                                                                                                  |
 
 Los secretos nunca se commitean: en Kubernetes vienen de un gestor externo (ver [`docs/OPERATIONS.md`](../../../docs/OPERATIONS.md)).

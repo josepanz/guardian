@@ -11,6 +11,8 @@ export const ADVISORY_LOCKS = {
   SIGNING_KEY_ROTATION: NAMESPACE | 1n,
   /** Purga programada de filas vencidas: un solo pod purga a la vez. */
   EXPIRED_ROWS_PURGE: NAMESPACE | 2n,
+  /** Anclaje de la cabeza de data_audit_log en audit_event: un solo pod ancla a la vez. */
+  DATA_AUDIT_ANCHOR: NAMESPACE | 3n,
 } as const;
 
 export type AdvisoryLockName = keyof typeof ADVISORY_LOCKS;

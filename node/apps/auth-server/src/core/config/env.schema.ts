@@ -98,6 +98,13 @@ const schema = Joi.object<Record<string, unknown>>({
   PURGE_ENABLED: Joi.boolean().default(true),
   PURGE_INTERVAL_SECONDS: Joi.number().integer().min(60).max(86_400).default(3600),
   PURGE_REFRESH_RETENTION_SECONDS: Joi.number().integer().min(0).max(2_592_000).default(604_800),
+  GUARDIAN_DATA_AUDIT_RETENTION_DAYS: Joi.number().integer().min(1).max(36_500).default(365),
+  GUARDIAN_DATA_AUDIT_ANCHOR_ENABLED: Joi.boolean().default(true),
+  GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS: Joi.number()
+    .integer()
+    .min(60)
+    .max(86_400)
+    .default(300),
   OUTBOUND_ALLOWED_HOSTS: Joi.string().allow("").default(""),
   OUTBOUND_TIMEOUT_MS: Joi.number().integer().min(500).max(30_000).default(5000),
   OUTBOUND_MAX_RESPONSE_BYTES: Joi.number().integer().min(1024).max(5_242_880).default(262_144),
@@ -201,7 +208,7 @@ function normalizeAdminConsoleUrl(
 }
 
 /** Variables legadas aceptadas como fallback de las propias (con warning de deprecación). */
-const LEGACY_FALLBACKS: ReadonlyArray<readonly [string, string]> = [
+const LEGACY_FALLBACKS: readonly (readonly [string, string])[] = [
   ["DATABASE_URL", "GUARDIAN_DATABASE_URL"],
   ["REDIS_URL", "GUARDIAN_REDIS_URL"],
 ];
@@ -212,18 +219,22 @@ const LEGACY_FALLBACKS: ReadonlyArray<readonly [string, string]> = [
  * normalizado (sin las legadas) y los nombres legados que se usaron.
  */
 export function applyLegacyEnv(raw: RawEnv): { env: RawEnv; deprecated: string[] } {
-  const env: Record<string, string | undefined> = { ...raw };
+  const legacyNames = new Set(LEGACY_FALLBACKS.map(([legacy]) => legacy));
+  const env: Record<string, string | undefined> = Object.fromEntries(
+    Object.entries(raw).filter(([name]) => !legacyNames.has(name)),
+  );
   const deprecated: string[] = [];
   for (const [legacy, own] of LEGACY_FALLBACKS) {
-    const legacyValue = env[legacy];
+    const legacyValue = raw[legacy];
     const ownValue = env[own];
-    if (legacyValue !== undefined && legacyValue !== "") {
-      if (ownValue === undefined || ownValue === "") {
-        env[own] = legacyValue;
-        deprecated.push(legacy);
-      }
+    if (
+      legacyValue !== undefined &&
+      legacyValue !== "" &&
+      (ownValue === undefined || ownValue === "")
+    ) {
+      env[own] = legacyValue;
+      deprecated.push(legacy);
     }
-    delete env[legacy];
   }
   return { env, deprecated };
 }
@@ -361,6 +372,11 @@ export function parseEnv(input: RawEnv): AppConfig {
       enabled: env.PURGE_ENABLED as boolean,
       intervalSeconds: env.PURGE_INTERVAL_SECONDS as number,
       refreshRetentionSeconds: env.PURGE_REFRESH_RETENTION_SECONDS as number,
+    },
+    dataAudit: {
+      retentionDays: env.GUARDIAN_DATA_AUDIT_RETENTION_DAYS as number,
+      anchorEnabled: env.GUARDIAN_DATA_AUDIT_ANCHOR_ENABLED as boolean,
+      anchorIntervalSeconds: env.GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS as number,
     },
     outbound: {
       allowedHosts: outboundHosts,

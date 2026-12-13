@@ -66,6 +66,10 @@ Con `settings.auth.passkeyLogin` el login puede hacerse sin contraseña con una 
 | Tokens en `localStorage` en la SPA                                                                                  | Cookies BFF o memoria; el refresh nunca va a JS                                                                    |
 | Kill-switches de seguridad por variable de entorno sin aviso                                                        | Se permiten, pero con warning al arrancar y métrica                                                                |
 
+### Auditoría de datos
+
+La configuración (tenants, usuarios, roles, fuentes, clientes, credenciales...) se audita en la base con un trigger, de modo que ninguna ruta de escritura la esquive. Cada versión de un registro encadena su firma con la anterior (`sha256`, sin pimienta fija en SQL); el log completo lleva una cadena global y su cabeza se ancla periódicamente en la cadena `audit_event`, sellada con HMAC de clave derivada de la master key. El log es append-only, sin secretos (redacción por tabla y por convención de nombre) y se recorta solo por retención. Detalle operativo en `docs/OPERATIONS.md` §7b.
+
 ## 5. Verificación continua
 
 - **Tests por capa:** unitarios y de vectores (`core`), e2e sin base (`auth-server`, con el fake de Prisma), integración contra PostgreSQL y Redis reales (job `integration`), UIs con jsdom y Playwright sobre la pila real (login, Mi cuenta, passkey con autenticador virtual, consola).

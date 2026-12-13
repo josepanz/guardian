@@ -504,6 +504,7 @@ export class FakePrisma {
   readonly signingKey = new Table([["kid"]]);
   readonly masterKeyVersion = new Table([["version"]]);
   readonly auditEvent = new Table([["scope", "seq"]]);
+  readonly dataAuditLog = new Table([["seq"]]);
   /** Simula una base caída: `$queryRaw` falla. */
   databaseDown = false;
   private lockHeld = false;

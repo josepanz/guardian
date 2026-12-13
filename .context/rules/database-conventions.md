@@ -20,6 +20,12 @@ Aplica al `auth-server` (`node/apps/auth-server/prisma`).
 - Una migración con checksum modificado se corrige en `_prisma_migrations`; no se resetea una base compartida.
 - Índices nuevos en tablas grandes con `CREATE INDEX CONCURRENTLY` (migración manual).
 
+## Auditoría de datos
+
+- Toda tabla de configuración lleva las columnas estándar (`created_by`, `last_changed_at`, `last_changed_by`, `changed_reason`, `aud_version`, `checksum`, `change_signature`) y el trigger `fn_guardian_data_audit` (la migración termina con `SELECT fn_guardian_data_audit_sync();`). El código de la aplicación no escribe esas columnas.
+- Las mutaciones de administración corren dentro de un contexto de auditoría (`runWithAuditContext`, lo abre el interceptor global; en jobs y CLI, `withAuditContext`). Un `await` de Prisma debe ocurrir dentro del contexto: sus promesas son perezosas.
+- Una columna con secretos o derivados de secretos termina en `_hash`, `_block` o `_encrypted`, empieza con `secret` o se agrega a `data_audit_redaction`.
+
 ## Consultas y transacciones
 
 - **Transacción obligatoria** para escrituras en más de una tabla (`prisma.$transaction`).

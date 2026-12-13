@@ -98,6 +98,12 @@ export interface AppConfig {
     /** Cuánto se conservan los refresh tokens vencidos (detección de reuso tardío). */
     readonly refreshRetentionSeconds: number;
   };
+  /** Auditoría de datos (oleada 14a): retención del log y anclaje periódico en `audit_event`. */
+  readonly dataAudit: {
+    readonly retentionDays: number;
+    readonly anchorEnabled: boolean;
+    readonly anchorIntervalSeconds: number;
+  };
   /** Salida a la red hacia IdP, LDAP y verificadores remotos (anti-SSRF). */
   readonly outbound: {
     /** `host` o `host:puerto` permitidos; vacío = ninguna salida (fallo cerrado). */

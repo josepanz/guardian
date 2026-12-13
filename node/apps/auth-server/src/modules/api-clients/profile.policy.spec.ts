@@ -26,6 +26,13 @@ const profile = (over: Partial<ClientProfile> = {}): ClientProfile => ({
   enabled: true,
   createdAt: NOW,
   updatedAt: NOW,
+  createdBy: null,
+  lastChangedAt: null,
+  lastChangedBy: null,
+  changedReason: null,
+  audVersion: 1,
+  checksum: null,
+  changeSignature: null,
   ...over,
 });
 

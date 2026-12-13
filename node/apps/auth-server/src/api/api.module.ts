@@ -12,6 +12,11 @@ import {
   AdminNotificationProvidersController,
   AdminNotificationsController,
 } from "./admin/admin-platform.controller";
+import { DataAuditModule } from "../modules/data-audit/data-audit.module";
+import {
+  AdminDataAuditController,
+  AdminPlatformDataAuditController,
+} from "./admin/admin-data-audit.controller";
 import { AuthzModule } from "../modules/authz/authz.module";
 import { BffController } from "./bff.controller";
 import { MeController } from "./me.controller";
@@ -57,6 +62,7 @@ import { UserinfoController } from "./userinfo.controller";
     ApiClientsModule,
     CaptchaModule,
     AuthzModule,
+    DataAuditModule,
   ],
   controllers: [
     DiscoveryController,
@@ -88,6 +94,8 @@ import { UserinfoController } from "./userinfo.controller";
     AdminNotificationProvidersController,
     AdminNotificationsController,
     AdminAuditController,
+    AdminDataAuditController,
+    AdminPlatformDataAuditController,
     CaptchaController,
     TenantCaptchaController,
     ClientController,
