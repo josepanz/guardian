@@ -652,6 +652,8 @@ curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/captcha-sites" \
 
 La respuesta (201) es el `SiteView` más `"secret": "gcs..."` (una sola vez). `POST .../rotate-secret` (200) devuelve lo mismo con secreta nueva y deja la anterior válida durante `secretGraceUntil`; `POST .../rotate-sitekey` (200) devuelve el `SiteView` con la nueva `siteKey` y la anterior vigente hasta `siteKeyGraceUntil`. `GET .../metrics?hours=24` (1 a 720) devuelve buckets por hora `[{ bucket, issued, solved, failed, redeemed }]`. En el alta, una config inválida da **400**; en el `PATCH`, **422** `CAPTCHA_CONFIG_INVALID` con `reasons` (ver 8.1). Uso desde el cliente: [4a. API pública](04a-api-publica.md) y [5. Flujos](05-flujos.md), captcha.
 
+> **Alta declarativa (GitOps).** Los mismos sitios se pueden declarar en el `seed.json` de `guardian-seed` (`captchaSites`), con la misma validación y semántica que el `PATCH`; ver [01-instalacion](01-instalacion.md) (primer arranque) y [12-operacion](12-operacion.md#gitops-con-argo-cd-seed-declarativo).
+
 ### 8.1 Editar la configuración (`PATCH`)
 
 El `PATCH` es parcial **por sección** de `config`: las secciones ausentes conservan su valor; las enviadas lo reemplazan. Toda la configuración sigue viviendo en el JSON `config` validado por el servidor (no hay tablas ni constantes de preguntas fuera de él).
