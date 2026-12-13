@@ -661,7 +661,7 @@ Pendientes que dejó la oleada 10, en Node y Java con paridad:
 
 ### Oleada 14 — Configuración operativa, auditoría de datos y branding (1.1.0)
 
-Todo es compatible hacia atrás: lo que hoy sale de variables de entorno sigue funcionando como valor por defecto. Las ramas son `feature/w14<letra>-<slug>` desde `develop`. Cada sub-oleada mergea a `develop` con `--no-ff` y **no pushea**. Orden estricto: 14a → 14b → 14c → 14d, porque todas tocan `schema.prisma`.
+Todo es compatible hacia atrás: lo que hoy sale de variables de entorno sigue funcionando como valor por defecto. Las ramas son `feature/w14<letra>-<slug>` desde `develop`. Cada sub-oleada mergea a `develop` con `--no-ff` y **no pushea**. Orden estricto: 14a → 14b → 14c → 14d → 14e, porque las cuatro primeras tocan `schema.prisma` y la guía documenta el resultado.
 
 #### 14a — Variables propias, auditoría de datos por trigger y borrado lógico
 1. **Variables con prefijo propio.** Pasan a ser `GUARDIAN_DATABASE_URL` y `GUARDIAN_REDIS_URL`, para no chocar con el `DATABASE_URL` del sistema que embebe guardian.
@@ -729,10 +729,32 @@ Todo es compatible hacia atrás: lo que hoy sale de variables de entorno sigue f
      - `fontCssUrl`, https y con origen dentro de `GUARDIAN_BRANDING_FONT_ORIGINS`;
      - los `texts` por idioma actuales.
    - La proyección pública de `branding.service` se extiende con whitelist y validación.
+   - **Más tokens:** `spacing` (escala 0.75–1.5), `shadow` (`none`|`sm`|`md`), `buttonStyle` (`solid`|`outline`), `logoPosition` (`top`|`left`).
+   - **Overrides por pantalla:** `screens.<screenId>` con un subconjunto de tokens y `texts`, que se mezclan sobre el global.
+     - `screenId` sale de un catálogo cerrado y versionado (`SCREEN_IDS`).
+     - login-ui: `login`, `mfa`, `passkey`, `recovery`, `consent`, `account`, `error`, `logout`.
+     - admin-console: un id por página.
+     - `captcha-widget`.
+     - `email` y `sms`, para las plantillas.
+   - **Textos de notificación** por tenant e idioma: asunto, encabezado y pie del email, y prefijo del SMS. Siempre se escapan; los códigos y enlaces los arma el servidor, nunca el tenant.
+4. **Eventos de seguridad enriquecidos** (`audit_event`, sin romper la cadena):
+   - catálogo cerrado `AUDIT_CODES` (login ok/fallido/bloqueado, MFA, tokens, revocaciones, credenciales, master key, maker-checker, cambios de configuración...);
+   - `name` y `description` legibles e i18n (es/en), generados por código desde una plantilla, nunca con texto libre del usuario;
+   - `detail` tipado por código (schema por código, validado), sin secretos ni PII sin enmascarar;
+   - `trace_id` para unirlos con `data_audit_log`.
+   - Los campos nuevos entran en el hash de los eventos nuevos (versión de canonicalización `v2`); los viejos verifican igual.
+   - `GET /v1/admin/tenants/:tenantId/audit` gana filtros por código, actor, rango y `traceId`, e incluye los cambios de datos asociados (vista unificada).
+5. **Pendientes de 14a:** `includeDeleted` y `restore` también para tenants, consumers, sources M2M y captcha-sites.
 - **DoD.**
-  - Tests unitarios y de integración de la precedencia base → entorno, la invalidación de caché, que no haya fuga de secretos en las respuestas ni en el log de auditoría, la validación de contraste y la allowlist de fuentes.
+  - Tests unitarios y de integración de:
+    - la precedencia base → entorno y la invalidación de caché;
+    - que no haya fuga de secretos en las respuestas ni en el log de auditoría;
+    - la validación de contraste y la allowlist de fuentes;
+    - los overrides por pantalla;
+    - el escape de los textos de notificación;
+    - la cadena con eventos v1 y v2 mezclados.
   - Lint, build y test en verde.
-- **Commits:** `feat(auth-server): política de login configurable`, `feat(auth-server): proveedores de notificación configurables`, `feat(auth-server): branding por api`.
+- **Commits:** `feat(auth-server): política de login configurable`, `feat(auth-server): proveedores de notificación configurables`, `feat(auth-server): branding por api`, `feat(auth-server): eventos de seguridad con catálogo`.
 
 #### 14c — Master key versionada en base (cifrado de sobre)
 - **Proveedor nuevo `MASTER_KEY_PROVIDER=db`.** Los providers `env`, `file` y `pkcs11` siguen intactos.
@@ -776,12 +798,49 @@ Todo es compatible hacia atrás: lo que hoy sale de variables de entorno sigue f
    - Las dos imágenes nginx sirven `/theme/custom.css` (vacío por defecto), cargado después de `styles.css`, que se reemplaza montando un volumen o un ConfigMap.
    - La CSP se arma al arrancar el contenedor con plantillas de nginx (`envsubst`): `GUARDIAN_CSP_FONT_ORIGINS` y `GUARDIAN_CSP_STYLE_ORIGINS` se suman a `font-src` y `style-src`, e `img-src` deja de aceptar cualquier `https:` y pasa a `GUARDIAN_CSP_IMG_ORIGINS`.
    - Ejemplos en compose y en k8s (ConfigMap) y documentación en los README de cada app.
+4. **Personalización por pantalla.**
+   - Cada pantalla marca su raíz con `data-gd-screen="<screenId>"` y usa clases estables con prefijo `gd-`. El catálogo de pantallas, clases y variables CSS es API pública documentada y versionada en `docs/THEMING.md`.
+   - Los overrides `screens.<screenId>` de la API se aplican en esa pantalla.
+   - El `custom.css` montado puede apuntar a una pantalla, por ejemplo `[data-gd-screen="login"] .gd-button`.
+   - El widget de captcha acepta los mismos tokens por atributos validados (`theme`, `primary`, `radius`) y en modo headless expone solo la lógica (`@josepanz/guardian-captcha-widget/headless`) para UIs propias.
+   - En `@josepanz/guardian-react` hay hooks headless de las pantallas (`useLogin`, `useMfa`, `usePasskey`, `useAccount`), para quien quiera su propia UI completa sin las apps.
+   - Las plantillas de email aplican `screens.email`: logo, colores y textos escapados, en HTML con estilos en línea, que en email está permitido.
+5. **Pantallas de eventos:** la auditoría unificada (eventos más diff de datos) con filtros por código, actor, rango y trace.
 - **DoD.**
   - Tests de componentes de cada pantalla y tests de `applyBranding` (tokens, oscuro, favicon y fuente rechazada fuera de la allowlist).
   - Tests de la CSP generada.
   - Build de las imágenes y humo de compose con `custom.css` montado.
   - Lint, build y test en verde.
 - **Commits:** `feat(admin-console): configuración operativa y branding`, `feat(login-ui): tokens de branding y modo oscuro`, `feat(deploy): tema montable y csp por entorno`.
+
+#### 14e — Documentación de uso completa y guía PDF
+- **Destino:** `docs/guide/`, en markdown con diagramas Mermaid, claro y específico, en español. Se enlaza desde el README.
+- **Contenido:**
+  1. `00-indice.md`: mapa de qué usar, cuándo y dónde. Árbol de decisión en Mermaid: "¿necesito servidor de identidad, solo validar tokens, M2M, captcha...?".
+  2. **Instalación por ambiente:** local con compose, Docker suelto y Kubernetes (kustomize dev/qa/prod), con Postgres y Redis gestionados, migraciones, primer arranque, bootstrap de la master key `env`/`file`/`pkcs11`/`db` y checklist de producción.
+  3. **Configuración:** tabla de **todas** las variables de entorno (nombre, default, rango, efecto, ambiente) y qué se puede configurar por panel/API en vez de entorno.
+  4. **auth-server:**
+     - cada endpoint (método, ruta, permiso, request y respuesta de ejemplo, errores);
+     - flujos con diagramas de secuencia: authorization code + PKCE, BFF, client credentials, token exchange, federación, MFA SMS/email/TOTP/passkey, step-up, M2M GAK/GRS, captcha, maker-checker, rotación de master key, auditoría.
+  5. **Cada pantalla:** login-ui y admin-console, con qué hace, permisos, `screenId`, textos y tokens personalizables, y ejemplos de `custom.css`.
+  6. **Theming:** tokens, overrides por pantalla, modo oscuro, fuentes, CSP por entorno, `custom.css` montado (compose y ConfigMap) y límites de seguridad.
+  7. **Cada librería Node** (core, nestjs, express, client, captcha-widget, react): cuándo usarla, instalación desde GitHub Packages (`.npmrc`), opciones y un ejemplo completo de implementación de punta a punta.
+  8. **Cada librería Java** (core, servlet javax/jakarta, client, starters Spring Boot 2.7/3.x): Maven y Gradle con credenciales de GitHub Packages, propiedades, y ejemplo completo por stack (Spring Boot 2.7 con Java 8/11, Spring Boot 3 con 17/21, servlet puro).
+  9. **Casos completos paso a paso:**
+     - SPA React con BFF;
+     - API NestJS protegida;
+     - API Express;
+     - microservicio Spring Boot que consume y expone M2M;
+     - captcha propio en un formulario;
+     - federación con un IdP externo;
+     - perfil post-cuántico híbrido.
+  10. **Operación:** monitoreo, rotaciones (master key, KEK, firmas, credenciales), auditoría y verificación de cadenas, retención, backups y troubleshooting.
+  11. **Migración 1.0 → 1.1.**
+- **PDF:** `scripts/build-guide-pdf.mjs` convierte `docs/guide/*.md` en `docs/guide/guardian-guia-de-implementacion.pdf`. Usa Playwright Chromium (devDependency existente) con los Mermaid renderizados, índice, numeración y estilos de impresión. El PDF se commitea, y un job de CI verifica que se regenera sin error.
+- **Verificación:**
+  - Los ejemplos de código salen de `examples/` o se compilan/ejecutan en un test (`docs-examples`), para que no queden desactualizados.
+  - `scripts/check-links.mjs` en verde.
+- **Commit:** `docs: guía de implementación completa y pdf`.
 
 #### Cierre 14 (Opus)
 - Validar contra el código y la CI, y actualizar los docs (ARCHITECTURE, SECURITY-MODEL, ASVS, THREAT-MODEL y guía de migración 1.0 → 1.1).
@@ -811,7 +870,8 @@ Todo es compatible hacia atrás: lo que hoy sale de variables de entorno sigue f
 - [x] Oleada 14a — variables propias, auditoría de datos por trigger y borrado lógico
 - [ ] Oleada 14b — política de login, proveedores de notificación y branding por API
 - [ ] Oleada 14c — master key versionada en base (KEK externa)
-- [ ] Oleada 14d — admin-console, login-ui y tema montable
+- [ ] Oleada 14d — admin-console, login-ui, tema montable y personalización por pantalla
+- [ ] Oleada 14e — guía de implementación completa y PDF
 - [ ] Cierre 14 (Opus) — release 1.1.0
 
 Orden y paralelismo:
