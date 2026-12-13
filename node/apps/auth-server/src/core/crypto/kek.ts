@@ -106,23 +106,28 @@ export class KekSet {
   }
 }
 
-/** Cifra la ROOT con la KEK: `iv(12) ‖ ct ‖ tag(16)`. */
-export function wrapRoot(
+/** AES-256-GCM con AAD explícito: `iv(12) ‖ ct ‖ tag(16)`. */
+export function wrapBytes(
   kek: Uint8Array,
-  rootVersion: number,
-  root: Uint8Array,
+  aad: Uint8Array,
+  plaintext: Uint8Array,
 ): Uint8Array<ArrayBuffer> {
   if (kek.length !== KEK_LEN) throw new GuardianError("KEK_BAD_LENGTH");
   const iv = randomBytes(IV_LEN);
   const cipher = createCipheriv("aes-256-gcm", kek, iv, { authTagLength: TAG_LEN });
-  cipher.setAAD(rootAad(rootVersion));
+  cipher.setAAD(aad);
   return Uint8Array.from(
-    Buffer.concat([iv, cipher.update(root), cipher.final(), cipher.getAuthTag()]),
+    Buffer.concat([iv, cipher.update(plaintext), cipher.final(), cipher.getAuthTag()]),
   );
 }
 
-/** Descifra la ROOT; una KEK equivocada o un blob alterado dan un único error genérico. */
-export function unwrapRoot(kek: Uint8Array, rootVersion: number, wrapped: Uint8Array): Buffer {
+/** Inverso de `wrapBytes`; una KEK equivocada o un blob alterado dan un único error `failCode`. */
+export function unwrapBytes(
+  kek: Uint8Array,
+  aad: Uint8Array,
+  wrapped: Uint8Array,
+  failCode: string,
+): Buffer {
   if (kek.length !== KEK_LEN) throw new GuardianError("KEK_BAD_LENGTH");
   if (wrapped.length < IV_LEN + TAG_LEN + 1) throw new GuardianError("WRAPPED_ROOT_BAD_FORMAT");
   const blob = Buffer.from(wrapped.buffer, wrapped.byteOffset, wrapped.byteLength);
@@ -130,13 +135,27 @@ export function unwrapRoot(kek: Uint8Array, rootVersion: number, wrapped: Uint8A
     const decipher = createDecipheriv("aes-256-gcm", kek, blob.subarray(0, IV_LEN), {
       authTagLength: TAG_LEN,
     });
-    decipher.setAAD(rootAad(rootVersion));
+    decipher.setAAD(aad);
     decipher.setAuthTag(blob.subarray(blob.length - TAG_LEN));
     return Buffer.concat([
       decipher.update(blob.subarray(IV_LEN, blob.length - TAG_LEN)),
       decipher.final(),
     ]);
   } catch (cause) {
-    throw new GuardianError("ROOT_UNWRAP_FAILED", { cause });
+    throw new GuardianError(failCode, { cause });
   }
+}
+
+/** Cifra la ROOT con la KEK: `iv(12) ‖ ct ‖ tag(16)`. */
+export function wrapRoot(
+  kek: Uint8Array,
+  rootVersion: number,
+  root: Uint8Array,
+): Uint8Array<ArrayBuffer> {
+  return wrapBytes(kek, rootAad(rootVersion), root);
+}
+
+/** Descifra la ROOT; una KEK equivocada o un blob alterado dan un único error genérico. */
+export function unwrapRoot(kek: Uint8Array, rootVersion: number, wrapped: Uint8Array): Buffer {
+  return unwrapBytes(kek, rootAad(rootVersion), wrapped, "ROOT_UNWRAP_FAILED");
 }

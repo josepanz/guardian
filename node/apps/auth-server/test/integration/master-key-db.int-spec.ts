@@ -11,6 +11,7 @@ import { decrypt, encrypt } from "@josepanz/guardian-core";
 import { ACR_SINGLE } from "../../src/modules/mfa/acr";
 import { KekSet } from "../../src/core/crypto/kek";
 import { KeyRingService } from "../../src/core/crypto/key-ring.service";
+import { AuditService } from "../../src/modules/audit/audit.service";
 import { PrismaService } from "../../src/core/prisma/prisma.service";
 import { PLATFORM_PERMISSIONS } from "../../src/modules/authz/permission-catalog";
 import { SOURCE_SECRET_CONTEXT } from "../../src/modules/identity/source-secret.service";
@@ -343,6 +344,33 @@ describe.skipIf(!REAL_DB)("master key versionada en base (PostgreSQL real)", () 
       ]);
     });
 
+    it("retirar la v1 deposita el escrow de auditoría y los eventos viejos siguen verificando", async () => {
+      const sealedWithV1 = await prisma.auditEvent.count({ where: { masterKeyVersion: 1 } });
+      expect(sealedWithV1).toBeGreaterThan(0);
+      const escrow = await prisma.$queryRaw<
+        { version: number; purpose: string; kek_version: number }[]
+      >`SELECT version, purpose, kek_version FROM master_key_audit_escrow`;
+      expect(escrow).toEqual([{ version: 1, purpose: "audit-chain", kek_version: 1 }]);
+      const audit = t.app.get(AuditService);
+      expect((await audit.verifyScope(`tenant:${a.tenant.publicId}`)).length).toBeGreaterThan(0);
+      expect((await audit.verifyScope("scope:global")).length).toBeGreaterThan(0);
+      // La API de verificación del tenant lo confirma de punta a punta.
+      const tenantAdmin = api(t, await tokenFor(t, a.admin, a.tenant));
+      const res = await tenantAdmin
+        .post(`/v1/admin/tenants/${a.tenant.publicId}/audit/verify`, {})
+        .expect(200);
+      expect(bodyOf(res).ok).toBe(true);
+    });
+
+    it("el escrow solo sirve para verificar auditoría: no emite ni deriva otros propósitos", () => {
+      const v = t.app.get(KeyRingService).auditVerifier;
+      expect(() => v.derive("audit-chain", 1, ["scope:global"], "issue")).toThrow(
+        /VERSION_RETIRED/,
+      );
+      expect(() => v.derive("session", 1, [], "validate")).toThrow(/VERSION_RETIRED/);
+      expect(() => v.derive("audit-chain", 7, [], "validate")).toThrow(/UNKNOWN_VERSION/);
+    });
+
     it("el re-cifrado es idempotente: una segunda pasada no reescribe nada", async () => {
       const report = await t.app.get(MasterKeyReencryptService).run();
       expect(Object.values(report.rewritten).reduce((x, y) => x + y, 0)).toBe(0);
@@ -391,6 +419,7 @@ describe.skipIf(!REAL_DB)("master key versionada en base (PostgreSQL real)", () 
         { version: 1, fromKek: 1 },
         { version: 2, fromKek: 1 },
       ]);
+      expect(report.escrowRewrapped).toEqual([1]);
       const after = await roots();
       expect(after.every((r) => r.kek_version === 2)).toBe(true);
       expect(after.map((r) => r.wrapped)).not.toEqual(before.map((r) => r.wrapped));
@@ -413,12 +442,49 @@ describe.skipIf(!REAL_DB)("master key versionada en base (PostgreSQL real)", () 
           const ring = b.app.get(KeyRingService);
           expect(ring.ring.activeVersion()).toBe(2);
           expect(ring.versions().map((v) => v.version)).toEqual([2]);
+          // Con la KEK rotada (y solo la nueva) lo sellado con la v1 retirada sigue verificando.
+          expect(
+            (await b.app.get(AuditService).verifyScope(`tenant:${a.tenant.publicId}`)).length,
+          ).toBeGreaterThan(0);
+          const escrow = await prisma.$queryRaw<{ kek_version: number }[]>`
+            SELECT kek_version FROM master_key_audit_escrow`;
+          expect(escrow).toEqual([{ kek_version: 2 }]);
         } finally {
           await b.app.close();
         }
       } finally {
         await rm(dir, { recursive: true, force: true });
       }
+    });
+  });
+
+  describe("escrow adulterado", () => {
+    const KEK2_ENV = { ...DB_ENV, GUARDIAN_MASTER_KEY_BOOTSTRAP: "false", GUARDIAN_KEK_V2: KEK2 };
+
+    it("un wrapped_key alterado o con otro KCV impide el arranque (falla cerrado)", async () => {
+      const [orig] = await prisma.$queryRaw<{ h: string; kcv: string }[]>`
+        SELECT encode(wrapped_key, 'hex') AS h, kcv FROM master_key_audit_escrow`;
+      const flipped = `${orig?.h.slice(0, 40) ?? ""}${orig?.h.at(40) === "0" ? "1" : "0"}${orig?.h.slice(41) ?? ""}`;
+      try {
+        await prisma.$executeRawUnsafe(
+          `UPDATE master_key_audit_escrow SET wrapped_key = decode('${flipped}', 'hex')`,
+        );
+        await expect(createTestApp(KEK2_ENV, [], { reset: false })).rejects.toThrow(
+          /ESCROW_UNWRAP_FAILED/,
+        );
+        await prisma.$executeRawUnsafe(
+          `UPDATE master_key_audit_escrow SET wrapped_key = decode('${orig?.h ?? ""}', 'hex'), kcv = '000000'`,
+        );
+        await expect(createTestApp(KEK2_ENV, [], { reset: false })).rejects.toThrow(
+          /ESCROW_KCV_MISMATCH/,
+        );
+      } finally {
+        await prisma.$executeRawUnsafe(
+          `UPDATE master_key_audit_escrow SET wrapped_key = decode('${orig?.h ?? ""}', 'hex'), kcv = '${orig?.kcv ?? ""}'`,
+        );
+      }
+      const ok = await createTestApp(KEK2_ENV, [], { reset: false });
+      await ok.app.close();
     });
   });
 
@@ -436,7 +502,16 @@ describe.skipIf(!REAL_DB)("master key versionada en base (PostgreSQL real)", () 
         expect(r.new_data ?? {}).not.toHaveProperty("wrapped_root");
         expect(r.old_data ?? {}).not.toHaveProperty("wrapped_root");
       }
-      const wrapped = (await roots()).map((r) => r.wrapped ?? "?");
+      const escrowHex = await prisma.$queryRaw<{ h: string }[]>`
+        SELECT encode(wrapped_key, 'hex') AS h FROM master_key_audit_escrow`;
+      const wrapped = [
+        ...(await roots()).map((r) => r.wrapped ?? "?"),
+        ...escrowHex.map((e) => e.h),
+      ];
+      const escrowLog = await prisma.$queryRaw<{ new_data: Record<string, unknown> | null }[]>`
+        SELECT new_data FROM data_audit_log WHERE table_name = 'master_key_audit_escrow'`;
+      expect(escrowLog.length).toBeGreaterThan(0);
+      for (const r of escrowLog) expect(r.new_data ?? {}).not.toHaveProperty("wrapped_key");
       const everything = dump([
         rows,
         await prisma.$queryRaw`SELECT * FROM data_audit_log`,

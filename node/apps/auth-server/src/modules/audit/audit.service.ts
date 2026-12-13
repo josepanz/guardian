@@ -157,7 +157,13 @@ export class AuditService {
             }
           : {}),
       }));
-      const res = verifyAuditChain({ ring: this.keys.ring, scope, events, startSeq, anchorHex });
+      const res = verifyAuditChain({
+        ring: this.keys.auditVerifier,
+        scope,
+        events,
+        startSeq,
+        anchorHex,
+      });
       total += res.length;
       anchorHex = res.headHex;
       startSeq += rows.length;

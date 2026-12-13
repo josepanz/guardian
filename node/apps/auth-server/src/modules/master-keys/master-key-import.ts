@@ -8,12 +8,14 @@ import {
   FileMasterKeyProvider,
   GuardianError,
   ctEqual,
+  gkdK,
   kcv,
   wipe,
   type MasterKeyMaterial,
   type VersionState,
 } from "@josepanz/guardian-core";
 import type { AppConfig } from "../../core/config";
+import { ESCROW_PURPOSE, wrapEscrowKey } from "../../core/crypto/audit-escrow";
 import type { KekSet } from "../../core/crypto/kek";
 import { wrapRoot } from "../../core/crypto/kek";
 import type { PrismaService } from "../../core/prisma/prisma.service";
@@ -100,6 +102,24 @@ export async function importRoots(
               // Fila espejo del provider anterior: el KCV guardado debe ser el de la ROOT.
               if (!ctEqual(row.kcv, check)) throw new GuardianError("MASTER_KEY_KCV_MISMATCH");
               await tx.masterKeyVersion.update({ where: { id: row.id }, data });
+            }
+            if (m.state === "retired") {
+              // Versión ya retirada en el entorno anterior: se conserva su verificación de auditoría.
+              const key = gkdK(m.root, ESCROW_PURPOSE, m.version);
+              try {
+                const esc = {
+                  wrappedKey: wrapEscrowKey(kek, m.version, ESCROW_PURPOSE, key),
+                  kekVersion,
+                  kcv: kcv(key),
+                };
+                await tx.masterKeyAuditEscrow.upsert({
+                  where: { version_purpose: { version: m.version, purpose: ESCROW_PURPOSE } },
+                  create: { version: m.version, purpose: ESCROW_PURPOSE, ...esc },
+                  update: esc,
+                });
+              } finally {
+                wipe(key);
+              }
             }
             imported.push({ version: m.version, state: data.state, kcv: check });
           }

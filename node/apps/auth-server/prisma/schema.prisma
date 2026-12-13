@@ -726,6 +726,30 @@ model MasterKeyVersion {
   @@map("master_key_version")
 }
 
+// Escrow de la clave de verificación de auditoría de una versión de master key retirada (14c):
+// `K("audit-chain", v)` envuelta con la KEK; nunca la ROOT. `wrapped_key` se redacta del log de datos.
+model MasterKeyAuditEscrow {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  version         Int
+  purpose         String
+  wrappedKey      Bytes     @map("wrapped_key")
+  kekVersion      Int       @map("kek_version")
+  kcv             String
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (14a): las completa el trigger.
+  createdBy       String?   @map("created_by")
+  lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?   @map("last_changed_by")
+  changedReason   String?   @map("changed_reason")
+  audVersion      Int       @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?   @map("change_signature")
+
+  @@unique([version, purpose])
+  @@map("master_key_audit_escrow")
+}
+
 model SigningKey {
   id               String          @id @default(uuid(7)) @db.Uuid
   publicId         String          @unique @default(nanoid()) @map("public_id")

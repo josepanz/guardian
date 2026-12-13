@@ -24,7 +24,9 @@ import {
 } from "@josepanz/guardian-core";
 import { APP_CONFIG, type AppConfig } from "../config";
 import { PrismaService } from "../prisma/prisma.service";
+import { AuditKeyDeriver } from "./audit-escrow";
 import { DbMasterKeyProvider } from "./db-master-key.provider";
+import { loadEscrow } from "./escrow-store";
 import { KekSet } from "./kek";
 
 export interface MasterKeyInfo {
@@ -53,6 +55,7 @@ export class KeyRingService implements OnModuleInit, OnModuleDestroy {
   private keyRing: KeyRing | undefined;
   private info: readonly MasterKeyInfo[] = [];
   private keks: KekSet | undefined;
+  private escrow: ReadonlyMap<number, Buffer> = new Map();
   private timer: NodeJS.Timeout | undefined;
   readonly providerName: string;
 
@@ -114,6 +117,14 @@ export class KeyRingService implements OnModuleInit, OnModuleDestroy {
       .sort((a, b) => a.version - b.version);
     const next = new KeyRing(materials);
     for (const m of materials) wipe(m.root);
+    // Versiones retiradas: solo su clave de verificación de auditoría (escrow), nunca la ROOT.
+    const escrow =
+      this.providerName === "db" && this.prisma !== undefined && this.keks !== undefined
+        ? await loadEscrow(this.prisma, this.keks)
+        : new Map<number, Buffer>();
+    const oldEscrow = this.escrow;
+    this.escrow = escrow;
+    for (const k of oldEscrow.values()) wipe(k);
     const previous = this.keyRing;
     const before = this.info.map((i) => `${String(i.version)}${i.state}${i.kcv}`).join(",");
     this.keyRing = next;
@@ -130,6 +141,12 @@ export class KeyRingService implements OnModuleInit, OnModuleDestroy {
       );
     }
   }
+
+  /** Verifica la cadena de auditoría: ring para versiones vivas, escrow para las retiradas. */
+  readonly auditVerifier = new AuditKeyDeriver(
+    () => this.ring,
+    () => this.escrow,
+  );
 
   /** KEK del provider `db` (para envolver ROOT nuevas); no existe con los otros providers. */
   get kekSet(): KekSet {

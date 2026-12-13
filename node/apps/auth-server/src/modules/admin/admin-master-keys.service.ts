@@ -15,6 +15,7 @@ import type { AdminPrincipal } from "../../common/auth/principal";
 import { PolicyViolationException } from "../../common/http/problem.exceptions";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
+import { ESCROW_PURPOSE, wrapEscrowKey } from "../../core/crypto/audit-escrow";
 import { ROOT_LEN, unwrapRoot, wrapRoot } from "../../core/crypto/kek";
 import { KeyRingService } from "../../core/crypto/key-ring.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
@@ -235,11 +236,34 @@ export class AdminMasterKeysService implements OnModuleInit {
         remaining.map(([store, n]) => `${store}:${String(n)}`),
       );
     }
-    const done = await this.prisma.masterKeyVersion.updateMany({
-      where: { id: row.id, state: "verify_only" },
-      data: { state: "retired", retiredAt: this.clock.nowDate() },
+    // Escrow: la verificación de auditoría de lo sellado con esta versión sobrevive al retiro. Se
+    // deposita SOLO K("audit-chain", v) (GKD-1), envuelta con la KEK; la ROOT no se toca.
+    const auditKey = this.keys.ring.derive(ESCROW_PURPOSE, version, [], "validate");
+    const kekVersion = this.keys.kekSet.latest();
+    const kek = this.keys.kekSet.copyOf(kekVersion);
+    let escrowData: { wrappedKey: Uint8Array<ArrayBuffer>; kcv: string };
+    try {
+      escrowData = {
+        wrappedKey: wrapEscrowKey(kek, version, ESCROW_PURPOSE, auditKey),
+        kcv: kcv(auditKey),
+      };
+    } finally {
+      wipe(auditKey);
+      wipe(kek);
+    }
+    const retired = await this.prisma.$transaction(async (tx) => {
+      await tx.masterKeyAuditEscrow.upsert({
+        where: { version_purpose: { version, purpose: ESCROW_PURPOSE } },
+        create: { version, purpose: ESCROW_PURPOSE, kekVersion, ...escrowData },
+        update: { kekVersion, ...escrowData },
+      });
+      const done = await tx.masterKeyVersion.updateMany({
+        where: { id: row.id, state: "verify_only" },
+        data: { state: "retired", retiredAt: this.clock.nowDate() },
+      });
+      return done.count;
     });
-    if (done.count !== 1) throw new ConflictException();
+    if (retired !== 1) throw new ConflictException();
     await this.keys.reload();
     await this.record(
       scope,

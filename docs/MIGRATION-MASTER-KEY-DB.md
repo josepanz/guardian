@@ -40,9 +40,13 @@ La migración **conserva las ROOT, sus versiones, estados y KCV**: todo lo cifra
 6. **Verificar:** `POST /v1/admin/master-keys/verify` debe responder `ok: true` para cada versión.
 7. **Retirar las ROOT de los Secrets** (`guardian-master-keys`, variables) **después** de confirmar el paso 6 y de guardar un respaldo de la KEK y de las ROOT hasta que expire el último backup de base anterior a la migración.
 
+## Auditoría y versiones retiradas
+
+Con `env`/`file`, una versión `retired` deja de verificar lo que se selló con ella en la cadena de auditoría. Con `db` no: al retirarla se deposita en `master_key_audit_escrow` solo la clave de verificación de auditoría de esa versión, envuelta con la KEK. Antes de la migración conviene no retirar versiones que todavía tengan auditoría que verificar; si el entorno anterior ya tenía versiones `retired` y aún se dispone de su ROOT, la importación también deposita su escrow de auditoría.
+
 ## Rollback
 
-Hasta el paso 7 se vuelve a `MASTER_KEY_PROVIDER=env|file` con las mismas ROOT: la tabla conserva las filas (con `wrapped_root`) y el provider anterior solo las usa como espejo de estados. Después del paso 7 hay que restaurar las ROOT desde el respaldo.
+Hasta el paso 7 (y sin haber retirado versiones con `db`) se vuelve a `MASTER_KEY_PROVIDER=env|file` con las mismas ROOT: la tabla conserva las filas (con `wrapped_root`) y el provider anterior solo las usa como espejo de estados. Después del paso 7 hay que restaurar las ROOT desde el respaldo.
 
 ## Después
 

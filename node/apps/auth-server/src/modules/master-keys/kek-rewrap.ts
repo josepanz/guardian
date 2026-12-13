@@ -5,6 +5,7 @@
 // todo. Se incluyen las versiones `pending` y `retired` (si no, la KEK vieja no se podría retirar).
 // Nunca devuelve ni registra material: solo versiones, conteos y KCV.
 import { GuardianError, ctEqual, kcv, wipe } from "@josepanz/guardian-core";
+import { openEscrowKey, wrapEscrowKey } from "../../core/crypto/audit-escrow";
 import type { KekSet } from "../../core/crypto/kek";
 import { unwrapRoot, wrapRoot } from "../../core/crypto/kek";
 import type { PrismaService } from "../../core/prisma/prisma.service";
@@ -15,6 +16,8 @@ export interface RewrapReport {
   readonly rewrapped: readonly { readonly version: number; readonly fromKek: number }[];
   /** Versiones que ya estaban con la KEK destino. */
   readonly unchanged: readonly number[];
+  /** Versiones cuyo escrow de auditoría se re-envolvió con la KEK destino. */
+  readonly escrowRewrapped: readonly number[];
   readonly dryRun: boolean;
 }
 
@@ -39,6 +42,7 @@ export async function rewrapKek(
         const rows = await tx.masterKeyVersion.findMany({ orderBy: { version: "asc" } });
         const rewrapped: { version: number; fromKek: number }[] = [];
         const unchanged: number[] = [];
+        const escrowRewrapped: number[] = [];
         const target = keks.copyOf(toKek);
         try {
           for (const row of rows) {
@@ -76,11 +80,38 @@ export async function rewrapKek(
             }
             rewrapped.push({ version: row.version, fromKek: row.kekVersion });
           }
+          // El escrow de auditoría va con la misma KEK: si no, retirar la KEK vieja lo dejaría ilegible.
+          for (const esc of await tx.masterKeyAuditEscrow.findMany({
+            orderBy: { version: "asc" },
+          })) {
+            if (esc.kekVersion === toKek) continue;
+            if (!keks.has(esc.kekVersion)) throw new GuardianError("KEK_VERSION_UNKNOWN");
+            const source = keks.copyOf(esc.kekVersion);
+            let key: Buffer;
+            try {
+              key = openEscrowKey(source, esc);
+            } finally {
+              wipe(source);
+            }
+            try {
+              const saved = await tx.masterKeyAuditEscrow.updateMany({
+                where: { id: esc.id, kekVersion: esc.kekVersion },
+                data: {
+                  wrappedKey: wrapEscrowKey(target, esc.version, esc.purpose, key),
+                  kekVersion: toKek,
+                },
+              });
+              if (saved.count !== 1) throw new GuardianError("MASTER_KEY_CHANGED_CONCURRENTLY");
+            } finally {
+              wipe(key);
+            }
+            escrowRewrapped.push(esc.version);
+          }
         } finally {
           wipe(target);
         }
-        if (dryRun) throw new DryRun({ toKek, rewrapped, unchanged, dryRun });
-        return { toKek, rewrapped, unchanged, dryRun };
+        if (dryRun) throw new DryRun({ toKek, rewrapped, unchanged, escrowRewrapped, dryRun });
+        return { toKek, rewrapped, unchanged, escrowRewrapped, dryRun };
       },
       { timeout: 60_000 },
     )
