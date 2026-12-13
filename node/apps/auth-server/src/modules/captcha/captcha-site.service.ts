@@ -5,12 +5,21 @@
 //  - rotación con gracia: la anterior (sitekey o secreta) sigue valiendo hasta su `graceUntil`.
 //  - la secreta del proveedor del modo gateway se guarda cifrada con GEE-1 (`captcha_site.gateway_secret`).
 import { BadRequestException, ConflictException, Inject, Injectable } from "@nestjs/common";
+import {
+  PolicyViolationException,
+  PreconditionFailedException,
+} from "../../common/http/problem.exceptions";
 import type { CaptchaSite, Prisma } from "@prisma/client";
 import { decrypt, encrypt, randomToken, wipe } from "@josepanz/guardian-core";
 import type { AdminPrincipal } from "../../common/auth/principal";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { KeyRingService } from "../../core/crypto/key-ring.service";
+import {
+  currentAuditContext,
+  REASON_MAX,
+  runWithAuditContext,
+} from "../../core/prisma/audit-context";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import {
   decodeCursor,
@@ -26,7 +35,7 @@ import { CaptchaKeysService } from "./captcha-keys.service";
 import { CaptchaMetricsService, type MetricBucketView } from "./captcha-metrics.service";
 import type { SiteConfig } from "./captcha.types";
 import { normalizeHostPattern } from "./hosts";
-import { readSiteConfig, storableConfig, validateSiteConfigInput } from "./site-config";
+import { answerRefs, readSiteConfig, storableConfig, validateSiteConfigInput } from "./site-config";
 
 export const GATEWAY_SECRET_CONTEXT = "captcha_site.gateway_secret";
 export const SITE_KEY_PREFIX = "gck_";
@@ -44,6 +53,8 @@ export interface SiteView {
   /** La secreta anterior sigue válida hasta este instante (rotación con gracia). */
   readonly secretGraceUntil: string | null;
   readonly siteKeyGraceUntil: string | null;
+  /** Versión optimista (`aud_version`); es el valor del `ETag` y de `If-Match`. */
+  readonly version: number;
   readonly createdAt: string;
   readonly deletedAt: string | null;
 }
@@ -63,10 +74,26 @@ export interface UpdateSiteInput {
   readonly gatewaySecret?: string | undefined;
 }
 
+export interface UpdateOptions {
+  /** Versión esperada (`If-Match`): si no coincide, 412. Sin ella, la última escritura gana. */
+  readonly ifMatch?: number | undefined;
+  /** Motivo del cambio; va al contexto de auditoría de datos (`changed_reason`). */
+  readonly reason?: string | undefined;
+  /** Valida y devuelve el resultado sin escribir. */
+  readonly dryRun?: boolean | undefined;
+}
+
+const MAX_WRITE_ATTEMPTS = 3;
+
 function publicConfig(c: SiteConfig): Record<string, unknown> {
   return {
     ...c,
-    riddles: c.riddles.map((r) => ({ id: r.id, prompts: r.prompts, answers: r.answerMacs.length })),
+    riddles: c.riddles.map((r) => ({
+      id: r.id,
+      prompts: r.prompts,
+      answers: r.answerMacs.length,
+      answerRefs: answerRefs(r.answerMacs.length),
+    })),
   };
 }
 
@@ -91,6 +118,7 @@ export class CaptchaSiteService {
       status: site.status,
       config: publicConfig(readSiteConfig(site.config)),
       hasGatewaySecret: site.gatewaySecret !== null,
+      version: site.audVersion,
       secretGraceUntil: site.graceUntil?.toISOString() ?? null,
       siteKeyGraceUntil: site.siteKeyGraceUntil?.toISOString() ?? null,
       createdAt: site.createdAt.toISOString(),
@@ -223,22 +251,35 @@ export class CaptchaSiteService {
     return this.view(await this.find(tenantId, publicId));
   }
 
-  async update(admin: AdminPrincipal, publicId: string, input: UpdateSiteInput): Promise<SiteView> {
-    const site = await this.find(admin.tenantId, publicId);
-    let config: SiteConfig | undefined;
-    if (input.config !== undefined) {
-      const parsed = validateSiteConfigInput(
-        input.config,
-        this.sealRiddle(site),
-        readSiteConfig(site.config),
-      );
-      if (!parsed.ok) throw new BadRequestException({ problems: parsed.problems });
-      config = parsed.config;
-    }
+  /**
+   * Actualización parcial. La escritura es atómica sobre la versión leída (`aud_version` en el
+   * WHERE; el trigger de auditoría la incrementa): con `ifMatch` una carrera da 412; sin él se
+   * relee y reintenta (la última escritura gana, sin pisar a medias).
+   */
+  async update(
+    admin: AdminPrincipal,
+    publicId: string,
+    input: UpdateSiteInput,
+    opts: UpdateOptions = {},
+  ): Promise<SiteView> {
     try {
-      const row = await this.prisma.captchaSite.update({
-        where: { id: site.id },
-        data: {
+      for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt++) {
+        const site = await this.find(admin.tenantId, publicId);
+        if (opts.ifMatch !== undefined && opts.ifMatch !== site.audVersion) {
+          throw new PreconditionFailedException("VERSION_CONFLICT");
+        }
+        let config: SiteConfig | undefined;
+        if (input.config !== undefined) {
+          const parsed = validateSiteConfigInput(
+            input.config,
+            this.sealRiddle(site),
+            readSiteConfig(site.config),
+          );
+          if (!parsed.ok)
+            throw new PolicyViolationException("CAPTCHA_CONFIG_INVALID", parsed.problems);
+          config = parsed.config;
+        }
+        const data = {
           ...(input.name === undefined ? {} : { name: input.name }),
           ...(input.allowedHosts === undefined
             ? {}
@@ -250,10 +291,37 @@ export class CaptchaSiteService {
           ...(input.gatewaySecret === undefined
             ? {}
             : { gatewaySecret: this.sealGatewaySecret(site.id, input.gatewaySecret) }),
-        },
-      });
-      await this.record(admin, "update", row.publicId);
-      return this.view(row);
+        };
+        if (opts.dryRun === true) {
+          return this.view({
+            ...site,
+            ...(input.name === undefined ? {} : { name: input.name }),
+            ...(data.allowedHosts === undefined ? {} : { allowedHosts: data.allowedHosts }),
+            ...(input.status === undefined ? {} : { status: input.status }),
+            ...(config === undefined
+              ? {}
+              : { config: storableConfig(config) as Prisma.JsonObject }),
+            ...(input.gatewaySecret === undefined ? {} : { gatewaySecret: "pending" }),
+          });
+        }
+        const write = (): Promise<{ count: number }> =>
+          this.prisma.captchaSite.updateMany({
+            where: { id: site.id, audVersion: site.audVersion },
+            data,
+          });
+        const base = currentAuditContext() ?? { actor: `user:${admin.userPublicId}` };
+        const reason = opts.reason?.slice(0, REASON_MAX);
+        const done = await (reason === undefined || reason.trim() === ""
+          ? write()
+          : runWithAuditContext({ ...base, reason }, write));
+        if (done.count === 1) {
+          const row = await this.find(admin.tenantId, publicId);
+          await this.record(admin, "update", row.publicId);
+          return this.view(row);
+        }
+        if (opts.ifMatch !== undefined) throw new PreconditionFailedException("VERSION_CONFLICT");
+      }
+      throw new ConflictException();
     } catch (e) {
       if (isUniqueViolation(e)) throw new ConflictException();
       throw e;

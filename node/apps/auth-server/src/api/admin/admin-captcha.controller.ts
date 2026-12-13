@@ -1,10 +1,12 @@
 // API de administración de sitios de captcha (`/v1/admin/tenants/:tenantId/captcha-sites`). Cada ruta
 // declara `@RequirePermissions`. La secreta del sitio solo se devuelve al crear o al rotar, una vez.
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
+  Headers,
   HttpCode,
   Param,
   Patch,
@@ -85,6 +87,28 @@ export class UpdateCaptchaSiteDto {
   @IsString()
   @Length(1, 512)
   gatewaySecret?: string;
+
+  /** Motivo del cambio: va a `changed_reason` de la auditoría de datos (el panel siempre lo manda). */
+  @IsOptional()
+  @IsString()
+  @Length(1, 200)
+  reason?: string;
+}
+
+export class UpdateQuery {
+  /** `true`: valida y devuelve el resultado sin escribir. */
+  @IsOptional()
+  @IsIn(["true", "false"])
+  dryRun?: "true" | "false";
+}
+
+/** Versión de un `If-Match` (`"3"`, `W/"3"` o `3`); `undefined` si no vino o es `*` (sin condición). */
+function parseIfMatch(raw: string | undefined): number | undefined {
+  const v = raw?.trim();
+  if (v === undefined || v === "" || v === "*") return undefined;
+  const m = /^(?:W\/)?"?(\d{1,9})"?$/.exec(v);
+  if (m?.[1] === undefined) throw new BadRequestException();
+  return Number(m[1]);
 }
 
 export class MetricsQuery {
@@ -137,18 +161,33 @@ export class AdminCaptchaController {
 
   @Get(":siteId")
   @RequirePermissions("captcha:read")
-  get(@CurrentAdmin() admin: AdminPrincipal, @Param("siteId") siteId: string): Promise<SiteView> {
-    return this.sites.get(admin.tenantId, siteId);
+  async get(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("siteId") siteId: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<SiteView> {
+    const site = await this.sites.get(admin.tenantId, siteId);
+    res.setHeader("ETag", `"${String(site.version)}"`);
+    return site;
   }
 
   @Patch(":siteId")
   @RequirePermissions("captcha:update")
-  update(
+  async update(
     @CurrentAdmin() admin: AdminPrincipal,
     @Param("siteId") siteId: string,
     @Body() dto: UpdateCaptchaSiteDto,
+    @Query() q: UpdateQuery,
+    @Headers("if-match") ifMatchHeader: string | undefined,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<SiteView> {
-    return this.sites.update(admin, siteId, dto);
+    const { reason, ...input } = dto;
+    const ifMatch = parseIfMatch(ifMatchHeader);
+    const dryRun = q.dryRun === "true";
+    const view = await this.sites.update(admin, siteId, input, { ifMatch, reason, dryRun });
+    res.setHeader("ETag", `"${String(view.version)}"`);
+    if (dryRun) res.setHeader("X-Dry-Run", "true");
+    return view;
   }
 
   @Post(":siteId/rotate-secret")

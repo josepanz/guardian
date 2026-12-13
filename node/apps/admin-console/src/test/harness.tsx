@@ -9,6 +9,7 @@ export interface Call {
   readonly method: string;
   readonly path: string;
   readonly body: unknown;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 export interface Reply {
@@ -82,6 +83,7 @@ export function mount(
       method: init.method ?? "GET",
       path: url,
       body: typeof raw === "string" ? (JSON.parse(raw) as unknown) : undefined,
+      headers: (init.headers ?? {}) as Record<string, string>,
     };
     calls.push(call);
     const isMe = call.method === "GET" && call.path === "/v1/me";

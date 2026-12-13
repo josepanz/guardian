@@ -5,7 +5,8 @@ import { corsHeaders } from "@josepanz/guardian-core";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 
 const PREFLIGHT_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
-const PREFLIGHT_HEADERS = "Authorization, Content-Type, X-CSRF-Token, X-Change-Reason, DPoP";
+const PREFLIGHT_HEADERS =
+  "Authorization, Content-Type, If-Match, X-CSRF-Token, X-Change-Reason, DPoP";
 
 export function createCorsMiddleware(allowedOrigins: readonly string[]): RequestHandler {
   return (req: Request, res: Response, next: NextFunction): void => {
@@ -24,6 +25,7 @@ export function createCorsMiddleware(allowedOrigins: readonly string[]): Request
     const headers = corsHeaders(typeof origin === "string" ? origin : undefined, allowedOrigins);
     for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
     const allowed = headers["Access-Control-Allow-Origin"] !== undefined;
+    if (allowed) res.setHeader("Access-Control-Expose-Headers", "ETag");
     if (
       req.method === "OPTIONS" &&
       typeof req.headers["access-control-request-method"] === "string"

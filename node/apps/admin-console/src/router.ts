@@ -16,6 +16,7 @@ export type RouteName =
   | "consumers"
   | "sources"
   | "captcha"
+  | "captcha-config"
   | "providers"
   | "master-keys"
   | "signing-keys"
@@ -181,7 +182,15 @@ export const ROUTES: readonly RouteDef[] = [
   },
 ];
 
+const CAPTCHA_CONFIG = /^\/captcha\/([A-Za-z0-9_-]{1,64})\/config$/;
+
+/** Id público del sitio de `/captcha/:siteId/config` (ruta dinámica, fuera del menú). */
+export function captchaConfigSiteId(pathname: string): string | undefined {
+  return CAPTCHA_CONFIG.exec(pathname.replace(/\/+$/, ""))?.[1];
+}
+
 export function resolveRoute(pathname: string): RouteName {
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  if (captchaConfigSiteId(clean) !== undefined) return "captcha-config";
   return ROUTES.find((r) => r.path === clean)?.name ?? "not-found";
 }

@@ -165,7 +165,7 @@ flowchart LR
 ```
 
 - El anclaje sale del servidor cada `GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS` (60 a 86400, por defecto 300) si `GUARDIAN_DATA_AUDIT_ANCHOR_ENABLED=true`. Para forzarlo, por ejemplo desde un CronJob: `node dist/cli/maintenance.js data-audit-anchor`.
-- Quién cambia viaja en la transacción: el actor sale del token, y el motivo del encabezado opcional `X-Change-Reason` (hasta 200 caracteres). Sin contexto, el actor es `system:<application_name>`.
+- Quién cambia viaja en la transacción: el actor sale del token, y el motivo del encabezado opcional `X-Change-Reason` (hasta 200 caracteres; en el `PATCH` de sitios de captcha también el campo `reason` del body, que tiene prioridad). Sin contexto, el actor es `system:<application_name>`.
 - Un resultado `ok: false` en cualquiera de las verificaciones se trata como manipulación: runbook de [OPERATIONS.md](../OPERATIONS.md) (sección 6). La cadena de `audit_event` acepta eventos `v1` y `v2` mezclados.
 - Para ocultar una columna más de `old_data`/`new_data`, insertar en `data_audit_redaction (table_name, column_name)`.
 
