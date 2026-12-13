@@ -242,12 +242,12 @@ export const AUDIT_CODES = {
     "A key was imported.",
     { resourceId: "string" },
   ),
-  // Reservados para la master key versionada en base (oleada 14c); todavía no se emiten.
+  // Master key versionada en base (oleada 14c): activación, retiro y verificación por la API.
   MASTER_KEY_ROTATED: T(
     "Master key rotada",
     "Master key rotated",
-    "Se creó y activó una versión nueva de la master key.",
-    "A new master key version was created and activated.",
+    "Se activó la versión {{version}} de la master key.",
+    "Master key version {{version}} was activated.",
     { version: "integer" },
   ),
   MASTER_KEY_RETIRED: T(
@@ -461,6 +461,12 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
       return "PLATFORM_BRANDING_CHANGED";
     case "admin.notification-providers.test":
       return "NOTIFICATION_PROVIDER_TESTED";
+    case "admin.master-key.rotate":
+      return "MASTER_KEY_ROTATED";
+    case "admin.master-key.retire":
+      return "MASTER_KEY_RETIRED";
+    case "admin.master-key.verify":
+      return "MASTER_KEY_VERIFIED";
     default:
       break;
   }

@@ -12,6 +12,8 @@ import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { asConfig, cfgBool, cfgObject } from "../identity/source-config";
+import { evaluateStepUp, stepUpError } from "../../common/auth/step-up";
+import { ACR_MFA } from "../mfa/acr";
 import { decodeCursor, notFound, pageLimit, toPage, type Page } from "./admin-support";
 
 export type MakerAction =
@@ -19,8 +21,16 @@ export type MakerAction =
   | "role.assign"
   | "permission.grant"
   | "notification-provider.create"
-  | "notification-provider.update";
+  | "notification-provider.update"
+  | "master-key.rotate"
+  | "master-key.retire";
 
+/** Acciones que, además de otra persona, exigen step-up MFA reciente en quien aprueba. */
+const STEP_UP_ON_APPROVAL: ReadonlySet<MakerAction> = new Set([
+  "master-key.rotate",
+  "master-key.retire",
+]);
+const APPROVAL_STEP_UP = { acr: ACR_MFA, maxAge: 900 } as const;
 export interface ExecutionActor {
   readonly userId: string;
   readonly userPublicId: string;
@@ -143,6 +153,14 @@ export class MakerCheckerService {
     }
     const actor = `user:${checker.userPublicId}`;
     if (request.requestedBy === actor) throw new ConflictException(); // el maker no se aprueba a sí mismo
+    if (approve && STEP_UP_ON_APPROVAL.has(request.action as MakerAction)) {
+      const verdict = evaluateStepUp(
+        { acr: checker.acr, authTime: checker.authTime },
+        APPROVAL_STEP_UP,
+        this.clock.nowSeconds(),
+      );
+      if (!verdict.ok) throw stepUpError(APPROVAL_STEP_UP, verdict.acrOk);
+    }
     // Decisión atómica: solo un checker gana un pedido pendiente.
     const claimed = await this.prisma.makerCheckerRequest.updateMany({
       where: { id: request.id, status: "pending" },

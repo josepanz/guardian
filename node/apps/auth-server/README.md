@@ -48,22 +48,22 @@ Están en [`prisma/migrations/`](prisma/migrations) y se aplican con `prisma mig
 
 La plantilla completa y comentada es [`.env.template`](.env.template) y la validación (Joi) está en [`src/core/config/env.schema.ts`](src/core/config/env.schema.ts): una variable inválida falla el arranque. Las principales:
 
-| Grupo                | Variables                                                                                                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Proceso              | `NODE_ENV`, `LOG_LEVEL`, `HOST`, `PORT`, `ISSUER_URL` (https en producción)                                                                                         |
-| Datos                | `GUARDIAN_DATABASE_URL` (obligatoria), `GUARDIAN_REDIS_URL` (opcional; sin ella el rate limit es por pod)                                                           |
-| HTTP                 | `BODY_LIMIT_BYTES`, `TRUSTED_PROXIES`, `CORS_ALLOWED_ORIGINS`, `THROTTLE_TTL_SECONDS`, `THROTTLE_LIMIT`                                                             |
-| Master key (GKD-1)   | `MASTER_KEY_PROVIDER` (`env`, `file`, `pkcs11`), `MASTER_KEY_FILES`, `GUARDIAN_ROOT_V1`, `GUARDIAN_ROOT_STATES`                                                     |
-| Firma de tokens      | `SIGNING_ALG` (`ES256` o `RS256`), `SIGNING_KEY_ROTATION_DAYS`, `ACCESS_TOKEN_MAX_TTL_SECONDS`, `JWKS_CACHE_SECONDS`                                                |
-| OAuth y UIs          | `LOGIN_UI_URL`, `ADMIN_CONSOLE_URL`, `INTERACTION_TTL_SECONDS`, `AUTH_CODE_TTL_SECONDS`, `COOKIE_SAME_SITE`                                                         |
-| Cuentas y políticas  | `LOGIN_MAX_FAILED_ATTEMPTS`, `PASSWORD_MAX_AGE_DAYS`, `HIBP_ENABLED`, `SSO_ENABLED`, `MAKER_CHECKER_ENABLED`                                                        |
-| Salida               | `OUTBOUND_ALLOWED_HOSTS`, `OUTBOUND_TIMEOUT_MS`, `OUTBOUND_MAX_RESPONSE_BYTES`                                                                                      |
-| API Clients          | `CLIENT_API_AUDIENCE`, `ADMIN_API_AUDIENCE`, `SELF_API_AUDIENCE`, `API_KEY_PREFIX`, `API_KEY_ENV`, `GRS_SKEW_SECONDS`                                               |
-| MFA y notificaciones | `MFA_DEFAULT_MODE`, `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `NOTIFY_SMS_PROVIDERS`, `NOTIFY_EMAIL_PROVIDERS`, proveedores (Twilio, Infobip, SNS, SMTP, SES, SendGrid) |
-| Captcha              | `CAPTCHA_TOKEN_TTL_SECONDS`, `CAPTCHA_CHALLENGE_TTL_SECONDS`, límites `CAPTCHA_*_RATE_LIMIT`                                                                        |
-| Branding             | `GUARDIAN_BRANDING_FONT_ORIGINS` (orígenes https permitidos para la hoja de estilos de la fuente; vacío = ninguna)                                                  |
-| Auditoría de datos   | `GUARDIAN_DATA_AUDIT_RETENTION_DAYS` (365), `GUARDIAN_DATA_AUDIT_ANCHOR_ENABLED`, `GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS`                                     |
-| Telemetría           | `OTEL_ENABLED`, `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`                                                                                                  |
+| Grupo                | Variables                                                                                                                                                                                                                                |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Proceso              | `NODE_ENV`, `LOG_LEVEL`, `HOST`, `PORT`, `ISSUER_URL` (https en producción)                                                                                                                                                              |
+| Datos                | `GUARDIAN_DATABASE_URL` (obligatoria), `GUARDIAN_REDIS_URL` (opcional; sin ella el rate limit es por pod)                                                                                                                                |
+| HTTP                 | `BODY_LIMIT_BYTES`, `TRUSTED_PROXIES`, `CORS_ALLOWED_ORIGINS`, `THROTTLE_TTL_SECONDS`, `THROTTLE_LIMIT`                                                                                                                                  |
+| Master key (GKD-1)   | `MASTER_KEY_PROVIDER` (`env`, `file`, `pkcs11`, `db`), `MASTER_KEY_FILES`, `GUARDIAN_ROOT_V1`, `GUARDIAN_ROOT_STATES`; con `db`: `GUARDIAN_KEK_FILES`, `GUARDIAN_KEK_V<n>`, `GUARDIAN_MASTER_KEY_BOOTSTRAP`, `MASTER_KEY_RELOAD_SECONDS` |
+| Firma de tokens      | `SIGNING_ALG` (`ES256` o `RS256`), `SIGNING_KEY_ROTATION_DAYS`, `ACCESS_TOKEN_MAX_TTL_SECONDS`, `JWKS_CACHE_SECONDS`                                                                                                                     |
+| OAuth y UIs          | `LOGIN_UI_URL`, `ADMIN_CONSOLE_URL`, `INTERACTION_TTL_SECONDS`, `AUTH_CODE_TTL_SECONDS`, `COOKIE_SAME_SITE`                                                                                                                              |
+| Cuentas y políticas  | `LOGIN_MAX_FAILED_ATTEMPTS`, `PASSWORD_MAX_AGE_DAYS`, `HIBP_ENABLED`, `SSO_ENABLED`, `MAKER_CHECKER_ENABLED`                                                                                                                             |
+| Salida               | `OUTBOUND_ALLOWED_HOSTS`, `OUTBOUND_TIMEOUT_MS`, `OUTBOUND_MAX_RESPONSE_BYTES`                                                                                                                                                           |
+| API Clients          | `CLIENT_API_AUDIENCE`, `ADMIN_API_AUDIENCE`, `SELF_API_AUDIENCE`, `API_KEY_PREFIX`, `API_KEY_ENV`, `GRS_SKEW_SECONDS`                                                                                                                    |
+| MFA y notificaciones | `MFA_DEFAULT_MODE`, `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `NOTIFY_SMS_PROVIDERS`, `NOTIFY_EMAIL_PROVIDERS`, proveedores (Twilio, Infobip, SNS, SMTP, SES, SendGrid)                                                                      |
+| Captcha              | `CAPTCHA_TOKEN_TTL_SECONDS`, `CAPTCHA_CHALLENGE_TTL_SECONDS`, límites `CAPTCHA_*_RATE_LIMIT`                                                                                                                                             |
+| Branding             | `GUARDIAN_BRANDING_FONT_ORIGINS` (orígenes https permitidos para la hoja de estilos de la fuente; vacío = ninguna)                                                                                                                       |
+| Auditoría de datos   | `GUARDIAN_DATA_AUDIT_RETENTION_DAYS` (365), `GUARDIAN_DATA_AUDIT_ANCHOR_ENABLED`, `GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS`                                                                                                          |
+| Telemetría           | `OTEL_ENABLED`, `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`                                                                                                                                                                       |
 
 Los secretos nunca se commitean: en Kubernetes vienen de un gestor externo (ver [`docs/OPERATIONS.md`](../../../docs/OPERATIONS.md)).
 

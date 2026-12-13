@@ -23,6 +23,7 @@ export class ConfigError extends Error {
 
 const ROOT_VAR = /^GUARDIAN_ROOT_V[1-9][0-9]{0,9}$/;
 const ROOT_VAR_PREFIX = "GUARDIAN_ROOT_V";
+const KEK_VAR = /^GUARDIAN_KEK_V[1-9][0-9]{0,9}$/;
 
 const csv = (value: string): string[] =>
   value
@@ -61,10 +62,13 @@ const schema = Joi.object<Record<string, unknown>>({
   THROTTLE_TTL_SECONDS: Joi.number().integer().min(1).max(3600).default(60),
   THROTTLE_LIMIT: Joi.number().integer().min(1).max(100_000).default(120),
   FORM_THROTTLE_LIMIT: Joi.number().integer().min(1).max(10_000).default(10),
-  MASTER_KEY_PROVIDER: Joi.string().valid("env", "file", "pkcs11").default("env"),
+  MASTER_KEY_PROVIDER: Joi.string().valid("env", "file", "pkcs11", "db").default("env"),
   MASTER_KEY_ALLOW_ENV_IN_PRODUCTION: Joi.boolean().default(false),
   MASTER_KEY_FILES: Joi.string().allow("").default(""),
   GUARDIAN_ROOT_STATES: Joi.string().allow(""),
+  GUARDIAN_KEK_FILES: Joi.string().allow("").default(""),
+  GUARDIAN_MASTER_KEY_BOOTSTRAP: Joi.boolean().default(false),
+  MASTER_KEY_RELOAD_SECONDS: Joi.number().integer().min(5).max(3600).default(30),
   SIGNING_ALG: Joi.string().valid("ES256", "RS256").default("ES256"),
   SIGNING_ROTATION_ENABLED: Joi.boolean().default(true),
   SIGNING_KEY_ROTATION_DAYS: Joi.number().integer().min(1).max(365).default(30),
@@ -142,6 +146,7 @@ const schema = Joi.object<Record<string, unknown>>({
     .allow(""),
 })
   .pattern(ROOT_VAR, rootsPattern)
+  .pattern(KEK_VAR, Joi.string().pattern(/^[0-9a-fA-F]{64}$/))
   .unknown(true);
 
 /** Variables que la validación conoce (sin las `GUARDIAN_ROOT_V<n>`, que son un patrón). */
@@ -154,14 +159,18 @@ function describedKeys(): string[] {
   return typeof keys === "object" && keys !== null ? Object.keys(keys) : [];
 }
 
-function parseFiles(raw: string, problems: string[]): Record<number, string> {
+function parseFiles(
+  raw: string,
+  problems: string[],
+  name = "MASTER_KEY_FILES",
+): Record<number, string> {
   const files: Record<number, string> = {};
   for (const pair of csv(raw)) {
     const sep = pair.indexOf(":");
     const version = Number(pair.slice(0, sep));
     const path = pair.slice(sep + 1);
     if (sep < 1 || !Number.isInteger(version) || version < 1 || path === "") {
-      problems.push("MASTER_KEY_FILES: formato esperado `1:/ruta,2:/ruta`");
+      problems.push(`${name}: formato esperado \`1:/ruta,2:/ruta\``);
       return {};
     }
     files[version] = path;
@@ -260,6 +269,7 @@ export function parseEnv(input: RawEnv): AppConfig {
   const nodeEnv = env.NODE_ENV as NodeEnv;
   const isProduction = nodeEnv === "production";
   const provider = env.MASTER_KEY_PROVIDER as MasterKeyProviderName;
+  const allowEnvInProduction = env.MASTER_KEY_ALLOW_ENV_IN_PRODUCTION === true;
 
   const trustedProxies = csv(str("TRUSTED_PROXIES") ?? "");
   if (!trustedProxies.every(validCidrOrIp)) problems.push("TRUSTED_PROXIES: IP o CIDR inválido");
@@ -291,6 +301,11 @@ export function parseEnv(input: RawEnv): AppConfig {
   const rootStates = str("GUARDIAN_ROOT_STATES");
   if (rootStates !== undefined) rootEnv.GUARDIAN_ROOT_STATES = rootStates;
 
+  const kekEnv: Record<string, string | undefined> = {};
+  for (const [name, v] of Object.entries(env)) {
+    if (KEK_VAR.test(name) && typeof v === "string") kekEnv[name] = v;
+  }
+  const kekFiles = parseFiles(str("GUARDIAN_KEK_FILES") ?? "", problems, "GUARDIAN_KEK_FILES");
   const files = parseFiles(str("MASTER_KEY_FILES") ?? "", problems);
   if (provider === "env" && Object.keys(rootEnv).every((k) => !k.startsWith(ROOT_VAR_PREFIX))) {
     problems.push("MASTER_KEY_PROVIDER=env requiere al menos una GUARDIAN_ROOT_V<n>");
@@ -300,6 +315,14 @@ export function parseEnv(input: RawEnv): AppConfig {
   }
   if (provider === "env" && isProduction && env.MASTER_KEY_ALLOW_ENV_IN_PRODUCTION !== true) {
     problems.push("MASTER_KEY_PROVIDER=env no se permite en producción");
+  }
+  if (provider === "db") {
+    if (Object.keys(kekEnv).length === 0 && Object.keys(kekFiles).length === 0) {
+      problems.push("MASTER_KEY_PROVIDER=db requiere GUARDIAN_KEK_FILES o GUARDIAN_KEK_V<n>");
+    }
+    if (isProduction && Object.keys(kekEnv).length > 0 && !allowEnvInProduction) {
+      problems.push("GUARDIAN_KEK_V<n> no se permite en producción: usar GUARDIAN_KEK_FILES");
+    }
   }
 
   const outboundHosts = csv(str("OUTBOUND_ALLOWED_HOSTS") ?? "").map((h) => h.toLowerCase());
@@ -346,7 +369,15 @@ export function parseEnv(input: RawEnv): AppConfig {
       limit: env.THROTTLE_LIMIT as number,
       formLimit: env.FORM_THROTTLE_LIMIT as number,
     },
-    masterKey: { provider, env: rootEnv, files, states: rootStates },
+    masterKey: {
+      provider,
+      env: rootEnv,
+      files,
+      states: rootStates,
+      kek: { env: kekEnv, files: kekFiles },
+      bootstrap: env.GUARDIAN_MASTER_KEY_BOOTSTRAP as boolean,
+      reloadSeconds: env.MASTER_KEY_RELOAD_SECONDS as number,
+    },
     signing: {
       alg: env.SIGNING_ALG as SigningAlgorithm,
       rotationEnabled: env.SIGNING_ROTATION_ENABLED as boolean,

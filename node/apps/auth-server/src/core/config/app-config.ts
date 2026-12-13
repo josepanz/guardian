@@ -5,7 +5,7 @@ export const APP_CONFIG = Symbol("APP_CONFIG");
 
 export type NodeEnv = "development" | "test" | "production";
 export type SigningAlgorithm = "ES256" | "RS256";
-export type MasterKeyProviderName = "env" | "file" | "pkcs11";
+export type MasterKeyProviderName = "env" | "file" | "pkcs11" | "db";
 
 export interface AppConfig {
   readonly nodeEnv: NodeEnv;
@@ -41,6 +41,17 @@ export interface AppConfig {
     /** Ruta del archivo de cada versión (provider `file`). */
     readonly files: Readonly<Record<number, string>>;
     readonly states: string | undefined;
+    /** Provider `db`: de dónde sale la KEK (nunca de la base). */
+    readonly kek: {
+      /** Solo las variables `GUARDIAN_KEK_V<n>` (hex de 32 bytes). */
+      readonly env: Readonly<Record<string, string | undefined>>;
+      /** Ruta del archivo de cada versión de KEK (`GUARDIAN_KEK_FILES`). */
+      readonly files: Readonly<Record<number, string>>;
+    };
+    /** `GUARDIAN_MASTER_KEY_BOOTSTRAP`: permite crear la v1 si la base no tiene ninguna versión. */
+    readonly bootstrap: boolean;
+    /** Cada cuántos segundos un pod con provider `db` relee los estados (rotación y retiro). */
+    readonly reloadSeconds: number;
   };
   readonly signing: {
     readonly alg: SigningAlgorithm;

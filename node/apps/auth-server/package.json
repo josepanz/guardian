@@ -4,6 +4,10 @@
   "private": true,
   "description": "Servidor de autorización OAuth 2.1 / OIDC de guardian.",
   "license": "Apache-2.0",
+  "bin": {
+    "guardian-kek-rewrap": "dist/cli/kek-rewrap.js",
+    "guardian-master-key-import": "dist/cli/master-key-import.js"
+  },
   "engines": {
     "node": "^22.24.0 || >=24.24.0"
   },
