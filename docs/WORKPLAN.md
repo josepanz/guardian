@@ -696,7 +696,7 @@ Todo es compatible hacia atrás: lo que hoy sale de variables de entorno sigue f
   - Tests unitarios del fallback de variables.
   - Lint, build y test en verde.
 - **Commits.**
-  - `feat(auth-server)!: variables GUARDIAN_DATABASE_URL y GUARDIAN_REDIS_URL`: es compatible, así que el `!` no corresponde; usar `feat` sin `!`.
+  - `feat(auth-server): variables GUARDIAN_DATABASE_URL y GUARDIAN_REDIS_URL`
   - `feat(auth-server): auditoría de datos por trigger`
   - `feat(auth-server): borrado lógico uniforme`
 
