@@ -1,5 +1,13 @@
 // DTO del captcha público (whitelist + forbidNonWhitelisted del pipe global).
-import { IsDefined, IsOptional, IsString, Matches, MaxLength, MinLength } from "class-validator";
+import {
+  IsDefined,
+  IsIn,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  MinLength,
+} from "class-validator";
 import { ACTION_RE } from "../modules/captcha/captcha.types";
 
 const ACTION = new RegExp(ACTION_RE);
@@ -104,4 +112,18 @@ export class FrameQuery {
   @IsOptional()
   @Matches(/^[a-z]{2}$/)
   locale?: string;
+
+  /** Tokens de tema del widget (`theme`, `primary`, `radius`): cerrados y validados; el iframe los aplica por CSSOM. */
+  @IsOptional()
+  @IsIn(["light", "dark", "auto"])
+  theme?: "light" | "dark" | "auto";
+
+  /** `#RRGGBB` sin el `#`. */
+  @IsOptional()
+  @Matches(/^[0-9a-fA-F]{6}$/)
+  primary?: string;
+
+  @IsOptional()
+  @Matches(/^(?:[0-9]|1[0-9]|2[0-4])$/)
+  radius?: string;
 }

@@ -3,6 +3,7 @@
 //    lo valida contra los hostnames del sitio; el hash de la URL no interviene).
 //  - Solo se aceptan mensajes del origen del servidor y de la ventana de ESTE iframe (`isTrustedMessage`).
 //  - El token se renueva solo antes de vencer (`refreshBeforeSeconds`).
+import { parseThemeTokens, themeQuery } from "./theme";
 import {
   isTrustedMessage,
   NAMESPACE,
@@ -18,6 +19,10 @@ export interface WidgetOptions {
   readonly action?: string;
   readonly locale?: string;
   readonly theme?: "light" | "dark" | "auto";
+  /** Color principal `#RRGGBB` (token de branding `primary`); valores inválidos se ignoran. */
+  readonly primary?: string;
+  /** Radio de borde en px, entero de 0 a 24; valores inválidos se ignoran. */
+  readonly radius?: number;
   /** Segundos antes del vencimiento en los que se pide un token nuevo. */
   readonly refreshBeforeSeconds?: number;
   readonly callback?: (token: string) => void;
@@ -47,6 +52,8 @@ export class CaptchaWidget {
     src.searchParams.set("origin", window.location.origin);
     if (opts.action !== undefined) src.searchParams.set("action", opts.action);
     if (opts.locale !== undefined) src.searchParams.set("locale", opts.locale);
+    for (const [name, value] of themeQuery(parseThemeTokens(opts)))
+      src.searchParams.set(name, value);
     const iframe = document.createElement("iframe");
     iframe.src = src.toString();
     iframe.title = "captcha";
