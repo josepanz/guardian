@@ -24,6 +24,18 @@ El proxy de `vite.config.ts` manda las rutas del auth-server a `http://localhost
 | Auditoría          | `admin-audit`        | `audit:read`, `audit:verify`, `data-audit:read`             | Eventos con filtros por código, actor, rango y traza; opcionalmente con los cambios de datos                               |
 | Auditoría de datos | `admin-data-audit`   | `data-audit:read/verify`                                    | Cambios de las tablas de configuración con el diff antes/después                                                           |
 
+## Pantallas de administración restantes (oleada 14f)
+
+| Pantalla                | `screenId`              | Permisos                          | Qué hace                                                                                                                                       |
+| ----------------------- | ----------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Clientes OAuth          | `admin-oauth-clients`   | `clients:*`                       | Alta con redirect URIs exactas y grants en allowlist, secreto una vez, rotar con gracia, JWKS de `private_key_jwt`, estado, borrar y restaurar |
+| Emisores de confianza   | `admin-trusted-issuers` | `trusted-issuers:*`               | JWKS registrada (solo claves públicas), algoritmos, audiencias y clientes autorizados para token exchange y jwt-bearer; borrar y restaurar     |
+| Webhooks                | `admin-webhooks`        | `webhooks:*`                      | Alta con la clave de firma mostrada una vez, pausar, rotar la clave, borrar y restaurar (el restore rota la clave)                             |
+| Claves de firma         | `admin-signing-keys`    | `signing-keys:read/rotate/retire` | Listar estados, rotar con pre-publicación en la JWKS y retirar; nunca muestra material privado                                                 |
+| Mantenimiento           | `admin-maintenance`     | `maintenance:purge`               | Purga bajo demanda (la misma tarea del job y el CronJob); solo conteos                                                                         |
+| Aprobaciones (política) | `admin-approvals`       | `maker-checker:read/configure`    | Si el doble control está activo en el tenant y para qué acciones; las de master key son siempre obligatorias                                   |
+| Identidades (mapeo)     | `admin-sources`         | `identity-sources:read/update`    | Reglas `map`: atributo del usuario externo a rol o claim, con la allowlist de claims y sin roles privilegiados                                 |
+
 En todos los listados (tenants, usuarios, roles, clients, perfiles, consumers, sources, identidades, captcha y proveedores) hay activar, inactivar (`PATCH status`) y, donde el API lo ofrece, restaurar (`POST …/restore`), más el filtro **Incluir eliminados** (`?includeDeleted=true`, solo con `audit:read`). Los secretos nunca se muestran: los de un solo uso (`SecretOnce`) viven en el estado de la pantalla.
 
 ## Configuración

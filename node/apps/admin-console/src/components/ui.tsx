@@ -5,6 +5,7 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
 } from "react";
 import type { Action } from "../hooks/useAction";
 import type { ListState } from "../hooks/useList";
@@ -60,6 +61,34 @@ export function Field(
         id={id}
         aria-describedby={hint === undefined ? undefined : `${id}-hint`}
         {...input}
+      />
+      {hint !== undefined && (
+        <span id={`${id}-hint`} className="gd-hint">
+          {hint}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Área de texto accesible (una entrada por línea, JSON...). */
+export function Area(
+  props: { readonly label: string; readonly hint?: string | undefined } & Omit<
+    TextareaHTMLAttributes<HTMLTextAreaElement>,
+    "id" | "className"
+  >,
+) {
+  const { label, hint, ...area } = props;
+  const id = useId();
+  return (
+    <div className="gd-field">
+      <label htmlFor={id}>{label}</label>
+      <textarea
+        className="gd-input"
+        id={id}
+        rows={3}
+        aria-describedby={hint === undefined ? undefined : `${id}-hint`}
+        {...area}
       />
       {hint !== undefined && (
         <span id={`${id}-hint`} className="gd-hint">

@@ -3,7 +3,7 @@
 // Un test compara estas listas con `branding-schema.ts` del auth-server para que no se desfasen.
 import { ROUTES } from "../router";
 
-export const SCREEN_CATALOG_VERSION = 1;
+export const SCREEN_CATALOG_VERSION = 2;
 
 export const ADMIN_SCREEN_IDS: readonly string[] = ROUTES.map((r) => r.screenId);
 

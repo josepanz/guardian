@@ -60,3 +60,17 @@ export function page<T>(parse: Parser<T>): Parser<Page<T>> {
 export function items<T>(parse: Parser<T>): Parser<readonly T[]> {
   return (v) => page(parse)(v)?.items;
 }
+
+/** Arreglo de objetos del mismo tipo; un solo elemento inválido invalida el campo (la UI no adivina). */
+export const arrayOf =
+  <T>(p: Parser<T>): Parser<readonly T[]> =>
+  (v) => {
+    if (!Array.isArray(v)) return undefined;
+    const out: T[] = [];
+    for (const x of v as unknown[]) {
+      const parsed = p(x);
+      if (parsed === undefined) return undefined;
+      out.push(parsed);
+    }
+    return out;
+  };

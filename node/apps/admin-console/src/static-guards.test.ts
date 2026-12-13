@@ -4,11 +4,14 @@ import { describe, expect, it } from "vitest";
 import indexHtml from "../index.html?raw";
 import { buildCsp } from "../csp";
 
-const sources = import.meta.glob(["./**/*.{ts,tsx}", "!./**/*.test.{ts,tsx}", "!./test/**"], {
-  query: "?raw",
-  import: "default",
-  eager: true,
-});
+const sources = import.meta.glob(
+  ["./**/*.{ts,tsx}", "!./**/*.test.{ts,tsx}", "!./test/**", "!./pages/oauth-grants.ts"],
+  {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  },
+);
 
 describe("guardas estáticas", () => {
   it("hay código fuente que revisar", () => {

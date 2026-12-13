@@ -212,6 +212,13 @@ describe("auditoría", () => {
 });
 
 describe("aprobaciones (maker-checker)", () => {
+  const POLICY = {
+    enabled: true,
+    source: "tenant",
+    actions: ["role.assign"],
+    available: ["tenant.create", "role.assign", "permission.grant"],
+    mandatory: ["master-key.rotate", "master-key.retire"],
+  };
   const pending = {
     id: "m1",
     action: "role.assign",
@@ -224,6 +231,7 @@ describe("aprobaciones (maker-checker)", () => {
   it("aprueba y rechaza solicitudes pendientes", async () => {
     const user = userEvent.setup();
     const { calls } = mount("/approvals", (c) => {
+      if (c.path === `${T}/maker-checker/policy`) return { status: 200, body: POLICY };
       if (c.method === "GET") {
         return page([pending, { ...pending, id: "m2", status: "approved", decidedBy: "user:u3" }]);
       }
@@ -244,7 +252,10 @@ describe("aprobaciones (maker-checker)", () => {
 
   it("si el backend rechaza (p. ej. aprobarte a vos mismo) muestra un 403 genérico", async () => {
     const user = userEvent.setup();
-    mount("/approvals", (c) => (c.method === "POST" ? { status: 403 } : page([pending])));
+    mount("/approvals", (c) => {
+      if (c.path === `${T}/maker-checker/policy`) return { status: 200, body: POLICY };
+      return c.method === "POST" ? { status: 403 } : page([pending]);
+    });
     await user.click(await screen.findByRole("button", { name: "Aprobar role.assign" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("No tenés permiso");
   });

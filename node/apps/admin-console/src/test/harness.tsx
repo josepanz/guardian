@@ -39,6 +39,11 @@ export const ALL_PERMISSIONS = [
   "maker-checker:*",
   "client-profiles:*",
   "memberships:*",
+  "clients:*",
+  "trusted-issuers:*",
+  "webhooks:*",
+  "signing-keys:*",
+  "maintenance:purge",
 ];
 
 export function meBody(permissions: readonly string[] = ALL_PERMISSIONS): unknown {
