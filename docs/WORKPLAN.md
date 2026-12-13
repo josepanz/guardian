@@ -853,6 +853,39 @@ Todo es compatible hacia atrás: lo que hoy sale de variables de entorno sigue f
   - `scripts/check-links.mjs` en verde.
 - **Commit:** `docs: guía de implementación completa y pdf`.
 
+#### 14f — Cierre de brechas detectadas por la guía
+Lo que la guía documentó como "no existe" y que el alcance de guardian promete. Va en la rama `feature/w14f-gaps`, apilada sobre 14e.
+1. **Administración completa por API y panel**, con columnas estándar, borrado lógico, restore, auditoría y permisos propios:
+   - clientes OAuth: CRUD; secretos y JWKS rotables, mostrados una sola vez; redirect URIs con validación estricta; grants permitidos; perfil criptográfico;
+   - trusted issuers, para token exchange;
+   - webhooks, con secreto de firma rotable;
+   - signing keys: listar, rotar con pre-publicación en la JWKS, y retirar;
+   - purga bajo demanda, que dispara la tarea existente y queda auditada;
+   - política maker-checker por tenant: `GET/PUT`, con qué acciones requieren doble control;
+   - `GET /v1/admin/platform/branding`.
+2. **Mapeo de atributos a roles y claims** en las fuentes de identidad: reglas `map` con field/operator/pattern (RE2) → asignar rol o agregar claim (allowlist de nombres de claim), evaluadas en el JIT y en cada login. Se resincronizan y quedan auditadas.
+3. **Perfiles criptográficos de tokens en el auth-server** (§2.10): `classic` (ES256/EdDSA/RS256), `hybrid` (JWS JSON general con ES256 + ML-DSA-65, claim `pqs`) y `pq` (ML-DSA-65), configurables por tenant y por cliente.
+   - Signing keys ML-DSA en GKB-1.
+   - La JWKS publica las claves PQ con el formato de la spec.
+   - La introspección y los adapters Node y Java ya verifican: test cruzado con un token emitido por el servidor.
+4. **Device authorization grant** (RFC 8628): `/oauth2/device_authorization`, pantalla `device` en login-ui (screenId nuevo), polling con `slow_down` y límites de frecuencia.
+5. **Seed ejecutable en las imágenes:** CLI `guardian-seed`, idempotente, que crea el tenant de plataforma y el primer admin desde variables o archivo, y lo exige con confirmación en producción. Se agrega a compose y k8s como Job opcional.
+6. **PKCS#11** (ROOT y KEK) sigue fuera de alcance por decisión del dueño: se documenta como roadmap, con el `NotImplemented` explícito y un error de arranque claro.
+- **DoD.**
+  - Pantallas de admin-console para cada punto 1.
+  - Tests unitarios, e2e y de integración contra Postgres.
+  - Vectores o tests cruzados Node↔Java para los tokens híbrido y PQ.
+  - Guía (`docs/guide/`) y PDF regenerados con todo lo nuevo.
+  - Lint, build y test en verde, Gradle incluido.
+- **Commits:**
+  - `feat(auth-server): administración de clientes oauth, issuers, webhooks, claves y purga`
+  - `feat(auth-server): mapeo de atributos a roles y claims`
+  - `feat(auth-server): perfiles de firma clásico, híbrido y pq`
+  - `feat(auth-server): device authorization grant`
+  - `feat(deploy): seed ejecutable`
+  - `feat(admin-console): pantallas de administración restantes`
+  - `docs: guía actualizada`
+
 #### Cierre 14 (Opus)
 - Validar contra el código y la CI, y actualizar los docs (ARCHITECTURE, SECURITY-MODEL, ASVS, THREAT-MODEL y guía de migración 1.0 → 1.1).
 - Promover develop → qa → master con el repo público temporalmente, verificar el release 1.1.0 y volverlo a privado.
@@ -883,6 +916,7 @@ Todo es compatible hacia atrás: lo que hoy sale de variables de entorno sigue f
 - [x] Oleada 14c — master key versionada en base (KEK externa)
 - [x] Oleada 14d — admin-console, login-ui, tema montable y personalización por pantalla
 - [x] Oleada 14e — guía de implementación completa y PDF (el capítulo de librerías Java, `08-librerias-java.md`, lo aporta otra rama)
+- [ ] Oleada 14f — cierre de brechas: administración restante, mapeo de roles, perfiles de firma PQ, device grant y seed
 - [ ] Cierre 14 (Opus) — release 1.1.0
 
 Orden y paralelismo:
