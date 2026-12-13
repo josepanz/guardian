@@ -3,6 +3,7 @@
 // el registro de notificaciones solo ve proveedores configurados y la cadena vacía falla al arrancar.
 import Joi from "joi";
 import type { MfaConfig, NotificationsConfig } from "./app-config";
+import { LOCALES, type Locale } from "./locales";
 
 type Env = Readonly<Record<string, unknown>>;
 
@@ -25,7 +26,9 @@ export const mfaNotifyKeys = {
   NOTIFY_DEFAULT_PHONE_PREFIX: Joi.string()
     .pattern(/^\+[1-9][0-9]{0,3}$/)
     .allow(""),
-  NOTIFY_DEFAULT_LOCALE: Joi.string().valid("es", "en").default("es"),
+  NOTIFY_DEFAULT_LOCALE: Joi.string()
+    .valid(...LOCALES)
+    .default("es"),
   NOTIFY_EMAIL_FROM: optionalText(254),
   NOTIFY_PROVIDER_TIMEOUT_MS: Joi.number().integer().min(500).max(30_000).default(5000),
   NOTIFY_BREAKER_ERROR_PERCENT: Joi.number().integer().min(1).max(100).default(50),
@@ -138,7 +141,7 @@ export function buildNotificationsConfig(
       problems,
     ),
     defaultPhonePrefix: str("NOTIFY_DEFAULT_PHONE_PREFIX"),
-    defaultLocale: env.NOTIFY_DEFAULT_LOCALE as "es" | "en",
+    defaultLocale: env.NOTIFY_DEFAULT_LOCALE as Locale,
     emailFrom: from,
     providerTimeoutMs: env.NOTIFY_PROVIDER_TIMEOUT_MS as number,
     breaker: {

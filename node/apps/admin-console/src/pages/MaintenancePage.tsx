@@ -5,23 +5,22 @@ import { useState } from "react";
 import { purgeOutcome, type PurgeOutcome } from "../api/models";
 import { ActionStatus, ConfirmButton, Section } from "../components/ui";
 import { useAction } from "../hooks/useAction";
+import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 
 export function MaintenancePage() {
   const { api, can } = useSession();
   const action = useAction();
+  const { t } = useI18n();
   const [outcome, setOutcome] = useState<PurgeOutcome | undefined>(undefined);
   return (
-    <Section title="Purga de filas vencidas">
+    <Section title={t("maintenance.title")}>
       <ActionStatus action={action} />
-      <p>
-        Borra lo que ya no sirve (sesiones, códigos, tokens vencidos, métricas viejas, auditoría de
-        datos fuera de la retención). Es la misma tarea que corre sola; es seguro repetirla.
-      </p>
+      <p>{t("maintenance.intro")}</p>
       {can("maintenance:purge") && (
         <ConfirmButton
-          label="Purgar ahora"
-          confirmLabel="Purgar"
+          label={t("maintenance.purgeNow")}
+          confirmLabel={t("maintenance.purge")}
           disabled={action.busy}
           onConfirm={() => {
             void action.run(async () => {
@@ -29,20 +28,18 @@ export function MaintenancePage() {
               const out = purgeOutcome(res.body);
               if (out === undefined) throw new Error("RESPUESTA");
               setOutcome(out);
-              return out.purged
-                ? "Purga ejecutada."
-                : "Otro proceso ya está purgando; no se hizo nada.";
+              return out.purged ? t("maintenance.done") : t("maintenance.busy");
             });
           }}
         />
       )}
       {outcome?.purged === true && (
         <table className="gd-table">
-          <caption>Filas borradas por tabla</caption>
+          <caption>{t("maintenance.caption")}</caption>
           <thead>
             <tr>
-              <th scope="col">Tabla</th>
-              <th scope="col">Filas</th>
+              <th scope="col">{t("maintenance.col.table")}</th>
+              <th scope="col">{t("maintenance.col.rows")}</th>
             </tr>
           </thead>
           <tbody>

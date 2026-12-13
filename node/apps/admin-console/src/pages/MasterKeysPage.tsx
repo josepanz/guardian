@@ -6,8 +6,9 @@ import { useCallback, useEffect, useState } from "react";
 import { items, record } from "../api/parse";
 import { masterKey, masterKeyCheck, type MasterKey, type MasterKeyCheck } from "../api/models";
 import { ApiError } from "../api/http";
-import { ActionStatus, Alert, ConfirmButton, DataTable, Section, when } from "../components/ui";
+import { ActionStatus, Alert, ConfirmButton, DataTable, Section } from "../components/ui";
 import { useAction } from "../hooks/useAction";
+import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 
 const isVerifyOnly = (state: string): boolean => state === "verify_only" || state === "verify-only";
@@ -18,6 +19,7 @@ export function MasterKeysPage() {
   const [error, setError] = useState<string | undefined>(undefined);
   const [checks, setChecks] = useState<readonly MasterKeyCheck[] | undefined>(undefined);
   const action = useAction();
+  const { t, when } = useI18n();
 
   const load = useCallback(() => {
     api
@@ -34,24 +36,21 @@ export function MasterKeysPage() {
 
   const pendingNotice = (body: unknown): string => {
     const r = record(body);
-    const kcv = typeof r?.kcv === "string" ? ` KCV ${r.kcv}.` : "";
-    return `Quedó pendiente de aprobación (maker-checker).${kcv} Un segundo administrador la aprueba en Aprobaciones.`;
+    const kcv = typeof r?.kcv === "string" ? t("masterKeys.kcvNote", { kcv: r.kcv }) : "";
+    return t("masterKeys.pending", { kcv });
   };
 
   return (
     <>
-      <Section title="Versiones de master key">
-        <p className="gd-hint">
-          La consola no recibe ni muestra material de clave. Rotar y retirar exigen segundo factor
-          reciente y la aprobación de otro administrador.
-        </p>
+      <Section title={t("masterKeys.title")}>
+        <p className="gd-hint">{t("masterKeys.hint")}</p>
         <Alert message={error} />
         <ActionStatus action={action} />
         <div className="gd-actions">
           {can("master-keys:rotate") && (
             <ConfirmButton
-              label="Rotar master key"
-              confirmLabel="Sí, rotar"
+              label={t("masterKeys.rotate")}
+              confirmLabel={t("masterKeys.rotateConfirm")}
               disabled={action.busy}
               onConfirm={() => {
                 void action
@@ -74,12 +73,12 @@ export function MasterKeysPage() {
                 });
               }}
             >
-              Verificar master keys
+              {t("masterKeys.verify")}
             </button>
           )}
         </div>
         <DataTable
-          caption="Master keys"
+          caption={t("masterKeys.caption")}
           list={{
             items: keys ?? [],
             loading: keys === undefined && error === undefined,
@@ -90,19 +89,19 @@ export function MasterKeysPage() {
           }}
           rowKey={(k) => String(k.version)}
           columns={[
-            { header: "Versión", cell: (k) => k.version },
-            { header: "Estado", cell: (k) => k.state },
-            { header: "KCV", cell: (k) => <code>{k.kcv}</code> },
-            { header: "Proveedor", cell: (k) => k.provider },
-            { header: "Activada", cell: (k) => when(k.activatedAt) },
-            { header: "Retirada", cell: (k) => when(k.retiredAt) },
+            { header: t("masterKeys.col.version"), cell: (k) => k.version },
+            { header: t("masterKeys.col.state"), cell: (k) => k.state },
+            { header: t("masterKeys.col.kcv"), cell: (k) => <code>{k.kcv}</code> },
+            { header: t("masterKeys.col.provider"), cell: (k) => k.provider },
+            { header: t("masterKeys.col.activated"), cell: (k) => when(k.activatedAt) },
+            { header: t("masterKeys.col.retired"), cell: (k) => when(k.retiredAt) },
             {
-              header: "Acciones",
+              header: t("masterKeys.col.actions"),
               cell: (k) =>
                 can("master-keys:retire") && isVerifyOnly(k.state) ? (
                   <ConfirmButton
-                    label={`Retirar versión ${String(k.version)}`}
-                    confirmLabel="Sí, retirar"
+                    label={t("masterKeys.retire", { version: String(k.version) })}
+                    confirmLabel={t("masterKeys.retireConfirm")}
                     disabled={action.busy}
                     onConfirm={() => {
                       void action
@@ -121,9 +120,9 @@ export function MasterKeysPage() {
         />
       </Section>
       {checks !== undefined && (
-        <Section title="Resultado de la verificación">
+        <Section title={t("masterKeys.resultTitle")}>
           <DataTable
-            caption="Verificación de master keys"
+            caption={t("masterKeys.resultCaption")}
             list={{
               items: checks,
               loading: false,
@@ -134,10 +133,13 @@ export function MasterKeysPage() {
             }}
             rowKey={(c) => String(c.version)}
             columns={[
-              { header: "Versión", cell: (c) => c.version },
-              { header: "Estado", cell: (c) => c.state },
-              { header: "KCV", cell: (c) => <code>{c.kcv}</code> },
-              { header: "Resultado", cell: (c) => (c.ok ? "correcta" : "FALLÓ") },
+              { header: t("masterKeys.col.version"), cell: (c) => c.version },
+              { header: t("masterKeys.col.state"), cell: (c) => c.state },
+              { header: t("masterKeys.col.kcv"), cell: (c) => <code>{c.kcv}</code> },
+              {
+                header: t("masterKeys.col.result"),
+                cell: (c) => (c.ok ? t("masterKeys.ok") : t("masterKeys.failed")),
+              },
             ]}
           />
         </Section>

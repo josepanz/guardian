@@ -21,6 +21,7 @@ import {
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
+import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 
 const OPERATORS = ["equals", "suffix", "glob", "regex"] as const;
@@ -28,6 +29,7 @@ const OPERATORS = ["equals", "suffix", "glob", "regex"] as const;
 export function MapRulesPanel(props: { readonly source: IdentitySource }) {
   const { api, can, tenantId } = useSession();
   const { source } = props;
+  const { t } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const [action, setAction] = useState<"assign_role" | "add_claim">("assign_role");
   const root = tenantPath(tenantId, `/identity-sources/${encodeURIComponent(source.id)}/map-rules`);
@@ -54,7 +56,7 @@ export function MapRulesPanel(props: { readonly source: IdentitySource }) {
         target: text(data, "target"),
         ...(claim ? { claimValue: text(data, "claimValue") } : {}),
       });
-    }, "Regla creada.");
+    }, t("mapRules.created"));
     if (ok) {
       form.reset();
       reload();
@@ -62,31 +64,31 @@ export function MapRulesPanel(props: { readonly source: IdentitySource }) {
   }
 
   return (
-    <Section title={`Reglas de mapeo de ${source.name}`}>
+    <Section title={t("mapRules.title", { name: source.name })}>
       <ActionStatus action={run} />
       <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
       <DataTable
-        caption={`Reglas de mapeo de ${source.name}`}
+        caption={t("mapRules.title", { name: source.name })}
         list={list}
         rowKey={(r) => r.id}
         columns={[
-          { header: "Atributo", cell: (r) => <code>{r.attribute}</code> },
-          { header: "Operador", cell: (r) => r.operator },
-          { header: "Patrón", cell: (r) => <code>{r.pattern}</code> },
+          { header: t("mapRules.attribute"), cell: (r) => <code>{r.attribute}</code> },
+          { header: t("mapRules.operator"), cell: (r) => r.operator },
+          { header: t("mapRules.pattern"), cell: (r) => <code>{r.pattern}</code> },
           {
-            header: "Efecto",
+            header: t("mapRules.effect"),
             cell: (r) =>
               r.action === "assign_role"
-                ? `asigna el rol ${r.target}`
-                : `agrega el claim ${r.target}=${r.claimValue ?? ""}`,
+                ? t("mapRules.effect.role", { target: r.target })
+                : t("mapRules.effect.claim", { target: r.target, value: r.claimValue ?? "" }),
           },
-          { header: "Estado", cell: (r) => stateLabel(r.status, r.deletedAt) },
+          { header: t("mapRules.status"), cell: (r) => stateLabel(t, r.status, r.deletedAt) },
           {
-            header: "Acciones",
+            header: t("mapRules.actions"),
             cell: (r) => (
               <span className="gd-row-actions">
                 <LifecycleActions
-                  name={`regla ${r.attribute}`}
+                  name={t("mapRules.ruleName", { attribute: r.attribute })}
                   status={r.status}
                   deletedAt={r.deletedAt}
                   inactive="disabled"
@@ -98,7 +100,7 @@ export function MapRulesPanel(props: { readonly source: IdentitySource }) {
                         async () => {
                           await api.patch(`${root}/${encodeURIComponent(r.id)}`, { status });
                         },
-                        status === "active" ? "Regla activada." : "Regla inactivada.",
+                        status === "active" ? t("mapRules.activated") : t("mapRules.deactivated"),
                       )
                       .then(reload);
                   }}
@@ -106,18 +108,18 @@ export function MapRulesPanel(props: { readonly source: IdentitySource }) {
                     void run
                       .run(async () => {
                         await api.post(`${root}/${encodeURIComponent(r.id)}/restore`);
-                      }, "Regla restaurada: queda inactiva.")
+                      }, t("mapRules.restored"))
                       .then(reload);
                   }}
                 />
                 {r.deletedAt === null && can("identity-sources:update") && (
                   <ConfirmButton
-                    label={`Eliminar regla ${r.attribute}`}
+                    label={t("mapRules.delete", { attribute: r.attribute })}
                     onConfirm={() => {
                       void run
                         .run(async () => {
                           await api.delete(`${root}/${encodeURIComponent(r.id)}`);
-                        }, "Regla eliminada.")
+                        }, t("mapRules.deleted"))
                         .then(reload);
                     }}
                   />
@@ -135,37 +137,39 @@ export function MapRulesPanel(props: { readonly source: IdentitySource }) {
           noValidate
         >
           <Field
-            label="Atributo de la fuente"
+            label={t("mapRules.sourceAttribute")}
             name="attribute"
-            hint="Por ejemplo groups, memberOf o department."
+            hint={t("mapRules.sourceAttributeHint")}
             required
           />
           <Select
-            label="Operador"
+            label={t("mapRules.operator")}
             name="operator"
             options={OPERATORS.map((o) => ({ value: o, label: o }))}
           />
-          <Field label="Patrón" name="pattern" required />
+          <Field label={t("mapRules.pattern")} name="pattern" required />
           <Select
-            label="Efecto"
+            label={t("mapRules.effect")}
             name="action"
             value={action}
             onChange={(e) => {
               setAction(e.target.value === "add_claim" ? "add_claim" : "assign_role");
             }}
             options={[
-              { value: "assign_role", label: "asignar un rol" },
-              { value: "add_claim", label: "agregar un claim" },
+              { value: "assign_role", label: t("mapRules.action.role") },
+              { value: "add_claim", label: t("mapRules.action.claim") },
             ]}
           />
           <Field
-            label={action === "assign_role" ? "Id del rol" : "Nombre del claim"}
+            label={action === "assign_role" ? t("mapRules.roleId") : t("mapRules.claimName")}
             name="target"
             required
           />
-          {action === "add_claim" && <Field label="Valor del claim" name="claimValue" required />}
+          {action === "add_claim" && (
+            <Field label={t("mapRules.claimValue")} name="claimValue" required />
+          )}
           <button className="gd-button" type="submit" disabled={run.busy}>
-            Crear regla
+            {t("mapRules.create")}
           </button>
         </form>
       )}

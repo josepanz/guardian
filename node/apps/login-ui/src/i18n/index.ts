@@ -1,11 +1,14 @@
-// Utilidades de i18n (es/en). Patrón: funciones puras — la elección de idioma y la interpolación
+// Utilidades de i18n (es/en/pt). Patrón: funciones puras — la elección de idioma y la interpolación
 // no dependen de React, así se prueban sin renderizar.
 import { en } from "./en";
+import { pt } from "./pt";
 import { es, type MessageKey, type Messages } from "./es";
 
-export type Lang = "es" | "en";
-export const LANGS: readonly Lang[] = ["es", "en"];
-export const DICTIONARIES: Readonly<Record<Lang, Messages>> = { es, en };
+/** Idiomas soportados. Agregar uno: sumarlo acá y su diccionario en `DICTIONARIES` (tipado). */
+export const LANGS = ["es", "en", "pt"] as const;
+export type Lang = (typeof LANGS)[number];
+export const DEFAULT_LANG: Lang = "es";
+export const DICTIONARIES: Readonly<Record<Lang, Messages>> = { es, en, pt };
 
 /** `?lang=` gana; si no, el idioma del navegador; por defecto español. */
 export function detectLang(search: string, navigatorLanguage: string | undefined): Lang {
@@ -13,7 +16,7 @@ export function detectLang(search: string, navigatorLanguage: string | undefined
   const fromQuery = LANGS.find((l) => l === asked);
   if (fromQuery !== undefined) return fromQuery;
   const fromBrowser = LANGS.find((l) => navigatorLanguage?.toLowerCase().startsWith(l) === true);
-  return fromBrowser ?? "es";
+  return fromBrowser ?? DEFAULT_LANG;
 }
 
 /** Reemplaza `{nombre}` por su valor; lo que no tiene valor queda tal cual. */

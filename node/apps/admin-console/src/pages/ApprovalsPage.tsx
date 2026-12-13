@@ -4,9 +4,10 @@ import { useEffect, useState } from "react";
 import { page } from "../api/parse";
 import { makerPolicy, makerRequest, type MakerPolicy } from "../api/models";
 import { tenantPath } from "../api/http";
-import { ActionStatus, Check, DataTable, Section, when } from "../components/ui";
+import { ActionStatus, Check, DataTable, Section } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
+import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 
 /**
@@ -15,6 +16,7 @@ import { useSession } from "../state/session";
  */
 function PolicySection() {
   const { api, can, tenantId, describe } = useSession();
+  const { t } = useI18n();
   const [policy, setPolicy] = useState<MakerPolicy | undefined>(undefined);
   const [loadError, setLoadError] = useState<string | undefined>(undefined);
   const [enabled, setEnabled] = useState(false);
@@ -52,14 +54,17 @@ function PolicySection() {
     }, done);
   };
   return (
-    <Section title="Política de doble control">
+    <Section title={t("approvals.policyTitle")}>
       <ActionStatus action={save} />
       <p className="gd-hint">
-        Origen: {policy.source === "tenant" ? "este tenant" : "variable de entorno"}. Siempre
-        obligatorias (fuera de la política): {policy.mandatory.join(", ")}.
+        {t("approvals.source", {
+          source:
+            policy.source === "tenant" ? t("approvals.sourceTenant") : t("approvals.sourceEnv"),
+          mandatory: policy.mandatory.join(", "),
+        })}
       </p>
       <Check
-        label="Doble control activo"
+        label={t("approvals.enabled")}
         checked={enabled}
         disabled={!can("maker-checker:configure")}
         onChange={(e) => {
@@ -67,7 +72,7 @@ function PolicySection() {
         }}
       />
       <fieldset className="gd-fieldset" disabled={!can("maker-checker:configure")}>
-        <legend>Acciones que exigen aprobación</legend>
+        <legend>{t("approvals.legend")}</legend>
         {policy.available.map((a) => (
           <Check
             key={a}
@@ -86,20 +91,20 @@ function PolicySection() {
             className="gd-button"
             disabled={save.busy}
             onClick={() => {
-              void submit({ enabled, actions }, "Política guardada.");
+              void submit({ enabled, actions }, t("approvals.saved"));
             }}
           >
-            Guardar política
+            {t("approvals.savePolicy")}
           </button>
           <button
             type="button"
             className="gd-button gd-button--secondary"
             disabled={save.busy}
             onClick={() => {
-              void submit({}, "Política restablecida a los valores por defecto.");
+              void submit({}, t("approvals.defaultsDone"));
             }}
           >
-            Usar valores por defecto
+            {t("approvals.defaults")}
           </button>
         </span>
       )}
@@ -109,6 +114,7 @@ function PolicySection() {
 
 export function ApprovalsPage() {
   const { api, can, tenantId } = useSession();
+  const { t, when } = useI18n();
   const list = useList(
     (c) =>
       api.get(
@@ -130,27 +136,27 @@ export function ApprovalsPage() {
             {},
           );
         },
-        verb === "approve" ? "Solicitud aprobada." : "Solicitud rechazada.",
+        verb === "approve" ? t("approvals.approved") : t("approvals.rejected"),
       )
       .then(list.reload);
   };
   return (
     <>
       <PolicySection />
-      <Section title="Solicitudes de aprobación">
+      <Section title={t("approvals.requestsTitle")}>
         <ActionStatus action={action} />
         <DataTable
-          caption="Solicitudes maker-checker"
+          caption={t("approvals.caption")}
           list={list}
           rowKey={(r) => r.id}
           columns={[
-            { header: "Acción", cell: (r) => r.action },
-            { header: "Estado", cell: (r) => r.status },
-            { header: "Solicitó", cell: (r) => r.requestedBy },
-            { header: "Decidió", cell: (r) => r.decidedBy ?? "—" },
-            { header: "Vence", cell: (r) => when(r.expiresAt) },
+            { header: t("approvals.col.action"), cell: (r) => r.action },
+            { header: t("approvals.col.state"), cell: (r) => r.status },
+            { header: t("approvals.col.requestedBy"), cell: (r) => r.requestedBy },
+            { header: t("approvals.col.decidedBy"), cell: (r) => r.decidedBy ?? "—" },
+            { header: t("approvals.col.expires"), cell: (r) => when(r.expiresAt) },
             {
-              header: "Acciones",
+              header: t("approvals.col.actions"),
               cell: (r) =>
                 r.status === "pending" && can("maker-checker:approve") ? (
                   <span className="gd-row-actions">
@@ -162,7 +168,7 @@ export function ApprovalsPage() {
                         decide(r.id, "approve");
                       }}
                     >
-                      Aprobar {r.action}
+                      {t("approvals.approve", { action: r.action })}
                     </button>
                     <button
                       type="button"
@@ -172,7 +178,7 @@ export function ApprovalsPage() {
                         decide(r.id, "reject");
                       }}
                     >
-                      Rechazar {r.action}
+                      {t("approvals.reject", { action: r.action })}
                     </button>
                   </span>
                 ) : null,

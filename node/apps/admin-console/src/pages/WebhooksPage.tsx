@@ -17,8 +17,8 @@ import {
   Section,
   SecretOnce,
   stateLabel,
-  when,
 } from "../components/ui";
+import { useI18n } from "../i18n/I18nProvider";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useSession } from "../state/session";
@@ -31,6 +31,7 @@ interface Once {
 
 export function WebhooksPage() {
   const { api, can, tenantId } = useSession();
+  const { t, when } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
     (c) =>
@@ -61,8 +62,8 @@ export function WebhooksPage() {
         url: text(data, "url"),
         events: lines(data, "events"),
       });
-      showKey("Clave de firma del webhook", res.body);
-    }, "Webhook creado.");
+      showKey(t("webhooks.signingKeyTitle"), res.body);
+    }, t("webhooks.created"));
     if (ok) {
       form.reset();
       reload();
@@ -77,34 +78,37 @@ export function WebhooksPage() {
           title={once.title}
           secrets={[
             { label: "kid", value: once.kid },
-            { label: "clave", value: once.key },
+            { label: t("webhooks.keyLabel"), value: once.key },
           ]}
           onDismiss={() => {
             setOnce(undefined);
           }}
         />
       )}
-      <Section title="Webhooks">
+      <Section title={t("route.webhooks")}>
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption={`Webhooks de ${tenantId}`}
+          caption={t("webhooks.caption", { tenant: tenantId })}
           list={list}
           rowKey={(w) => w.id}
           columns={[
-            { header: "Nombre", cell: (w) => w.name },
+            { header: t("integ.name"), cell: (w) => w.name },
             { header: "URL", cell: (w) => <code>{w.url}</code> },
-            { header: "Eventos", cell: (w) => w.events.join(", ") },
-            { header: "Estado", cell: (w) => stateLabel(w.status, w.deletedAt) },
-            { header: "Clave", cell: (w) => `generación ${String(w.secretGeneration)}` },
+            { header: t("webhooks.events"), cell: (w) => w.events.join(", ") },
+            { header: t("integ.status"), cell: (w) => stateLabel(t, w.status, w.deletedAt) },
             {
-              header: "Última entrega",
+              header: t("webhooks.key"),
+              cell: (w) => t("webhooks.generation", { n: w.secretGeneration }),
+            },
+            {
+              header: t("webhooks.lastDelivery"),
               cell: (w) =>
                 w.lastDeliveryAt === null
-                  ? "—"
+                  ? t("common.none")
                   : `${when(w.lastDeliveryAt)} (${String(w.lastStatus ?? 0)})`,
             },
             {
-              header: "Acciones",
+              header: t("integ.actions"),
               cell: (w) => (
                 <span className="gd-row-actions">
                   <LifecycleActions
@@ -120,7 +124,7 @@ export function WebhooksPage() {
                           async () => {
                             await api.patch(`${base(w.id)}/status`, { status });
                           },
-                          status === "active" ? "Webhook activado." : "Webhook inactivado.",
+                          status === "active" ? t("webhooks.activated") : t("webhooks.deactivated"),
                         )
                         .then(reload);
                     }}
@@ -128,8 +132,8 @@ export function WebhooksPage() {
                       void action
                         .run(async () => {
                           const res = await api.post(`${base(w.id)}/restore`);
-                          showKey("Clave de firma nueva (el restore rota la clave)", res.body);
-                        }, "Webhook restaurado: queda inactivo y con una clave nueva.")
+                          showKey(t("webhooks.signingKeyNewRestore"), res.body);
+                        }, t("webhooks.restored"))
                         .then(reload);
                     }}
                   />
@@ -142,35 +146,35 @@ export function WebhooksPage() {
                         void action
                           .run(async () => {
                             await api.patch(`${base(w.id)}/status`, { status: "paused" });
-                          }, "Webhook en pausa.")
+                          }, t("webhooks.paused"))
                           .then(reload);
                       }}
                     >
-                      Pausar {w.name}
+                      {t("webhooks.pause", { name: w.name })}
                     </button>
                   )}
                   {w.deletedAt === null && can("webhooks:update") && (
                     <ConfirmButton
-                      label={`Rotar clave de ${w.name}`}
-                      confirmLabel="Rotar"
+                      label={t("webhooks.rotateLabel", { name: w.name })}
+                      confirmLabel={t("webhooks.rotateConfirm")}
                       onConfirm={() => {
                         void action
                           .run(async () => {
                             const res = await api.post(`${base(w.id)}/rotate-secret`);
-                            showKey("Clave de firma nueva", res.body);
-                          }, "Clave rotada: las entregas siguientes se firman con la nueva.")
+                            showKey(t("webhooks.signingKeyNew"), res.body);
+                          }, t("webhooks.rotated"))
                           .then(reload);
                       }}
                     />
                   )}
                   {w.deletedAt === null && can("webhooks:delete") && (
                     <ConfirmButton
-                      label={`Eliminar webhook ${w.name}`}
+                      label={t("webhooks.deleteLabel", { name: w.name })}
                       onConfirm={() => {
                         void action
                           .run(async () => {
                             await api.delete(base(w.id));
-                          }, "Webhook eliminado.")
+                          }, t("webhooks.deleted"))
                           .then(reload);
                       }}
                     />
@@ -182,28 +186,24 @@ export function WebhooksPage() {
         />
       </Section>
       {can("webhooks:create") && (
-        <Section title="Nuevo webhook">
+        <Section title={t("webhooks.new")}>
           <form
             onSubmit={(e) => {
               void create(e);
             }}
             noValidate
           >
-            <Field label="Nombre del webhook" name="name" maxLength={120} required />
+            <Field label={t("webhooks.name")} name="name" maxLength={120} required />
             <Field
-              label="URL del receptor"
+              label={t("webhooks.url")}
               name="url"
               type="url"
-              hint="https; el host debe estar en la allowlist de salida del servidor."
+              hint={t("webhooks.urlHint")}
               required
             />
-            <Area
-              label="Eventos (uno por línea, recurso.acción)"
-              name="events"
-              hint="Por ejemplo: client.updated"
-            />
+            <Area label={t("webhooks.eventsField")} name="events" hint={t("webhooks.eventsHint")} />
             <button className="gd-button" type="submit" disabled={action.busy}>
-              Crear webhook
+              {t("webhooks.createButton")}
             </button>
           </form>
         </Section>

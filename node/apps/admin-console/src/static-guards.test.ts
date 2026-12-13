@@ -5,7 +5,13 @@ import indexHtml from "../index.html?raw";
 import { buildCsp } from "../csp";
 
 const sources = import.meta.glob(
-  ["./**/*.{ts,tsx}", "!./**/*.test.{ts,tsx}", "!./test/**", "!./pages/oauth-grants.ts"],
+  [
+    "./**/*.{ts,tsx}",
+    "!./**/*.test.{ts,tsx}",
+    "!./test/**",
+    "!./pages/oauth-grants.ts",
+    "!./i18n/storage.ts",
+  ],
   {
     query: "?raw",
     import: "default",

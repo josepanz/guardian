@@ -39,6 +39,8 @@ El documento completo reemplaza al anterior en cada `PUT`; un campo ausente usa 
 
 Los valores por defecto (claro y oscuro) viven en `styles.css` de cada app; un token ausente **limpia** la variable para que valga el CSS por defecto.
 
+> **Idiomas de la consola.** Los textos de admin-console no se personalizan por branding: vienen de diccionarios `es`/`en`/`pt` y el usuario elige idioma con el selector del encabezado (`?lang=`, `localStorage` `gd-admin-lang`, navegador; ver `docs/guide/06-pantallas.md`, sección 6.2). El selector usa las clases `gd-field`, `gd-lang` y `gd-select`, estilables como el resto.
+
 ## 3. Catálogo de pantallas (`screenId`)
 
 Cada pantalla marca su raíz con `data-gd-screen="<screenId>"`.

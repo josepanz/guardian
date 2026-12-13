@@ -1,6 +1,8 @@
 // Contrato de configuración tipada del auth-server. Patrón: objeto de configuración inmutable
 // inyectado por token (APP_CONFIG): ningún módulo lee `process.env`; todo pasa por core/config.
 
+import type { Locale } from "./locales";
+
 export const APP_CONFIG = Symbol("APP_CONFIG");
 
 export type NodeEnv = "development" | "test" | "production";
@@ -209,7 +211,7 @@ export interface NotificationsConfig {
   readonly emailChain: readonly string[] | undefined;
   /** Prefijo `+<código>` para teléfonos sin prefijo internacional. */
   readonly defaultPhonePrefix: string | undefined;
-  readonly defaultLocale: "es" | "en";
+  readonly defaultLocale: Locale;
   readonly emailFrom: string | undefined;
   readonly providerTimeoutMs: number;
   readonly breaker: {

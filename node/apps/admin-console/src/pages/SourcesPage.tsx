@@ -18,19 +18,22 @@ import {
   Select,
   stateLabel,
 } from "../components/ui";
+import { useI18n } from "../i18n/I18nProvider";
+import type { Translate } from "../i18n";
 import { useAction } from "../hooks/useAction";
 import { MapRulesPanel } from "./MapRulesPanel";
 import { useList } from "../hooks/useList";
 import { useSession } from "../state/session";
 
 const KINDS = ["internal", "oidc_federation", "ldap", "remote_verifier", "trusted_issuer"] as const;
-const POLICIES = [
-  { value: "require_local_mfa", label: "Exigir MFA local (recomendado)" },
-  { value: "trust_idp_amr", label: "Confiar en el amr del IdP" },
+const policies = (t: Translate): readonly { value: string; label: string }[] => [
+  { value: "require_local_mfa", label: t("sources.policy.require") },
+  { value: "trust_idp_amr", label: t("sources.policy.trust") },
 ];
 
 export function SourcesPage() {
   const { api, can, tenantId } = useSession();
+  const { t } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
     (c) =>
@@ -74,7 +77,7 @@ export function SourcesPage() {
           ? { federatedMfaPolicy: policy }
           : {}),
       });
-    }, "Fuente creada.");
+    }, t("sources.created"));
     if (ok) {
       form.reset();
       list.reload();
@@ -95,7 +98,7 @@ export function SourcesPage() {
           ? { federatedMfaPolicy: policy }
           : {}),
       });
-    }, "Fuente actualizada.");
+    }, t("sources.updated"));
     if (ok) {
       setEditing(undefined);
       list.reload();
@@ -105,24 +108,27 @@ export function SourcesPage() {
   return (
     <>
       <ActionStatus action={edit} />
-      <Section title="Fuentes de identidad">
+      <Section title={t("sources.title")}>
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption={`Fuentes de ${tenantId}`}
+          caption={t("sources.caption", { tenant: tenantId })}
           list={list}
           rowKey={(s) => s.id}
           columns={[
-            { header: "Nombre", cell: (s) => s.name },
-            { header: "Tipo", cell: (s) => s.kind },
-            { header: "Habilitada", cell: (s) => (s.enabled ? "sí" : "no") },
-            { header: "Estado", cell: (s) => stateLabel(s.status, s.deletedAt) },
-            { header: "Prioridad", cell: (s) => s.priority },
+            { header: t("integ.name"), cell: (s) => s.name },
+            { header: t("integ.type"), cell: (s) => s.kind },
             {
-              header: "MFA federado",
-              cell: (s) => (s.kind === "oidc_federation" ? s.federatedMfaPolicy : "—"),
+              header: t("sources.enabled"),
+              cell: (s) => (s.enabled ? t("sources.yes") : t("sources.no")),
+            },
+            { header: t("integ.status"), cell: (s) => stateLabel(t, s.status, s.deletedAt) },
+            { header: t("integ.priority"), cell: (s) => s.priority },
+            {
+              header: t("sources.federatedMfa"),
+              cell: (s) => (s.kind === "oidc_federation" ? s.federatedMfaPolicy : t("common.none")),
             },
             {
-              header: "Acciones",
+              header: t("integ.actions"),
               cell: (s) => (
                 <span className="gd-row-actions">
                   <LifecycleActions
@@ -141,7 +147,7 @@ export function SourcesPage() {
                               { status },
                             );
                           },
-                          status === "active" ? "Fuente activada." : "Fuente inactivada.",
+                          status === "active" ? t("sources.activated") : t("sources.deactivated"),
                         )
                         .then(list.reload);
                     }}
@@ -155,7 +161,7 @@ export function SourcesPage() {
                         edit.reset();
                       }}
                     >
-                      Editar {s.name}
+                      {t("sources.editLabel", { name: s.name })}
                     </button>
                   )}
                   {s.deletedAt === null &&
@@ -168,19 +174,19 @@ export function SourcesPage() {
                           setMapping(s);
                         }}
                       >
-                        Reglas de mapeo de {s.name}
+                        {t("sources.mapLabel", { name: s.name })}
                       </button>
                     )}
                   {s.deletedAt === null && can("identity-sources:delete") && (
                     <ConfirmButton
-                      label={`Eliminar ${s.name}`}
+                      label={t("sources.deleteLabel", { name: s.name })}
                       onConfirm={() => {
                         void edit
                           .run(async () => {
                             await api.delete(
                               tenantPath(tenantId, `/identity-sources/${encodeURIComponent(s.id)}`),
                             );
-                          }, "Fuente eliminada.")
+                          }, t("sources.deleted"))
                           .then(list.reload);
                       }}
                     />
@@ -193,7 +199,7 @@ export function SourcesPage() {
       </Section>
       {mapping !== undefined && <MapRulesPanel key={mapping.id} source={mapping} />}
       {editing !== undefined && (
-        <Section title={`Editar ${editing.name}`}>
+        <Section title={t("sources.editLabel", { name: editing.name })}>
           <form
             key={editing.id}
             onSubmit={(e) => {
@@ -201,23 +207,23 @@ export function SourcesPage() {
             }}
             noValidate
           >
-            <Check label="Habilitada" name="enabled" defaultChecked={editing.enabled} />
+            <Check label={t("sources.enabled")} name="enabled" defaultChecked={editing.enabled} />
             {editing.kind === "oidc_federation" && (
               <Select
-                label="Política MFA del login federado"
+                label={t("sources.federatedPolicy")}
                 name="policy"
-                options={POLICIES}
+                options={policies(t)}
                 defaultValue={editing.federatedMfaPolicy}
               />
             )}
             <button className="gd-button" type="submit" disabled={edit.busy}>
-              Guardar fuente
+              {t("sources.save")}
             </button>
           </form>
         </Section>
       )}
       {can("identity-sources:create") && (
-        <Section title="Nueva fuente">
+        <Section title={t("sources.new")}>
           <form
             onSubmit={(e) => {
               void submitCreate(e);
@@ -225,24 +231,24 @@ export function SourcesPage() {
             noValidate
           >
             <Select
-              label="Tipo de fuente"
+              label={t("sources.kind")}
               name="kind"
               options={KINDS.map((k) => ({ value: k, label: k }))}
             />
-            <Field label="Nombre de la fuente" name="name" maxLength={64} required />
+            <Field label={t("sources.name")} name="name" maxLength={64} required />
             <Select
-              label="Política MFA (solo oidc_federation)"
+              label={t("sources.policyOidc")}
               name="policy"
-              options={POLICIES}
+              options={policies(t)}
               defaultValue="require_local_mfa"
             />
             <div className="gd-field">
-              <label htmlFor="source-config">Configuración (JSON, sin secretos)</label>
+              <label htmlFor="source-config">{t("sources.config")}</label>
               <textarea className="gd-input" id="source-config" name="config" rows={5} />
             </div>
             <ActionStatus action={create} />
             <button className="gd-button" type="submit" disabled={create.busy}>
-              Crear fuente
+              {t("sources.createButton")}
             </button>
           </form>
         </Section>

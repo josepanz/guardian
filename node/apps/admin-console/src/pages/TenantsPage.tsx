@@ -19,10 +19,8 @@ import {
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
+import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
-
-/** Aviso cuando el backend deja el cambio pendiente de un segundo aprobador (maker-checker). */
-export const PENDING = "Quedó pendiente de aprobación (maker-checker).";
 
 const PROFILES = [
   { value: "classic", label: "classic (ES256)" },
@@ -30,15 +28,16 @@ const PROFILES = [
   { value: "pq", label: "pq (ML-DSA-65)" },
 ];
 
-const MODES = [
-  { value: "", label: "Sin cambios" },
-  { value: "off", label: "Apagado (off)" },
-  { value: "optional", label: "Opcional" },
-  { value: "required", label: "Obligatorio" },
-];
+const MODE_KEYS = [
+  { value: "", key: "tenants.mode.keep" },
+  { value: "off", key: "tenants.mode.off" },
+  { value: "optional", key: "tenants.mode.optional" },
+  { value: "required", key: "tenants.mode.required" },
+] as const;
 
 export function TenantsPage() {
   const { api, can, tenantId, setTenantId } = useSession();
+  const { t } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
     (cursor) =>
@@ -58,8 +57,8 @@ export function TenantsPage() {
     if (typeof slug !== "string" || typeof name !== "string") return;
     const ok = await create.run(async () => {
       const res = await api.post("/v1/admin/tenants", { slug: slug.trim(), name: name.trim() });
-      return res.status === 202 ? PENDING : undefined;
-    }, "Tenant creado.");
+      return res.status === 202 ? t("tenants.pending") : undefined;
+    }, t("tenants.created"));
     if (ok) {
       form.reset();
       list.reload();
@@ -87,7 +86,7 @@ export function TenantsPage() {
     };
     const ok = await edit.run(async () => {
       await api.patch(`/v1/admin/tenants/${encodeURIComponent(current.id)}`, body);
-    }, "Tenant actualizado.");
+    }, t("tenants.updated"));
     if (ok) {
       setEditing(undefined);
       list.reload();
@@ -97,26 +96,33 @@ export function TenantsPage() {
   return (
     <>
       <ActionStatus action={edit} />
-      <Section title="Tenants">
+      <Section title={t("route.tenants")}>
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption="Tenants a los que pertenecés"
+          caption={t("tenants.caption")}
           list={list}
-          rowKey={(t) => t.id}
+          rowKey={(row) => row.id}
           columns={[
-            { header: "Slug", cell: (t) => t.slug },
-            { header: "Nombre", cell: (t) => t.name },
-            { header: "Estado", cell: (t) => stateLabel(t.status, t.deletedAt) },
-            { header: "Passkey", cell: (t) => (t.passkeyLogin ? "habilitada" : "no") },
-            { header: "Perfil de firma", cell: (t) => t.tokenProfile },
+            { header: t("tenants.col.slug"), cell: (row) => row.slug },
+            { header: t("tenants.col.name"), cell: (row) => row.name },
             {
-              header: "Acciones",
-              cell: (t) => (
+              header: t("tenants.col.status"),
+              cell: (row) => stateLabel(t, row.status, row.deletedAt),
+            },
+            {
+              header: t("tenants.col.passkey"),
+              cell: (row) =>
+                row.passkeyLogin ? t("tenants.passkey.on") : t("tenants.passkey.off"),
+            },
+            { header: t("tenants.col.profile"), cell: (row) => row.tokenProfile },
+            {
+              header: t("identity.actions"),
+              cell: (row) => (
                 <span className="gd-row-actions">
                   <LifecycleActions
-                    name={t.slug}
-                    status={t.status}
-                    deletedAt={t.deletedAt}
+                    name={row.slug}
+                    status={row.status}
+                    deletedAt={row.deletedAt}
                     inactive="suspended"
                     canUpdate={can("tenants:update")}
                     busy={edit.busy}
@@ -124,54 +130,56 @@ export function TenantsPage() {
                       void edit
                         .run(
                           async () => {
-                            await api.patch(`/v1/admin/tenants/${encodeURIComponent(t.id)}`, {
+                            await api.patch(`/v1/admin/tenants/${encodeURIComponent(row.id)}`, {
                               status,
                             });
                           },
-                          status === "active" ? "Tenant activado." : "Tenant inactivado.",
+                          status === "active" ? t("tenants.activated") : t("tenants.deactivated"),
                         )
                         .then(list.reload);
                     }}
                     onRestore={() => {
                       void edit
                         .run(async () => {
-                          await api.post(`/v1/admin/tenants/${encodeURIComponent(t.id)}/restore`);
-                        }, "Tenant restaurado.")
+                          await api.post(`/v1/admin/tenants/${encodeURIComponent(row.id)}/restore`);
+                        }, t("tenants.restored"))
                         .then(list.reload);
                     }}
                   />
-                  {t.deletedAt === null && (
+                  {row.deletedAt === null && (
                     <button
                       type="button"
                       className="gd-button gd-button--secondary"
-                      disabled={t.id === tenantId}
+                      disabled={row.id === tenantId}
                       onClick={() => {
-                        setTenantId(t.id);
+                        setTenantId(row.id);
                       }}
                     >
-                      {t.id === tenantId ? "Operando aquí" : `Operar sobre ${t.slug}`}
+                      {row.id === tenantId
+                        ? t("tenants.operatingHere")
+                        : t("tenants.operateOn", { slug: row.slug })}
                     </button>
                   )}
-                  {t.deletedAt === null && can("tenants:update") && (
+                  {row.deletedAt === null && can("tenants:update") && (
                     <button
                       type="button"
                       className="gd-button gd-button--secondary"
                       onClick={() => {
-                        setEditing(t);
+                        setEditing(row);
                         edit.reset();
                       }}
                     >
-                      Editar {t.slug}
+                      {t("tenants.editRow", { slug: row.slug })}
                     </button>
                   )}
-                  {t.deletedAt === null && can("tenants:delete") && (
+                  {row.deletedAt === null && can("tenants:delete") && (
                     <ConfirmButton
-                      label={`Eliminar ${t.slug}`}
+                      label={t("tenants.deleteRow", { slug: row.slug })}
                       onConfirm={() => {
                         void edit
                           .run(async () => {
-                            await api.delete(`/v1/admin/tenants/${encodeURIComponent(t.id)}`);
-                          }, "Tenant eliminado.")
+                            await api.delete(`/v1/admin/tenants/${encodeURIComponent(row.id)}`);
+                          }, t("tenants.deleted"))
                           .then(list.reload);
                       }}
                     />
@@ -183,7 +191,7 @@ export function TenantsPage() {
         />
       </Section>
       {editing !== undefined && (
-        <Section title={`Editar ${editing.slug}`}>
+        <Section title={t("tenants.editRow", { slug: editing.slug })}>
           <form
             key={editing.id}
             onSubmit={(e) => {
@@ -191,54 +199,65 @@ export function TenantsPage() {
             }}
             noValidate
           >
-            <Field label="Nombre" name="name" defaultValue={editing.name} maxLength={120} />
+            <Field
+              label={t("tenants.col.name")}
+              name="name"
+              defaultValue={editing.name}
+              maxLength={120}
+            />
             <Select
-              label="Estado"
+              label={t("tenants.col.status")}
               name="status"
               defaultValue={editing.status}
               options={[
-                { value: "active", label: "Activo" },
-                { value: "suspended", label: "Suspendido" },
+                { value: "active", label: t("tenants.status.active") },
+                { value: "suspended", label: t("tenants.status.suspended") },
               ]}
             />
             <Check
-              label="Login sin contraseña con passkey"
+              label={t("tenants.passkeyLogin")}
               name="passkeyLogin"
               defaultChecked={editing.passkeyLogin}
             />
-            <Select label="Modo MFA" name="mode" options={MODES} defaultValue="" />
             <Select
-              label="Perfil de firma de tokens"
+              label={t("tenants.mfaMode")}
+              name="mode"
+              options={MODE_KEYS.map((m) => ({ value: m.value, label: t(m.key) }))}
+              defaultValue=""
+            />
+            <Select
+              label={t("tenants.tokenProfile")}
               name="tokenProfile"
               options={PROFILES}
               defaultValue={editing.tokenProfile}
             />
-            <p className="gd-hint">
-              Cambiar el perfil invalida los access tokens vigentes del tenant: hay que volver a
-              iniciar sesión.
-            </p>
-            <p className="gd-hint">
-              Cambios de política exigen una autenticación con segundo factor reciente.
-            </p>
+            <p className="gd-hint">{t("tenants.profileHint")}</p>
+            <p className="gd-hint">{t("tenants.policyHint")}</p>
             <button className="gd-button" type="submit" disabled={edit.busy}>
-              Guardar cambios
+              {t("tenants.saveChanges")}
             </button>
           </form>
         </Section>
       )}
       {can("tenants:create") && (
-        <Section title="Nuevo tenant">
+        <Section title={t("tenants.new")}>
           <form
             onSubmit={(e) => {
               void submitCreate(e);
             }}
             noValidate
           >
-            <Field label="Slug" name="slug" pattern="[a-z0-9][a-z0-9-]*" maxLength={64} required />
-            <Field label="Nombre del tenant" name="name" maxLength={120} required />
+            <Field
+              label={t("tenants.col.slug")}
+              name="slug"
+              pattern="[a-z0-9][a-z0-9-]*"
+              maxLength={64}
+              required
+            />
+            <Field label={t("tenants.nameLabel")} name="name" maxLength={120} required />
             <ActionStatus action={create} />
             <button className="gd-button" type="submit" disabled={create.busy}>
-              Crear tenant
+              {t("tenants.createButton")}
             </button>
           </form>
         </Section>

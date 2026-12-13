@@ -18,6 +18,7 @@ import {
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
+import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 
 const splitKeys = (raw: string): string[] =>
@@ -28,6 +29,7 @@ const splitKeys = (raw: string): string[] =>
 
 export function RolesPage() {
   const { api, can, tenantId } = useSession();
+  const { t } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
     (c) =>
@@ -58,7 +60,7 @@ export function RolesPage() {
         privileged: data.get("privileged") === "on",
         permissions: typeof permissions === "string" ? splitKeys(permissions) : [],
       });
-    }, "Rol creado.");
+    }, t("roles.created"));
     if (ok) {
       form.reset();
       list.reload();
@@ -76,7 +78,7 @@ export function RolesPage() {
       await api.put(tenantPath(tenantId, `/roles/${encodeURIComponent(current.id)}/permissions`), {
         permissions: splitKeys(permissions),
       });
-    }, "Permisos actualizados.");
+    }, t("roles.permissionsUpdated"));
     if (ok) {
       setEditing(undefined);
       list.reload();
@@ -85,24 +87,24 @@ export function RolesPage() {
 
   return (
     <>
-      <Section title="Roles">
+      <Section title={t("route.roles")}>
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption={`Roles de ${tenantId}`}
+          caption={t("roles.caption", { tenant: tenantId })}
           list={list}
           rowKey={(r) => r.id}
           columns={[
-            { header: "Nombre", cell: (r) => r.name },
-            { header: "Descripción", cell: (r) => r.description ?? "—" },
+            { header: t("roles.col.name"), cell: (r) => r.name },
+            { header: t("roles.col.description"), cell: (r) => r.description ?? t("common.none") },
             {
-              header: "Tipo",
+              header: t("roles.col.type"),
               cell: (r) =>
-                `${r.system ? "sistema" : "común"}${r.privileged ? ", privilegiado" : ""}`,
+                `${r.system ? t("roles.type.system") : t("roles.type.regular")}${r.privileged ? t("roles.type.privilegedSuffix") : ""}`,
             },
-            { header: "Permisos", cell: (r) => r.permissions.length },
-            { header: "Estado", cell: (r) => stateLabel(r.status, r.deletedAt) },
+            { header: t("roles.col.permissions"), cell: (r) => r.permissions.length },
+            { header: t("roles.col.status"), cell: (r) => stateLabel(t, r.status, r.deletedAt) },
             {
-              header: "Acciones",
+              header: t("identity.actions"),
               cell: (r) => (
                 <span className="gd-row-actions">
                   <LifecycleActions
@@ -121,7 +123,7 @@ export function RolesPage() {
                               { status },
                             );
                           },
-                          status === "active" ? "Rol activado." : "Rol inactivado.",
+                          status === "active" ? t("roles.activated") : t("roles.deactivated"),
                         )
                         .then(list.reload);
                     }}
@@ -131,7 +133,7 @@ export function RolesPage() {
                           await api.post(
                             tenantPath(tenantId, `/roles/${encodeURIComponent(r.id)}/restore`),
                           );
-                        }, "Rol restaurado.")
+                        }, t("roles.restored"))
                         .then(list.reload);
                     }}
                   />
@@ -144,19 +146,19 @@ export function RolesPage() {
                         edit.reset();
                       }}
                     >
-                      Permisos de {r.name}
+                      {t("roles.permissionsOf", { name: r.name })}
                     </button>
                   )}
                   {r.deletedAt === null && can("roles:delete") && !r.system && (
                     <ConfirmButton
-                      label={`Eliminar ${r.name}`}
+                      label={t("roles.deleteRow", { name: r.name })}
                       onConfirm={() => {
                         void edit
                           .run(async () => {
                             await api.delete(
                               tenantPath(tenantId, `/roles/${encodeURIComponent(r.id)}`),
                             );
-                          }, "Rol eliminado.")
+                          }, t("roles.deleted"))
                           .then(list.reload);
                       }}
                     />
@@ -168,7 +170,7 @@ export function RolesPage() {
         />
       </Section>
       {editing !== undefined && (
-        <Section title={`Permisos de ${editing.name}`}>
+        <Section title={t("roles.permissionsOf", { name: editing.name })}>
           <form
             key={editing.id}
             onSubmit={(e) => {
@@ -177,9 +179,7 @@ export function RolesPage() {
             noValidate
           >
             <div className="gd-field">
-              <label htmlFor="role-permissions">
-                Permisos (uno por línea o separados por coma)
-              </label>
+              <label htmlFor="role-permissions">{t("roles.permissionsLabel")}</label>
               <textarea
                 className="gd-input"
                 id="role-permissions"
@@ -190,27 +190,24 @@ export function RolesPage() {
             </div>
             <ActionStatus action={edit} />
             <button className="gd-button" type="submit" disabled={edit.busy}>
-              Guardar permisos
+              {t("roles.savePermissions")}
             </button>
           </form>
         </Section>
       )}
       {can("roles:create") && (
-        <Section title="Nuevo rol">
+        <Section title={t("roles.new")}>
           <form
             onSubmit={(e) => {
               void submitCreate(e);
             }}
             noValidate
           >
-            <Field label="Nombre del rol" name="name" maxLength={64} required />
-            <Field label="Descripción" name="description" maxLength={200} />
-            <Check
-              label="Privilegiado (asignarlo requiere aprobación si maker-checker está activo)"
-              name="privileged"
-            />
+            <Field label={t("roles.nameLabel")} name="name" maxLength={64} required />
+            <Field label={t("roles.col.description")} name="description" maxLength={200} />
+            <Check label={t("roles.privileged")} name="privileged" />
             <div className="gd-field">
-              <label htmlFor="new-role-permissions">Permisos iniciales</label>
+              <label htmlFor="new-role-permissions">{t("roles.initialPermissions")}</label>
               <textarea
                 className="gd-input"
                 id="new-role-permissions"
@@ -221,7 +218,7 @@ export function RolesPage() {
             </div>
             <ActionStatus action={create} />
             <button className="gd-button" type="submit" disabled={create.busy}>
-              Crear rol
+              {t("roles.createButton")}
             </button>
           </form>
         </Section>

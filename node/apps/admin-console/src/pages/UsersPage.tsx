@@ -15,17 +15,17 @@ import {
   Section,
   Select,
   stateLabel,
-  when,
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
+import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
-import { PENDING } from "./TenantsPage";
 
 const q = (cursor: string | undefined): string => query({ cursor });
 
 export function UsersPage() {
   const { api, can, tenantId } = useSession();
+  const { t, when } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const users = useList(
     (c) =>
@@ -59,7 +59,7 @@ export function UsersPage() {
           : {}),
         ...(typeof password === "string" && password !== "" ? { password } : {}),
       });
-    }, "Usuario creado.");
+    }, t("users.created"));
     if (ok) {
       form.reset();
       users.reload();
@@ -76,29 +76,29 @@ export function UsersPage() {
       );
       if (remove) {
         await api.delete(path);
-        return "Rol quitado.";
+        return t("users.roleRemoved");
       }
       const res = await api.put(path, {});
-      return res.status === 202 ? PENDING : "Rol asignado.";
+      return res.status === 202 ? t("tenants.pending") : t("users.roleAssigned");
     });
   }
 
   return (
     <>
-      <Section title="Usuarios">
+      <Section title={t("route.users")}>
         {selected === undefined && <ActionStatus action={manage} />}
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption={`Usuarios de ${tenantId}`}
+          caption={t("users.caption", { tenant: tenantId })}
           list={users}
           rowKey={(u) => u.id}
           columns={[
-            { header: "Correo", cell: (u) => u.email },
-            { header: "Nombre", cell: (u) => u.displayName ?? "—" },
-            { header: "Estado", cell: (u) => stateLabel(u.status, u.deletedAt) },
-            { header: "Último ingreso", cell: (u) => when(u.lastLoginAt) },
+            { header: t("users.col.email"), cell: (u) => u.email },
+            { header: t("users.col.name"), cell: (u) => u.displayName ?? t("common.none") },
+            { header: t("users.col.status"), cell: (u) => stateLabel(t, u.status, u.deletedAt) },
+            { header: t("users.col.lastLogin"), cell: (u) => when(u.lastLoginAt) },
             {
-              header: "Acciones",
+              header: t("identity.actions"),
               cell: (u) => (
                 <span className="gd-row-actions">
                   <LifecycleActions
@@ -117,7 +117,7 @@ export function UsersPage() {
                               { status },
                             );
                           },
-                          status === "active" ? "Usuario activado." : "Usuario inactivado.",
+                          status === "active" ? t("users.activated") : t("users.deactivated"),
                         )
                         .then(users.reload);
                     }}
@@ -127,7 +127,7 @@ export function UsersPage() {
                           await api.post(
                             tenantPath(tenantId, `/users/${encodeURIComponent(u.id)}/restore`),
                           );
-                        }, "Usuario restaurado.")
+                        }, t("users.restored"))
                         .then(users.reload);
                     }}
                   />
@@ -140,7 +140,7 @@ export function UsersPage() {
                         manage.reset();
                       }}
                     >
-                      Gestionar {u.email}
+                      {t("users.manageRow", { email: u.email })}
                     </button>
                   )}
                 </span>
@@ -150,7 +150,7 @@ export function UsersPage() {
         />
       </Section>
       {selected !== undefined && (
-        <Section title={`Gestionar ${selected.email}`}>
+        <Section title={t("users.manageRow", { email: selected.email })}>
           <ActionStatus action={manage} />
           {can("users:update") && (
             <button
@@ -168,12 +168,12 @@ export function UsersPage() {
                       );
                       setSelected({ ...selected, status });
                     },
-                    status === "active" ? "Usuario habilitado." : "Usuario deshabilitado.",
+                    status === "active" ? t("users.enabled") : t("users.disabled"),
                   )
                   .then(users.reload);
               }}
             >
-              {selected.status === "active" ? "Deshabilitar" : "Habilitar"}
+              {selected.status === "active" ? t("users.disable") : t("users.enable")}
             </button>
           )}
           {can("roles:assign") && (
@@ -185,16 +185,16 @@ export function UsersPage() {
               noValidate
             >
               <Select
-                label="Rol"
+                label={t("users.role")}
                 name="role"
                 options={[
-                  { value: "", label: "Elegí un rol" },
+                  { value: "", label: t("users.pickRole") },
                   ...roles.items.map((r) => ({ value: r.id, label: r.name })),
                 ]}
               />
               <div className="gd-actions">
                 <button className="gd-button" type="submit" disabled={manage.busy}>
-                  Asignar rol
+                  {t("users.assignRole")}
                 </button>
                 <button
                   type="button"
@@ -205,14 +205,14 @@ export function UsersPage() {
                     if (form !== null) assign(selected, form, true);
                   }}
                 >
-                  Quitar rol
+                  {t("users.removeRole")}
                 </button>
               </div>
             </form>
           )}
           {can("users:delete") && (
             <ConfirmButton
-              label="Eliminar usuario"
+              label={t("users.delete")}
               onConfirm={() => {
                 void manage
                   .run(async () => {
@@ -220,7 +220,7 @@ export function UsersPage() {
                       tenantPath(tenantId, `/users/${encodeURIComponent(selected.id)}`),
                     );
                     setSelected(undefined);
-                  }, "Usuario eliminado.")
+                  }, t("users.deleted"))
                   .then(users.reload);
               }}
             />
@@ -228,25 +228,31 @@ export function UsersPage() {
         </Section>
       )}
       {can("users:create") && (
-        <Section title="Nuevo usuario">
+        <Section title={t("users.new")}>
           <form
             onSubmit={(e) => {
               void submitCreate(e);
             }}
             noValidate
           >
-            <Field label="Correo electrónico" name="email" type="email" maxLength={254} required />
-            <Field label="Nombre" name="displayName" maxLength={100} />
             <Field
-              label="Contraseña inicial (opcional)"
+              label={t("users.emailLabel")}
+              name="email"
+              type="email"
+              maxLength={254}
+              required
+            />
+            <Field label={t("users.col.name")} name="displayName" maxLength={100} />
+            <Field
+              label={t("users.initialPassword")}
               name="password"
               type="password"
               autoComplete="new-password"
-              hint="Sin contraseña el usuario la define por el enlace de recuperación."
+              hint={t("users.passwordHint")}
             />
             <ActionStatus action={create} />
             <button className="gd-button" type="submit" disabled={create.busy}>
-              Crear usuario
+              {t("users.createButton")}
             </button>
           </form>
         </Section>

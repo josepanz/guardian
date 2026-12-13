@@ -21,6 +21,8 @@ import {
   type StepUpChallenge,
 } from "../api/http";
 import { me as parseMe, type Me } from "../api/models";
+import type { Translate } from "../i18n";
+import { useI18n } from "../i18n/I18nProvider";
 
 interface SessionValue {
   readonly me: Me;
@@ -46,17 +48,18 @@ export function useSession(): SessionValue {
 }
 
 /** Mensaje genérico por estado HTTP: el cuerpo del servidor nunca llega a la pantalla. */
-export function messageFor(e: unknown): string {
+export function messageFor(t: Translate, e: unknown): string {
   const status = e instanceof ApiError ? e.status : 0;
-  const trace = e instanceof ApiError && e.traceId !== undefined ? ` (traza ${e.traceId})` : "";
+  const trace =
+    e instanceof ApiError && e.traceId !== undefined ? t("err.trace", { id: e.traceId }) : "";
   if (status === 422 && e instanceof ApiError && e.reasons.length > 0)
-    return `Los datos no son válidos (${e.reasons.join(", ")}).${trace}`;
-  if (status === 400 || status === 422) return `Los datos no son válidos.${trace}`;
-  if (status === 403) return `No tenés permiso para esta operación.${trace}`;
-  if (status === 404) return `No existe o no es de este tenant.${trace}`;
-  if (status === 409) return `La operación entra en conflicto con el estado actual.${trace}`;
-  if (status === 429) return "Demasiados intentos. Esperá un momento.";
-  return `No pudimos completar la operación.${trace}`;
+    return `${t("err.invalidReasons", { reasons: e.reasons.join(", ") })}${trace}`;
+  if (status === 400 || status === 422) return `${t("err.invalid")}${trace}`;
+  if (status === 403) return `${t("err.forbidden")}${trace}`;
+  if (status === 404) return `${t("err.notFound")}${trace}`;
+  if (status === 409) return `${t("err.conflict")}${trace}`;
+  if (status === 429) return t("err.rateLimited");
+  return `${t("err.generic")}${trace}`;
 }
 
 type Phase = "loading" | "anonymous" | "failed" | "ready";
@@ -69,6 +72,7 @@ export function SessionProvider(props: {
   readonly children: ReactNode;
 }) {
   const { api, clientId, go, loginFailed } = props;
+  const { t } = useI18n();
   const [phase, setPhase] = useState<Phase>("loading");
   const [me, setMe] = useState<Me | undefined>(undefined);
   const [tenantId, setTenantId] = useState<string | undefined>(undefined);
@@ -99,17 +103,20 @@ export function SessionProvider(props: {
     if (phase === "anonymous" && !loginFailed) go(bffLoginUrl(clientId, returnTo));
   }, [phase, loginFailed, clientId, returnTo, go]);
 
-  const describe = useCallback((e: unknown): string | undefined => {
-    if (e instanceof StepUpRequiredError) {
-      setStepUp(e.challenge);
-      return undefined;
-    }
-    if (e instanceof ApiError && e.status === 401) {
-      setPhase("anonymous");
-      return undefined;
-    }
-    return messageFor(e);
-  }, []);
+  const describe = useCallback(
+    (e: unknown): string | undefined => {
+      if (e instanceof StepUpRequiredError) {
+        setStepUp(e.challenge);
+        return undefined;
+      }
+      if (e instanceof ApiError && e.status === 401) {
+        setPhase("anonymous");
+        return undefined;
+      }
+      return messageFor(t, e);
+    },
+    [t],
+  );
 
   const value = useMemo<SessionValue | undefined>(() => {
     if (me === undefined || tenantId === undefined) return undefined;
@@ -138,11 +145,11 @@ export function SessionProvider(props: {
     return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
   return (
     <main className="gd-card">
-      <h1>Consola de administración</h1>
-      {phase === "loading" && <p>Cargando…</p>}
+      <h1>{t("session.title")}</h1>
+      {phase === "loading" && <p>{t("session.loading")}</p>}
       {(loginFailed || phase === "failed") && (
         <p role="alert" className="gd-alert">
-          No pudimos iniciar tu sesión. Intentá de nuevo.
+          {t("session.failed")}
         </p>
       )}
       {phase === "anonymous" && (
@@ -153,7 +160,7 @@ export function SessionProvider(props: {
             go(bffLoginUrl(clientId, returnTo));
           }}
         >
-          Iniciar sesión
+          {t("session.login")}
         </button>
       )}
     </main>

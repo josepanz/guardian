@@ -11,9 +11,10 @@ import {
   type DataAuditVerification,
 } from "../api/models";
 import { ApiError, query, tenantPath } from "../api/http";
-import { ActionStatus, DataTable, Field, Section, when } from "../components/ui";
+import { ActionStatus, DataTable, Field, Section } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
+import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 
 const show = (v: unknown): string => {
@@ -41,6 +42,7 @@ export function diffRows(
 
 export function DataAuditPage(props: { readonly search?: string }) {
   const { api, can, tenantId } = useSession();
+  const { t, when, num } = useI18n();
   const initial = new URLSearchParams(props.search ?? "");
   const [filters, setFilters] = useState({
     table: initial.get("table") ?? "",
@@ -75,11 +77,8 @@ export function DataAuditPage(props: { readonly search?: string }) {
   return (
     <>
       {can("data-audit:verify") && (
-        <Section title="Verificación de las cadenas">
-          <p className="gd-hint">
-            Recorre la cadena global del log, las cadenas por registro y los anclajes en la
-            auditoría de seguridad.
-          </p>
+        <Section title={t("dataAudit.verifyTitle")}>
+          <p className="gd-hint">{t("dataAudit.verifyHint")}</p>
           <ActionStatus action={verify} />
           <button
             className="gd-button"
@@ -94,22 +93,25 @@ export function DataAuditPage(props: { readonly search?: string }) {
               });
             }}
           >
-            Verificar auditoría de datos
+            {t("dataAudit.verify")}
           </button>
           {verdict?.ok === true && (
             <p role="status" className="gd-notice">
-              Cadenas íntegras: {verdict.dataRows} cambios y {verdict.auditEvents} eventos
-              verificados ({verdict.anchorsChecked} anclajes).
+              {t("dataAudit.intact", {
+                rows: num(verdict.dataRows),
+                events: num(verdict.auditEvents),
+                anchors: num(verdict.anchorsChecked),
+              })}
             </p>
           )}
           {verdict?.ok === false && (
             <p role="alert" className="gd-alert">
-              ¡Cadena rota! El servidor detectó una manipulación (código {verdict.code}).
+              {t("dataAudit.broken", { code: verdict.code })}
             </p>
           )}
         </Section>
       )}
-      <Section title="Cambios de datos">
+      <Section title={t("dataAudit.changesTitle")}>
         <form
           key={`${filters.table}:${filters.recordId}`}
           className="gd-filters"
@@ -130,35 +132,40 @@ export function DataAuditPage(props: { readonly search?: string }) {
           }}
         >
           <Field
-            label="Tabla"
+            label={t("dataAudit.f.table")}
             name="table"
             defaultValue={filters.table}
             maxLength={63}
             pattern="[a-z_]*"
           />
-          <Field label="Registro" name="recordId" defaultValue={filters.recordId} maxLength={100} />
-          <Field label="Actor" name="actor" maxLength={200} />
-          <Field label="Desde" name="from" type="datetime-local" />
-          <Field label="Hasta" name="to" type="datetime-local" />
+          <Field
+            label={t("dataAudit.f.record")}
+            name="recordId"
+            defaultValue={filters.recordId}
+            maxLength={100}
+          />
+          <Field label={t("dataAudit.f.actor")} name="actor" maxLength={200} />
+          <Field label={t("dataAudit.f.from")} name="from" type="datetime-local" />
+          <Field label={t("dataAudit.f.to")} name="to" type="datetime-local" />
           <button type="submit" className="gd-button gd-button--secondary">
-            Filtrar
+            {t("dataAudit.f.submit")}
           </button>
         </form>
         <DataTable
-          caption="Auditoría de datos"
+          caption={t("dataAudit.caption")}
           list={list}
           rowKey={(e) => String(e.seq)}
           columns={[
             { header: "#", cell: (e) => e.seq },
-            { header: "Fecha", cell: (e) => when(e.at) },
-            { header: "Tabla", cell: (e) => e.table },
-            { header: "Registro", cell: (e) => e.recordPublicId ?? e.recordId },
-            { header: "Operación", cell: (e) => e.operation },
-            { header: "Versión", cell: (e) => e.version ?? "—" },
-            { header: "Actor", cell: (e) => e.actor },
-            { header: "Motivo", cell: (e) => e.reason ?? "—" },
+            { header: t("dataAudit.col.date"), cell: (e) => when(e.at) },
+            { header: t("dataAudit.col.table"), cell: (e) => e.table },
+            { header: t("dataAudit.col.record"), cell: (e) => e.recordPublicId ?? e.recordId },
+            { header: t("dataAudit.col.operation"), cell: (e) => e.operation },
+            { header: t("dataAudit.col.version"), cell: (e) => e.version ?? "—" },
+            { header: t("dataAudit.col.actor"), cell: (e) => e.actor },
+            { header: t("dataAudit.col.reason"), cell: (e) => e.reason ?? "—" },
             {
-              header: "Detalle",
+              header: t("dataAudit.col.detail"),
               cell: (e) => (
                 <button
                   type="button"
@@ -167,7 +174,7 @@ export function DataAuditPage(props: { readonly search?: string }) {
                     setOpen(e);
                   }}
                 >
-                  Ver diff {String(e.seq)}
+                  {t("dataAudit.viewDiff", { seq: String(e.seq) })}
                 </button>
               ),
             },
@@ -175,14 +182,20 @@ export function DataAuditPage(props: { readonly search?: string }) {
         />
       </Section>
       {open !== undefined && (
-        <Section title={`Diff del cambio ${String(open.seq)} (${open.operation} ${open.table})`}>
+        <Section
+          title={t("dataAudit.diffTitle", {
+            seq: String(open.seq),
+            operation: open.operation,
+            table: open.table,
+          })}
+        >
           <table className="gd-table gd-diff">
-            <caption>Antes y después</caption>
+            <caption>{t("dataAudit.diffCaption")}</caption>
             <thead>
               <tr>
-                <th scope="col">Columna</th>
-                <th scope="col">Antes</th>
-                <th scope="col">Después</th>
+                <th scope="col">{t("dataAudit.diff.column")}</th>
+                <th scope="col">{t("dataAudit.diff.before")}</th>
+                <th scope="col">{t("dataAudit.diff.after")}</th>
               </tr>
             </thead>
             <tbody>
@@ -201,8 +214,8 @@ export function DataAuditPage(props: { readonly search?: string }) {
           </table>
           {open.traceId !== null && (
             <p className="gd-hint">
-              Traza <code>{open.traceId}</code>: la comparte con el evento de seguridad de la misma
-              operación.
+              {t("dataAudit.traceBefore")} <code>{open.traceId}</code>
+              {t("dataAudit.traceAfter")}
             </p>
           )}
           <button
@@ -212,7 +225,7 @@ export function DataAuditPage(props: { readonly search?: string }) {
               setOpen(undefined);
             }}
           >
-            Cerrar diff
+            {t("dataAudit.closeDiff")}
           </button>
         </Section>
       )}

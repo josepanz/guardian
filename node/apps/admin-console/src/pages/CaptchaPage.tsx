@@ -15,14 +15,15 @@ import {
   SecretOnce,
   Section,
   stateLabel,
-  when,
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
+import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 
 export function CaptchaPage() {
   const { api, can, tenantId } = useSession();
+  const { t, when } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
     (c) =>
@@ -48,8 +49,9 @@ export function CaptchaPage() {
         allowedHosts: hosts.split(/[\s,]+/).filter((h) => h !== ""),
       });
       const value = str(record(res.body)?.secret);
-      if (value !== undefined) setSecret({ title: `Secreta del sitio ${name.trim()}`, value });
-    }, "Sitio creado.");
+      if (value !== undefined)
+        setSecret({ title: t("captcha.secretTitle", { name: name.trim() }), value });
+    }, t("captcha.created"));
     if (ok) {
       form.reset();
       list.reload();
@@ -64,27 +66,27 @@ export function CaptchaPage() {
       {secret !== undefined && (
         <SecretOnce
           title={secret.title}
-          secrets={[{ label: "Secreta", value: secret.value }]}
+          secrets={[{ label: t("captcha.secretLabel"), value: secret.value }]}
           onDismiss={() => {
             setSecret(undefined);
           }}
         />
       )}
       <ActionStatus action={action} />
-      <Section title="Sitios de captcha">
+      <Section title={t("captcha.sites")}>
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption={`Sitios de ${tenantId}`}
+          caption={t("captcha.caption", { tenant: tenantId })}
           list={list}
           rowKey={(s) => s.id}
           columns={[
-            { header: "Nombre", cell: (s) => s.name },
-            { header: "Sitekey", cell: (s) => <code>{s.siteKey}</code> },
-            { header: "Hosts", cell: (s) => s.allowedHosts.join(", ") },
-            { header: "Estado", cell: (s) => stateLabel(s.status, s.deletedAt) },
-            { header: "Gracia de la secreta", cell: (s) => when(s.secretGraceUntil) },
+            { header: t("captcha.col.name"), cell: (s) => s.name },
+            { header: t("captcha.col.sitekey"), cell: (s) => <code>{s.siteKey}</code> },
+            { header: t("captcha.col.hosts"), cell: (s) => s.allowedHosts.join(", ") },
+            { header: t("captcha.col.state"), cell: (s) => stateLabel(t, s.status, s.deletedAt) },
+            { header: t("captcha.col.grace"), cell: (s) => when(s.secretGraceUntil) },
             {
-              header: "Acciones",
+              header: t("captcha.col.actions"),
               cell: (s) =>
                 can("captcha:update") ? (
                   <span className="gd-row-actions">
@@ -101,7 +103,7 @@ export function CaptchaPage() {
                             async () => {
                               await api.patch(base(s.id), { status });
                             },
-                            status === "active" ? "Sitio activado." : "Sitio inactivado.",
+                            status === "active" ? t("captcha.activated") : t("captcha.deactivated"),
                           )
                           .then(list.reload);
                       }}
@@ -109,7 +111,7 @@ export function CaptchaPage() {
                         void action
                           .run(async () => {
                             await api.post(`${base(s.id)}/restore`, {});
-                          }, "Sitio restaurado.")
+                          }, t("captcha.restored"))
                           .then(list.reload);
                       }}
                     />
@@ -125,12 +127,15 @@ export function CaptchaPage() {
                                 const res = await api.post(`${base(s.id)}/rotate-secret`, {});
                                 const value = str(record(res.body)?.secret);
                                 if (value !== undefined)
-                                  setSecret({ title: `Secreta nueva de ${s.name}`, value });
-                              }, "Secreta rotada.")
+                                  setSecret({
+                                    title: t("captcha.newSecretTitle", { name: s.name }),
+                                    value,
+                                  });
+                              }, t("captcha.secretRotated"))
                               .then(list.reload);
                           }}
                         >
-                          Rotar secreta de {s.name}
+                          {t("captcha.rotateSecret", { name: s.name })}
                         </button>
                         <button
                           type="button"
@@ -140,22 +145,22 @@ export function CaptchaPage() {
                             void action
                               .run(async () => {
                                 await api.post(`${base(s.id)}/rotate-sitekey`, {});
-                              }, "Sitekey rotada.")
+                              }, t("captcha.sitekeyRotated"))
                               .then(list.reload);
                           }}
                         >
-                          Rotar sitekey de {s.name}
+                          {t("captcha.rotateSitekey", { name: s.name })}
                         </button>
                       </>
                     )}
                     {s.deletedAt === null && can("captcha:delete") && (
                       <ConfirmButton
-                        label={`Eliminar sitio ${s.name}`}
+                        label={t("captcha.delete", { name: s.name })}
                         onConfirm={() => {
                           void action
                             .run(async () => {
                               await api.delete(base(s.id));
-                            }, "Sitio eliminado.")
+                            }, t("captcha.deleted"))
                             .then(list.reload);
                         }}
                       />
@@ -167,17 +172,17 @@ export function CaptchaPage() {
         />
       </Section>
       {can("captcha:create") && (
-        <Section title="Nuevo sitio">
+        <Section title={t("captcha.newSite")}>
           <form
             onSubmit={(e) => {
               void submitCreate(e);
             }}
             noValidate
           >
-            <Field label="Nombre del sitio" name="name" maxLength={100} required />
-            <Field label="Hosts permitidos (separados por coma)" name="hosts" required />
+            <Field label={t("captcha.fieldName")} name="name" maxLength={100} required />
+            <Field label={t("captcha.fieldHosts")} name="hosts" required />
             <button className="gd-button" type="submit" disabled={action.busy}>
-              Crear sitio
+              {t("captcha.createSite")}
             </button>
           </form>
         </Section>
