@@ -1,17 +1,24 @@
 #!/usr/bin/env node
 // `guardian-seed`: crea el tenant de plataforma y el primer administrador. Es idempotente y está
 // pensado para correr como Job (Kubernetes) o servicio one-shot (compose) con la imagen del server:
-//   node dist/cli/seed.js [--file <seed.json>] [--confirm <slug>] [--dry-run]
+//   node dist/cli/seed.js [--file <seed.json>] [--confirm <slug>] [--secrets-out <archivo>] [--dry-run]
 // Variables: GUARDIAN_DATABASE_URL, GUARDIAN_SEED_ADMIN_EMAIL, GUARDIAN_SEED_ADMIN_PASSWORD (o
 // GUARDIAN_SEED_ADMIN_PASSWORD_FILE, preferible), GUARDIAN_SEED_TENANT_SLUG ("platform"),
 // GUARDIAN_SEED_TENANT_NAME ("Platform"), GUARDIAN_SEED_ADMIN_NAME ("Admin"), GUARDIAN_SEED_FILE y,
 // en producción, GUARDIAN_SEED_CONFIRM = el slug del tenant. Sin contraseña por defecto.
+// `captchaSites` del seed.json: sitios de captcha declarativos; las secretas de los NUEVOS van al
+// archivo GUARDIAN_SEED_SECRETS_OUT (0600), nunca a la salida.
 // Códigos de salida: 0 ok, 1 error de ejecución, 2 uso o configuración inválida.
 // Solo escribe estados y conteos: nunca contraseñas, hashes ni valores de variables.
 import "reflect-metadata";
 import { loadAppConfig, readProcessEnv } from "../core/config";
 import { PrismaService } from "../core/prisma/prisma.service";
-import { runSeed, SeedConflictError } from "./seed-run";
+import { ClockService } from "../core/crypto/clock.service";
+import { KeyRingService } from "../core/crypto/key-ring.service";
+import { AuditService } from "../modules/audit/audit.service";
+import { CaptchaKeysService } from "../modules/captcha/captcha-keys.service";
+import { fileSecretsSink, SeedCaptchaConfigError } from "./seed-captcha";
+import { previewCaptchaSites, runSeed, SEED_ACTOR, type CaptchaSeedDeps } from "./seed-run";
 import { parseSeedArgs, resolveSeedPlan, SeedConfigError } from "./seed-settings";
 
 const out = (o: object): void => {
@@ -22,7 +29,7 @@ async function main(): Promise<number> {
   const args = parseSeedArgs(process.argv.slice(2));
   if (args === undefined) {
     process.stderr.write(
-      "Uso: guardian-seed [--file <seed.json>] [--confirm <slug>] [--dry-run]\n",
+      "Uso: guardian-seed [--file <seed.json>] [--confirm <slug>] [--secrets-out <archivo>] [--dry-run]\n",
     );
     return 2;
   }
@@ -37,7 +44,8 @@ async function main(): Promise<number> {
     }
     throw e;
   }
-  if (args.dryRun) {
+  const hasSites = plan.captchaSites.length > 0;
+  if (args.dryRun && !hasSites) {
     out({
       level: "info",
       msg: "Seed (dry-run): no se escribió nada",
@@ -49,11 +57,40 @@ async function main(): Promise<number> {
   }
   const config = loadAppConfig();
   const prisma = new PrismaService(config);
+  // La master key solo se carga si hay sitios: el HMAC de respuestas y secretas la necesita.
+  const keyRing = hasSites ? new KeyRingService(config, prisma) : undefined;
   try {
-    const report = await runSeed(prisma, plan, env);
+    let captcha: CaptchaSeedDeps | undefined;
+    if (keyRing !== undefined) {
+      await keyRing.onModuleInit();
+      const audit = new AuditService(prisma, keyRing, new ClockService());
+      captcha = {
+        keys: new CaptchaKeysService(keyRing),
+        sink: plan.secretsOut === undefined ? undefined : fileSecretsSink(plan.secretsOut),
+        onCommitted: async (events) => {
+          for (const e of events) {
+            await audit.recordSafe({
+              scope: `tenant:${e.tenantPublicId}`,
+              tenantId: e.tenantId,
+              actor: SEED_ACTOR,
+              action: `admin.captcha-sites.${e.action}`,
+              resource: `captcha-site:${e.sitePublicId}`,
+              outcome: "success",
+            });
+          }
+        },
+      };
+    }
+    if (args.dryRun && captcha !== undefined) {
+      const captchaSites = await previewCaptchaSites(prisma, plan, captcha);
+      out({ level: "info", msg: "Seed (dry-run): no se escribió nada", captchaSites });
+      return 0;
+    }
+    const report = await runSeed(prisma, plan, env, captcha);
     out({ level: "info", msg: "Seed aplicado", ...report });
     return 0;
   } finally {
+    keyRing?.onModuleDestroy();
     await prisma.$disconnect();
   }
 }
@@ -61,8 +98,13 @@ async function main(): Promise<number> {
 main().then(
   (code) => process.exit(code),
   (error: unknown) => {
+    if (error instanceof SeedCaptchaConfigError) {
+      out({ level: "error", msg: "Sitios de captcha inválidos", problems: error.problems });
+      process.exit(2);
+    }
     const name = error instanceof Error ? error.name : "Error";
-    const code = error instanceof SeedConflictError ? error.code : "";
+    const code =
+      typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
     process.stderr.write(
       `${JSON.stringify({ level: "error", msg: "Fallo del seed", error: name, code })}\n`,
     );

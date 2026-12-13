@@ -1,0 +1,14 @@
+# EJEMPLO (no se incluye en kustomization.yaml). Convierte el Job de seed en un hook de Argo CD que
+# corre DESPUES de sincronizar la app (migraciones y server ya aplicados) y se recrea en cada sync:
+#   patches:
+#     - path: ../../components/seed/argocd-hook.example.yaml
+#       target: { kind: Job, name: guardian-seed }
+# Flujo completo: docs/guide/12-operacion.md ("GitOps con Argo CD").
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: guardian-seed
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    # BeforeHookCreation: borra el Job anterior antes de crear el nuevo (el Job es inmutable).
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
