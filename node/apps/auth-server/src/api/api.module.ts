@@ -56,6 +56,7 @@ import { AdminRolesController, AdminUsersController } from "./admin/admin-users.
 import { DiscoveryController } from "./discovery.controller";
 import { FederationController } from "./federation.controller";
 import { HealthController } from "./health.controller";
+import { DeviceController } from "./device.controller";
 import { InteractionController } from "./interaction.controller";
 import { MfaInteractionController } from "./mfa-interaction.controller";
 import { JwksController } from "./jwks.controller";
@@ -87,6 +88,7 @@ import { UserinfoController } from "./userinfo.controller";
     OAuthController,
     UserinfoController,
     InteractionController,
+    DeviceController,
     MfaInteractionController,
     TenantBrandingController,
     PlatformBrandingController,

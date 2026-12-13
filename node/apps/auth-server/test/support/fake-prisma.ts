@@ -403,6 +403,17 @@ export class FakePrisma {
     scopes: [],
   }));
   readonly jtiRecord = new Table([["scope", "jti"]]);
+  readonly deviceAuthorization = new Table(
+    [["deviceCodeHash"], ["userCodeHash"]],
+    undefined,
+    () => ({
+      status: "pending",
+      claimedAt: null,
+      sessionId: null,
+      audience: null,
+      lastPolledAt: null,
+    }),
+  );
   readonly parRequest = new Table([["requestUriHash"]], undefined, () => ({ usedAt: null }));
   readonly revokedToken = new Table([["jti"]]);
   readonly trustedIssuer = new Table([["tenantId", "issuer"]], undefined, () => ({

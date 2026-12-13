@@ -509,6 +509,7 @@ model Client {
   consents      ConsentGrant[]
   interactions  OAuthInteraction[]
   parRequests   ParRequest[]
+  deviceAuths   DeviceAuthorization[]
 
   @@index([tenantId])
   @@map("client")
@@ -1342,6 +1343,46 @@ model OAuthInteraction {
   @@index([tenantId])
   @@index([expiresAt])
   @@map("oauth_interaction")
+}
+
+enum DeviceAuthStatus {
+  pending
+  approved
+  denied
+  consumed
+
+  @@map("device_auth_status")
+}
+
+// Autorización de dispositivo (RFC 8628). El `device_code` y el `user_code` se guardan solo como HMAC
+// (nunca en claro); la fila nace `pending`, el usuario la aprueba o rechaza desde login-ui (que reusa
+// login, MFA y consentimiento de una interacción) y el dispositivo la canjea con polling (`consumed`).
+model DeviceAuthorization {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  tenantId         String           @map("tenant_id") @db.Uuid
+  clientId         String           @map("client_id") @db.Uuid
+  deviceCodeHash   String           @unique @map("device_code_hash")
+  userCodeHash     String           @unique @map("user_code_hash")
+  masterKeyVersion Int              @map("master_key_version")
+  scope            String
+  audience         String?
+  status           DeviceAuthStatus @default(pending)
+  // El `user_code` se ingresó (una sola vez) y quedó ligado a una interacción de login.
+  claimedAt        DateTime?        @map("claimed_at") @db.Timestamptz(3)
+  // Sesión del usuario que aprobó: de ahí salen los tokens al canjear.
+  sessionId        String?          @map("session_id") @db.Uuid
+  // Segundos mínimos entre polls; sube 5 por cada `slow_down` (RFC 8628 §3.5).
+  intervalSeconds  Int              @map("interval_seconds")
+  lastPolledAt     DateTime?        @map("last_polled_at") @db.Timestamptz(3)
+  expiresAt        DateTime         @map("expires_at") @db.Timestamptz(3)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([expiresAt])
+  @@map("device_authorization")
 }
 
 // Pushed Authorization Request (RFC 9126). Un solo uso; `request_uri` guardado como HMAC.

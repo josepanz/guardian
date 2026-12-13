@@ -7,7 +7,7 @@ describe("router", () => {
     expect(resolveRoute("/login")).toBe("login");
     expect(resolveRoute("/")).toBe("login");
     expect(resolveRoute("/consent/")).toBe("consent");
-    for (const r of ["reset", "register", "mfa", "stepup", "logout", "error"] as const)
+    for (const r of ["reset", "register", "mfa", "stepup", "logout", "error", "device"] as const)
       expect(resolveRoute(`/${r}`)).toBe(r);
     expect(resolveRoute("/mfa/enroll")).toBe("mfa-enroll");
     for (const bad of ["/admin", "/__proto__", "/constructor", "/login/../x"])

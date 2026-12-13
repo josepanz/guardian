@@ -8,7 +8,7 @@
 // Catálogo de pantallas (`SCREEN_IDS`, versión `SCREEN_CATALOG_VERSION`): lista cerrada de las
 // pantallas personalizables. Agregar una pantalla sube la versión; nunca se reutiliza un id.
 
-export const SCREEN_CATALOG_VERSION = 2;
+export const SCREEN_CATALOG_VERSION = 3;
 
 export const LOGIN_UI_SCREENS = [
   "login",
@@ -19,6 +19,7 @@ export const LOGIN_UI_SCREENS = [
   "account",
   "error",
   "logout",
+  "device",
 ] as const;
 
 export const ADMIN_CONSOLE_SCREENS = [

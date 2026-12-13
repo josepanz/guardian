@@ -7,6 +7,7 @@ export const GRANTS = [
   "client_credentials",
   "urn:ietf:params:oauth:grant-type:token-exchange",
   "urn:ietf:params:oauth:grant-type:jwt-bearer",
+  "urn:ietf:params:oauth:grant-type:device_code",
 ] as const;
 
 export const AUTH_METHODS = [

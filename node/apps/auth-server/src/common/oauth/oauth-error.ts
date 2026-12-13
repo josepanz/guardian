@@ -20,7 +20,11 @@ export type OAuthErrorCode =
   | "insufficient_scope"
   | "insufficient_user_authentication"
   | "server_error"
-  | "temporarily_unavailable";
+  | "temporarily_unavailable"
+  // Device authorization grant (RFC 8628 §3.5)
+  | "authorization_pending"
+  | "slow_down"
+  | "expired_token";
 
 const DESCRIPTIONS: Readonly<Record<OAuthErrorCode, string>> = {
   invalid_request: "La solicitud es inválida.",
@@ -39,6 +43,9 @@ const DESCRIPTIONS: Readonly<Record<OAuthErrorCode, string>> = {
   insufficient_user_authentication: "Se requiere una autenticación más fuerte o más reciente.",
   server_error: "Error del servidor.",
   temporarily_unavailable: "Servicio temporalmente no disponible.",
+  authorization_pending: "La autorización del usuario sigue pendiente.",
+  slow_down: "Consultaste demasiado rápido: aumentá el intervalo.",
+  expired_token: "El código del dispositivo expiró.",
 };
 
 const STATUS: Readonly<Record<OAuthErrorCode, number>> = {
@@ -58,6 +65,9 @@ const STATUS: Readonly<Record<OAuthErrorCode, number>> = {
   insufficient_user_authentication: 401,
   server_error: 500,
   temporarily_unavailable: 503,
+  authorization_pending: 400,
+  slow_down: 400,
+  expired_token: 400,
 };
 
 export function oauthErrorDescription(code: OAuthErrorCode): string {

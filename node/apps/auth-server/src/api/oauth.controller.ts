@@ -2,9 +2,12 @@
 // Todas son @Public (la autenticación es la del protocolo: cliente, PKCE, token) — el test
 // anti-BFLA exige la declaración explícita.
 import { Controller, Get, HttpCode, Post, Query, Req, Res, Body } from "@nestjs/common";
+import { Throttle } from "@nestjs/throttler";
 import type { Request, Response } from "express";
 import { OAuthError } from "../common/oauth/oauth-error";
 import { Public } from "../common/decorators/public.decorator";
+import { DeviceAuthorizationService } from "../modules/device/device-authorization.service";
+import { GRANT } from "../modules/grants/grant";
 import { ClientAuthService } from "../modules/clients/client-auth.service";
 import { TokenEndpointService } from "../modules/grants/token-endpoint.service";
 import { TokenResponseService } from "../modules/grants/token-response.service";
@@ -15,6 +18,7 @@ import { IntrospectionService } from "../modules/oauth/introspection.service";
 import { LogoutService } from "../modules/oauth/logout.service";
 import { OAuthParams } from "../modules/oauth/params";
 import { RevocationService } from "../modules/oauth/revocation.service";
+import { STRICT } from "./strict-throttle";
 import { SessionCookiesService } from "../modules/session/session-cookies.service";
 import { TenantService } from "../modules/tenants/tenant.service";
 
@@ -38,6 +42,7 @@ export class OAuthController {
     private readonly par: ParService,
     private readonly logoutService: LogoutService,
     private readonly cookies: SessionCookiesService,
+    private readonly devices: DeviceAuthorizationService,
   ) {}
 
   @Get("authorize")
@@ -70,6 +75,28 @@ export class OAuthController {
       ip: req.ip,
     });
     this.tokenResponse.write(req, res, outcome.client, outcome.result);
+  }
+
+  /**
+   * Device authorization grant (RFC 8628 §3.1): el dispositivo pide su par de códigos. El cliente se
+   * autentica como en el token endpoint y debe tener habilitado el grant (por cliente, en `grantTypes`).
+   */
+  @Post("device_authorization")
+  @HttpCode(200)
+  @Throttle(STRICT)
+  async deviceAuthorization(
+    @Req() req: Request,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<unknown> {
+    const params = OAuthParams.from(body);
+    const { client, tenant } = await this.confidentialCaller(req, params);
+    if (!client.grantTypes.includes(GRANT.deviceCode)) {
+      throw new OAuthError("unauthorized_client", { reason: "GRANT_NOT_ENABLED" });
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Pragma", "no-cache");
+    return this.devices.start(client, tenant, params);
   }
 
   /** Introspección y revocación exigen autenticación del cliente. */

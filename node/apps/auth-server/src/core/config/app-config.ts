@@ -70,6 +70,10 @@ export interface AppConfig {
     readonly adminConsoleUrl: string | undefined;
     readonly interactionTtlSeconds: number;
     readonly authCodeTtlSeconds: number;
+    /** Device grant (RFC 8628): vida del `device_code` y del `user_code`. */
+    readonly deviceCodeTtlSeconds: number;
+    /** Device grant: intervalo mínimo de polling (sube 5 s por cada `slow_down`). */
+    readonly devicePollIntervalSeconds: number;
     readonly parTtlSeconds: number;
     /** Ventana de antigüedad de `iat` de una prueba DPoP. */
     readonly dpopMaxAgeSeconds: number;

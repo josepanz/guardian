@@ -9,6 +9,7 @@ import { I18nProvider } from "./i18n/I18nProvider";
 import { interactionIdFrom, queryParam, resolveRoute } from "./router";
 import { AccountScreen } from "./screens/AccountScreen";
 import { ConsentScreen } from "./screens/ConsentScreen";
+import { DeviceScreen } from "./screens/DeviceScreen";
 import { EnrollScreen } from "./screens/EnrollScreen";
 import { ErrorScreen } from "./screens/ErrorScreen";
 import { LoginScreen } from "./screens/LoginScreen";
@@ -106,6 +107,8 @@ function Screen(props: {
       );
     case "logout":
       return <LogoutScreen api={api} />;
+    case "device":
+      return <DeviceScreen api={api} search={props.search} navigate={navigate} />;
     case "reset":
       return <ResetScreen api={api} tenant={tenant} token={token} interactionId={interactionId} />;
     case "register":

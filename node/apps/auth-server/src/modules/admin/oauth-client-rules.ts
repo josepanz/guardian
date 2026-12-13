@@ -12,6 +12,7 @@ export const GRANT_REFRESH = "refresh_token";
 export const GRANT_CLIENT_CREDENTIALS = "client_credentials";
 export const GRANT_TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
 export const GRANT_JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer";
+export const GRANT_DEVICE_CODE = "urn:ietf:params:oauth:grant-type:device_code";
 
 /** Grants que el servidor sabe atender. Ampliar acá exige el grant implementado en `grants/`. */
 export const ALLOWED_GRANT_TYPES: readonly string[] = [
@@ -20,6 +21,7 @@ export const ALLOWED_GRANT_TYPES: readonly string[] = [
   GRANT_CLIENT_CREDENTIALS,
   GRANT_TOKEN_EXCHANGE,
   GRANT_JWT_BEARER,
+  GRANT_DEVICE_CODE,
 ];
 
 /** Grants que requieren autenticar al cliente (no los puede usar uno público). */
@@ -127,7 +129,12 @@ export function clientProblems(d: ClientDraft, ctx: ClientRuleContext): string[]
   if (d.type === "public" && grants.some((g) => CONFIDENTIAL_ONLY.includes(g))) {
     out.push("grantTypes.public");
   }
-  if (grants.includes(GRANT_REFRESH) && !grants.includes(GRANT_AUTHORIZATION_CODE)) {
+  // `refresh_token` necesita un grant que termine en una sesión de usuario: authorization_code o device_code.
+  if (
+    grants.includes(GRANT_REFRESH) &&
+    !grants.includes(GRANT_AUTHORIZATION_CODE) &&
+    !grants.includes(GRANT_DEVICE_CODE)
+  ) {
     out.push("grantTypes.refresh");
   }
   const usesRedirect = grants.includes(GRANT_AUTHORIZATION_CODE);

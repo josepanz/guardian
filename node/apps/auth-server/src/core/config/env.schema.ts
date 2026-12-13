@@ -89,6 +89,10 @@ const schema = Joi.object<Record<string, unknown>>({
     .allow(""),
   INTERACTION_TTL_SECONDS: Joi.number().integer().min(60).max(3600).default(600),
   AUTH_CODE_TTL_SECONDS: Joi.number().integer().min(10).max(300).default(60),
+  // Device authorization grant (RFC 8628): vida del device_code/user_code (§3.2: corta) y intervalo
+  // mínimo de polling (§3.5); el servidor lo sube 5 s en cada `slow_down`.
+  DEVICE_CODE_TTL_SECONDS: Joi.number().integer().min(60).max(1800).default(900),
+  DEVICE_POLL_INTERVAL_SECONDS: Joi.number().integer().min(1).max(60).default(5),
   PAR_TTL_SECONDS: Joi.number().integer().min(10).max(600).default(90),
   DPOP_MAX_AGE_SECONDS: Joi.number().integer().min(10).max(300).default(60),
   CLIENT_ASSERTION_MAX_SECONDS: Joi.number().integer().min(30).max(600).default(300),
@@ -413,6 +417,8 @@ export function parseEnv(input: RawEnv): AppConfig {
       adminConsoleUrl,
       interactionTtlSeconds: env.INTERACTION_TTL_SECONDS as number,
       authCodeTtlSeconds: env.AUTH_CODE_TTL_SECONDS as number,
+      deviceCodeTtlSeconds: env.DEVICE_CODE_TTL_SECONDS as number,
+      devicePollIntervalSeconds: env.DEVICE_POLL_INTERVAL_SECONDS as number,
       parTtlSeconds: env.PAR_TTL_SECONDS as number,
       dpopMaxAgeSeconds: env.DPOP_MAX_AGE_SECONDS as number,
       clientAssertionMaxSeconds: env.CLIENT_ASSERTION_MAX_SECONDS as number,

@@ -169,4 +169,46 @@ describe("clientProblems", () => {
       ),
     ).toContain("cookieSession");
   });
+  it("device_code: grant permitido sin redirect URIs y refresh_token sobre él", () => {
+    const device: ClientDraft = {
+      ...base,
+      redirectUris: [],
+      allowedOrigins: [],
+      grantTypes: ["urn:ietf:params:oauth:grant-type:device_code", "refresh_token"],
+    };
+    expect(clientProblems(device, ctx)).toEqual([]);
+    // refresh_token sigue sin valer solo: necesita authorization_code o device_code
+    expect(clientProblems({ ...device, grantTypes: ["refresh_token"] }, ctx)).toContain(
+      "grantTypes.refresh",
+    );
+    // un confidencial también puede usar el device grant
+    expect(
+      clientProblems(
+        {
+          ...device,
+          type: "confidential",
+          tokenEndpointAuthMethod: "client_secret_basic",
+          grantTypes: ["urn:ietf:params:oauth:grant-type:device_code"],
+        },
+        ctx,
+      ),
+    ).toEqual([]);
+  });
+
+  it("perfil de firma: hybrid exige SIGNING_ALG ES256 y ningún perfil no clásico va con sesión BFF", () => {
+    expect(clientProblems({ ...base, tokenProfile: "pq" }, ctx)).toEqual([]);
+    expect(clientProblems({ ...base, tokenProfile: null }, ctx)).toEqual([]);
+    expect(
+      clientProblems({ ...base, tokenProfile: "hybrid" }, { ...ctx, signingAlg: "ES256" }),
+    ).toEqual([]);
+    expect(
+      clientProblems({ ...base, tokenProfile: "hybrid" }, { ...ctx, signingAlg: "RS256" }),
+    ).toContain("tokenProfile.hybrid");
+    expect(clientProblems({ ...base, cookieSession: true, tokenProfile: "pq" }, ctx)).toContain(
+      "tokenProfile.cookieSession",
+    );
+    expect(clientProblems({ ...base, cookieSession: true, tokenProfile: "classic" }, ctx)).toEqual(
+      [],
+    );
+  });
 });
