@@ -81,6 +81,17 @@ describe.skipIf(!REAL_DB)("device grant (PostgreSQL real)", () => {
     expect(
       await prisma.deviceAuthorization.findFirstOrThrow({ where: { id: row.id } }),
     ).toMatchObject({ status: "approved" });
+    // El inicio y la aprobación quedan en la cadena de auditoría con su código del catálogo.
+    const events = await prisma.auditEvent.findMany({
+      where: { action: { in: ["device.start", "device.approve"] } },
+      select: { action: true, code: true, outcome: true },
+    });
+    expect(events).toEqual(
+      expect.arrayContaining([
+        { action: "device.start", code: "DEVICE_AUTHORIZATION_STARTED", outcome: "success" },
+        { action: "device.approve", code: "DEVICE_AUTHORIZATION_APPROVED", outcome: "success" },
+      ]),
+    );
     t.clock.advanceSeconds(11);
     const tokens = bodyOf(await poll(deviceCode).expect(200));
     expect(tokens.scope).toBe("reports:read");
