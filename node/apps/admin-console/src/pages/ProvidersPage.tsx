@@ -26,19 +26,19 @@ import {
   Section,
   Select,
   stateLabel,
-  when,
 } from "../components/ui";
+import { useI18n } from "../i18n/I18nProvider";
+import type { MessageKey } from "../i18n";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useSession } from "../state/session";
-import { PENDING } from "./TenantsPage";
 
 type Channel = "sms" | "email";
 type Kind = "text" | "number" | "bool";
 
 interface FieldSpec {
   readonly name: string;
-  readonly label: string;
+  readonly labelKey: MessageKey;
   readonly kind: Kind;
   readonly required: boolean;
 }
@@ -55,50 +55,52 @@ export const PROVIDER_TYPES: Readonly<Record<string, TypeSpec>> = {
   twilio: {
     channel: "sms",
     settings: [
-      { name: "accountSid", label: "Account SID", kind: "text", required: true },
-      { name: "from", label: "Remitente", kind: "text", required: true },
+      { name: "accountSid", labelKey: "providers.f.accountSid", kind: "text", required: true },
+      { name: "from", labelKey: "providers.f.from", kind: "text", required: true },
     ],
-    secret: [{ name: "authToken", label: "Auth token", kind: "text", required: true }],
+    secret: [
+      { name: "authToken", labelKey: "providers.f.authToken", kind: "text", required: true },
+    ],
   },
   infobip: {
     channel: "sms",
     settings: [
-      { name: "baseUrl", label: "URL base (https)", kind: "text", required: true },
-      { name: "from", label: "Remitente", kind: "text", required: false },
+      { name: "baseUrl", labelKey: "providers.f.baseUrl", kind: "text", required: true },
+      { name: "from", labelKey: "providers.f.from", kind: "text", required: false },
     ],
-    secret: [{ name: "apiKey", label: "API key", kind: "text", required: true }],
+    secret: [{ name: "apiKey", labelKey: "providers.f.apiKey", kind: "text", required: true }],
   },
   "aws-sns": {
     channel: "sms",
     settings: [
-      { name: "region", label: "Región", kind: "text", required: true },
-      { name: "senderId", label: "Sender ID", kind: "text", required: false },
+      { name: "region", labelKey: "providers.f.region", kind: "text", required: true },
+      { name: "senderId", labelKey: "providers.f.senderId", kind: "text", required: false },
     ],
     secret: [],
   },
   smtp: {
     channel: "email",
     settings: [
-      { name: "host", label: "Host SMTP", kind: "text", required: true },
-      { name: "port", label: "Puerto", kind: "number", required: false },
-      { name: "secure", label: "TLS directo (secure)", kind: "bool", required: false },
-      { name: "user", label: "Usuario", kind: "text", required: false },
-      { name: "from", label: "Remitente (correo)", kind: "text", required: true },
+      { name: "host", labelKey: "providers.f.host", kind: "text", required: true },
+      { name: "port", labelKey: "providers.f.port", kind: "number", required: false },
+      { name: "secure", labelKey: "providers.f.secure", kind: "bool", required: false },
+      { name: "user", labelKey: "providers.f.user", kind: "text", required: false },
+      { name: "from", labelKey: "providers.f.fromEmail", kind: "text", required: true },
     ],
-    secret: [{ name: "password", label: "Contraseña", kind: "text", required: false }],
+    secret: [{ name: "password", labelKey: "providers.f.password", kind: "text", required: false }],
   },
   ses: {
     channel: "email",
     settings: [
-      { name: "region", label: "Región", kind: "text", required: true },
-      { name: "from", label: "Remitente (correo)", kind: "text", required: true },
+      { name: "region", labelKey: "providers.f.region", kind: "text", required: true },
+      { name: "from", labelKey: "providers.f.fromEmail", kind: "text", required: true },
     ],
     secret: [],
   },
   sendgrid: {
     channel: "email",
-    settings: [{ name: "from", label: "Remitente (correo)", kind: "text", required: true }],
-    secret: [{ name: "apiKey", label: "API key", kind: "text", required: true }],
+    settings: [{ name: "from", labelKey: "providers.f.fromEmail", kind: "text", required: true }],
+    secret: [{ name: "apiKey", labelKey: "providers.f.apiKey", kind: "text", required: true }],
   },
 };
 
@@ -134,6 +136,7 @@ function SpecFields(props: {
   readonly type: string;
   readonly current?: NotificationProvider | undefined;
 }) {
+  const { t } = useI18n();
   const spec = PROVIDER_TYPES[props.type];
   if (spec === undefined) return null;
   return (
@@ -142,14 +145,14 @@ function SpecFields(props: {
         f.kind === "bool" ? (
           <Check
             key={f.name}
-            label={f.label}
+            label={t(f.labelKey)}
             name={`s-${f.name}`}
             defaultChecked={props.current?.settings[f.name] === true}
           />
         ) : (
           <Field
             key={f.name}
-            label={f.label}
+            label={t(f.labelKey)}
             name={`s-${f.name}`}
             type={f.kind === "number" ? "number" : "text"}
             required={f.required}
@@ -165,14 +168,14 @@ function SpecFields(props: {
       {spec.secret.map((f) => (
         <Field
           key={f.name}
-          label={`${f.label} (solo escritura)`}
+          label={t("providers.secretWriteOnly", { label: t(f.labelKey) })}
           name={`k-${f.name}`}
           type="password"
           autoComplete="new-password"
           hint={
             props.current?.secretConfigured === true
-              ? "Hay un secreto guardado; vacío lo conserva. Nunca se muestra."
-              : "Se guarda cifrado y nunca se vuelve a mostrar."
+              ? t("providers.secretKept")
+              : t("providers.secretNew")
           }
         />
       ))}
@@ -182,6 +185,7 @@ function SpecFields(props: {
 
 export function ProvidersPage() {
   const { api, can, tenantId } = useSession();
+  const { t, when } = useI18n();
   const [channels, setChannels] = useState<readonly ProviderChannel[] | undefined>(undefined);
   const [withDeleted, setWithDeleted] = useState(false);
   const [editing, setEditing] = useState<NotificationProvider | undefined>(undefined);
@@ -232,8 +236,8 @@ export function ProvidersPage() {
         settings,
         ...(Object.keys(secret).length > 0 ? { secret } : {}),
       });
-      return res.status === 202 ? PENDING : undefined;
-    }, "Proveedor creado.");
+      return res.status === 202 ? t("providers.pending") : undefined;
+    }, t("providers.created"));
     if (ok) {
       form.reset();
       providers.reload();
@@ -263,8 +267,8 @@ export function ProvidersPage() {
           ...(Object.keys(secret).length > 0 ? { secret } : {}),
         },
       );
-      return res.status === 202 ? PENDING : undefined;
-    }, "Proveedor actualizado.");
+      return res.status === 202 ? t("providers.pending") : undefined;
+    }, t("providers.updated"));
     if (ok) {
       setEditing(undefined);
       providers.reload();
@@ -286,51 +290,53 @@ export function ProvidersPage() {
       const r = record(res.body);
       if (typeof r?.delivered !== "boolean") throw new ApiError(502);
       const code = typeof r.errorCode === "string" ? ` (${r.errorCode})` : "";
-      return r.delivered ? "Mensaje de prueba entregado." : `No se pudo entregar${code}.`;
+      return r.delivered ? t("providers.testDelivered") : t("providers.testFailed", { code });
     });
   }
 
   return (
     <>
-      <Section title="Proveedores configurados">
+      <Section title={t("providers.configured")}>
         {channels?.map((c) => (
           <div key={c.channel}>
-            <h3>Canal {c.channel}</h3>
+            <h3>{t("providers.channelTitle", { channel: c.channel })}</h3>
             {c.providers.length === 0 ? (
-              <p className="gd-hint">Sin proveedores configurados.</p>
+              <p className="gd-hint">{t("providers.noneConfigured")}</p>
             ) : (
-              <ol aria-label={`Cadena de ${c.channel}`}>
+              <ol aria-label={t("providers.chain", { channel: c.channel })}>
                 {c.providers.map((p) => (
-                  <li key={p.name}>
-                    {p.name} — circuito {p.state}
-                  </li>
+                  <li key={p.name}>{t("providers.circuit", { name: p.name, state: p.state })}</li>
                 ))}
               </ol>
             )}
           </div>
         ))}
       </Section>
-      <Section title="Proveedores de notificación">
+      <Section title={t("providers.title")}>
         <ActionStatus action={manage} />
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption="Proveedores en base"
+          caption={t("providers.dbCaption")}
           list={providers}
           rowKey={(p) => p.id}
-          empty="No hay proveedores en base: rige la configuración de entorno."
+          empty={t("providers.dbEmpty")}
           columns={[
-            { header: "Nombre", cell: (p) => p.name },
-            { header: "Canal", cell: (p) => p.channel },
-            { header: "Tipo", cell: (p) => p.type },
-            { header: "Prioridad", cell: (p) => p.priority },
-            { header: "Estado", cell: (p) => stateLabel(p.status, p.deletedAt) },
-            { header: "Secreto", cell: (p) => (p.secretConfigured ? "configurado" : "no") },
+            { header: t("integ.name"), cell: (p) => p.name },
+            { header: t("integ.channel"), cell: (p) => p.channel },
+            { header: t("integ.type"), cell: (p) => p.type },
+            { header: t("integ.priority"), cell: (p) => p.priority },
+            { header: t("integ.status"), cell: (p) => stateLabel(t, p.status, p.deletedAt) },
             {
-              header: "Acciones",
+              header: t("providers.secret"),
+              cell: (p) =>
+                p.secretConfigured ? t("providers.secretSet") : t("providers.secretUnset"),
+            },
+            {
+              header: t("integ.actions"),
               cell: (p) => (
                 <span className="gd-row-actions">
                   <LifecycleActions
-                    name={`proveedor ${p.name}`}
+                    name={t("providers.resource", { name: p.name })}
                     status={p.status}
                     deletedAt={p.deletedAt}
                     inactive="disabled"
@@ -345,7 +351,9 @@ export function ProvidersPage() {
                               { status },
                             );
                           },
-                          status === "active" ? "Proveedor activado." : "Proveedor inactivado.",
+                          status === "active"
+                            ? t("providers.activated")
+                            : t("providers.deactivated"),
                         )
                         .then(providers.reload);
                     }}
@@ -359,7 +367,7 @@ export function ProvidersPage() {
                         edit.reset();
                       }}
                     >
-                      Editar {p.name}
+                      {t("providers.editLabel", { name: p.name })}
                     </button>
                   )}
                   {p.deletedAt === null && can("notification-providers:test") && (
@@ -371,19 +379,19 @@ export function ProvidersPage() {
                         test.reset();
                       }}
                     >
-                      Probar {p.name}
+                      {t("providers.testLabel", { name: p.name })}
                     </button>
                   )}
                   {p.deletedAt === null && can("notification-providers:delete") && (
                     <ConfirmButton
-                      label={`Eliminar proveedor ${p.name}`}
+                      label={t("providers.deleteLabel", { name: p.name })}
                       onConfirm={() => {
                         void manage
                           .run(async () => {
                             await api.delete(
                               `/v1/admin/notification-providers/${encodeURIComponent(p.id)}`,
                             );
-                          }, "Proveedor eliminado.")
+                          }, t("providers.deleted"))
                           .then(providers.reload);
                       }}
                     />
@@ -395,7 +403,7 @@ export function ProvidersPage() {
         />
       </Section>
       {testing !== undefined && (
-        <Section title={`Probar ${testing.name}`}>
+        <Section title={t("providers.testTitle", { name: testing.name })}>
           <form
             key={testing.id}
             onSubmit={(e) => {
@@ -404,21 +412,21 @@ export function ProvidersPage() {
             noValidate
           >
             <Field
-              label={testing.channel === "sms" ? "Teléfono de destino" : "Correo de destino"}
+              label={testing.channel === "sms" ? t("providers.toSms") : t("providers.toEmail")}
               name="to"
               maxLength={254}
               required
-              hint="Límite de 3 envíos por minuto y proveedor; queda en el ledger y la auditoría."
+              hint={t("providers.testHint")}
             />
             <ActionStatus action={test} />
             <button className="gd-button" type="submit" disabled={test.busy}>
-              Enviar prueba
+              {t("providers.sendTest")}
             </button>
           </form>
         </Section>
       )}
       {editing !== undefined && (
-        <Section title={`Editar ${editing.name}`}>
+        <Section title={t("providers.editLabel", { name: editing.name })}>
           <form
             key={editing.id}
             onSubmit={(e) => {
@@ -427,14 +435,14 @@ export function ProvidersPage() {
             noValidate
           >
             <Field
-              label="Nombre"
+              label={t("integ.name")}
               name="name"
               defaultValue={editing.name}
               maxLength={64}
               pattern="[a-z0-9][a-z0-9._-]*"
             />
             <Field
-              label="Prioridad"
+              label={t("integ.priority")}
               name="priority"
               type="number"
               min={0}
@@ -444,13 +452,13 @@ export function ProvidersPage() {
             <SpecFields type={editing.type} current={editing} />
             <ActionStatus action={edit} />
             <button className="gd-button" type="submit" disabled={edit.busy}>
-              Guardar proveedor
+              {t("providers.save")}
             </button>
           </form>
         </Section>
       )}
       {can("notification-providers:create") && (
-        <Section title="Nuevo proveedor">
+        <Section title={t("providers.new")}>
           <form
             key={`${newChannel}:${newType}`}
             onSubmit={(e) => {
@@ -459,7 +467,7 @@ export function ProvidersPage() {
             noValidate
           >
             <Select
-              label="Canal"
+              label={t("integ.channel")}
               name="channel"
               value={newChannel}
               onChange={(e) => {
@@ -468,48 +476,48 @@ export function ProvidersPage() {
                 setNewType(typesOf(channel)[0] ?? "");
               }}
               options={[
-                { value: "email", label: "Email" },
-                { value: "sms", label: "SMS" },
+                { value: "email", label: t("providers.email") },
+                { value: "sms", label: t("providers.sms") },
               ]}
             />
             <Select
-              label="Tipo"
+              label={t("integ.type")}
               name="type"
               value={newType}
               onChange={(e) => {
                 setNewType(e.target.value);
               }}
-              options={typesOf(newChannel).map((t) => ({ value: t, label: t }))}
+              options={typesOf(newChannel).map((k) => ({ value: k, label: k }))}
             />
             <Field
-              label="Nombre del proveedor"
+              label={t("providers.nameField")}
               name="name"
               maxLength={64}
               pattern="[a-z0-9][a-z0-9._-]*"
               required
             />
-            <Field label="Prioridad" name="priority" type="number" min={0} max={10000} />
+            <Field label={t("integ.priority")} name="priority" type="number" min={0} max={10000} />
             <SpecFields type={newType} />
             <ActionStatus action={create} />
             <button className="gd-button" type="submit" disabled={create.busy}>
-              Crear proveedor
+              {t("providers.createButton")}
             </button>
           </form>
         </Section>
       )}
       {can("notifications:read") && (
-        <Section title="Envíos recientes">
+        <Section title={t("providers.recent")}>
           <DataTable
-            caption="Ledger de notificaciones"
+            caption={t("providers.ledger")}
             list={ledger}
             rowKey={(e) => e.id}
             columns={[
-              { header: "Fecha", cell: (e) => when(e.at) },
-              { header: "Canal", cell: (e) => e.channel },
-              { header: "Proveedor", cell: (e) => e.provider },
-              { header: "Destinatario", cell: (e) => e.recipient },
-              { header: "Plantilla", cell: (e) => e.template },
-              { header: "Estado", cell: (e) => e.status },
+              { header: t("providers.date"), cell: (e) => when(e.at) },
+              { header: t("integ.channel"), cell: (e) => e.channel },
+              { header: t("providers.provider"), cell: (e) => e.provider },
+              { header: t("providers.recipient"), cell: (e) => e.recipient },
+              { header: t("providers.template"), cell: (e) => e.template },
+              { header: t("integ.status"), cell: (e) => e.status },
             ]}
           />
         </Section>

@@ -21,19 +21,20 @@ import {
   SecretOnce,
   Select,
   stateLabel,
-  when,
 } from "../components/ui";
+import { useI18n } from "../i18n/I18nProvider";
+import type { Translate } from "../i18n";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useSession } from "../state/session";
 import { AUTH_METHODS, DEFAULT_GRANT, GRANTS, SECRET_METHODS } from "./oauth-grants";
 
-const TOKEN_PROFILES = [
-  { value: "", label: "Hereda el del tenant" },
+const tokenProfiles = (t: Translate): readonly { value: string; label: string }[] => [
+  { value: "", label: t("oauthClients.profile.inherit") },
   { value: "classic", label: "classic (ES256)" },
   { value: "hybrid", label: "hybrid (ES256 + ML-DSA-65)" },
   { value: "pq", label: "pq (ML-DSA-65)" },
-] as const;
+];
 
 interface Once {
   readonly title: string;
@@ -42,6 +43,7 @@ interface Once {
 
 export function OAuthClientsPage() {
   const { api, can, tenantId } = useSession();
+  const { t } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
     (c) =>
@@ -92,11 +94,11 @@ export function OAuthClientsPage() {
       const secret = str(record(res.body)?.secret);
       if (secret !== undefined) {
         setOnce({
-          title: "Secreto del cliente",
-          secrets: [{ label: "secreto", value: secret }],
+          title: t("oauthClients.secretTitle"),
+          secrets: [{ label: t("oauthClients.secretLabel"), value: secret }],
         });
       }
-    }, "Cliente creado.");
+    }, t("oauthClients.created"));
     if (ok) {
       form.reset();
       list.reload();
@@ -119,25 +121,28 @@ export function OAuthClientsPage() {
           }}
         />
       )}
-      <Section title="Clientes OAuth">
+      <Section title={t("route.oauth-clients")}>
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption={`Clientes OAuth de ${tenantId}`}
+          caption={t("oauthClients.caption", { tenant: tenantId })}
           list={list}
           rowKey={(c) => c.id}
           columns={[
-            { header: "Nombre", cell: (c) => c.name },
+            { header: t("integ.name"), cell: (c) => c.name },
             { header: "client_id", cell: (c) => <code>{c.clientId}</code> },
-            { header: "Tipo", cell: (c) => c.type },
-            { header: "Autenticación", cell: (c) => c.tokenEndpointAuthMethod },
-            { header: "Perfil de firma", cell: (c) => c.tokenProfile ?? "del tenant" },
+            { header: t("integ.type"), cell: (c) => c.type },
+            { header: t("oauthClients.col.auth"), cell: (c) => c.tokenEndpointAuthMethod },
+            {
+              header: t("oauthClients.col.profile"),
+              cell: (c) => c.tokenProfile ?? t("oauthClients.profile.tenant"),
+            },
             {
               header: "Grants",
               cell: (c) => c.grantTypes.map((g) => g.split(":").at(-1)).join(", "),
             },
-            { header: "Estado", cell: (c) => stateLabel(c.status, c.deletedAt) },
+            { header: t("integ.status"), cell: (c) => stateLabel(t, c.status, c.deletedAt) },
             {
-              header: "Acciones",
+              header: t("integ.actions"),
               cell: (c) => (
                 <span className="gd-row-actions">
                   <LifecycleActions
@@ -153,7 +158,9 @@ export function OAuthClientsPage() {
                           async () => {
                             await api.patch(`${base(c.id)}/status`, { status });
                           },
-                          status === "active" ? "Cliente activado." : "Cliente inactivado.",
+                          status === "active"
+                            ? t("oauthClients.activated")
+                            : t("oauthClients.deactivated"),
                         )
                         .then(reload);
                     }}
@@ -161,7 +168,7 @@ export function OAuthClientsPage() {
                       void action
                         .run(async () => {
                           await api.post(`${base(c.id)}/restore`);
-                        }, "Cliente restaurado: queda suspendido y sin credenciales.")
+                        }, t("oauthClients.restored"))
                         .then(reload);
                     }}
                   />
@@ -173,17 +180,17 @@ export function OAuthClientsPage() {
                         setSelected(c);
                       }}
                     >
-                      Credenciales de {c.name}
+                      {t("oauthClients.credentialsOf", { name: c.name })}
                     </button>
                   )}
                   {c.deletedAt === null && can("clients:delete") && (
                     <ConfirmButton
-                      label={`Eliminar cliente ${c.name}`}
+                      label={t("oauthClients.deleteLabel", { name: c.name })}
                       onConfirm={() => {
                         void action
                           .run(async () => {
                             await api.delete(base(c.id));
-                          }, "Cliente eliminado: se revocaron sus credenciales.")
+                          }, t("oauthClients.deleted"))
                           .then(reload);
                       }}
                     />
@@ -207,30 +214,30 @@ export function OAuthClientsPage() {
         />
       )}
       {can("clients:create") && (
-        <Section title="Nuevo cliente">
+        <Section title={t("oauthClients.new")}>
           <form
             onSubmit={(e) => {
               void create(e);
             }}
             noValidate
           >
-            <Field label="Nombre del cliente" name="name" maxLength={120} required />
+            <Field label={t("oauthClients.name")} name="name" maxLength={120} required />
             <Select
-              label="Tipo de cliente"
+              label={t("oauthClients.kind")}
               name="type"
               options={[
-                { value: "public", label: "público (SPA o móvil, con PKCE)" },
-                { value: "confidential", label: "confidencial (servidor)" },
+                { value: "public", label: t("oauthClients.kind.public") },
+                { value: "confidential", label: t("oauthClients.kind.confidential") },
               ]}
             />
             <Select
-              label="Autenticación en el token endpoint"
+              label={t("oauthClients.method")}
               name="method"
               options={AUTH_METHODS.map((m) => ({ value: m, label: m }))}
               defaultValue="none"
             />
             <fieldset className="gd-fieldset">
-              <legend>Grants permitidos</legend>
+              <legend>{t("oauthClients.grants")}</legend>
               {GRANTS.map((g) => (
                 <Check
                   key={g}
@@ -242,34 +249,27 @@ export function OAuthClientsPage() {
               ))}
             </fieldset>
             <Area
-              label="Redirect URIs (una por línea)"
+              label={t("oauthClients.redirects")}
               name="redirects"
-              hint="Coincidencia exacta: sin comodines, https (http solo a localhost fuera de producción)."
+              hint={t("oauthClients.redirectsHint")}
             />
-            <Area label="Post-logout redirect URIs (una por línea)" name="postLogout" />
-            <Area label="Orígenes permitidos para CORS (uno por línea)" name="origins" />
-            <Field label="Scopes (separados por espacio)" name="scopes" />
-            <Area label="Audiencias (una por línea)" name="audiences" />
-            <Area
-              label="Clave pública inicial (JWK, solo private_key_jwt)"
-              name="jwk"
-              hint="Opcional: la parte privada se rechaza. También se puede agregar después."
-            />
-            <Check label="Pedir consentimiento" name="consent" />
-            <Check label="Exigir DPoP" name="dpop" />
-            <Check label="Sesión BFF (cookies, solo públicos)" name="cookie" />
+            <Area label={t("oauthClients.postLogout")} name="postLogout" />
+            <Area label={t("oauthClients.origins")} name="origins" />
+            <Field label={t("oauthClients.scopes")} name="scopes" />
+            <Area label={t("oauthClients.audiences")} name="audiences" />
+            <Area label={t("oauthClients.jwk")} name="jwk" hint={t("oauthClients.jwkHint")} />
+            <Check label={t("oauthClients.consent")} name="consent" />
+            <Check label={t("oauthClients.dpop")} name="dpop" />
+            <Check label={t("oauthClients.cookie")} name="cookie" />
             <Select
-              label="Perfil de firma de tokens"
+              label={t("oauthClients.profileLabel")}
               name="profile"
               defaultValue=""
-              options={TOKEN_PROFILES}
+              options={tokenProfiles(t)}
             />
-            <p className="gd-hint">
-              Hybrid y pq usan claves post-cuánticas (ML-DSA-65): los tokens pesan 4 a 6 KB y los
-              verificadores deben conocer el perfil. No se combinan con sesión BFF.
-            </p>
+            <p className="gd-hint">{t("oauthClients.profileHint")}</p>
             <button className="gd-button" type="submit" disabled={action.busy}>
-              Crear cliente
+              {t("oauthClients.createButton")}
             </button>
           </form>
         </Section>
@@ -286,6 +286,7 @@ function Credentials(props: {
   readonly onOnce: (o: Once) => void;
 }) {
   const { api } = useSession();
+  const { t, when } = useI18n();
   const { client, path } = props;
   const action = useAction();
   const usesSecret = SECRET_METHODS.includes(client.tokenEndpointAuthMethod);
@@ -304,12 +305,12 @@ function Credentials(props: {
       const secret = str(record(res.body)?.secret);
       if (secret !== undefined) {
         props.onOnce({
-          title: "Secreto nuevo",
-          secrets: [{ label: "secreto", value: secret }],
+          title: t("oauthClients.secretNewTitle"),
+          secrets: [{ label: t("oauthClients.secretLabel"), value: secret }],
         });
       }
       apply(res.body);
-    }, "Secreto rotado.");
+    }, t("oauthClients.rotated"));
   }
 
   async function addJwk(event: SyntheticEvent<HTMLFormElement>): Promise<void> {
@@ -325,23 +326,23 @@ function Credentials(props: {
     const ok = await action.run(async () => {
       const res = await api.post(`${path}/jwks`, { publicJwk: jwk });
       apply(res.body);
-    }, "Clave agregada.");
+    }, t("oauthClients.keyAdded"));
     if (ok) form.reset();
   }
 
   return (
-    <Section title={`Credenciales de ${client.name}`}>
+    <Section title={t("oauthClients.credentialsOf", { name: client.name })}>
       <ActionStatus action={action} />
       {usesSecret && (
         <>
           <table className="gd-table">
-            <caption>Secretos</caption>
+            <caption>{t("oauthClients.secrets")}</caption>
             <thead>
               <tr>
-                <th scope="col">Generación</th>
-                <th scope="col">Termina en</th>
-                <th scope="col">Estado</th>
-                <th scope="col">Vale hasta</th>
+                <th scope="col">{t("oauthClients.generation")}</th>
+                <th scope="col">{t("oauthClients.endsIn")}</th>
+                <th scope="col">{t("integ.status")}</th>
+                <th scope="col">{t("oauthClients.validUntil")}</th>
               </tr>
             </thead>
             <tbody>
@@ -364,7 +365,7 @@ function Credentials(props: {
             noValidate
           >
             <Field
-              label="Gracia del secreto anterior (segundos, 0 = revocarlo ya)"
+              label={t("oauthClients.grace")}
               name="grace"
               type="number"
               min={0}
@@ -372,7 +373,7 @@ function Credentials(props: {
               defaultValue={0}
             />
             <button className="gd-button" type="submit" disabled={action.busy}>
-              Rotar secreto
+              {t("oauthClients.rotate")}
             </button>
           </form>
         </>
@@ -380,14 +381,14 @@ function Credentials(props: {
       {usesJwk && (
         <>
           <table className="gd-table">
-            <caption>Claves públicas</caption>
+            <caption>{t("oauthClients.publicKeys")}</caption>
             <thead>
               <tr>
                 <th scope="col">kid</th>
-                <th scope="col">Algoritmo</th>
-                <th scope="col">Estado</th>
-                <th scope="col">Vence</th>
-                <th scope="col">Acciones</th>
+                <th scope="col">{t("oauthClients.alg")}</th>
+                <th scope="col">{t("integ.status")}</th>
+                <th scope="col">{t("oauthClients.expires")}</th>
+                <th scope="col">{t("integ.actions")}</th>
               </tr>
             </thead>
             <tbody>
@@ -402,7 +403,7 @@ function Credentials(props: {
                   <td>
                     {k.status === "active" && (
                       <ConfirmButton
-                        label={`Retirar clave ${k.kid}`}
+                        label={t("oauthClients.retireLabel", { kid: k.kid })}
                         onConfirm={() => {
                           void action.run(async () => {
                             const res = await api.post(
@@ -410,7 +411,7 @@ function Credentials(props: {
                               {},
                             );
                             apply(res.body);
-                          }, "Clave retirada.");
+                          }, t("oauthClients.retired"));
                         }}
                       />
                     )}
@@ -425,16 +426,14 @@ function Credentials(props: {
             }}
             noValidate
           >
-            <Area label="Nueva clave pública (JWK)" name="jwk" rows={4} />
+            <Area label={t("oauthClients.newKey")} name="jwk" rows={4} />
             <button className="gd-button" type="submit" disabled={action.busy}>
-              Agregar clave
+              {t("oauthClients.addKey")}
             </button>
           </form>
         </>
       )}
-      {!usesSecret && !usesJwk && (
-        <p className="gd-hint">Un cliente público no tiene credenciales.</p>
-      )}
+      {!usesSecret && !usesJwk && <p className="gd-hint">{t("oauthClients.noCredentials")}</p>}
     </Section>
   );
 }

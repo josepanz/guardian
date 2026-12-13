@@ -1,5 +1,7 @@
+import { AUDIT_TEXTS_PT } from "./audit-codes.pt";
 import {
   AUDIT_CODES,
+  AUDIT_LOCALES,
   AUDIT_CODE_LIST,
   deriveDetail,
   describeAuditEvent,
@@ -147,6 +149,25 @@ describe("catálogo cerrado de eventos (AUDIT_CODES)", () => {
     expect(validateDetail("LOGIN_FAILED", [])).toBe(false);
   });
 
+  it("pt: cubre todos los códigos, con las mismas variables que es y sin textos vacíos", () => {
+    expect(Object.keys(AUDIT_TEXTS_PT).sort()).toEqual([...AUDIT_CODE_LIST].sort());
+    expect(AUDIT_LOCALES).toEqual(["es", "en", "pt"]);
+    const vars = (t: string): string[] =>
+      [...t.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1] ?? "").sort();
+    for (const code of AUDIT_CODE_LIST) {
+      const pt = AUDIT_TEXTS_PT[code];
+      expect(pt.name.trim()).not.toBe("");
+      expect(pt.description.trim()).not.toBe("");
+      expect(vars(pt.description)).toEqual(vars(AUDIT_CODES[code].description.es));
+    }
+    expect(
+      describeAuditEvent("CONFIG_UPDATED", "pt", { resource: "users", verb: "update" }),
+    ).toEqual({
+      name: "Configuração alterada",
+      description: "users foi alterado (update).",
+    });
+  });
+
   it("nombre y descripción i18n (es/en) generados por código, con el detalle ya validado", () => {
     const d = { resource: "users", verb: "update" } as const;
     expect(describeAuditEvent("CONFIG_UPDATED", "es", d)).toEqual({
@@ -163,6 +184,8 @@ describe("catálogo cerrado de eventos (AUDIT_CODES)", () => {
     );
     expect(describeAuditEvent("LOGOUT", "en", null).name).toBe("Sign-out");
     expect(resolveLocale("en-US")).toBe("en");
+    expect(resolveLocale("pt-BR")).toBe("pt");
+    expect(resolveLocale("PT")).toBe("pt");
     expect(resolveLocale("fr")).toBe("es");
     expect(resolveLocale(undefined)).toBe("es");
   });

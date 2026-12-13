@@ -1,5 +1,5 @@
-// Textos en español (idioma por defecto). Las claves son el contrato con `en.ts`: el tipo
-// `Messages` obliga a que ambos idiomas tengan exactamente las mismas.
+// Textos en español (idioma por defecto). Las claves son el contrato con `en.ts` y `pt.ts`: el tipo
+// `Messages` obliga a que todos los idiomas tengan exactamente las mismas.
 export const es = {
   "app.skip": "Ir al contenido principal",
   "common.loading": "Cargando…",
