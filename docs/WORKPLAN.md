@@ -917,7 +917,7 @@ Lo que la guía documentó como "no existe" y que el alcance de guardian promete
 - [x] Oleada 14d — admin-console, login-ui, tema montable y personalización por pantalla
 - [x] Oleada 14e — guía de implementación completa y PDF (el capítulo de librerías Java, `08-librerias-java.md`, lo aporta otra rama)
 - [x] Oleada 14f — cierre de brechas: administración restante, mapeo de roles, perfiles de firma PQ, device grant y seed
-- [ ] Cierre 14 (Opus) — release 1.1.0
+- [x] Cierre 14 (Opus) — release 1.1.0 publicado (npm, Maven, imágenes), promovido a qa y master, guía y PDF en docs/guide
 
 Orden y paralelismo:
 - 0 → 1 → (2 ∥ 3) → 3b → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13.
