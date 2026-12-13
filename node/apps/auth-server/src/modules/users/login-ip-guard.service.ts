@@ -3,19 +3,19 @@
 // igual se bloquea). La clave es el HMAC de la IP (nunca la IP). Sin fallos durante la ventana el
 // contador se reinicia. El éxito NO lo reinicia (un atacante no puede "limpiarlo" iniciando
 // sesión con una cuenta propia). Sin IP conocida no aplica.
-import { Inject, Injectable } from "@nestjs/common";
-import { APP_CONFIG, type AppConfig } from "../../core/config";
+import { Injectable } from "@nestjs/common";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import { LoginPolicyService } from "../login-policy/login-policy.service";
 import { OpaqueTokenService } from "../oauth/opaque-token.service";
 
 @Injectable()
 export class LoginIpGuard {
   constructor(
-    @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly prisma: PrismaService,
     private readonly clock: ClockService,
     private readonly opaque: OpaqueTokenService,
+    private readonly policy: LoginPolicyService,
   ) {}
 
   /** Segundos que faltan para que la IP pueda reintentar; `0` si no está bloqueada. */
@@ -30,8 +30,9 @@ export class LoginIpGuard {
 
   async registerFailure(ip: string | undefined): Promise<void> {
     if (ip === undefined) return;
+    // Base de datos (plataforma) sobre entorno, con caché corta.
     const { ipMaxFailedAttempts, ipLockoutSeconds, ipLockoutMaxSeconds, ipWindowSeconds } =
-      this.config.login;
+      await this.policy.effectiveIp();
     const now = this.clock.nowDate();
     const { hash: keyHash } = this.opaque.hashForStorage("login-ip", ip);
     const stale = new Date(now.getTime() - ipWindowSeconds * 1000);

@@ -21,6 +21,7 @@ export const ADMIN_PERMISSIONS: readonly string[] = [
   "memberships:*",
   "permissions:*",
   "maker-checker:*",
+  "login-policy:*",
 ];
 
 export const ADMIN_ROLE_NAME = "admin";
@@ -33,4 +34,6 @@ export const PLATFORM_PERMISSIONS: readonly string[] = [
   "master-keys:read",
   "notification-providers:read",
   "data-audit:verify",
+  "platform-settings:read",
+  "platform-settings:update",
 ];

@@ -1,6 +1,7 @@
 import { hashPassword } from "@josepanz/guardian-core";
 import { FakePrisma } from "../../../test/support/fake-prisma";
 import { FakeClock } from "../../../test/support/harness";
+import { makeLoginPolicy } from "../../../test/support/policy";
 import { testConfig } from "../../../test/support/test-env";
 import { InternalIdentitySource } from "./internal-identity.source";
 
@@ -21,7 +22,12 @@ describe("InternalIdentitySource", () => {
     await prisma.userCredential.create({
       data: { userId: user.id, passwordHash: await hashPassword(PASSWORD) },
     });
-    const source = new InternalIdentitySource(config, prisma.asPrisma(), clock);
+    const source = new InternalIdentitySource(
+      config,
+      prisma.asPrisma(),
+      clock,
+      makeLoginPolicy(prisma, config, clock).policy,
+    );
     return { prisma, clock, source, tenantId: String(tenant.id), user };
   }
 

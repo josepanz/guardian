@@ -18,6 +18,10 @@ import {
   AdminPlatformDataAuditController,
 } from "./admin/admin-data-audit.controller";
 import { AuthzModule } from "../modules/authz/authz.module";
+import {
+  AdminPlatformLoginPolicyController,
+  AdminTenantLoginPolicyController,
+} from "./admin/admin-login-policy.controller";
 import { BffController } from "./bff.controller";
 import { MeController } from "./me.controller";
 import { AdminCaptchaController } from "./admin/admin-captcha.controller";
@@ -96,6 +100,8 @@ import { UserinfoController } from "./userinfo.controller";
     AdminAuditController,
     AdminDataAuditController,
     AdminPlatformDataAuditController,
+    AdminTenantLoginPolicyController,
+    AdminPlatformLoginPolicyController,
     CaptchaController,
     TenantCaptchaController,
     ClientController,

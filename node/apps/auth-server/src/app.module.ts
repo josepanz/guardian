@@ -13,9 +13,11 @@ import { RedisModule } from "./core/redis/redis.module";
 import { AuditModule } from "./modules/audit/audit.module";
 import { DataAuditModule } from "./modules/data-audit/data-audit.module";
 import { AuthzModule } from "./modules/authz/authz.module";
+import { LoginPolicyModule } from "./modules/login-policy/login-policy.module";
 import { MaintenanceModule } from "./modules/maintenance/maintenance.module";
 import { MasterKeysModule } from "./modules/master-keys/master-keys.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
+import { PlatformSettingsModule } from "./modules/platform-settings/platform-settings.module";
 
 @Module({
   imports: [
@@ -31,6 +33,8 @@ import { NotificationsModule } from "./modules/notifications/notifications.modul
       }),
     }),
     AuditModule,
+    PlatformSettingsModule,
+    LoginPolicyModule,
     NotificationsModule,
     MasterKeysModule,
     MaintenanceModule,

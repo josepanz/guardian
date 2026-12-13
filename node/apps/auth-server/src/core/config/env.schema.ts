@@ -5,8 +5,11 @@ import { isIP } from "node:net";
 import { assertOriginAllowlist } from "@josepanz/guardian-core";
 import Joi from "joi";
 import { buildCaptchaConfig, captchaKeys } from "./captcha.schema";
+import { LOGIN_LIMITS, type Range } from "./login-limits";
 import { buildMfaConfig, buildNotificationsConfig, mfaNotifyKeys } from "./mfa-notify.schema";
 import type { AppConfig, MasterKeyProviderName, NodeEnv, SigningAlgorithm } from "./app-config";
+
+const range = (r: Range): Joi.NumberSchema => Joi.number().integer().min(r.min).max(r.max);
 
 export type RawEnv = Readonly<Record<string, string | undefined>>;
 
@@ -79,12 +82,12 @@ const schema = Joi.object<Record<string, unknown>>({
   DPOP_MAX_AGE_SECONDS: Joi.number().integer().min(10).max(300).default(60),
   CLIENT_ASSERTION_MAX_SECONDS: Joi.number().integer().min(30).max(600).default(300),
   COOKIE_SAME_SITE: Joi.string().valid("Strict", "Lax").default("Strict"),
-  LOGIN_MAX_FAILED_ATTEMPTS: Joi.number().integer().min(3).max(50).default(5),
-  LOGIN_LOCKOUT_SECONDS: Joi.number().integer().min(5).max(3600).default(30),
-  LOGIN_LOCKOUT_MAX_SECONDS: Joi.number().integer().min(30).max(86_400).default(3600),
-  LOGIN_IP_MAX_FAILED_ATTEMPTS: Joi.number().integer().min(3).max(1000).default(20),
-  LOGIN_IP_LOCKOUT_SECONDS: Joi.number().integer().min(5).max(3600).default(60),
-  LOGIN_IP_LOCKOUT_MAX_SECONDS: Joi.number().integer().min(30).max(86_400).default(3600),
+  LOGIN_MAX_FAILED_ATTEMPTS: range(LOGIN_LIMITS.maxFailedAttempts).default(5),
+  LOGIN_LOCKOUT_SECONDS: range(LOGIN_LIMITS.lockoutSeconds).default(30),
+  LOGIN_LOCKOUT_MAX_SECONDS: range(LOGIN_LIMITS.lockoutMaxSeconds).default(3600),
+  LOGIN_IP_MAX_FAILED_ATTEMPTS: range(LOGIN_LIMITS.ipMaxFailedAttempts).default(20),
+  LOGIN_IP_LOCKOUT_SECONDS: range(LOGIN_LIMITS.ipLockoutSeconds).default(60),
+  LOGIN_IP_LOCKOUT_MAX_SECONDS: range(LOGIN_LIMITS.ipLockoutMaxSeconds).default(3600),
   LOGIN_IP_WINDOW_SECONDS: Joi.number().integer().min(60).max(86_400).default(900),
   PASSWORD_MAX_AGE_DAYS: Joi.number().integer().min(0).max(3650).default(0),
   HIBP_ENABLED: Joi.boolean().default(false),

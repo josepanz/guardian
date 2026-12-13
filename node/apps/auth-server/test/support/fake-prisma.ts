@@ -514,6 +514,7 @@ export class FakePrisma {
     failed: 0,
     redeemed: 0,
   }));
+  readonly platformSetting = new Table([["key"]]);
   readonly signingKey = new Table([["kid"]]);
   readonly masterKeyVersion = new Table([["version"]]);
   readonly auditEvent = new Table([["scope", "seq"]]);

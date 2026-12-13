@@ -14,6 +14,7 @@ import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { ADVISORY_LOCKS } from "../../core/prisma/advisory-locks";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import { LoginPolicyService } from "../login-policy/login-policy.service";
 
 export type PurgeResult =
   | { readonly purged: false }
@@ -29,6 +30,7 @@ export class PurgeService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly prisma: PrismaService,
     private readonly clock: ClockService,
+    private readonly loginPolicy: LoginPolicyService,
   ) {}
 
   /**
@@ -58,9 +60,11 @@ export class PurgeService {
     const eventCutoff = new Date(
       now.getTime() - this.config.clientApi.eventRetentionSeconds * 1000,
     );
+    // La política por IP vigente (base sobre entorno): un tope de bloqueo subido por la API no debe
+    // dejar purgar bloqueos todavía activos.
+    const ipPolicy = await this.loginPolicy.effectiveIp();
     const ipCutoff = new Date(
-      now.getTime() -
-        Math.max(this.config.login.ipWindowSeconds, this.config.login.ipLockoutMaxSeconds) * 1000,
+      now.getTime() - Math.max(ipPolicy.ipWindowSeconds, ipPolicy.ipLockoutMaxSeconds) * 1000,
     );
     const failureCutoff = new Date(now.getTime() - this.config.captcha.failureWindowSeconds * 1000);
     const metricCutoff = new Date(
