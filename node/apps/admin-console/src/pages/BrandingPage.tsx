@@ -318,7 +318,9 @@ function Editor(props: { readonly target: Target }) {
 
   useEffect(() => {
     let cancelled = false;
-    const path = target === "tenant" ? tenantPath(tenantId, "/branding") : "/v1/platform/branding";
+    // El editor carga el documento GUARDADO (GET administrativo, también en la plataforma).
+    const path =
+      target === "tenant" ? tenantPath(tenantId, "/branding") : "/v1/admin/platform/branding";
     api
       .request("GET", path)
       .then((res) => {

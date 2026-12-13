@@ -131,7 +131,7 @@ describe("catálogo de pantallas", () => {
     return [...body.matchAll(/"([a-z-]+)"/g)].map((m) => m[1] ?? "");
   };
 
-  it("coincide con SCREEN_IDS del servidor (versión 1)", () => {
+  it("coincide con SCREEN_IDS del servidor (versión 3)", () => {
     expect(SCREEN_CATALOG_VERSION).toBe(Number(/SCREEN_CATALOG_VERSION = (\d+)/.exec(server)?.[1]));
     expect([...ADMIN_SCREEN_IDS].sort()).toEqual(listOf("ADMIN_CONSOLE_SCREENS").sort());
     expect([...LOGIN_UI_SCREEN_IDS]).toEqual(listOf("LOGIN_UI_SCREENS"));
@@ -151,7 +151,9 @@ describe("editor de branding", () => {
     if (c.path === `${T}/branding`)
       return c.method === "PUT" ? { status: 200, body: c.body } : { status: 200, body: tenantDoc };
     if (c.path === "/v1/platform/branding") return { status: 200, body: PLATFORM };
-    if (c.path === "/v1/admin/platform/branding") return { status: 200, body: c.body };
+    if (c.path === "/v1/admin/platform/branding") {
+      return { status: 200, body: c.method === "PUT" ? c.body : PLATFORM };
+    }
     return page([]);
   };
 
@@ -254,7 +256,7 @@ describe("editor de branding", () => {
       expect(calls.find((c) => c.method === "PUT")?.path).toBe("/v1/admin/platform/branding");
     });
     await waitFor(() => {
-      expect(calls.filter((c) => c.path === "/v1/platform/branding").length).toBeGreaterThan(2);
+      expect(calls.filter((c) => c.path === "/v1/platform/branding").length).toBeGreaterThan(1);
     });
   });
 

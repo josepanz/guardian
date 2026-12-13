@@ -108,7 +108,7 @@ export async function tokenFor(
   });
   const issued = await t.app.get(TokenIssuerService).issueAccessToken({
     client: client as unknown as Client,
-    tenant: tenant as unknown as Tenant,
+    tenant: { tokenProfile: "classic", ...tenant } as unknown as Tenant,
     subject: user.publicId,
     audience: [over.audience ?? adminAudience(t)],
     scope: "admin",

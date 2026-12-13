@@ -79,6 +79,7 @@ export class KeyRingService implements OnModuleInit, OnModuleDestroy {
       case "file":
         return new FileMasterKeyProvider({ files: mk.files, states: parseStates(mk.states) });
       case "pkcs11":
+        // `parseEnv` ya lo rechaza al arrancar; esto es defensa en profundidad (fallo cerrado).
         return new Pkcs11MasterKeyProvider();
       case "db": {
         if (this.prisma === undefined) throw new Error("MASTER_KEY_PROVIDER=db requiere la base");

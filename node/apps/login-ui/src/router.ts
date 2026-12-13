@@ -12,6 +12,7 @@ export type RouteName =
   | "mfa"
   | "mfa-enroll"
   | "stepup"
+  | "device"
   | "account";
 
 const ROUTES: Readonly<Record<string, RouteName>> = {
@@ -26,6 +27,7 @@ const ROUTES: Readonly<Record<string, RouteName>> = {
   "/mfa": "mfa",
   "/mfa/enroll": "mfa-enroll",
   "/stepup": "stepup",
+  "/device": "device",
   "/account": "account",
 };
 
@@ -43,7 +45,7 @@ export function interactionIdFrom(search: string): string | undefined {
 /** Parámetro de query acotado (slug de tenant o token de un solo uso); `undefined` si es inválido. */
 export function queryParam(
   search: string,
-  name: "tenant" | "token" | "client_id",
+  name: "tenant" | "token" | "client_id" | "user_code",
 ): string | undefined {
   const value = new URLSearchParams(search).get(name);
   const pattern =
@@ -51,6 +53,8 @@ export function queryParam(
       ? /^[a-z0-9][a-z0-9-]{0,63}$/
       : name === "client_id"
         ? /^[A-Za-z0-9._-]{1,128}$/
-        : /^[A-Za-z0-9_-]{16,128}$/;
+        : name === "user_code"
+          ? /^[A-Za-z0-9 _-]{1,32}$/
+          : /^[A-Za-z0-9_-]{16,128}$/;
   return value !== null && pattern.test(value) ? value : undefined;
 }

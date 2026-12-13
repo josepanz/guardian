@@ -161,9 +161,12 @@ export class AdminNotificationProvidersService implements OnModuleInit {
 
   // ------------------------------------------------------------ escritura
 
-  private async makerCheckerOn(admin: AdminPrincipal): Promise<boolean> {
+  private async makerCheckerOn(
+    admin: AdminPrincipal,
+    action: "notification-provider.create" | "notification-provider.update",
+  ): Promise<boolean> {
     const home = await this.prisma.tenant.findFirst({ where: { id: admin.homeTenantId } });
-    return this.makerChecker.isEnabled(home);
+    return this.makerChecker.requires(home, action);
   }
 
   async create(admin: AdminPrincipal, input: CreateProviderInput): Promise<ProviderWriteResult> {
@@ -186,7 +189,7 @@ export class AdminNotificationProvidersService implements OnModuleInit {
       status: input.status ?? "active",
       settings: json(valid.settings),
     } as const;
-    if (block !== undefined && (await this.makerCheckerOn(admin))) {
+    if (block !== undefined && (await this.makerCheckerOn(admin, "notification-provider.create"))) {
       const { id } = await this.makerChecker.submit(
         admin.homeTenantId,
         admin,
@@ -257,7 +260,7 @@ export class AdminNotificationProvidersService implements OnModuleInit {
     if (valid.reasons.length > 0) throw violation(valid.reasons);
     const block =
       valid.secret === undefined ? undefined : this.secrets.seal(row.publicId, valid.secret);
-    if (block !== undefined && (await this.makerCheckerOn(admin))) {
+    if (block !== undefined && (await this.makerCheckerOn(admin, "notification-provider.update"))) {
       const { id } = await this.makerChecker.submit(
         admin.homeTenantId,
         admin,

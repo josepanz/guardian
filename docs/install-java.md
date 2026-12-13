@@ -182,10 +182,13 @@ guardian:
     cache-seconds: 60 # api_key y basic; máximo 60; grs1 nunca se cachea
     feed: # revocaciones: SSE con polling de respaldo; invalida la caché (scope credentials:read)
       enabled: true
+      url: https://auth.example.com/v1/credentials/revocations # default: verify-url sin /verify + /revocations
+      stream-url: https://auth.example.com/v1/credentials/revocations/stream # default: url + /stream
       stream-enabled: true # false = solo polling
       poll-interval-seconds: 5
   confirmation: # tokens con cnf (antes se rechazaban)
     dpop:
+      enabled: true # default; solo opera con un store de jti: bean NonceStore o memory-store=true
       memory-store: false # true solo con un nodo; o un bean NonceStore compartido para el jti
       max-age-seconds: 60
       public-base-url: https://api.example.com # base para htu detrás de un proxy
@@ -234,10 +237,10 @@ El provider convierte permisos y scopes del token en authorities `PERM_recurso:a
 ```
 
 - `@RequireStepUp(acr = "urn:guardian:acr:2", maxAge = 300)`: si el token no alcanza responde `401` con `WWW-Authenticate: Bearer error="insufficient_user_authentication"` (RFC 9470).
-- `@RequireCaptcha(action = "login")`: canjea el token del header por `siteverify`; sin token o inválido, `403`; captcha caído, `503`.
+- `@RequireCaptcha(action = "login")`: canjea el token del header por `siteverify`; sin token o inválido, `403`; captcha caído, `503`. Si faltan `guardian.captcha.siteverify-url` o `secret`, el handler anotado responde `503` (fallo cerrado).
 - Para sumar un tipo de credencial propio, declará un bean `CredentialVerifier` y otro `CredentialExtractor`: el pipeline los registra solo.
 - `api_key`, `basic` (`gcs1_`) y `grs1` se verifican por defecto en el auth-server (`guardian.credentials.verify-url`): el servicio no necesita master key, registros ni claves. En `mode: local`, `basic` y `grs1` necesitan que la aplicación aporte un bean `ClientSecretRegistry` o `Grs1KeyRegistry`: guardian no asume dónde guardás los lookups ni las claves. `api-key.enabled` y `grs1.enabled` solo aplican en `mode: local` (en remoto hacen fallar el arranque).
-- Tokens con `cnf`: DPoP (RFC 9449) se verifica con `Authorization: DPoP <token>` y la cabecera `DPoP` (firma ES256/EdDSA, `htm`, `htu`, `iat`, `ath` y `jti` de un solo uso); mTLS (RFC 8705) compara `x5t#S256` con el thumbprint que provee la aplicación. Sin la prueba configurada, el token se rechaza.
+- Tokens con `cnf`: DPoP (RFC 9449) se verifica con `Authorization: DPoP <token>` y la cabecera `DPoP` (firma ES256/EdDSA, `htm`, `htu`, `iat`, `ath` y `jti` de un solo uso); mTLS (RFC 8705) compara `x5t#S256` con el thumbprint que provee la aplicación. Sin la prueba configurada, el token se rechaza. `confirmation.dpop.enabled` (default `true`) solo opera con un store de `jti`: un bean `NonceStore` compartido o `confirmation.dpop.memory-store=true` (un solo nodo); sin store, los tokens con `cnf` se rechazan y el arranque registra un warning. `confirmation.mtls.enabled` (default `false`) usa el bean `MtlsThumbprintProvider` o el certificado del contenedor. `credentials.feed.url` y `credentials.feed.stream-url` se derivan de `verify-url` si no se definen.
 
 ### Servlet plano
 

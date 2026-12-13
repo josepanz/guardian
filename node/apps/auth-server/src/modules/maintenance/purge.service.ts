@@ -21,6 +21,8 @@ export type PurgeResult =
   | { readonly purged: true; readonly counts: Readonly<Record<string, number>> };
 
 const TX_TIMEOUT_MS = 60_000;
+/** Un `device_code` vencido se conserva una hora para contestar `expired_token` y no `invalid_grant`. */
+const DEVICE_RETENTION_MS = 3_600_000;
 
 @Injectable()
 export class PurgeService {
@@ -66,6 +68,7 @@ export class PurgeService {
     const ipCutoff = new Date(
       now.getTime() - Math.max(ipPolicy.ipWindowSeconds, ipPolicy.ipLockoutMaxSeconds) * 1000,
     );
+    const deviceCutoff = new Date(now.getTime() - DEVICE_RETENTION_MS);
     const failureCutoff = new Date(now.getTime() - this.config.captcha.failureWindowSeconds * 1000);
     const metricCutoff = new Date(
       now.getTime() - this.config.captcha.metricsRetentionDays * 86_400_000,
@@ -82,6 +85,10 @@ export class PurgeService {
           parRequest: (await tx.parRequest.deleteMany({ where: expired })).count,
           oauthInteraction: (await tx.oAuthInteraction.deleteMany({ where: expired })).count,
           authorizationCode: (await tx.authorizationCode.deleteMany({ where: expired })).count,
+          // el `expired_token` se sigue contestando un rato después de vencer; luego la fila se va
+          deviceAuthorization: (
+            await tx.deviceAuthorization.deleteMany({ where: { expiresAt: { lt: deviceCutoff } } })
+          ).count,
           userToken: (await tx.userToken.deleteMany({ where: expired })).count,
           federationTransaction: (await tx.federationTransaction.deleteMany({ where: expired }))
             .count,

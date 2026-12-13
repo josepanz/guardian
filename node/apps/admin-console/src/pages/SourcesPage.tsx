@@ -19,6 +19,7 @@ import {
   stateLabel,
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
+import { MapRulesPanel } from "./MapRulesPanel";
 import { useList } from "../hooks/useList";
 import { useSession } from "../state/session";
 
@@ -43,6 +44,7 @@ export function SourcesPage() {
     `sources:${tenantId}:${String(withDeleted)}`,
   );
   const [editing, setEditing] = useState<IdentitySource | undefined>(undefined);
+  const [mapping, setMapping] = useState<IdentitySource | undefined>(undefined);
   const create = useAction();
   const edit = useAction();
 
@@ -156,6 +158,19 @@ export function SourcesPage() {
                       Editar {s.name}
                     </button>
                   )}
+                  {s.deletedAt === null &&
+                    s.kind !== "internal" &&
+                    can("identity-sources:read") && (
+                      <button
+                        type="button"
+                        className="gd-button gd-button--secondary"
+                        onClick={() => {
+                          setMapping(s);
+                        }}
+                      >
+                        Reglas de mapeo de {s.name}
+                      </button>
+                    )}
                   {s.deletedAt === null && can("identity-sources:delete") && (
                     <ConfirmButton
                       label={`Eliminar ${s.name}`}
@@ -176,6 +191,7 @@ export function SourcesPage() {
           ]}
         />
       </Section>
+      {mapping !== undefined && <MapRulesPanel key={mapping.id} source={mapping} />}
       {editing !== undefined && (
         <Section title={`Editar ${editing.name}`}>
           <form

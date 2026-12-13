@@ -11,6 +11,7 @@ import type { IdentitySource, User } from "@prisma/client";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { asConfig, cfgBool, cfgObject, cfgString } from "../identity/source-config";
+import { IdentityMappingService } from "./identity-mapping.service";
 import { evaluateRules, type RuleEffect } from "./rule-matcher";
 
 export interface ExternalProfile {
@@ -19,6 +20,11 @@ export interface ExternalProfile {
   readonly email?: string | undefined;
   readonly emailVerified?: boolean | undefined;
   readonly displayName?: string | undefined;
+  /**
+   * Atributos o claims de la fuente (grupos, departamento...) para las reglas `map`; se normalizan
+   * (solo texto, números y booleanos) antes de evaluarlas. Ausente = sin atributos.
+   */
+  readonly attributes?: Readonly<Record<string, unknown>> | undefined;
 }
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
@@ -32,6 +38,7 @@ export class ExternalUserResolver {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly mapping: IdentityMappingService,
   ) {}
 
   private async deny(source: IdentitySource, reason: string): Promise<null> {
@@ -57,7 +64,11 @@ export class ExternalUserResolver {
         deletedAt: null,
       },
     });
-    if (linked !== null) return linked.status === "active" ? linked : null;
+    if (linked !== null) {
+      if (linked.status !== "active") return null;
+      await this.mapping.sync(source, linked, profile.attributes); // resincroniza en cada login
+      return linked;
+    }
 
     const email = profile.email?.trim().toLowerCase();
     if (email === undefined || !EMAIL.test(email)) return this.deny(source, "JIT_NO_EMAIL");
@@ -99,6 +110,7 @@ export class ExternalUserResolver {
         outcome: "success",
         reason: "JIT_PROVISIONED",
       });
+      await this.mapping.sync(source, created, profile.attributes);
       return created;
     } catch (e) {
       if (!isUniqueViolation(e)) throw e;

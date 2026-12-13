@@ -2,32 +2,27 @@
 // Orden: código existente y del cliente -> reuso (revoca todo lo emitido) -> vencimiento ->
 // redirect_uri idéntico -> PKCE S256 -> ligadura DPoP -> consumo ATÓMICO
 // (`updateMany where usedAt is null`: si count = 0 otro request ganó la carrera = reuso).
-import { Inject, Injectable } from "@nestjs/common";
-import type { Session, User } from "@prisma/client";
-import { pkceS256Verify, randomUuid } from "@josepanz/guardian-core";
+import { Injectable } from "@nestjs/common";
+import { pkceS256Verify } from "@josepanz/guardian-core";
 import { OAuthError } from "../../common/oauth/oauth-error";
-import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { OpaqueTokenService } from "../oauth/opaque-token.service";
-import { parseScopes } from "../oauth/params";
 import { SessionService } from "../session/session.service";
-import { TokenIssuerService } from "../tokens/token-issuer.service";
-import { sessionAcr } from "../mfa/acr";
 import { GRANT, GrantHandler, type GrantContext, type TokenResult } from "./grant";
+import { SessionTokenIssuer } from "./session-token.issuer";
 
 @Injectable()
 export class AuthorizationCodeGrant extends GrantHandler {
   readonly grantType = GRANT.authorizationCode;
 
   constructor(
-    @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly prisma: PrismaService,
     private readonly clock: ClockService,
     private readonly opaque: OpaqueTokenService,
     private readonly sessions: SessionService,
-    private readonly issuer: TokenIssuerService,
+    private readonly tokens: SessionTokenIssuer,
     private readonly audit: AuditService,
   ) {
     super();
@@ -88,69 +83,6 @@ export class AuthorizationCodeGrant extends GrantHandler {
         ? null
         : await this.prisma.user.findFirst({ where: { id: session.userId, deletedAt: null } });
     if (session === null || user?.status !== "active") return this.invalid("SESSION_INACTIVE");
-    return this.issue(ctx, row, session, user);
-  }
-
-  private async issue(
-    ctx: GrantContext,
-    row: { scope: string; audience: string | null; nonce: string | null; dpopJkt: string | null },
-    session: Session,
-    user: User,
-  ): Promise<TokenResult> {
-    const { client } = ctx;
-    const sid = session.publicId;
-    const authTime = Math.floor(session.authTime.getTime() / 1000);
-    const audience = row.audience === null ? [...client.audiences] : [row.audience];
-    const scopes = parseScopes(row.scope);
-    // `openid` agrega el issuer a `aud` para que el access token sirva en /userinfo.
-    const aud = scopes.includes("openid") ? [...audience, this.config.issuer] : audience;
-    const jkt = row.dpopJkt ?? ctx.dpopJkt;
-    const issued = await this.issuer.issueAccessToken({
-      client,
-      tenant: ctx.tenant,
-      subject: user.publicId,
-      audience: aud,
-      scope: row.scope,
-      sid,
-      amr: session.amr,
-      acr: sessionAcr(session),
-      authTime,
-      dpopJkt: jkt,
-    });
-    const refresh = client.grantTypes.includes("refresh_token")
-      ? await this.issuer.issueRefreshToken({
-          tenantId: ctx.tenant.id,
-          sessionId: session.id,
-          clientId: client.id,
-          familyId: randomUuid(),
-          scope: row.scope,
-          audience: row.audience,
-          dpopJkt: jkt ?? null,
-          expiresAt: session.expiresAt,
-        })
-      : undefined;
-    const idToken = scopes.includes("openid")
-      ? await this.issuer.issueIdToken({
-          client,
-          subject: user.publicId,
-          sid,
-          nonce: row.nonce ?? undefined,
-          amr: session.amr,
-          acr: sessionAcr(session),
-          authTime,
-          ...(scopes.includes("email") ? { email: user.email } : {}),
-        })
-      : undefined;
-    return {
-      accessToken: issued.token,
-      tokenType: jkt === undefined ? "Bearer" : "DPoP",
-      expiresIn: issued.expiresIn,
-      scope: row.scope,
-      sid,
-      ...(refresh === undefined
-        ? {}
-        : { refreshToken: refresh, refreshExpiresIn: client.refreshAbsoluteTtlSeconds }),
-      ...(idToken === undefined ? {} : { idToken }),
-    };
+    return this.tokens.issueForSession(ctx, row, session, user);
   }
 }

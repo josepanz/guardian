@@ -28,6 +28,14 @@ import { AdminCaptchaController } from "./admin/admin-captcha.controller";
 import { CaptchaController, TenantCaptchaController } from "./captcha.controller";
 import { AccountController } from "./account.controller";
 import { AdminApiClientsController } from "./admin/admin-api-clients.controller";
+import { AdminMapRulesController } from "./admin/admin-map-rules.controller";
+import { AdminOAuthClientsController } from "./admin/admin-oauth-clients.controller";
+import {
+  AdminMaintenanceController,
+  AdminSigningKeysController,
+} from "./admin/admin-platform-ops.controller";
+import { AdminTrustedIssuersController } from "./admin/admin-trusted-issuers.controller";
+import { AdminWebhooksController } from "./admin/admin-webhooks.controller";
 import {
   AdminClientProfilesController,
   AdminConsumersController,
@@ -48,6 +56,7 @@ import { AdminRolesController, AdminUsersController } from "./admin/admin-users.
 import { DiscoveryController } from "./discovery.controller";
 import { FederationController } from "./federation.controller";
 import { HealthController } from "./health.controller";
+import { DeviceController } from "./device.controller";
 import { InteractionController } from "./interaction.controller";
 import { MfaInteractionController } from "./mfa-interaction.controller";
 import { JwksController } from "./jwks.controller";
@@ -79,6 +88,7 @@ import { UserinfoController } from "./userinfo.controller";
     OAuthController,
     UserinfoController,
     InteractionController,
+    DeviceController,
     MfaInteractionController,
     TenantBrandingController,
     PlatformBrandingController,
@@ -100,6 +110,12 @@ import { UserinfoController } from "./userinfo.controller";
     AdminM2mSourcesController,
     AdminClientProfilesController,
     AdminApiClientsController,
+    AdminOAuthClientsController,
+    AdminTrustedIssuersController,
+    AdminWebhooksController,
+    AdminMapRulesController,
+    AdminSigningKeysController,
+    AdminMaintenanceController,
     AdminCaptchaController,
     AdminMasterKeysController,
     AdminNotificationProvidersController,

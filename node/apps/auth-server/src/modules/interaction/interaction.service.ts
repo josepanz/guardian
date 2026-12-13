@@ -50,6 +50,8 @@ export interface InteractionView {
   readonly tenant: { readonly slug: string; readonly name: string };
   readonly client: { readonly name: string };
   readonly scopes: readonly string[];
+  /** La interacción autoriza un dispositivo (RFC 8628): la pantalla lo aclara al consentir. */
+  readonly device: boolean;
   /** Fuentes de federación habilitadas (botones "continuar con..."). */
   readonly federation: readonly { readonly id: string; readonly name: string }[];
   /** El tenant permite entrar sin contraseña con una passkey (solo en el paso `login`). */
@@ -178,6 +180,35 @@ export class InteractionService {
     return consented ? this.resumeNext(id).resumeUrl : this.loginUiUrl("/consent", id);
   }
 
+  /**
+   * Interacción para autorizar un dispositivo (RFC 8628): el usuario ya ingresó el `user_code`. Pasa
+   * por login (y MFA) como cualquier otra y SIEMPRE por consentimiento (`prompt=login consent`: no hay
+   * SSO ni consentimiento previo que valga, porque quien confirma debe ver qué dispositivo autoriza).
+   * Al completarse no emite un código: aprueba la autorización (`deviceId`).
+   */
+  beginDevice(
+    client: Client,
+    device: { readonly id: string; readonly scope: string; readonly audience: string | null },
+  ): Promise<string> {
+    return this.createRow(
+      client,
+      {
+        redirectUri: `${this.config.oauth.loginUiUrl}/device`,
+        scope: device.scope,
+        state: null,
+        nonce: null,
+        codeChallenge: "device",
+        audience: device.audience,
+        dpopJkt: null,
+        prompt: ["login", "consent"],
+        maxAge: null,
+        acrValues: [],
+        deviceId: device.id,
+      },
+      undefined,
+    );
+  }
+
   /** Interacción viva por su id opaco; inexistente, vencida o completada es 404 (anti-enumeración). */
   async load(id: string): Promise<LoadedInteraction> {
     const hashes = this.opaque.candidates("interaction", id).map((c) => c.hash);
@@ -216,6 +247,7 @@ export class InteractionService {
     return {
       step,
       stepUp: i.row.pendingStepUp,
+      device: i.params.deviceId !== undefined && i.params.deviceId !== null,
       tenant: { slug: i.tenant.slug, name: i.tenant.name },
       client: { name: i.client.name },
       scopes: parseScopes(i.params.scope),
@@ -344,6 +376,21 @@ export class InteractionService {
     }
     if (!approve) {
       if (i.row.sessionId !== null) await this.sessions.revoke(i.row.sessionId);
+      if (i.params.deviceId !== undefined && i.params.deviceId !== null) {
+        await this.prisma.deviceAuthorization.updateMany({
+          where: { id: i.params.deviceId, status: "pending" },
+          data: { status: "denied" },
+        });
+        const denier = await this.prisma.user.findFirst({ where: { id: i.row.userId } });
+        await this.audit.recordSafe({
+          scope: `tenant:${i.tenant.publicId}`,
+          tenantId: i.tenant.id,
+          actor: denier === null ? "anonymous" : `user:${denier.publicId}`,
+          action: "device.deny",
+          resource: `client:${i.client.clientId}`,
+          outcome: "success",
+        });
+      }
       await this.prisma.oAuthInteraction.update({
         where: { id: i.row.id },
         data: { status: "completed" },

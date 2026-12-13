@@ -2,6 +2,8 @@
 #   core -> postgres, redis, mailpit, migrate (one-shot) y auth-server.
 #   full -> core + login-ui y admin-console.
 #   docker compose --profile core up -d     |     docker compose --profile full up -d
+#   seed -> (opcional, one-shot) crea el tenant de plataforma y el primer admin con `guardian-seed`:
+#           docker compose --profile core up -d && docker compose --profile seed run --rm seed
 # Todos los secretos son PLACEHOLDERS de desarrollo: se pisan con un .env (ver .env.example). Nunca usar en
 # produccion (alli: ExternalSecrets/Vault, ver deploy/k8s y docs/OPERATIONS.md).
 name: guardian
@@ -67,6 +69,32 @@ services:
       postgres:
         condition: service_healthy
     networks: [internal]
+    restart: "no"
+
+  # Seed opcional (one-shot, idempotente): tenant de plataforma + primer admin. NO arranca con core ni
+  # full; se corre a mano despues de las migraciones (ver docs/guide/01-instalacion.md). No hay
+  # contrasena por defecto: GUARDIAN_SEED_ADMIN_EMAIL y GUARDIAN_SEED_ADMIN_PASSWORD (o el archivo montado de
+  # GUARDIAN_SEED_ADMIN_PASSWORD_FILE) deben venir del entorno o del .env; sin ellos termina con error.
+  seed:
+    image: guardian-auth-server:local
+    profiles: [seed]
+    entrypoint: ["/nodejs/bin/node", "dist/cli/seed.js"]
+    environment:
+      NODE_ENV: development
+      GUARDIAN_DATABASE_URL: postgresql://guardian:${POSTGRES_PASSWORD:-change-me-dev-only}@postgres:5432/guardian?schema=public
+      # Las CLI cargan la misma configuracion que el server (se valida igual).
+      GUARDIAN_ROOT_V1: ${GUARDIAN_ROOT_V1:-a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90}
+      ISSUER_URL: ${ISSUER_URL:-http://localhost:3000}
+      LOGIN_UI_URL: ${LOGIN_UI_URL:-http://localhost:5174}
+      ADMIN_CONSOLE_URL: ${ADMIN_CONSOLE_URL:-http://localhost:5175}
+      GUARDIAN_SEED_TENANT_SLUG: ${GUARDIAN_SEED_TENANT_SLUG:-platform}
+      GUARDIAN_SEED_TENANT_NAME: ${GUARDIAN_SEED_TENANT_NAME:-Platform}
+      GUARDIAN_SEED_ADMIN_EMAIL: ${GUARDIAN_SEED_ADMIN_EMAIL:-}
+      GUARDIAN_SEED_ADMIN_PASSWORD: ${GUARDIAN_SEED_ADMIN_PASSWORD:-}
+    networks: [internal]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     restart: "no"
 
   auth-server:

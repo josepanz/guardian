@@ -55,6 +55,10 @@ function anchorsOf(path) {
   return set;
 }
 
+// Capítulo aportado por otra rama (librerías Java): mientras no exista en esta rama, los enlaces
+// a él no se cuentan como rotos. Cuando el archivo está, se verifica todo (ancla incluida).
+const EXTERNAL_PENDING = new Set(["docs/guide/08-librerias-java.md"]);
+
 let checked = 0;
 const broken = [];
 for (const file of files) {
@@ -72,6 +76,7 @@ for (const file of files) {
     const dest = pathPart === "" ? abs : resolve(dirname(abs), pathPart);
     checked += 1;
     if (!existsSync(dest)) {
+      if (EXTERNAL_PENDING.has(dest.slice(root.length + 1).replaceAll("\\", "/"))) continue;
       broken.push(`${file}: no existe ${raw}`);
       continue;
     }

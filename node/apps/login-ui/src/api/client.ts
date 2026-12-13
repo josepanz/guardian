@@ -10,6 +10,8 @@ export interface InteractionView {
   readonly tenant: { readonly slug: string; readonly name: string };
   readonly client: { readonly name: string };
   readonly scopes: readonly string[];
+  /** La interacción autoriza un dispositivo (RFC 8628): el consentimiento lo aclara. */
+  readonly device: boolean;
   readonly csrfToken: string;
   /** Fuentes de federación habilitadas (botones "continuar con..."). */
   readonly federation: readonly { readonly id: string; readonly name: string }[];
@@ -109,6 +111,7 @@ function parseView(v: unknown): InteractionView | undefined {
     step,
     csrfToken,
     stepUp: v.stepUp === true,
+    device: v.device === true,
     scopes,
     tenant: { slug, name },
     client: { name: v.client.name },
@@ -398,6 +401,21 @@ export class GuardianApi {
 
   consent(id: string, approve: boolean): Promise<NextStep> {
     return this.#post(id, "consent", { approve });
+  }
+
+  /**
+   * Device grant (RFC 8628): la persona ingresó el `user_code`; devuelve el `interaction_id` de la
+   * interacción de login y consentimiento. 404 = código inválido, vencido o ya usado; 429 = demasiados
+   * intentos desde esta IP.
+   */
+  async verifyDeviceCode(userCode: string): Promise<string> {
+    const { body } = await this.#request("/v1/device/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ userCode }),
+    });
+    if (!isRecord(body) || typeof body.interactionId !== "string") throw new ApiError(502);
+    return body.interactionId;
   }
 
   async getBranding(slug: string): Promise<Branding | undefined> {

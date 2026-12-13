@@ -2,6 +2,8 @@
 // cursor (id UUID v7, ordena por tiempo; el cursor viaja opaco en base64url), tope de página y
 // error 404 uniforme (anti-BOLA: "no existe" y "no es tuyo" son indistinguibles).
 import { NotFoundException } from "@nestjs/common";
+import type { AdminPrincipal } from "../../common/auth/principal";
+import type { AuditService } from "../audit/audit.service";
 
 /** Opciones de listado: lo borrado solo se ve con `includeDeleted` (ya autorizado por el llamador). */
 export interface ListOptions {
@@ -70,4 +72,23 @@ export function enabledPatch(input: {
 }): { enabled?: boolean } {
   const enabled = input.status === undefined ? input.enabled : input.status === "active";
   return enabled === undefined ? {} : { enabled };
+}
+
+/** Evento de auditoría de una operación de administración (acción `admin.<recurso>.<verbo>`). */
+export function auditAdmin(
+  audit: Pick<AuditService, "recordSafe">,
+  admin: AdminPrincipal,
+  resource: string,
+  verb: string,
+  resourceId: string,
+  outcome: "success" | "failure" = "success",
+): Promise<void> {
+  return audit.recordSafe({
+    scope: `tenant:${admin.tenantPublicId}`,
+    tenantId: admin.tenantId,
+    actor: `user:${admin.userPublicId}`,
+    action: `admin.${resource}.${verb}`,
+    resource: `${resource}:${resourceId}`,
+    outcome,
+  });
 }

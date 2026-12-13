@@ -5,6 +5,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import { DeviceAuthorizationService } from "../device/device-authorization.service";
 import { OpaqueTokenService } from "../oauth/opaque-token.service";
 import { AuthorizeRequestService } from "./authorize-request.service";
 import { InteractionService } from "./interaction.service";
@@ -18,11 +19,18 @@ export class AuthorizationCodeIssuer {
     private readonly opaque: OpaqueTokenService,
     private readonly interactions: InteractionService,
     private readonly validator: AuthorizeRequestService,
+    private readonly devices: DeviceAuthorizationService,
   ) {}
 
   /** Completa la interacción y devuelve la URL de redirección con el código. */
   async resume(interactionId: string): Promise<string> {
     const i = await this.interactions.claim(interactionId);
+    if (i.params.deviceId !== undefined && i.params.deviceId !== null) {
+      // Autorización de dispositivo (RFC 8628): no hay código ni redirect al cliente; se aprueba y se
+      // vuelve a la pantalla `device` de login-ui, que le dice a la persona que ya puede volver al aparato.
+      await this.devices.approve(i.params.deviceId, i.sessionId, i.client, i.tenant);
+      return this.validator.redirectTo(i.params.redirectUri, null, { result: "approved" });
+    }
     const code = this.opaque.generate();
     const { hash, version } = this.opaque.hashForStorage("code", code);
     await this.prisma.authorizationCode.create({

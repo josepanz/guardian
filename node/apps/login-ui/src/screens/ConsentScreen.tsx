@@ -76,7 +76,12 @@ export function ConsentScreen(props: {
   }
   return (
     <Layout screen="consent" title={t("consent.title")}>
-      <p>{t("consent.intro", { client: view.client.name, tenant: view.tenant.name })}</p>
+      <p>
+        {t(view.device ? "consent.device.intro" : "consent.intro", {
+          client: view.client.name,
+          tenant: view.tenant.name,
+        })}
+      </p>
       <h2 id="scopes-title">{t("consent.scopes")}</h2>
       <ul aria-labelledby="scopes-title" className="gd-scopes">
         {view.scopes.map((scope) => {

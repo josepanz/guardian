@@ -8,11 +8,16 @@ export type RouteName =
   | "users"
   | "roles"
   | "clients"
+  | "oauth-clients"
+  | "trusted-issuers"
+  | "webhooks"
   | "consumers"
   | "sources"
   | "captcha"
   | "providers"
   | "master-keys"
+  | "signing-keys"
+  | "maintenance"
   | "audit"
   | "data-audit"
   | "approvals"
@@ -61,6 +66,27 @@ export const ROUTES: readonly RouteDef[] = [
     permission: "api-clients:read",
   },
   {
+    name: "oauth-clients",
+    path: "/oauth-clients",
+    title: "Clientes OAuth",
+    screenId: "admin-oauth-clients",
+    permission: "clients:read",
+  },
+  {
+    name: "trusted-issuers",
+    path: "/trusted-issuers",
+    title: "Emisores de confianza",
+    screenId: "admin-trusted-issuers",
+    permission: "trusted-issuers:read",
+  },
+  {
+    name: "webhooks",
+    path: "/webhooks",
+    title: "Webhooks",
+    screenId: "admin-webhooks",
+    permission: "webhooks:read",
+  },
+  {
     name: "consumers",
     path: "/consumers",
     title: "Consumers",
@@ -101,6 +127,20 @@ export const ROUTES: readonly RouteDef[] = [
     title: "Master keys",
     screenId: "admin-master-keys",
     permission: "master-keys:read",
+  },
+  {
+    name: "signing-keys",
+    path: "/signing-keys",
+    title: "Claves de firma",
+    screenId: "admin-signing-keys",
+    permission: "signing-keys:read",
+  },
+  {
+    name: "maintenance",
+    path: "/maintenance",
+    title: "Mantenimiento",
+    screenId: "admin-maintenance",
+    permission: "maintenance:purge",
   },
   {
     name: "branding",

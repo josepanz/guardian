@@ -5,7 +5,7 @@
 // simétricos); el emisor no puede resolver usuarios de otro tenant. Sin audiencias registradas
 // el emisor no sirve (fallo cerrado).
 import { Inject, Injectable } from "@nestjs/common";
-import type { Client, TrustedIssuer, User } from "@prisma/client";
+import type { Client, IdentitySource, TrustedIssuer, User } from "@prisma/client";
 import { GuardianError, verifyJwtWithJwks } from "@josepanz/guardian-core";
 import { OAuthError } from "../../common/oauth/oauth-error";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
@@ -13,6 +13,7 @@ import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { asConfig, cfgString } from "../identity/source-config";
 import { ExternalUserResolver } from "../jit/external-user-resolver.service";
+import { IdentityMappingService } from "../jit/identity-mapping.service";
 import { publicJwksFrom } from "../tokens/jwks";
 
 export interface ExternalAssertion {
@@ -57,6 +58,7 @@ export class TrustedIssuerService {
     private readonly prisma: PrismaService,
     private readonly clock: ClockService,
     private readonly resolver: ExternalUserResolver,
+    private readonly mapping: IdentityMappingService,
   ) {}
 
   /** Verifica firma y tiempo del JWT de un tercero; `aud` y `jti` los valida el grant. */
@@ -67,7 +69,7 @@ export class TrustedIssuerService {
     const iss = peekIssuer(jwt);
     if (iss === undefined) return bad("ASSERTION_NO_ISS");
     const issuer = await this.prisma.trustedIssuer.findFirst({
-      where: { tenantId: client.tenantId, issuer: iss, status: "active" },
+      where: { tenantId: client.tenantId, issuer: iss, status: "active", deletedAt: null },
     });
     if (issuer === null) return bad("ISSUER_NOT_TRUSTED");
     if (!issuer.allowedClientIds.includes(client.clientId)) return bad("ISSUER_CLIENT_NOT_ALLOWED");
@@ -92,7 +94,20 @@ export class TrustedIssuerService {
     return { issuer, payload, audiences };
   }
 
-  /** Usuario activo del tenant por el claim de sujeto del emisor; aprovisiona por JIT si hay fuente. */
+  /** Fuente `trusted_issuer` viva y habilitada del emisor, si tiene una asociada. */
+  private sourceOf(issuer: TrustedIssuer, tenantId: string): Promise<IdentitySource | null> {
+    const sourceId = issuer.identitySourceId;
+    return sourceId === null
+      ? Promise.resolve(null)
+      : this.prisma.identitySource.findFirst({
+          where: { id: sourceId, tenantId, kind: "trusted_issuer", enabled: true, deletedAt: null },
+        });
+  }
+
+  /**
+   * Usuario activo del tenant por el claim de sujeto del emisor; aprovisiona por JIT si hay fuente.
+   * En cada intercambio se resincronizan los roles y claims que mapean las reglas `map` de la fuente.
+   */
   async resolveUser(assertion: ExternalAssertion, client: Client): Promise<User> {
     const subject = assertion.payload[assertion.issuer.subjectClaim];
     const existing =
@@ -102,20 +117,17 @@ export class TrustedIssuerService {
           })
         : null;
     if (existing !== null) {
-      if (existing.status === "active") return existing;
-      throw new OAuthError("invalid_grant", { reason: "SUBJECT_UNKNOWN" });
+      if (existing.status !== "active")
+        throw new OAuthError("invalid_grant", { reason: "SUBJECT_UNKNOWN" });
+      const source = await this.sourceOf(assertion.issuer, client.tenantId);
+      if (source !== null && existing.identitySourceId === source.id) {
+        await this.mapping.sync(source, existing, assertion.payload);
+      }
+      return existing;
     }
-    const sourceId = assertion.issuer.identitySourceId;
     const source =
-      typeof subject === "string" && subject !== "" && sourceId !== null
-        ? await this.prisma.identitySource.findFirst({
-            where: {
-              id: sourceId,
-              tenantId: client.tenantId,
-              kind: "trusted_issuer",
-              enabled: true,
-            },
-          })
+      typeof subject === "string" && subject !== ""
+        ? await this.sourceOf(assertion.issuer, client.tenantId)
         : null;
     if (source !== null && typeof subject === "string") {
       const mapping = asConfig(assertion.issuer.claimMapping);
@@ -128,6 +140,7 @@ export class TrustedIssuerService {
         email: typeof email === "string" ? email : undefined,
         emailVerified: pick("emailVerified", "email_verified") === true,
         displayName: typeof name === "string" ? name : undefined,
+        attributes: assertion.payload,
       });
       if (provisioned !== null) return provisioned;
     }

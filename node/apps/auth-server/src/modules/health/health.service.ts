@@ -29,7 +29,7 @@ export class HealthService {
     try {
       await this.prisma.$queryRaw`SELECT 1`;
       database = "up";
-      signingKey = (await this.keys.findActive()) === null ? "down" : "up";
+      signingKey = (await this.keys.findActive("classic")) === null ? "down" : "up";
     } catch {
       // detalle omitido a propósito: el estado ya queda en `down`
     }

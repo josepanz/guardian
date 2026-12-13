@@ -22,14 +22,20 @@ import { testConfig } from "./test-env";
  */
 export const REAL_DB = process.env.E2E_REAL_DB === "1";
 
+/** Esquema de la URL (`?schema=`), `public` si no lo trae: igual que Prisma. */
+export function schemaOf(url: string): string {
+  return new URL(url).searchParams.get("schema") ?? "public";
+}
+
 async function truncateAll(url: string): Promise<void> {
+  const schema = schemaOf(url);
   const { PrismaClient } = await import("@prisma/client");
   const client = new PrismaClient({ datasources: { db: { url } } });
   try {
     const rows = await client.$queryRaw<{ tablename: string }[]>`
-      SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
+      SELECT tablename FROM pg_tables WHERE schemaname = ${schema} AND tablename <> '_prisma_migrations'`;
     if (rows.length > 0) {
-      const list = rows.map((r) => `"public"."${r.tablename}"`).join(", ");
+      const list = rows.map((r) => `"${schema.replaceAll('"', '""')}"."${r.tablename}"`).join(", ");
       // audit_event es append-only (trigger): se desactivan los triggers de usuario solo en esta
       // transacción (requiere superusuario, que es el usuario del service de CI).
       await client.$transaction([

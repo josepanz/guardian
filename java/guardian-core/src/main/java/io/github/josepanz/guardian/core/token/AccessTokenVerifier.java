@@ -123,6 +123,20 @@ public final class AccessTokenVerifier {
     return new AccessTokenClaims(claims);
   }
 
+  /**
+   * Valida los claims de un access token ya autenticado por otro camino (perfiles {@code hybrid} y
+   * {@code pq}, que verifican la firma con {@link ProfileAccessTokenVerifier}): requeridos, {@code
+   * iss}, {@code aud}, ventana de tiempo y tipos, con el mismo orden y los mismos códigos.
+   *
+   * @param claims payload ya parseado
+   * @param now segundos Unix actuales
+   * @return claims verificados
+   */
+  AccessTokenClaims validateClaims(Map<String, Object> claims, long now) {
+    checkClaims(claims, now);
+    return new AccessTokenClaims(claims);
+  }
+
   private static boolean verifySignature(JWK key, byte[] signingInput, byte[] signature) {
     try {
       if (key instanceof ECKey) {

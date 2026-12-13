@@ -16,12 +16,17 @@ import { ConsumersPage } from "./pages/ConsumersPage";
 import { DataAuditPage } from "./pages/DataAuditPage";
 import { HomePage } from "./pages/HomePage";
 import { LoginPolicyPage } from "./pages/LoginPolicyPage";
+import { MaintenancePage } from "./pages/MaintenancePage";
 import { MasterKeysPage } from "./pages/MasterKeysPage";
+import { OAuthClientsPage } from "./pages/OAuthClientsPage";
 import { ProvidersPage } from "./pages/ProvidersPage";
 import { RolesPage } from "./pages/RolesPage";
+import { SigningKeysPage } from "./pages/SigningKeysPage";
 import { SourcesPage } from "./pages/SourcesPage";
 import { TenantsPage } from "./pages/TenantsPage";
+import { TrustedIssuersPage } from "./pages/TrustedIssuersPage";
 import { UsersPage } from "./pages/UsersPage";
+import { WebhooksPage } from "./pages/WebhooksPage";
 import { ROUTES, resolveRoute, type RouteName } from "./router";
 import { SessionProvider, useSession } from "./state/session";
 
@@ -111,6 +116,12 @@ function Screen(props: {
       return <RolesPage />;
     case "clients":
       return <ClientsPage />;
+    case "oauth-clients":
+      return <OAuthClientsPage />;
+    case "trusted-issuers":
+      return <TrustedIssuersPage />;
+    case "webhooks":
+      return <WebhooksPage />;
     case "consumers":
       return <ConsumersPage />;
     case "sources":
@@ -121,6 +132,10 @@ function Screen(props: {
       return <ProvidersPage />;
     case "master-keys":
       return <MasterKeysPage />;
+    case "signing-keys":
+      return <SigningKeysPage />;
+    case "maintenance":
+      return <MaintenancePage />;
     case "audit":
       return <AuditPage navigate={props.navigate} />;
     case "data-audit":

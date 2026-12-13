@@ -1,0 +1,18 @@
+# Componente OPCIONAL: Job de seed (`guardian-seed`) que crea el tenant de plataforma y el primer
+# administrador. Es idempotente: se puede dejar aplicado. Se activa desde un overlay:
+#   components:
+#     - ../../components/seed
+# Requiere el Secret `guardian-seed` con la clave `admin-password` (ver secret.example.yaml; nunca
+# commitear uno real) y que las migraciones ya hayan corrido. En produccion exige confirmacion:
+# GUARDIAN_SEED_CONFIRM debe ser el slug del tenant (ya viene igualado al slug en el ConfigMap).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - seed-job.yaml
+configMapGenerator:
+  - name: guardian-seed-config
+    literals:
+      - GUARDIAN_SEED_TENANT_SLUG=platform
+      - GUARDIAN_SEED_TENANT_NAME=Platform
+      - GUARDIAN_SEED_ADMIN_EMAIL=admin@example.com
+      - GUARDIAN_SEED_CONFIRM=platform

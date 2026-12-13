@@ -181,6 +181,7 @@ describe("validateBranding", () => {
       "account",
       "error",
       "logout",
+      "device",
     ]);
     expect(SCREEN_IDS).toEqual(
       expect.arrayContaining([...ADMIN_CONSOLE_SCREENS, "captcha-widget", "email", "sms"]),

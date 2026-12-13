@@ -246,6 +246,7 @@ export class FakePrisma {
     status: "active",
     deletedAt: null,
     settings: null,
+    tokenProfile: "classic",
   }));
   readonly client = new Table([["clientId"]], undefined, () => ({
     publicId: nanoid(),
@@ -261,6 +262,7 @@ export class FakePrisma {
     requireConsent: false,
     dpopRequired: false,
     cookieSession: false,
+    tokenProfile: null,
     accessTokenTtlSeconds: 600,
     refreshAbsoluteTtlSeconds: 2_592_000,
     refreshIdleTtlSeconds: 604_800,
@@ -350,6 +352,7 @@ export class FakePrisma {
     publicId: nanoid(),
     status: "active",
     deletedAt: null,
+    mappedClaims: {},
     emailVerified: false,
     failedLoginCount: 0,
     lockedUntil: null,
@@ -400,6 +403,17 @@ export class FakePrisma {
     scopes: [],
   }));
   readonly jtiRecord = new Table([["scope", "jti"]]);
+  readonly deviceAuthorization = new Table(
+    [["deviceCodeHash"], ["userCodeHash"]],
+    undefined,
+    () => ({
+      status: "pending",
+      claimedAt: null,
+      sessionId: null,
+      audience: null,
+      lastPolledAt: null,
+    }),
+  );
   readonly parRequest = new Table([["requestUriHash"]], undefined, () => ({ usedAt: null }));
   readonly revokedToken = new Table([["jti"]]);
   readonly trustedIssuer = new Table([["tenantId", "issuer"]], undefined, () => ({
@@ -412,6 +426,26 @@ export class FakePrisma {
     requiredClaims: {},
     claimMapping: {},
     identitySourceId: null,
+    deletedAt: null,
+  }));
+  readonly webhookEndpoint = new Table([["tenantId", "endpointId"]], undefined, () => ({
+    publicId: nanoid(),
+    status: "active",
+    events: [],
+    maxRetries: 5,
+    backoffBaseMs: 500,
+    backoffMaxMs: 30_000,
+    secretGeneration: 1,
+    lastStatus: null,
+    lastDeliveryAt: null,
+    deletedAt: null,
+  }));
+  readonly identitySourceMapRule = new Table([], undefined, () => ({
+    publicId: nanoid(),
+    enabled: true,
+    deletedAt: null,
+    priority: 100,
+    claimValue: null,
   }));
   readonly identitySource = new Table([["tenantId", "name"]], undefined, () => ({
     publicId: nanoid(),

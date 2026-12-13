@@ -330,3 +330,56 @@ describe(".env.template", () => {
     });
   });
 });
+
+describe("provider de master key `pkcs11` (roadmap, sin implementar)", () => {
+  it("falla el arranque con un mensaje claro que dice qué usar, antes de tocar nada", () => {
+    for (const env of [{}, { NODE_ENV: "production" }]) {
+      let error: unknown;
+      try {
+        parseEnv({ ...BASE, ...env, MASTER_KEY_PROVIDER: "pkcs11" });
+      } catch (e) {
+        error = e;
+      }
+      expect(error).toBeInstanceOf(ConfigError);
+      const problems = (error as ConfigError).problems.join(" | ");
+      expect(problems).toMatch(/MASTER_KEY_PROVIDER=pkcs11 no está implementado/);
+      expect(problems).toMatch(/env.*file.*db/);
+    }
+  });
+});
+
+describe("claims mapeados permitidos (GUARDIAN_MAPPED_CLAIMS_ALLOWED)", () => {
+  it("por defecto no se permite ninguno", () => {
+    expect(parseEnv(BASE).mapping.allowedClaims).toEqual([]);
+  });
+
+  it("lista separada por comas, sin espacios sobrantes", () => {
+    expect(
+      parseEnv({ ...BASE, GUARDIAN_MAPPED_CLAIMS_ALLOWED: "dept, tier ,region" }).mapping
+        .allowedClaims,
+    ).toEqual(["dept", "tier", "region"]);
+  });
+
+  it("rechaza los reservados (sub, iss, aud, exp, iat, nbf, jti, scope, cnf, tenant...) y los nombres inseguros", () => {
+    for (const bad of [
+      "sub",
+      "iss",
+      "aud",
+      "exp",
+      "iat",
+      "nbf",
+      "jti",
+      "scope",
+      "cnf",
+      "tenant",
+      "dept,SUB",
+      "con espacio",
+      "1x",
+      "a.b",
+    ]) {
+      expect(() => parseEnv({ ...BASE, GUARDIAN_MAPPED_CLAIMS_ALLOWED: bad })).toThrow(
+        /GUARDIAN_MAPPED_CLAIMS_ALLOWED/,
+      );
+    }
+  });
+});

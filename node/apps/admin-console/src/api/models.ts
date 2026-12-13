@@ -1,6 +1,7 @@
 // Modelos de la API de administración y sus parsers. Cada modelo refleja la vista que devuelve el
 // auth-server (ids públicos, nunca internos; sin secretos ni material de clave).
 import {
+  arrayOf,
   bool,
   num,
   numOrNull,
@@ -21,6 +22,7 @@ export interface Tenant {
   readonly status: string;
   readonly createdAt: string;
   readonly passkeyLogin: boolean;
+  readonly tokenProfile: string;
   readonly mfa: Json | null;
   readonly deletedAt: string | null;
 }
@@ -31,6 +33,7 @@ export const tenant: Parser<Tenant> = obj<Tenant>({
   status: str,
   createdAt: str,
   passkeyLogin: withDefault(bool, false),
+  tokenProfile: withDefault(str, "classic"),
   mfa: (v) => record(v) ?? null,
   deletedAt: withDefault(strOrNull, null),
 });
@@ -535,3 +538,198 @@ export const me: Parser<Me> = (v) => {
     acr: strOrNull(session?.acr) ?? null,
   };
 };
+
+// ---------------------------------------------------------------- administración restante (14f)
+
+export interface OAuthSecret {
+  readonly generation: number;
+  readonly hint: string;
+  readonly status: string;
+  readonly graceUntil: string | null;
+}
+const oauthSecret: Parser<OAuthSecret> = obj<OAuthSecret>({
+  generation: num,
+  hint: str,
+  status: str,
+  graceUntil: withDefault(strOrNull, null),
+});
+
+export interface OAuthJwk {
+  readonly kid: string;
+  readonly alg: string;
+  readonly status: string;
+  readonly expiresAt: string | null;
+}
+const oauthJwk: Parser<OAuthJwk> = obj<OAuthJwk>({
+  kid: str,
+  alg: str,
+  status: str,
+  expiresAt: withDefault(strOrNull, null),
+});
+
+export interface OAuthClient {
+  readonly id: string;
+  readonly clientId: string;
+  readonly name: string;
+  readonly type: string;
+  readonly status: string;
+  readonly deletedAt: string | null;
+  readonly redirectUris: readonly string[];
+  readonly allowedOrigins: readonly string[];
+  readonly grantTypes: readonly string[];
+  readonly scopes: readonly string[];
+  readonly audiences: readonly string[];
+  readonly tokenEndpointAuthMethod: string;
+  /** Perfil de firma de tokens propio; `null` hereda el del tenant. */
+  readonly tokenProfile: string | null;
+  readonly secrets: readonly OAuthSecret[];
+  readonly jwks: readonly OAuthJwk[];
+}
+export const oauthClient: Parser<OAuthClient> = obj<OAuthClient>({
+  id: str,
+  clientId: str,
+  name: str,
+  type: str,
+  status: str,
+  deletedAt: withDefault(strOrNull, null),
+  redirectUris: withDefault(strings, []),
+  allowedOrigins: withDefault(strings, []),
+  grantTypes: withDefault(strings, []),
+  scopes: withDefault(strings, []),
+  audiences: withDefault(strings, []),
+  tokenEndpointAuthMethod: str,
+  tokenProfile: withDefault(strOrNull, null),
+  secrets: withDefault(arrayOf(oauthSecret), []),
+  jwks: withDefault(arrayOf(oauthJwk), []),
+});
+
+export interface TrustedIssuer {
+  readonly id: string;
+  readonly issuer: string;
+  readonly status: string;
+  readonly deletedAt: string | null;
+  readonly allowedAlgs: readonly string[];
+  readonly allowedAudiences: readonly string[];
+  readonly allowedClientIds: readonly string[];
+  readonly subjectClaim: string;
+  readonly identitySourceId: string | null;
+  readonly keyCount: number;
+}
+export const trustedIssuer: Parser<TrustedIssuer> = (v) => {
+  const r = record(v);
+  const base = obj<Omit<TrustedIssuer, "keyCount">>({
+    id: str,
+    issuer: str,
+    status: str,
+    deletedAt: withDefault(strOrNull, null),
+    allowedAlgs: withDefault(strings, []),
+    allowedAudiences: withDefault(strings, []),
+    allowedClientIds: withDefault(strings, []),
+    subjectClaim: withDefault(str, "sub"),
+    identitySourceId: withDefault(strOrNull, null),
+  })(v);
+  if (base === undefined) return undefined;
+  const keys = record(r?.jwks)?.keys;
+  return { ...base, keyCount: Array.isArray(keys) ? keys.length : 0 };
+};
+
+export interface Webhook {
+  readonly id: string;
+  readonly name: string;
+  readonly url: string;
+  readonly events: readonly string[];
+  readonly status: string;
+  readonly deletedAt: string | null;
+  readonly secretGeneration: number;
+  readonly lastStatus: number | null;
+  readonly lastDeliveryAt: string | null;
+}
+export const webhook: Parser<Webhook> = obj<Webhook>({
+  id: str,
+  name: str,
+  url: str,
+  events: withDefault(strings, []),
+  status: str,
+  deletedAt: withDefault(strOrNull, null),
+  secretGeneration: withDefault(num, 1),
+  lastStatus: withDefault(numOrNull, null),
+  lastDeliveryAt: withDefault(strOrNull, null),
+});
+
+/** Clave de firma que el servidor devuelve UNA vez (alta, rotación o restore de un webhook). */
+export interface SigningKeyOnce {
+  readonly kid: string;
+  readonly key: string;
+}
+export const signingKeyOnce: Parser<SigningKeyOnce> = obj<SigningKeyOnce>({ kid: str, key: str });
+
+export interface SigningKey {
+  readonly kid: string;
+  readonly alg: string;
+  readonly state: string;
+  readonly activatedAt: string;
+  readonly retiredAt: string | null;
+  readonly verifyUntil: string | null;
+  readonly published: boolean;
+}
+export const signingKey: Parser<SigningKey> = obj<SigningKey>({
+  kid: str,
+  alg: str,
+  state: str,
+  activatedAt: str,
+  retiredAt: withDefault(strOrNull, null),
+  verifyUntil: withDefault(strOrNull, null),
+  published: withDefault(bool, false),
+});
+
+export interface PurgeOutcome {
+  readonly purged: boolean;
+  readonly counts: Readonly<Record<string, number>>;
+}
+export const purgeOutcome: Parser<PurgeOutcome> = (v) => {
+  const r = record(v);
+  if (typeof r?.purged !== "boolean") return undefined;
+  return { purged: r.purged, counts: numbers(r.counts) ?? {} };
+};
+
+export interface MakerPolicy {
+  readonly enabled: boolean;
+  readonly source: string;
+  readonly actions: readonly string[];
+  readonly available: readonly string[];
+  readonly mandatory: readonly string[];
+}
+export const makerPolicy: Parser<MakerPolicy> = obj<MakerPolicy>({
+  enabled: bool,
+  source: withDefault(str, "environment"),
+  actions: withDefault(strings, []),
+  available: withDefault(strings, []),
+  mandatory: withDefault(strings, []),
+});
+
+export interface MapRule {
+  readonly id: string;
+  readonly attribute: string;
+  readonly operator: string;
+  readonly pattern: string;
+  readonly action: string;
+  readonly target: string;
+  readonly claimValue: string | null;
+  readonly priority: number;
+  readonly enabled: boolean;
+  readonly status: string;
+  readonly deletedAt: string | null;
+}
+export const mapRule: Parser<MapRule> = obj<MapRule>({
+  id: str,
+  attribute: str,
+  operator: str,
+  pattern: str,
+  action: str,
+  target: str,
+  claimValue: withDefault(strOrNull, null),
+  priority: withDefault(num, 100),
+  enabled: bool,
+  status: withDefault(str, "active"),
+  deletedAt: withDefault(strOrNull, null),
+});

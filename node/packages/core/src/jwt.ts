@@ -102,7 +102,16 @@ export function verifyAccessTokenStrict(opts: VerifyAccessTokenOptions): Verifie
   if (header.typ !== ACCESS_TOKEN_TYP) fail("BAD_TYP");
   if (!verifySignature(key, utf8(`${hB64}.${pB64}`), sig)) fail("INVALID_SIGNATURE");
 
-  for (const c of REQUIRED_CLAIMS) if (!Object.hasOwn(payload, c)) fail("MISSING_CLAIM");
+  return validateAccessClaims(payload, opts);
+}
+
+/** Claims de TOKENS §1.1 (después de la firma): requeridos, `iss`, `aud`, ventana de tiempo y tipos. */
+export function validateAccessClaims(
+  payload: JsonObject,
+  opts: Pick<VerifyAccessTokenOptions, "issuer" | "audience" | "now" | "leeway">,
+  required: readonly string[] = REQUIRED_CLAIMS,
+): VerifiedAccessToken {
+  for (const c of required) if (!Object.hasOwn(payload, c)) fail("MISSING_CLAIM");
   if (payload.iss !== opts.issuer) fail("BAD_ISSUER");
   const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
   if (!aud.includes(opts.audience)) fail("BAD_AUDIENCE");

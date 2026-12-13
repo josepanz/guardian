@@ -10,6 +10,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Res,
 } from "@nestjs/common";
@@ -27,8 +28,10 @@ import type { Page } from "../../modules/admin/admin-support";
 import { AdminVisibilityService } from "../../modules/admin/admin-visibility.service";
 import {
   MakerCheckerService,
+  type MakerCheckerPolicyView,
   type MakerCheckerView,
 } from "../../modules/admin/maker-checker.service";
+import { MakerCheckerPolicyDto } from "./admin-gaps-dto";
 import {
   CreateRuleDto,
   CreateSourceDto,
@@ -162,6 +165,25 @@ export class AdminMakerCheckerController {
     @Query() q: MakerCheckerQuery,
   ): Promise<Page<MakerCheckerView>> {
     return this.makerChecker.list(admin.tenantId, q);
+  }
+
+  /** Política de doble control del tenant: si está activo y para qué acciones. */
+  @Get("policy")
+  @RequirePermissions("maker-checker:read")
+  policy(@CurrentAdmin() admin: AdminPrincipal): Promise<MakerCheckerPolicyView> {
+    return this.makerChecker.getPolicy(admin.tenantId);
+  }
+
+  /** Reemplaza la política (lo ausente vuelve al valor de entorno / todas las acciones). */
+  @Put("policy")
+  @HttpCode(200)
+  @RequirePermissions("maker-checker:configure")
+  @StepUp({ acr: ACR_MFA, maxAge: STEP_UP_MAX_AGE_SECONDS })
+  putPolicy(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Body() dto: MakerCheckerPolicyDto,
+  ): Promise<MakerCheckerPolicyView> {
+    return this.makerChecker.putPolicy(admin, dto);
   }
 
   @Post(":requestId/approve")

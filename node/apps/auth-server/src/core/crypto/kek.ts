@@ -61,9 +61,14 @@ export class KekSet {
     return new KekSet(entries);
   }
 
-  /** Fuente PKCS#11: declarada, sin implementación hasta la etapa HSM. */
+  /**
+   * Fuente PKCS#11: fuera de alcance por decisión del dueño (roadmap HSM). Ninguna variable la elige:
+   * existe solo para que el contrato quede explícito y falle con un código claro, nunca en silencio.
+   */
   static pkcs11(): Promise<KekSet> {
-    return Promise.reject(new NotImplementedError("KEK desde PKCS#11"));
+    return Promise.reject(
+      new NotImplementedError("KEK desde PKCS#11 (HSM, roadmap): usar GUARDIAN_KEK_FILES"),
+    );
   }
 
   versions(): number[] {

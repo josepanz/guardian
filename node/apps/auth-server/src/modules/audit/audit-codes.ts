@@ -322,6 +322,76 @@ export const AUDIT_CODES = {
     "A notification provider send was tested.",
     { resourceId: "string", ok: "boolean", reason: "string" },
   ),
+  SIGNING_KEY_ROTATED: T(
+    "Rotación de claves de firma pedida",
+    "Signing key rotation requested",
+    "Se pre-publicó una clave de firma nueva ({{resourceId}}).",
+    "A new signing key was pre-published ({{resourceId}}).",
+    { resourceId: "string" },
+  ),
+  SIGNING_KEY_RETIRED: T(
+    "Clave de firma retirada",
+    "Signing key retired",
+    "Se retiró una clave de firma ({{resourceId}}).",
+    "A signing key was retired ({{resourceId}}).",
+    { resourceId: "string" },
+  ),
+  PURGE_REQUESTED: T(
+    "Purga bajo demanda",
+    "On-demand purge",
+    "Se pidió la purga de filas vencidas ({{total}} filas).",
+    "An expired-rows purge was requested ({{total}} rows).",
+    { purged: "boolean", total: "integer" },
+  ),
+  TOKEN_PROFILE_CHANGED: T(
+    "Perfil de firma de tokens cambiado",
+    "Token signing profile changed",
+    "Se cambió el perfil criptográfico de firma de tokens ({{resourceId}}).",
+    "The token signing profile was changed ({{resourceId}}).",
+    { resourceId: "string" },
+  ),
+  DEVICE_AUTHORIZATION_STARTED: T(
+    "Autorización de dispositivo iniciada",
+    "Device authorization started",
+    "Un dispositivo pidió autorización (device grant) para el cliente {{clientId}}.",
+    "A device requested authorization (device grant) for client {{clientId}}.",
+    CLIENT,
+  ),
+  DEVICE_AUTHORIZATION_APPROVED: T(
+    "Dispositivo autorizado",
+    "Device authorized",
+    "Un usuario aprobó la autorización de un dispositivo del cliente {{clientId}}.",
+    "A user approved a device authorization for client {{clientId}}.",
+    CLIENT,
+  ),
+  DEVICE_AUTHORIZATION_DENIED: T(
+    "Dispositivo rechazado",
+    "Device denied",
+    "Un usuario rechazó la autorización de un dispositivo del cliente {{clientId}}.",
+    "A user denied a device authorization for client {{clientId}}.",
+    CLIENT,
+  ),
+  DEVICE_USER_CODE_LOCKED: T(
+    "Código de dispositivo bloqueado",
+    "Device code locked",
+    "Se bloqueó una autorización de dispositivo por demasiados códigos incorrectos ({{reason}}).",
+    "A device authorization was locked after too many wrong codes ({{reason}}).",
+    REASON,
+  ),
+  MAKER_CHECKER_POLICY_CHANGED: T(
+    "Política de doble control cambiada",
+    "Maker-checker policy changed",
+    "Se cambió la política de doble control del tenant.",
+    "The tenant's maker-checker policy was changed.",
+    {},
+  ),
+  IDENTITY_MAPPING_SYNCED: T(
+    "Mapeo de identidad resincronizado",
+    "Identity mapping resynced",
+    "Se resincronizaron los roles y claims mapeados de un usuario ({{rolesAdded}} roles agregados, {{rolesRemoved}} quitados, {{claims}} claims).",
+    "A user's mapped roles and claims were resynced ({{rolesAdded}} roles added, {{rolesRemoved}} removed, {{claims}} claims).",
+    { resourceId: "string", rolesAdded: "integer", rolesRemoved: "integer", claims: "integer" },
+  ),
   CONFIG_CREATED: T(
     "Configuración creada",
     "Configuration created",
@@ -461,6 +531,28 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
       return "PLATFORM_BRANDING_CHANGED";
     case "admin.notification-providers.test":
       return "NOTIFICATION_PROVIDER_TESTED";
+    case "admin.signing-keys.rotate":
+    case "admin.signing-keys.rotate-pq":
+      return "SIGNING_KEY_ROTATED";
+    case "admin.tenants.update-token-profile":
+    case "admin.oauth-clients.update-token-profile":
+      return "TOKEN_PROFILE_CHANGED";
+    case "device.start":
+      return "DEVICE_AUTHORIZATION_STARTED";
+    case "device.approve":
+      return "DEVICE_AUTHORIZATION_APPROVED";
+    case "device.deny":
+      return "DEVICE_AUTHORIZATION_DENIED";
+    case "device.lock":
+      return "DEVICE_USER_CODE_LOCKED";
+    case "admin.signing-keys.retire":
+      return "SIGNING_KEY_RETIRED";
+    case "admin.maintenance.purge":
+      return "PURGE_REQUESTED";
+    case "admin.maker-checker.policy":
+      return "MAKER_CHECKER_POLICY_CHANGED";
+    case "identity.mapping.sync":
+      return "IDENTITY_MAPPING_SYNCED";
     case "admin.master-key.rotate":
       return "MASTER_KEY_ROTATED";
     case "admin.master-key.retire":

@@ -6,7 +6,9 @@ import io.github.josepanz.guardian.core.confirm.Confirmation;
 import io.github.josepanz.guardian.core.introspection.IntrospectionClient;
 import io.github.josepanz.guardian.core.json.Json;
 import io.github.josepanz.guardian.core.jwks.RemoteJwkSource;
+import io.github.josepanz.guardian.core.pq.PqProfile;
 import io.github.josepanz.guardian.core.token.AccessTokenVerifier;
+import io.github.josepanz.guardian.core.token.ProfileAccessTokenVerifier;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,10 +22,15 @@ import java.util.regex.Pattern;
  * opcional pero al menos uno debe estar configurado. Los tokens ligados por {@code cnf} (DPoP RFC
  * 9449, mTLS RFC 8705) se verifican con {@link Confirmation}; sin configuración de la prueba que
  * corresponde, se rechazan (fallo cerrado).
+ *
+ * <p>El perfil criptográfico del verificador ({@link PqProfile}, {@code classic} por defecto)
+ * decide las firmas que se exigen: con {@code hybrid} (ES256 y ML-DSA-65 en {@code pqs}) o {@code
+ * pq} (ML-DSA-65) el JWT se verifica con {@link ProfileAccessTokenVerifier} (spec/PQ-PROFILES §6);
+ * un token con menos firmas de las exigidas se rechaza.
  */
 public final class BearerCredentialVerifier implements CredentialVerifier {
 
-  private static final Pattern BEARER = Pattern.compile("[A-Za-z0-9._~+/=-]{20,4096}");
+  private static final Pattern BEARER = Pattern.compile("[A-Za-z0-9._~+/=-]{20,16384}");
 
   private final RemoteJwkSource jwks;
   private final String issuer;
@@ -33,6 +40,7 @@ public final class BearerCredentialVerifier implements CredentialVerifier {
   private final String expectedIssuer;
   private final String expectedAudience;
   private final Confirmation.Options confirmation;
+  private final PqProfile profile;
 
   /**
    * Crea el verificador.
@@ -69,6 +77,32 @@ public final class BearerCredentialVerifier implements CredentialVerifier {
       long leewaySeconds,
       IntrospectionClient introspection,
       Confirmation.Options confirmation) {
+    this(jwks, issuer, audience, leewaySeconds, introspection, confirmation, PqProfile.CLASSIC);
+  }
+
+  /**
+   * Crea el verificador con perfil criptográfico.
+   *
+   * @param jwks fuente JWKS o {@code null} para no aceptar JWT
+   * @param issuer emisor esperado (obligatorio si hay JWKS)
+   * @param audience audiencia esperada (obligatoria si hay JWKS)
+   * @param leewaySeconds tolerancia de reloj
+   * @param introspection cliente de introspección o {@code null} para no aceptar tokens opacos
+   * @param confirmation DPoP y/o mTLS para tokens con {@code cnf}, o {@code null} para rechazarlos
+   * @param profile perfil del verificador: {@code CLASSIC}, {@code HYBRID} o {@code PQ}
+   */
+  public BearerCredentialVerifier(
+      RemoteJwkSource jwks,
+      String issuer,
+      String audience,
+      long leewaySeconds,
+      IntrospectionClient introspection,
+      Confirmation.Options confirmation,
+      PqProfile profile) {
+    if (profile == null) {
+      throw new GuardianException("UNKNOWN_PROFILE");
+    }
+    this.profile = profile;
     if (jwks == null && introspection == null) {
       throw new GuardianException("INVALID_PARAMS", "se requiere JWKS o introspección");
     }
@@ -117,6 +151,13 @@ public final class BearerCredentialVerifier implements CredentialVerifier {
   }
 
   private Map<String, Object> verifyJwt(String token, long now) {
+    if (profile != PqProfile.CLASSIC) {
+      String[] kids = unverifiedKids(token);
+      ProfileAccessTokenVerifier verifier =
+          new ProfileAccessTokenVerifier(
+              profile, jwks.rawKeysFor(kids), issuer, audience, leewaySeconds);
+      return new LinkedHashMap<String, Object>(verifier.verify(token, now).all());
+    }
     String kid = unverifiedKid(token);
     AccessTokenVerifier verifier =
         new AccessTokenVerifier(jwks.keysFor(kid), issuer, audience, leewaySeconds);
@@ -147,6 +188,22 @@ public final class BearerCredentialVerifier implements CredentialVerifier {
       Object kid =
           Json.parseObject(new String(B64u.decode(header), StandardCharsets.UTF_8)).get("kid");
       return kid instanceof String ? (String) kid : null;
+    } catch (GuardianException e) {
+      throw new GuardianException("BAD_FORMAT");
+    }
+  }
+
+  /** {@code kid} y {@code pqk} del header sin verificar: solo deciden si refrescar la JWKS. */
+  private static String[] unverifiedKids(String token) {
+    try {
+      String header = token.substring(0, token.indexOf('.'));
+      Map<String, Object> h =
+          Json.parseObject(new String(B64u.decode(header), StandardCharsets.UTF_8));
+      Object kid = h.get("kid");
+      Object pqk = h.get("pqk");
+      return new String[] {
+        kid instanceof String ? (String) kid : null, pqk instanceof String ? (String) pqk : null
+      };
     } catch (GuardianException e) {
       throw new GuardianException("BAD_FORMAT");
     }

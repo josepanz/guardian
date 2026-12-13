@@ -422,7 +422,7 @@ export class AdminRolesService implements OnModuleInit {
     const expiry = this.futureDate(expiresAt);
     await this.assertCanGrant(caller, (await this.keysOf([role.id])).get(role.id) ?? []);
     const tenant = await this.prisma.tenant.findFirst({ where: { id: caller.tenantId } });
-    if (role.privileged && this.makerChecker.isEnabled(tenant)) {
+    if (role.privileged && this.makerChecker.requires(tenant, "role.assign")) {
       const payload: MakerPayload = {
         tenantId: caller.tenantId,
         userId: user.id,
@@ -506,7 +506,7 @@ export class AdminRolesService implements OnModuleInit {
     }
     await this.assertCanGrant(caller, [perm.key]);
     const tenant = await this.prisma.tenant.findFirst({ where: { id: caller.tenantId } });
-    if (this.makerChecker.isEnabled(tenant)) {
+    if (this.makerChecker.requires(tenant, "permission.grant")) {
       const payload: MakerPayload = {
         tenantId: caller.tenantId,
         userId: user.id,

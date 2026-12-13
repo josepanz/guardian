@@ -2,10 +2,16 @@
 // exchange, cookie BFF). Patrón: facade sobre `verifyAccessTokenStrict` del core con la JWKS
 // propia + dos chequeos de estado que la firma no cubre: `jti` revocado y sesión viva.
 // Cualquier fallo es `invalid_token` genérico; el código del core queda en `reason`.
+// El perfil de firma (clásico, híbrido o PQ) sale de la POLÍTICA del cliente y del tenant del token
+// (`client_id`, leído sin verificar solo para elegir la política): con `hybrid` se exigen
+// las dos firmas y con `pq` la ML-DSA-65; un token al que le falta una (p. ej. un ES256 pelado
+// contra un cliente `hybrid`) se rechaza. Cambiar el perfil de un cliente invalida sus access tokens
+// vigentes (duran a lo sumo 15 minutos).
 import { Inject, Injectable } from "@nestjs/common";
 import {
   GuardianError,
   verifyAccessTokenStrict,
+  verifyTokenProfile,
   type VerifiedAccessToken,
 } from "@josepanz/guardian-core";
 import { OAuthError } from "../../common/oauth/oauth-error";
@@ -14,6 +20,7 @@ import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { SessionService } from "../session/session.service";
 import { SigningKeysService } from "../signing-keys/signing-keys.service";
+import { TokenProfileService } from "./token-profile.service";
 
 export interface AccessClaims {
   readonly token: VerifiedAccessToken;
@@ -32,6 +39,20 @@ function str(v: unknown): string | undefined {
   return typeof v === "string" ? v : undefined;
 }
 
+/** `client_id` del payload SIN verificar: solo para elegir la política de verificación. */
+function peekPayload(token: string): string | undefined {
+  try {
+    const parsed: unknown = JSON.parse(
+      Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"),
+    );
+    if (typeof parsed !== "object" || parsed === null) return undefined;
+    const clientId = (parsed as { client_id?: unknown }).client_id;
+    return typeof clientId === "string" ? clientId : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 @Injectable()
 export class AccessTokenVerifierService {
   constructor(
@@ -40,21 +61,34 @@ export class AccessTokenVerifierService {
     private readonly clock: ClockService,
     private readonly prisma: PrismaService,
     private readonly sessions: SessionService,
+    private readonly profiles: TokenProfileService,
   ) {}
 
   /** Verifica firma, claims y estado; `audience` es la que el llamador exige en `aud`. */
   async verify(token: string, audience: string): Promise<AccessClaims> {
     const { keys } = await this.signing.getJwks();
+    const peeked = peekPayload(token);
+    const profile = peeked === undefined ? undefined : await this.profiles.forClientId(peeked);
+    if (profile === undefined) {
+      throw new OAuthError("invalid_token", {
+        reason: "TOKEN_UNKNOWN_POLICY",
+        wwwAuthenticate: 'Bearer error="invalid_token"',
+      });
+    }
     let verified: VerifiedAccessToken;
     try {
-      verified = verifyAccessTokenStrict({
+      const opts = {
         token,
         jwks: keys,
         issuer: this.config.issuer,
         audience,
         now: this.clock.nowSeconds(),
         leeway: this.config.signing.clockSkewSeconds,
-      });
+      };
+      verified =
+        profile === "classic"
+          ? verifyAccessTokenStrict(opts)
+          : verifyTokenProfile({ ...opts, profile });
     } catch (e) {
       throw new OAuthError("invalid_token", {
         reason: e instanceof GuardianError ? `TOKEN_${e.code}` : "TOKEN_INVALID",

@@ -100,6 +100,11 @@ export class BrandingService {
     return projectBrandingDoc(settingsSection(row.settings, "branding"), this.ctx);
   }
 
+  /** Documento guardado de la plataforma, revalidado (el mismo que usa la proyección pública). */
+  async getPlatformDoc(): Promise<BrandingDoc> {
+    return projectBrandingDoc(await this.platform.get(PLATFORM_BRANDING_KEY), this.ctx);
+  }
+
   async putTenant(admin: AdminPrincipal, input: unknown): Promise<BrandingDoc> {
     const doc = this.validated(input);
     const updated = await updateTenantSettings(this.prisma, admin.tenantId, (current) => ({
