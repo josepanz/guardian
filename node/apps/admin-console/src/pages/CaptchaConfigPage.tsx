@@ -1,0 +1,598 @@
+// Configuración de un sitio de captcha. Todo vive en el JSON `config` que valida el servidor: acá
+// se precarga el formulario, se calculan las secciones que cambiaron, se muestra el resumen, se
+// exige un motivo y se envía solo lo cambiado con `If-Match` (versión leída). Las respuestas de las
+// adivinanzas son de solo escritura: nunca se guardan en el almacenamiento, no se loguean y se
+// limpian al guardar.
+import { useCallback, useEffect, useMemo, useState, type SyntheticEvent } from "react";
+import { ApiError, tenantPath } from "../api/http";
+import { Alert, Area, Check, Field, Notice, Section, Select } from "../components/ui";
+import { DICTIONARIES, type MessageKey } from "../i18n";
+import { useI18n } from "../i18n/I18nProvider";
+import { useSession } from "../state/session";
+import {
+  KINDS,
+  LOCAL_KINDS,
+  PROMPT_LANGS,
+  PROVIDERS,
+  changedSections,
+  formFromConfig,
+  redacted,
+  riddleChanges,
+  sectionsOf,
+  siteDetail,
+  type FormState,
+  type RiddleDraft,
+  type SiteDetail,
+} from "./captcha-config-model";
+
+const REASON_MAX = 200;
+let draftSeq = 0;
+
+const isKey = (k: string): k is MessageKey => k in DICTIONARIES.es;
+
+export function CaptchaConfigPage(props: {
+  readonly siteId: string;
+  readonly navigate: (path: string) => void;
+}) {
+  const { api, can, tenantId, describe } = useSession();
+  const { t } = useI18n();
+  const canUpdate = can("captcha:update");
+  const path = tenantPath(tenantId, `/captcha-sites/${encodeURIComponent(props.siteId)}`);
+  const [site, setSite] = useState<SiteDetail | undefined>(undefined);
+  const [initial, setInitial] = useState<FormState | undefined>(undefined);
+  const [form, setForm] = useState<FormState | undefined>(undefined);
+  const [loadError, setLoadError] = useState<string | undefined>(undefined);
+  const [reviewing, setReviewing] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [notice, setNotice] = useState<string | undefined>(undefined);
+  const [problems, setProblems] = useState<readonly string[]>([]);
+  const [conflict, setConflict] = useState(false);
+
+  const adopt = useCallback((detail: SiteDetail) => {
+    const next = formFromConfig(detail.config);
+    setSite(detail);
+    setInitial(next);
+    setForm(next);
+  }, []);
+
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get(path, siteDetail)
+      .then((detail) => {
+        if (cancelled) return;
+        setLoadError(undefined);
+        adopt(detail);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setLoadError(describe(e) ?? t("err.generic"));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, path, adopt, describe, t, tick]);
+
+  const problemText = (code: string): string => {
+    const key = `captchaCfg.problem.${code}`;
+    return isKey(key) ? t(key) : code;
+  };
+
+  const sections = useMemo(() => (form === undefined ? undefined : sectionsOf(form)), [form]);
+  const changes = useMemo(
+    () =>
+      form === undefined || initial === undefined ? undefined : changedSections(initial, form),
+    [form, initial],
+  );
+
+  if (loadError !== undefined) return <Alert message={loadError} />;
+  if (site === undefined || form === undefined || initial === undefined) {
+    return <p>{t("common.loading")}</p>;
+  }
+
+  const set = (patch: Partial<FormState>): void => {
+    setForm({ ...form, ...patch });
+    setNotice(undefined);
+  };
+  const setRiddle = (key: string, patch: Partial<RiddleDraft>): void => {
+    set({ riddles: form.riddles.map((r) => (r.key === key ? { ...r, ...patch } : r)) });
+  };
+  const ro = !canUpdate;
+
+  function review(): void {
+    setError(undefined);
+    setProblems([]);
+    setConflict(false);
+    if (sections === undefined || changes === undefined) return;
+    if (sections.errors.length > 0) {
+      setProblems(sections.errors);
+      return;
+    }
+    if (changes.names.length === 0) {
+      setNotice(t("captchaCfg.noChanges"));
+      return;
+    }
+    setNotice(undefined);
+    setReviewing(true);
+  }
+
+  async function save(event: SyntheticEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (site === undefined || changes === undefined) return;
+    if (reason.trim() === "") {
+      setError(t("captchaCfg.reasonRequired"));
+      return;
+    }
+    setBusy(true);
+    setError(undefined);
+    setProblems([]);
+    try {
+      const res = await api.patch(
+        path,
+        { reason: reason.trim(), config: changes.sections },
+        { "If-Match": `"${String(site.version)}"` },
+      );
+      const saved = siteDetail(res.body);
+      if (saved === undefined) throw new ApiError(502);
+      // Los campos de respuesta se limpian: el formulario se rearma con lo que devolvió el servidor.
+      adopt(saved);
+      setReviewing(false);
+      setReason("");
+      setNotice(t("captchaCfg.saved", { version: saved.version }));
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 412) {
+        setConflict(true);
+        setReviewing(false);
+      } else if (e instanceof ApiError && e.status === 422) {
+        setProblems(e.reasons);
+        setError(e.reasons.length === 0 ? (describe(e) ?? undefined) : undefined);
+        setReviewing(false);
+      } else {
+        setError(describe(e));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const rChanges = riddleChanges(initial, form);
+  const before = sectionsOf(initial).values;
+  const preview = changes === undefined ? "" : JSON.stringify(redacted(changes.sections), null, 2);
+
+  return (
+    <>
+      <p>
+        <a
+          href="/captcha"
+          onClick={(e) => {
+            e.preventDefault();
+            props.navigate("/captcha");
+          }}
+        >
+          {t("captchaCfg.back")}
+        </a>
+      </p>
+      <p>{t("captchaCfg.site", { name: site.name, version: site.version })}</p>
+      {ro && <Notice message={t("captchaCfg.readOnly")} />}
+      <Alert message={error} />
+      <Notice message={notice} />
+      {conflict && (
+        <div role="alert" className="gd-alert">
+          <p>{t("captchaCfg.conflict")}</p>
+          <button
+            type="button"
+            className="gd-button"
+            onClick={() => {
+              setConflict(false);
+              setReviewing(false);
+              setTick((n) => n + 1);
+            }}
+          >
+            {t("captchaCfg.reload")}
+          </button>
+        </div>
+      )}
+      {problems.length > 0 && (
+        <div role="alert" className="gd-alert">
+          <p>{t("captchaCfg.problems")}</p>
+          <ul>
+            {problems.map((p) => (
+              <li key={p}>{problemText(p)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {!reviewing && (
+        <>
+          <Section title={t("captchaCfg.ladder")}>
+            <p className="gd-hint">{t("captchaCfg.ladder.hint")}</p>
+            {form.ladder.map((s, i) => (
+              <div className="gd-filters" key={i}>
+                <Field
+                  label={t("captchaCfg.step.minScore", { n: i + 1 })}
+                  type="number"
+                  value={s.minScore}
+                  disabled={ro}
+                  onChange={(e) => {
+                    set({
+                      ladder: form.ladder.map((x, j) =>
+                        j === i ? { ...x, minScore: e.target.value } : x,
+                      ),
+                    });
+                  }}
+                />
+                <Select
+                  label={t("captchaCfg.step.kind", { n: i + 1 })}
+                  value={s.kind}
+                  disabled={ro}
+                  options={KINDS.map((k) => ({ value: k, label: t(`captchaCfg.kind.${k}`) }))}
+                  onChange={(e) => {
+                    set({
+                      ladder: form.ladder.map((x, j) =>
+                        j === i ? { ...x, kind: e.target.value } : x,
+                      ),
+                    });
+                  }}
+                />
+                {!ro && (
+                  <button
+                    type="button"
+                    className="gd-button gd-button--secondary"
+                    onClick={() => {
+                      set({ ladder: form.ladder.filter((_, j) => j !== i) });
+                    }}
+                  >
+                    {t("captchaCfg.step.remove", { n: i + 1 })}
+                  </button>
+                )}
+              </div>
+            ))}
+            {!ro && form.ladder.length < 8 && (
+              <button
+                type="button"
+                className="gd-button gd-button--secondary"
+                onClick={() => {
+                  set({ ladder: [...form.ladder, { minScore: "", kind: "pow" }] });
+                }}
+              >
+                {t("captchaCfg.step.add")}
+              </button>
+            )}
+          </Section>
+
+          <Section title={t("captchaCfg.pow")}>
+            <Field
+              label={t("captchaCfg.powMin")}
+              type="number"
+              value={form.powMin}
+              disabled={ro}
+              onChange={(e) => {
+                set({ powMin: e.target.value });
+              }}
+            />
+            <Field
+              label={t("captchaCfg.powMax")}
+              type="number"
+              value={form.powMax}
+              disabled={ro}
+              onChange={(e) => {
+                set({ powMax: e.target.value });
+              }}
+            />
+          </Section>
+
+          <Section title={t("captchaCfg.slider")}>
+            <Field
+              label={t("captchaCfg.sliderTolerance")}
+              type="number"
+              value={form.sliderTolerance}
+              disabled={ro}
+              onChange={(e) => {
+                set({ sliderTolerance: e.target.value });
+              }}
+            />
+            <Field
+              label={t("captchaCfg.sliderTrack")}
+              type="number"
+              value={form.sliderTrack}
+              disabled={ro}
+              onChange={(e) => {
+                set({ sliderTrack: e.target.value });
+              }}
+            />
+          </Section>
+
+          <Section title={t("captchaCfg.minSolve")}>
+            {LOCAL_KINDS.map((k) => (
+              <Field
+                key={k}
+                label={t("captchaCfg.minSolveKind", { kind: t(`captchaCfg.kind.${k}`) })}
+                type="number"
+                value={form.minSolve[k] ?? ""}
+                disabled={ro}
+                onChange={(e) => {
+                  set({ minSolve: { ...form.minSolve, [k]: e.target.value } });
+                }}
+              />
+            ))}
+          </Section>
+
+          <Section title={t("captchaCfg.scoring")}>
+            <Field
+              label={t("captchaCfg.perFailure")}
+              type="number"
+              value={form.perFailure}
+              disabled={ro}
+              onChange={(e) => {
+                set({ perFailure: e.target.value });
+              }}
+            />
+          </Section>
+
+          <Section title={t("captchaCfg.general")}>
+            <Field
+              label={t("captchaCfg.enforced")}
+              value={form.enforced}
+              disabled={ro}
+              onChange={(e) => {
+                set({ enforced: e.target.value });
+              }}
+            />
+            <Check
+              label={t("captchaCfg.bindIp")}
+              checked={form.bindIp}
+              disabled={ro}
+              onChange={(e) => {
+                set({ bindIp: e.target.checked });
+              }}
+            />
+            <Field
+              label={t("captchaCfg.defaultLocale")}
+              value={form.defaultLocale}
+              maxLength={2}
+              disabled={ro}
+              onChange={(e) => {
+                set({ defaultLocale: e.target.value });
+              }}
+            />
+          </Section>
+
+          <Section title={t("captchaCfg.gateway")}>
+            <p className="gd-hint">
+              {site.hasGatewaySecret
+                ? t("captchaCfg.gateway.secretSet")
+                : t("captchaCfg.gateway.secretNone")}
+            </p>
+            <p className="gd-hint">{t("captchaCfg.gateway.hint")}</p>
+            <Select
+              label={t("captchaCfg.gateway.provider")}
+              value={form.gatewayProvider}
+              disabled={ro}
+              options={PROVIDERS.map((p) => ({ value: p, label: p }))}
+              onChange={(e) => {
+                set({ gatewayProvider: e.target.value });
+              }}
+            />
+            <Field
+              label={t("captchaCfg.gateway.siteKey")}
+              value={form.gatewaySiteKey}
+              disabled={ro}
+              onChange={(e) => {
+                set({ gatewaySiteKey: e.target.value });
+              }}
+            />
+            <Check
+              label={t("captchaCfg.gateway.failover")}
+              checked={form.gatewayFailover}
+              disabled={ro}
+              onChange={(e) => {
+                set({ gatewayFailover: e.target.checked });
+              }}
+            />
+          </Section>
+
+          <Section title={t("captchaCfg.riddles")}>
+            <p className="gd-hint">{t("captchaCfg.riddles.hint")}</p>
+            {form.riddles.map((r, n) => {
+              return (
+                <fieldset key={r.key}>
+                  <legend>{r.existing ? r.id : t("captchaCfg.riddle.newId", { n: n + 1 })}</legend>
+                  {!r.existing && (
+                    <Field
+                      label={t("captchaCfg.riddle.id")}
+                      value={r.id}
+                      maxLength={32}
+                      disabled={ro}
+                      onChange={(e) => {
+                        setRiddle(r.key, { id: e.target.value });
+                      }}
+                    />
+                  )}
+                  {PROMPT_LANGS.map((lang) => (
+                    <Field
+                      key={lang}
+                      label={t("captchaCfg.riddle.prompt", { id: r.id, lang })}
+                      value={r.prompts[lang] ?? ""}
+                      maxLength={299}
+                      disabled={ro}
+                      onChange={(e) => {
+                        setRiddle(r.key, { prompts: { ...r.prompts, [lang]: e.target.value } });
+                      }}
+                    />
+                  ))}
+                  <ul className="gd-chips">
+                    {r.refs.map((ref, i) => {
+                      const gone = r.removed.includes(ref);
+                      const num = i + 1;
+                      return (
+                        <li key={ref}>
+                          {gone
+                            ? t("captchaCfg.riddle.answerRemoved", { n: num, id: r.id })
+                            : t("captchaCfg.riddle.answerKept", { n: num, id: r.id })}{" "}
+                          {!ro && (
+                            <button
+                              type="button"
+                              className="gd-button gd-button--secondary"
+                              onClick={() => {
+                                setRiddle(r.key, {
+                                  removed: gone
+                                    ? r.removed.filter((x) => x !== ref)
+                                    : [...r.removed, ref],
+                                });
+                              }}
+                            >
+                              {gone
+                                ? t("captchaCfg.riddle.undoRemove", { n: num, id: r.id })
+                                : t("captchaCfg.riddle.removeAnswer", { n: num, id: r.id })}
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <Area
+                    label={t("captchaCfg.riddle.newAnswers", { id: r.id })}
+                    hint={
+                      r.existing
+                        ? t("captchaCfg.riddle.newAnswersHint")
+                        : t("captchaCfg.riddle.newAnswersRequired")
+                    }
+                    value={r.newAnswers}
+                    disabled={ro}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(e) => {
+                      setRiddle(r.key, { newAnswers: e.target.value });
+                    }}
+                  />
+                  {!ro && (
+                    <button
+                      type="button"
+                      className="gd-button gd-button--secondary gd-button--danger"
+                      onClick={() => {
+                        set({ riddles: form.riddles.filter((x) => x.key !== r.key) });
+                      }}
+                    >
+                      {t("captchaCfg.riddle.remove", { id: r.id })}
+                    </button>
+                  )}
+                </fieldset>
+              );
+            })}
+            {!ro && form.riddles.length < 50 && (
+              <button
+                type="button"
+                className="gd-button gd-button--secondary"
+                onClick={() => {
+                  draftSeq += 1;
+                  set({
+                    riddles: [
+                      ...form.riddles,
+                      {
+                        key: `n${String(draftSeq)}`,
+                        id: "",
+                        existing: false,
+                        prompts: {},
+                        refs: [],
+                        removed: [],
+                        newAnswers: "",
+                      },
+                    ],
+                  });
+                }}
+              >
+                {t("captchaCfg.riddle.add")}
+              </button>
+            )}
+          </Section>
+
+          <details>
+            <summary>{t("captchaCfg.json")}</summary>
+            <Area
+              label={t("captchaCfg.json.label")}
+              hint={t("captchaCfg.json.hint")}
+              value={preview}
+              readOnly
+              rows={10}
+            />
+          </details>
+
+          {canUpdate && (
+            <button type="button" className="gd-button" disabled={busy} onClick={review}>
+              {t("captchaCfg.review")}
+            </button>
+          )}
+        </>
+      )}
+
+      {reviewing && changes !== undefined && (
+        <Section title={t("captchaCfg.diff.title")}>
+          <ul className="gd-diff">
+            {changes.names
+              .filter((n) => n !== "riddles")
+              .map((n) => (
+                <li key={n}>
+                  <strong>{n}</strong>: <code>{n in before ? JSON.stringify(before[n]) : "∅"}</code>{" "}
+                  → <code>{JSON.stringify(changes.sections[n])}</code>
+                </li>
+              ))}
+            {changes.names.includes("riddles") &&
+              rChanges.map((c) => (
+                <li key={c.id}>
+                  {t("captchaCfg.diff.riddle", {
+                    id: c.id,
+                    change:
+                      c.kind === "added"
+                        ? t("captchaCfg.diff.riddleAdded")
+                        : c.kind === "removed"
+                          ? t("captchaCfg.diff.riddleRemoved")
+                          : t("captchaCfg.diff.riddleEdited", {
+                              added: c.added,
+                              removed: c.removed,
+                            }),
+                  })}
+                </li>
+              ))}
+            {changes.names.includes("riddles") && rChanges.length === 0 && (
+              <li>{t("captchaCfg.diff.riddleOrder")}</li>
+            )}
+          </ul>
+          <form
+            onSubmit={(e) => {
+              void save(e);
+            }}
+            noValidate
+          >
+            <Field
+              label={t("captchaCfg.reason")}
+              value={reason}
+              maxLength={REASON_MAX}
+              autoComplete="off"
+              onChange={(e) => {
+                setReason(e.target.value);
+              }}
+            />
+            <div className="gd-actions">
+              <button className="gd-button" type="submit" disabled={busy}>
+                {t("captchaCfg.confirm")}
+              </button>
+              <button
+                type="button"
+                className="gd-button gd-button--secondary"
+                disabled={busy}
+                onClick={() => {
+                  setReviewing(false);
+                }}
+              >
+                {t("captchaCfg.backToEdit")}
+              </button>
+            </div>
+          </form>
+        </Section>
+      )}
+    </>
+  );
+}

@@ -23,7 +23,9 @@ export function Layout(props: {
   const langId = useId();
   const shell = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const screenId = ROUTES.find((r) => r.name === props.route)?.screenId ?? "admin-home";
+  // La configuración por sitio vive bajo la pantalla `admin-captcha` (mismo theming y menú).
+  const navRoute = props.route === "captcha-config" ? "captcha" : props.route;
+  const screenId = ROUTES.find((r) => r.name === navRoute)?.screenId ?? "admin-home";
   useEffect(() => {
     heading.current?.focus();
     document.title = `${props.title} · Guardian`;
@@ -75,7 +77,7 @@ export function Layout(props: {
             <li key={r.name}>
               <a
                 href={r.path}
-                aria-current={props.route === r.name ? "page" : undefined}
+                aria-current={navRoute === r.name ? "page" : undefined}
                 onClick={(e) => {
                   e.preventDefault();
                   props.navigate(r.path);

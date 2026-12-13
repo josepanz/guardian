@@ -1,6 +1,7 @@
 // Textos en español (idioma por defecto). Las claves son el contrato con `en.ts` y `pt.ts`: el tipo
 // `Messages` obliga a que ambos tengan exactamente las mismas. Los textos de cada grupo de
 // pantallas viven en `groups/*.ts` (cada grupo declara es/en/pt juntos, con su propio prefijo).
+import { captchaConfig } from "./groups/captcha-config";
 import { branding } from "./groups/branding";
 import { identity } from "./groups/identity";
 import { integrations } from "./groups/integrations";
@@ -96,6 +97,7 @@ export const es = {
   ...identity.es,
   ...integrations.es,
   ...security.es,
+  ...captchaConfig.es,
 } as const;
 
 export type MessageKey = keyof typeof es;

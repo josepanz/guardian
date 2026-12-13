@@ -1,5 +1,6 @@
 // English texts. Typed against `Messages` (the keys of `es.ts`): a missing key fails typecheck.
 import type { core, Messages } from "./es";
+import { captchaConfig } from "./groups/captcha-config";
 import { branding } from "./groups/branding";
 import { identity } from "./groups/identity";
 import { integrations } from "./groups/integrations";
@@ -89,4 +90,5 @@ export const en: Messages = {
   ...identity.en,
   ...integrations.en,
   ...security.en,
+  ...captchaConfig.en,
 };
