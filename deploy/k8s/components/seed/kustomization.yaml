@@ -2,8 +2,8 @@
 # administrador. Es idempotente: se puede dejar aplicado. Se activa desde un overlay:
 #   components:
 #     - ../../components/seed
-# Requiere el Secret `guardian-seed` con la clave `admin-password` (ver secret.example.yaml; nunca
-# commitear uno real) y que las migraciones ya hayan corrido. En produccion exige confirmacion:
+# Requiere el Secret `guardian-seed` con las claves `admin-password` y `seed.json` (ver
+# secret.example.yaml; `{}` basta si no se declaran sitios; nunca commitear uno real) y que las migraciones ya hayan corrido. En produccion exige confirmacion:
 # GUARDIAN_SEED_CONFIRM debe ser el slug del tenant (ya viene igualado al slug en el ConfigMap).
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
