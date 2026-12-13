@@ -50,7 +50,8 @@ export function renderEmailHtml(input: EmailHtmlInput): string {
   const text = pick(palette, "text");
   const muted = pick(palette, "muted");
   const primary = pick(palette, "primary");
-  const radius = Number.isInteger(input.tokens?.radius) ? (input.tokens?.radius as number) : 8;
+  const r = input.tokens?.radius;
+  const radius = r !== undefined && Number.isInteger(r) && r >= 0 && r <= 24 ? r : 8;
   const logo =
     input.tokens?.logoUrl !== undefined && HTTPS_URL.test(input.tokens.logoUrl)
       ? `<img src="${escapeTenantText(input.tokens.logoUrl)}" alt="" style="display:block;max-height:48px;margin:0 0 16px" />`
