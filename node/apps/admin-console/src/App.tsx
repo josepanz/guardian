@@ -7,6 +7,7 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { ConsoleApi } from "./api/http";
 import { BrandingBoundary } from "./branding/BrandingBoundary";
 import { Layout } from "./components/Layout";
+import { I18nProvider, useI18n } from "./i18n/I18nProvider";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { AuditPage } from "./pages/AuditPage";
 import { BrandingPage } from "./pages/BrandingPage";
@@ -67,34 +68,33 @@ export function App(props: {
     [injectedGo],
   );
   return (
-    <BrandingBoundary api={api}>
-      <SessionProvider
-        api={api}
-        clientId={CONSOLE_CLIENT}
-        go={go}
-        loginFailed={new URLSearchParams(location.search).get("login") === "failed"}
-      >
-        <Routes location={location} navigate={navigate} />
-      </SessionProvider>
-    </BrandingBoundary>
+    <I18nProvider>
+      <BrandingBoundary api={api}>
+        <SessionProvider
+          api={api}
+          clientId={CONSOLE_CLIENT}
+          go={go}
+          loginFailed={new URLSearchParams(location.search).get("login") === "failed"}
+        >
+          <Routes location={location} navigate={navigate} />
+        </SessionProvider>
+      </BrandingBoundary>
+    </I18nProvider>
   );
 }
 
 function Routes(props: { readonly location: Location; readonly navigate: (path: string) => void }) {
   const { can } = useSession();
+  const { t } = useI18n();
   const route = resolveRoute(props.location.pathname);
   const def = ROUTES.find((r) => r.name === route);
   const allowed = def !== undefined && (def.permission === undefined || can(def.permission));
   return (
-    <Layout route={route} title={def?.title ?? "No encontrado"} navigate={props.navigate}>
+    <Layout route={route} title={t(def?.titleKey ?? "app.notFound")} navigate={props.navigate}>
       {allowed ? (
         <Screen route={route} search={props.location.search} navigate={props.navigate} />
       ) : (
-        <p>
-          {def === undefined
-            ? "La pantalla no existe."
-            : "No tenés permiso para ver esta pantalla."}
-        </p>
+        <p>{def === undefined ? t("app.screenMissing") : t("app.forbidden")}</p>
       )}
     </Layout>
   );

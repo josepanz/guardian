@@ -9,6 +9,8 @@ import {
 } from "react";
 import type { Action } from "../hooks/useAction";
 import type { ListState } from "../hooks/useList";
+import { useI18n } from "../i18n/I18nProvider";
+import type { Translate } from "../i18n";
 import { useSession } from "../state/session";
 
 export function Alert(props: { readonly message: string | undefined }) {
@@ -151,6 +153,7 @@ export function DataTable<T>(props: {
   readonly empty?: string;
 }) {
   const { list, columns } = props;
+  const { t } = useI18n();
   return (
     <>
       <Alert message={list.error} />
@@ -175,13 +178,13 @@ export function DataTable<T>(props: {
           ))}
         </tbody>
       </table>
-      {list.loading && <p>Cargando…</p>}
+      {list.loading && <p>{t("common.loading")}</p>}
       {!list.loading && list.items.length === 0 && list.error === undefined && (
-        <p className="gd-hint">{props.empty ?? "No hay registros."}</p>
+        <p className="gd-hint">{props.empty ?? t("common.empty")}</p>
       )}
       {list.hasMore && !list.loading && (
         <button type="button" className="gd-button gd-button--secondary" onClick={list.more}>
-          Cargar más
+          {t("common.more")}
         </button>
       )}
     </>
@@ -196,6 +199,7 @@ export function ConfirmButton(props: {
   readonly onConfirm: () => void;
 }) {
   const [asking, setAsking] = useState(false);
+  const { t } = useI18n();
   if (!asking) {
     return (
       <button
@@ -211,7 +215,11 @@ export function ConfirmButton(props: {
     );
   }
   return (
-    <span className="gd-confirm" role="group" aria-label={`Confirmar: ${props.label}`}>
+    <span
+      className="gd-confirm"
+      role="group"
+      aria-label={t("common.confirmGroup", { label: props.label })}
+    >
       <button
         type="button"
         className="gd-button gd-button--danger"
@@ -220,7 +228,7 @@ export function ConfirmButton(props: {
           props.onConfirm();
         }}
       >
-        {props.confirmLabel ?? "Confirmar"}
+        {props.confirmLabel ?? t("common.confirm")}
       </button>
       <button
         type="button"
@@ -229,7 +237,7 @@ export function ConfirmButton(props: {
           setAsking(false);
         }}
       >
-        Cancelar
+        {t("common.cancel")}
       </button>
     </span>
   );
@@ -246,10 +254,11 @@ export function SecretOnce(props: {
   readonly onDismiss: () => void;
 }) {
   const [copied, setCopied] = useState<string | undefined>(undefined);
+  const { t } = useI18n();
   return (
     <section className="gd-secret" aria-label={props.title}>
       <h3>{props.title}</h3>
-      <p className="gd-alert-inline">Copialo ahora: no se vuelve a mostrar.</p>
+      <p className="gd-alert-inline">{t("common.secret.once")}</p>
       {props.secrets.map((s) => (
         <div key={s.label} className="gd-secret-row">
           <span>{s.label}</span>
@@ -263,20 +272,22 @@ export function SecretOnce(props: {
               });
             }}
           >
-            {copied === s.label ? "Copiado" : `Copiar ${s.label}`}
+            {copied === s.label
+              ? t("common.secret.copied")
+              : t("common.secret.copy", { label: s.label })}
           </button>
         </div>
       ))}
       <button className="gd-button" type="button" onClick={props.onDismiss}>
-        Ya lo guardé
+        {t("common.secret.done")}
       </button>
     </section>
   );
 }
 
 /** Estado visible: lo borrado lógicamente se muestra como "eliminado". */
-export const stateLabel = (status: string, deletedAt: string | null): string =>
-  deletedAt === null ? status : "eliminado";
+export const stateLabel = (t: Translate, status: string, deletedAt: string | null): string =>
+  deletedAt === null ? status : t("common.deleted");
 
 /**
  * Filtro "incluir eliminados" de los listados. Solo se muestra a quien tiene `audit:read` (el
@@ -287,10 +298,11 @@ export function IncludeDeletedToggle(props: {
   readonly onChange: (value: boolean) => void;
 }) {
   const { can } = useSession();
+  const { t } = useI18n();
   if (!can("audit:read")) return null;
   return (
     <Check
-      label="Incluir eliminados"
+      label={t("common.includeDeleted")}
       checked={props.checked}
       onChange={(e) => {
         props.onChange(e.target.checked);
@@ -316,6 +328,7 @@ export function LifecycleActions(props: {
   /** Ausente si el API no ofrece restaurar este recurso. */
   readonly onRestore?: () => void;
 }) {
+  const { t } = useI18n();
   if (!props.canUpdate) return null;
   if (props.deletedAt !== null) {
     return props.onRestore === undefined ? null : (
@@ -325,7 +338,7 @@ export function LifecycleActions(props: {
         disabled={props.busy === true}
         onClick={props.onRestore}
       >
-        Restaurar {props.name}
+        {t("common.restore", { name: props.name })}
       </button>
     );
   }
@@ -339,7 +352,9 @@ export function LifecycleActions(props: {
         props.onStatus(active ? props.inactive : "active");
       }}
     >
-      {active ? "Inactivar" : "Activar"} {props.name}
+      {active
+        ? t("common.deactivate", { name: props.name })
+        : t("common.activate", { name: props.name })}
     </button>
   );
 }
@@ -352,11 +367,4 @@ export function Section(props: { readonly title: string; readonly children: Reac
       {props.children}
     </section>
   );
-}
-
-/** Fecha legible en la zona del navegador; vacío si no hay o es inválida. */
-export function when(iso: string | null): string {
-  if (iso === null) return "—";
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("es");
 }

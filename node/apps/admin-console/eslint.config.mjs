@@ -43,4 +43,10 @@ export default [
       ],
     },
   },
+  {
+    // La preferencia de idioma (clave "gd-admin-lang") es lo único que se guarda en el navegador;
+    // las pruebas la leen y la limpian. Nunca tokens ni datos de sesión.
+    files: ["src/i18n/storage.ts", "src/i18n/i18n.test.tsx", "src/test/setup.ts"],
+    rules: { "no-restricted-properties": "off", "no-restricted-globals": "off" },
+  },
 ];

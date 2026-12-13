@@ -4,13 +4,15 @@
 // activa no se retira: primero se rota. Nunca se muestra material privado. Exige step-up.
 import { items } from "../api/parse";
 import { signingKey } from "../api/models";
-import { ActionStatus, ConfirmButton, Section, when } from "../components/ui";
+import { ActionStatus, ConfirmButton, Section } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
+import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 
 export function SigningKeysPage() {
   const { api, can } = useSession();
+  const { t, when } = useI18n();
   const list = useList(
     async (cursor) => ({
       items: cursor === undefined ? await api.get("/v1/admin/signing-keys", items(signingKey)) : [],
@@ -23,20 +25,20 @@ export function SigningKeysPage() {
     list.reload();
   };
   return (
-    <Section title="Claves de firma">
+    <Section title={t("signingKeys.title")}>
       <ActionStatus action={action} />
       {list.error !== undefined && <p role="alert">{list.error}</p>}
       <table className="gd-table">
-        <caption>Claves de firma de tokens</caption>
+        <caption>{t("signingKeys.caption")}</caption>
         <thead>
           <tr>
             <th scope="col">kid</th>
-            <th scope="col">Algoritmo</th>
-            <th scope="col">Estado</th>
-            <th scope="col">Activación</th>
-            <th scope="col">Publicada</th>
-            <th scope="col">Se publica hasta</th>
-            <th scope="col">Acciones</th>
+            <th scope="col">{t("signingKeys.col.alg")}</th>
+            <th scope="col">{t("signingKeys.col.state")}</th>
+            <th scope="col">{t("signingKeys.col.activation")}</th>
+            <th scope="col">{t("signingKeys.col.published")}</th>
+            <th scope="col">{t("signingKeys.col.publishedUntil")}</th>
+            <th scope="col">{t("signingKeys.col.actions")}</th>
           </tr>
         </thead>
         <tbody>
@@ -47,15 +49,19 @@ export function SigningKeysPage() {
               </td>
               <td>{k.alg}</td>
               <td>
-                {k.state === "pending" ? "pendiente" : k.state === "active" ? "activa" : "retirada"}
+                {k.state === "pending"
+                  ? t("signingKeys.state.pending")
+                  : k.state === "active"
+                    ? t("signingKeys.state.active")
+                    : t("signingKeys.state.retired")}
               </td>
               <td>{when(k.activatedAt)}</td>
-              <td>{k.published ? "sí" : "no"}</td>
+              <td>{k.published ? t("signingKeys.yes") : t("signingKeys.no")}</td>
               <td>{when(k.verifyUntil)}</td>
               <td>
                 {can("signing-keys:retire") && k.state !== "active" && k.published && (
                   <ConfirmButton
-                    label={`Retirar clave ${k.kid}`}
+                    label={t("signingKeys.retire", { kid: k.kid })}
                     onConfirm={() => {
                       void action
                         .run(async () => {
@@ -63,7 +69,7 @@ export function SigningKeysPage() {
                             `/v1/admin/signing-keys/${encodeURIComponent(k.kid)}/retire`,
                             {},
                           );
-                        }, "Clave retirada: ya no se publica en la JWKS.")
+                        }, t("signingKeys.retired"))
                         .then(reload);
                     }}
                   />
@@ -73,31 +79,31 @@ export function SigningKeysPage() {
           ))}
         </tbody>
       </table>
-      {list.loading && <p>Cargando…</p>}
+      {list.loading && <p>{t("common.loading")}</p>}
       {can("signing-keys:rotate") && (
         <ConfirmButton
-          label="Rotar clave post-cuántica (ML-DSA-65)"
-          confirmLabel="Rotar clave PQ ahora"
+          label={t("signingKeys.rotatePq")}
+          confirmLabel={t("signingKeys.rotatePqConfirm")}
           disabled={action.busy}
           onConfirm={() => {
             void action
               .run(async () => {
                 await api.post("/v1/admin/signing-keys/rotate", { family: "pq" });
-              }, "Clave PQ siguiente pre-publicada: se activa al cumplirse el margen de la JWKS.")
+              }, t("signingKeys.rotatedPq"))
               .then(reload);
           }}
         />
       )}
       {can("signing-keys:rotate") && (
         <ConfirmButton
-          label="Rotar clave de firma"
-          confirmLabel="Rotar ahora"
+          label={t("signingKeys.rotate")}
+          confirmLabel={t("signingKeys.rotateConfirm")}
           disabled={action.busy}
           onConfirm={() => {
             void action
               .run(async () => {
                 await api.post("/v1/admin/signing-keys/rotate", {});
-              }, "Clave siguiente pre-publicada: se activa al cumplirse el margen de la JWKS.")
+              }, t("signingKeys.rotated"))
               .then(reload);
           }}
         />

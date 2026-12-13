@@ -4,8 +4,10 @@
 // por CSSOM, sin estilos en línea). Menú según permisos, selector de tenant, aviso de step-up y
 // cierre de sesión. Accesibilidad: enlace "ir al contenido", landmarks, y el `<h1>` recibe el foco
 // en cada pantalla.
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useBranding } from "../branding/BrandingBoundary";
+import { LANGS, LANG_NAMES, isLang } from "../i18n";
+import { useI18n } from "../i18n/I18nProvider";
 import { ROUTES, type RouteName } from "../router";
 import { useSession } from "../state/session";
 
@@ -17,6 +19,8 @@ export function Layout(props: {
 }) {
   const { me, can, stepUp, reauthenticate, logout, tenantId } = useSession();
   const { applyTo } = useBranding();
+  const { lang, setLang, t } = useI18n();
+  const langId = useId();
   const shell = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const screenId = ROUTES.find((r) => r.name === props.route)?.screenId ?? "admin-home";
@@ -30,14 +34,31 @@ export function Layout(props: {
   return (
     <div ref={shell} className="gd-shell" data-gd-screen={screenId}>
       <a className="gd-skip-link" href="#main">
-        Ir al contenido principal
+        {t("app.skip")}
       </a>
       <header className="gd-topbar">
-        <strong>Guardian · Consola</strong>
+        <strong>{t("app.name")}</strong>
         <span className="gd-who">
           {me.email}
-          {tenantId !== me.tenant.id && ` · operando sobre ${tenantId}`}
+          {tenantId !== me.tenant.id && t("app.operatingOn", { tenant: tenantId })}
         </span>
+        <div className="gd-field gd-lang">
+          <label htmlFor={langId}>{t("lang.label")}</label>
+          <select
+            id={langId}
+            className="gd-select"
+            value={lang}
+            onChange={(e) => {
+              if (isLang(e.target.value)) setLang(e.target.value);
+            }}
+          >
+            {LANGS.map((l) => (
+              <option key={l} value={l} lang={l}>
+                {LANG_NAMES[l]}
+              </option>
+            ))}
+          </select>
+        </div>
         <button
           type="button"
           className="gd-button gd-button--secondary"
@@ -45,10 +66,10 @@ export function Layout(props: {
             void logout();
           }}
         >
-          Cerrar sesión
+          {t("app.logout")}
         </button>
       </header>
-      <nav className="gd-nav" aria-label="Secciones">
+      <nav className="gd-nav" aria-label={t("app.nav")}>
         <ul>
           {ROUTES.filter((r) => r.permission === undefined || can(r.permission)).map((r) => (
             <li key={r.name}>
@@ -60,7 +81,7 @@ export function Layout(props: {
                   props.navigate(r.path);
                 }}
               >
-                {r.title}
+                {t(r.titleKey)}
               </a>
             </li>
           ))}
@@ -68,12 +89,10 @@ export function Layout(props: {
       </nav>
       <main id="main" className="gd-main">
         {stepUp !== undefined && (
-          <section aria-label="Reautenticación requerida" className="gd-stepup">
-            <p>
-              Esta operación requiere verificar tu identidad otra vez (más fuerte o más reciente).
-            </p>
+          <section aria-label={t("app.stepUp.label")} className="gd-stepup">
+            <p>{t("app.stepUp.text")}</p>
             <button className="gd-button" type="button" onClick={reauthenticate}>
-              Verificar de nuevo
+              {t("app.stepUp.button")}
             </button>
           </section>
         )}

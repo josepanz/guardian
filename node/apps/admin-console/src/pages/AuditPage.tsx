@@ -12,9 +12,11 @@ import {
   type AuditVerification,
 } from "../api/models";
 import { ApiError, query, tenantPath } from "../api/http";
-import { ActionStatus, Check, DataTable, Field, Section, Select, when } from "../components/ui";
+import { ActionStatus, Check, DataTable, Field, Section, Select } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
+import { LANGS, LANG_NAMES } from "../i18n";
+import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 
 interface Filters {
@@ -55,6 +57,7 @@ const iso = (local: string): string => {
 
 export function AuditPage(props: { readonly navigate?: (path: string) => void }) {
   const { api, can, tenantId } = useSession();
+  const { t, when, num, lang } = useI18n();
   const [filters, setFilters] = useState<Filters>(EMPTY);
   const [verdict, setVerdict] = useState<AuditVerification | undefined>(undefined);
   const verify = useAction();
@@ -69,7 +72,7 @@ export function AuditPage(props: { readonly navigate?: (path: string) => void })
         from: iso(filters.from),
         to: iso(filters.to),
         traceId: filters.traceId,
-        lang: filters.lang,
+        lang: filters.lang === "" ? lang : filters.lang,
         includeData: filters.includeData,
       });
       return api.get(tenantPath(tenantId, `/audit${qs}`), (v) => {
@@ -79,16 +82,13 @@ export function AuditPage(props: { readonly navigate?: (path: string) => void })
         return { items: parsed, nextCursor: typeof before === "number" ? String(before) : null };
       });
     },
-    `audit:${tenantId}:${JSON.stringify(filters)}`,
+    `audit:${tenantId}:${lang}:${JSON.stringify(filters)}`,
   );
 
   return (
     <>
-      <Section title="Verificación de la cadena">
-        <p className="gd-hint">
-          Recalcula la cadena de hashes del tenant: detecta eventos alterados, borrados o
-          reordenados.
-        </p>
+      <Section title={t("audit.verifyTitle")}>
+        <p className="gd-hint">{t("audit.verifyHint")}</p>
         <ActionStatus action={verify} />
         {can("audit:verify") && (
           <button
@@ -104,22 +104,22 @@ export function AuditPage(props: { readonly navigate?: (path: string) => void })
               });
             }}
           >
-            Verificar cadena
+            {t("audit.verify")}
           </button>
         )}
         {verdict?.ok === true && (
           <p role="status" className="gd-notice">
-            Cadena íntegra: {verdict.length} eventos. Cabeza{" "}
+            {t("audit.intact", { length: num(verdict.length) })}{" "}
             <code>{verdict.head.slice(0, 16)}…</code>
           </p>
         )}
         {verdict?.ok === false && (
           <p role="alert" className="gd-alert">
-            ¡Cadena rota! El servidor detectó una manipulación (código {verdict.code}).
+            {t("audit.broken", { code: verdict.code })}
           </p>
         )}
       </Section>
-      <Section title="Eventos">
+      <Section title={t("audit.eventsTitle")}>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -138,45 +138,49 @@ export function AuditPage(props: { readonly navigate?: (path: string) => void })
           }}
           className="gd-filters"
         >
-          <Field label="Acción (prefijo)" name="action" maxLength={60} />
-          <Field label="Código" name="code" maxLength={64} pattern="[A-Za-z][A-Za-z0-9_]*" />
-          <Field label="Actor" name="actor" maxLength={200} />
-          <Field label="Traza (trace id)" name="traceId" maxLength={64} />
-          <Field label="Desde" name="from" type="datetime-local" />
-          <Field label="Hasta" name="to" type="datetime-local" />
+          <Field label={t("audit.f.action")} name="action" maxLength={60} />
+          <Field
+            label={t("audit.f.code")}
+            name="code"
+            maxLength={64}
+            pattern="[A-Za-z][A-Za-z0-9_]*"
+          />
+          <Field label={t("audit.f.actor")} name="actor" maxLength={200} />
+          <Field label={t("audit.f.traceId")} name="traceId" maxLength={64} />
+          <Field label={t("audit.f.from")} name="from" type="datetime-local" />
+          <Field label={t("audit.f.to")} name="to" type="datetime-local" />
           <Select
-            label="Resultado"
+            label={t("audit.f.outcome")}
             name="outcome"
             options={[
-              { value: "", label: "Todos" },
+              { value: "", label: t("audit.f.all") },
               { value: "success", label: "success" },
               { value: "failure", label: "failure" },
               { value: "denied", label: "denied" },
             ]}
           />
           <Select
-            label="Idioma de los textos"
+            label={t("audit.f.lang")}
             name="lang"
             options={[
-              { value: "", label: "Por defecto" },
-              { value: "es", label: "Español" },
-              { value: "en", label: "English" },
+              { value: "", label: t("audit.f.langConsole") },
+              ...LANGS.map((l) => ({ value: l, label: LANG_NAMES[l] })),
             ]}
           />
-          {can("data-audit:read") && <Check label="Incluir cambios de datos" name="includeData" />}
+          {can("data-audit:read") && <Check label={t("audit.f.includeData")} name="includeData" />}
           <button type="submit" className="gd-button gd-button--secondary">
-            Filtrar
+            {t("audit.f.submit")}
           </button>
         </form>
         <DataTable
-          caption="Eventos de auditoría"
+          caption={t("audit.caption")}
           list={list}
           rowKey={(e) => String(e.seq)}
           columns={[
             { header: "#", cell: (e) => e.seq },
-            { header: "Fecha", cell: (e) => when(e.at) },
+            { header: t("audit.col.date"), cell: (e) => when(e.at) },
             {
-              header: "Evento",
+              header: t("audit.col.event"),
               cell: (e) => (
                 <>
                   {e.code !== "" && <code>{e.code}</code>}{" "}
@@ -185,14 +189,17 @@ export function AuditPage(props: { readonly navigate?: (path: string) => void })
                 </>
               ),
             },
-            { header: "Actor", cell: (e) => e.actor },
-            { header: "Acción", cell: (e) => e.action },
-            { header: "Recurso", cell: (e) => e.resource },
-            { header: "Resultado", cell: (e) => e.outcome },
-            { header: "Motivo", cell: (e) => e.reason || "—" },
-            { header: "Traza", cell: (e) => (e.traceId === null ? "—" : <code>{e.traceId}</code>) },
+            { header: t("audit.col.actor"), cell: (e) => e.actor },
+            { header: t("audit.col.action"), cell: (e) => e.action },
+            { header: t("audit.col.resource"), cell: (e) => e.resource },
+            { header: t("audit.col.outcome"), cell: (e) => e.outcome },
+            { header: t("audit.col.reason"), cell: (e) => e.reason || "—" },
             {
-              header: "Cambios de datos",
+              header: t("audit.col.trace"),
+              cell: (e) => (e.traceId === null ? "—" : <code>{e.traceId}</code>),
+            },
+            {
+              header: t("audit.col.dataChanges"),
               cell: (e) =>
                 e.dataChanges.length === 0 ? (
                   "—"
@@ -215,7 +222,7 @@ export function AuditPage(props: { readonly navigate?: (path: string) => void })
                                 );
                               }}
                             >
-                              Ver diff {String(c.seq)}
+                              {t("audit.viewDiff", { seq: String(c.seq) })}
                             </button>
                           </>
                         )}

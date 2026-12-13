@@ -7,32 +7,36 @@ import { policyView, type PolicyView } from "../api/models";
 import { tenantPath } from "../api/http";
 import { ActionStatus, Alert, Field, Section } from "../components/ui";
 import { useAction } from "../hooks/useAction";
+import type { MessageKey } from "../i18n";
+import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 
 interface FieldDef {
   readonly key: string;
-  readonly label: string;
+  readonly labelKey: MessageKey;
 }
 
 const TENANT_FIELDS: readonly FieldDef[] = [
-  { key: "maxFailedAttempts", label: "Intentos fallidos antes de bloquear" },
-  { key: "lockoutSeconds", label: "Bloqueo inicial (segundos)" },
-  { key: "lockoutMaxSeconds", label: "Bloqueo máximo (segundos)" },
+  { key: "maxFailedAttempts", labelKey: "loginPolicy.maxFailedAttempts" },
+  { key: "lockoutSeconds", labelKey: "loginPolicy.lockoutSeconds" },
+  { key: "lockoutMaxSeconds", labelKey: "loginPolicy.lockoutMaxSeconds" },
 ];
 
 const IP_FIELDS: readonly FieldDef[] = [
-  { key: "ipMaxFailedAttempts", label: "Intentos fallidos por IP antes de bloquear" },
-  { key: "ipLockoutSeconds", label: "Bloqueo inicial por IP (segundos)" },
-  { key: "ipLockoutMaxSeconds", label: "Bloqueo máximo por IP (segundos)" },
+  { key: "ipMaxFailedAttempts", labelKey: "loginPolicy.ipMaxFailedAttempts" },
+  { key: "ipLockoutSeconds", labelKey: "loginPolicy.ipLockoutSeconds" },
+  { key: "ipLockoutMaxSeconds", labelKey: "loginPolicy.ipLockoutMaxSeconds" },
 ];
 
 function PolicyForm(props: {
   readonly title: string;
+  readonly saveLabel: string;
   readonly path: string;
   readonly fields: readonly FieldDef[];
   readonly canWrite: boolean;
 }) {
   const { api, describe } = useSession();
+  const { t } = useI18n();
   const { path, fields } = props;
   const [view, setView] = useState<PolicyView | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -63,7 +67,7 @@ function PolicyForm(props: {
       const res = await api.put(path, body);
       const next = policyView(res.body);
       if (next !== undefined) setView(next);
-    }, "Política guardada.");
+    }, t("loginPolicy.saved"));
   }
 
   return (
@@ -80,25 +84,26 @@ function PolicyForm(props: {
           {fields.map((f) => (
             <Field
               key={f.key}
-              label={f.label}
+              label={t(f.labelKey)}
               name={f.key}
               type="number"
               min={1}
               step={1}
               defaultValue={view.configured[f.key] ?? ""}
               placeholder={String(view.defaults[f.key] ?? "")}
-              hint={`Efectivo: ${String(view.effective[f.key] ?? "—")} · Entorno: ${String(view.defaults[f.key] ?? "—")}. Vacío usa el valor de entorno.`}
+              hint={t("loginPolicy.hint", {
+                effective: String(view.effective[f.key] ?? "—"),
+                env: String(view.defaults[f.key] ?? "—"),
+              })}
               disabled={!props.canWrite}
             />
           ))}
           <ActionStatus action={save} />
           {props.canWrite && (
             <>
-              <p className="gd-hint">
-                Guardar exige una autenticación con segundo factor reciente.
-              </p>
+              <p className="gd-hint">{t("loginPolicy.stepUp")}</p>
               <button className="gd-button" type="submit" disabled={save.busy}>
-                Guardar {props.title.toLowerCase()}
+                {props.saveLabel}
               </button>
             </>
           )}
@@ -110,17 +115,20 @@ function PolicyForm(props: {
 
 export function LoginPolicyPage() {
   const { can, tenantId } = useSession();
+  const { t } = useI18n();
   return (
     <>
       <PolicyForm
-        title="Política del tenant"
+        title={t("loginPolicy.tenantTitle")}
+        saveLabel={t("loginPolicy.saveTenant")}
         path={tenantPath(tenantId, "/login-policy")}
         fields={TENANT_FIELDS}
         canWrite={can("login-policy:update")}
       />
       {can("platform-settings:read") && (
         <PolicyForm
-          title="Política de plataforma (por IP)"
+          title={t("loginPolicy.platformTitle")}
+          saveLabel={t("loginPolicy.savePlatform")}
           path="/v1/admin/platform/login-policy"
           fields={IP_FIELDS}
           canWrite={can("platform-settings:update")}

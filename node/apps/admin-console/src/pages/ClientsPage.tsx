@@ -27,10 +27,11 @@ import {
   Section,
   Select,
   stateLabel,
-  when,
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
+import { useI18n } from "../i18n/I18nProvider";
+import type { Translate } from "../i18n";
 import { useSession } from "../state/session";
 
 const MODES = ["basic", "api_key", "client_credentials", "signed"] as const;
@@ -41,15 +42,20 @@ const splitList = (raw: string): string[] =>
     .map((s) => s.trim())
     .filter((s) => s !== "");
 
-function secretsList(issued: IssuedSecrets): { label: string; value: string }[] {
+function secretsList(t: Translate, issued: IssuedSecrets): { label: string; value: string }[] {
   return [
-    ...(issued.secret === undefined ? [] : [{ label: "Secreto del client", value: issued.secret }]),
-    ...(issued.apiKey === undefined ? [] : [{ label: "API key", value: issued.apiKey }]),
+    ...(issued.secret === undefined
+      ? []
+      : [{ label: t("clients.secretLabel"), value: issued.secret }]),
+    ...(issued.apiKey === undefined
+      ? []
+      : [{ label: t("clients.apiKeyLabel"), value: issued.apiKey }]),
   ];
 }
 
 export function ClientsPage() {
   const { api, can, tenantId } = useSession();
+  const { t, when } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const clients = useList(
     (c) =>
@@ -112,9 +118,10 @@ export function ClientsPage() {
           ? { expiresAt: new Date(expiresAt).toISOString() }
           : {}),
       });
-      const issued = secretsList(issuedSecrets(res.body));
-      if (issued.length > 0) setSecrets({ title: `Credenciales de ${name.trim()}`, list: issued });
-    }, "Client creado.");
+      const issued = secretsList(t, issuedSecrets(res.body));
+      if (issued.length > 0)
+        setSecrets({ title: t("clients.credentialsOf", { name: name.trim() }), list: issued });
+    }, t("clients.created"));
     if (ok) {
       form.reset();
       clients.reload();
@@ -132,22 +139,22 @@ export function ClientsPage() {
           }}
         />
       )}
-      <Section title="Clients">
+      <Section title={t("route.clients")}>
         <ActionStatus action={lifecycle} />
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption={`Clients de ${tenantId}`}
+          caption={t("clients.caption", { tenant: tenantId })}
           list={clients}
           rowKey={(c) => c.id}
           columns={[
-            { header: "Nombre", cell: (c) => c.name },
+            { header: t("clients.col.name"), cell: (c) => c.name },
             { header: "client_id", cell: (c) => <code>{c.clientId}</code> },
-            { header: "Modos", cell: (c) => c.allowedAuthModes.join(", ") },
-            { header: "Estado", cell: (c) => stateLabel(c.status, c.deletedAt) },
-            { header: "Vence", cell: (c) => when(c.expiresAt) },
-            { header: "Último uso", cell: (c) => when(c.lastUsedAt) },
+            { header: t("clients.col.modes"), cell: (c) => c.allowedAuthModes.join(", ") },
+            { header: t("clients.col.status"), cell: (c) => stateLabel(t, c.status, c.deletedAt) },
+            { header: t("clients.col.expires"), cell: (c) => when(c.expiresAt) },
+            { header: t("clients.col.lastUsed"), cell: (c) => when(c.lastUsedAt) },
             {
-              header: "Acciones",
+              header: t("identity.actions"),
               cell: (c) =>
                 c.deletedAt === null ? (
                   <button
@@ -157,7 +164,7 @@ export function ClientsPage() {
                       setSelected(c);
                     }}
                   >
-                    Credenciales de {c.name}
+                    {t("clients.credentialsOf", { name: c.name })}
                   </button>
                 ) : (
                   <LifecycleActions
@@ -177,7 +184,7 @@ export function ClientsPage() {
                               `/api-clients/${encodeURIComponent(c.id)}/restore`,
                             ),
                           );
-                        }, "Client restaurado.")
+                        }, t("clients.restored"))
                         .then(clients.reload);
                     }}
                   />
@@ -186,19 +193,19 @@ export function ClientsPage() {
           ]}
         />
       </Section>
-      <Section title="Perfiles de client">
+      <Section title={t("clients.profiles")}>
         <DataTable
-          caption={`Perfiles de ${tenantId}`}
+          caption={t("clients.profilesCaption", { tenant: tenantId })}
           list={profiles}
           rowKey={(p) => p.id}
           columns={[
-            { header: "Nombre", cell: (p) => p.name },
-            { header: "Estado", cell: (p) => stateLabel(p.status, p.deletedAt) },
+            { header: t("clients.col.name"), cell: (p) => p.name },
+            { header: t("clients.col.status"), cell: (p) => stateLabel(t, p.status, p.deletedAt) },
             {
-              header: "Acciones",
+              header: t("identity.actions"),
               cell: (p) => (
                 <LifecycleActions
-                  name={`perfil ${p.name}`}
+                  name={t("clients.profileName", { name: p.name })}
                   status={p.status}
                   deletedAt={p.deletedAt}
                   inactive="disabled"
@@ -213,7 +220,9 @@ export function ClientsPage() {
                             { status },
                           );
                         },
-                        status === "active" ? "Perfil activado." : "Perfil inactivado.",
+                        status === "active"
+                          ? t("clients.profileActivated")
+                          : t("clients.profileDeactivated"),
                       )
                       .then(profiles.reload);
                   }}
@@ -241,48 +250,48 @@ export function ClientsPage() {
         />
       )}
       {can("api-clients:create") && (
-        <Section title="Nuevo client">
+        <Section title={t("clients.new")}>
           <form
             onSubmit={(e) => {
               void submitCreate(e);
             }}
             noValidate
           >
-            <Field label="Nombre del client" name="name" maxLength={64} required />
+            <Field label={t("clients.nameLabel")} name="name" maxLength={64} required />
             <Select
-              label="Consumer"
+              label={t("clients.consumer")}
               name="consumer"
               options={[
-                { value: "", label: "Elegí un consumer" },
+                { value: "", label: t("clients.pickConsumer") },
                 ...consumers.items.map((c) => ({ value: c.id, label: c.name })),
               ]}
             />
             <Select
-              label="Perfil"
+              label={t("clients.profile")}
               name="profile"
               options={[
-                { value: "", label: "Sin perfil" },
+                { value: "", label: t("clients.noProfile") },
                 ...profiles.items
                   .filter((p) => p.deletedAt === null)
                   .map((p) => ({ value: p.id, label: p.name })),
               ]}
             />
             <fieldset>
-              <legend>Modos de autenticación</legend>
+              <legend>{t("clients.authModes")}</legend>
               {MODES.map((m) => (
                 <Check key={m} label={m} name={`mode-${m}`} defaultChecked={m === "api_key"} />
               ))}
             </fieldset>
-            <Field label="Scopes (dominio:acción, separados por coma)" name="scopes" />
+            <Field label={t("clients.scopesLabel")} name="scopes" />
             <Field
-              label="Vencimiento"
+              label={t("clients.expiry")}
               name="expiresAt"
               type="datetime-local"
-              hint="Obligatorio si el perfil lo exige."
+              hint={t("clients.expiryHint")}
             />
             <ActionStatus action={create} />
             <button className="gd-button" type="submit" disabled={create.busy}>
-              Crear client
+              {t("clients.createButton")}
             </button>
           </form>
         </Section>
@@ -299,6 +308,7 @@ function ClientDetail(props: {
 }) {
   const { client } = props;
   const { api, can, tenantId } = useSession();
+  const { t, when } = useI18n();
   const base = tenantPath(tenantId, `/api-clients/${encodeURIComponent(client.id)}`);
   const creds = useList(
     () =>
@@ -311,10 +321,10 @@ function ClientDetail(props: {
   const action = useAction();
 
   function shown(title: string, body: unknown): string | undefined {
-    const list = secretsList(issuedSecrets(body));
+    const list = secretsList(t, issuedSecrets(body));
     if (list.length === 0) return undefined;
     props.onSecrets(title, list);
-    return "Credencial emitida: copiala ahora.";
+    return t("clients.issued");
   }
 
   async function rotate(c: Credential, grace: number): Promise<void> {
@@ -324,8 +334,8 @@ function ClientDetail(props: {
           ? `${base}/secret/regenerate`
           : `${base}/credentials/${encodeURIComponent(c.id)}/rotate`;
       const res = await api.post(path, { graceSeconds: grace });
-      return shown(`Credencial nueva de ${client.name}`, res.body);
-    }, "Credencial rotada.");
+      return shown(t("clients.newCredentialOf", { name: client.name }), res.body);
+    }, t("clients.rotated"));
     if (ok) creds.reload();
   }
 
@@ -337,29 +347,29 @@ function ClientDetail(props: {
       });
       const next = apiClient(res.body);
       if (next !== undefined) props.onChanged(next);
-    }, "Estado actualizado.");
+    }, t("clients.statusUpdated"));
   }
 
   return (
-    <Section title={`Credenciales de ${client.name}`}>
+    <Section title={t("clients.credentialsOf", { name: client.name })}>
       <ActionStatus action={action} />
       <p className="gd-hint">
-        Estado: {client.status}
-        {client.statusReason !== null && ` (${client.statusReason})`} · Scopes:{" "}
-        {client.scopes.join(", ") || "ninguno"}
+        {t("clients.statusLine", { status: client.status })}
+        {client.statusReason !== null && ` (${client.statusReason})`} · {t("clients.scopesPrefix")}{" "}
+        {client.scopes.join(", ") || t("clients.noScopes")}
       </p>
       <DataTable
-        caption={`Credenciales de ${client.name}`}
+        caption={t("clients.credentialsOf", { name: client.name })}
         list={creds}
         rowKey={(c) => c.id}
         columns={[
-          { header: "Tipo", cell: (c) => c.type },
-          { header: "Generación", cell: (c) => c.generation },
-          { header: "Pista", cell: (c) => c.hint ?? "—" },
-          { header: "Estado", cell: (c) => c.status },
-          { header: "Gracia hasta", cell: (c) => when(c.graceUntil) },
+          { header: t("clients.col.type"), cell: (c) => c.type },
+          { header: t("clients.col.generation"), cell: (c) => c.generation },
+          { header: t("clients.col.hint"), cell: (c) => c.hint ?? t("common.none") },
+          { header: t("clients.col.status"), cell: (c) => c.status },
+          { header: t("clients.col.graceUntil"), cell: (c) => when(c.graceUntil) },
           {
-            header: "Acciones",
+            header: t("identity.actions"),
             cell: (c) =>
               can("api-clients:update") && c.status === "active" && c.type !== "public_key" ? (
                 <span className="gd-row-actions">
@@ -371,11 +381,13 @@ function ClientDetail(props: {
                       void rotate(c, 0);
                     }}
                   >
-                    Rotar {c.type === "secret" ? "secreto" : (c.hint ?? c.id)}
+                    {t("clients.rotate", {
+                      target: c.type === "secret" ? t("clients.theSecret") : (c.hint ?? c.id),
+                    })}
                   </button>
                   {c.type === "api_key" && (
                     <ConfirmButton
-                      label={`Revocar ${c.hint ?? c.id}`}
+                      label={t("clients.revoke", { target: c.hint ?? c.id })}
                       onConfirm={() => {
                         void action
                           .run(async () => {
@@ -383,7 +395,7 @@ function ClientDetail(props: {
                               `${base}/credentials/${encodeURIComponent(c.id)}/revoke`,
                               { reason: "Revocada desde la consola" },
                             );
-                          }, "Credencial revocada.")
+                          }, t("clients.revoked"))
                           .then(creds.reload);
                       }}
                     />
@@ -404,7 +416,7 @@ function ClientDetail(props: {
                 void setStatus("active");
               }}
             >
-              Activar client
+              {t("clients.activate")}
             </button>
           )}
           {client.status === "active" && (
@@ -416,7 +428,7 @@ function ClientDetail(props: {
                 void setStatus("suspended");
               }}
             >
-              Suspender client
+              {t("clients.suspend")}
             </button>
           )}
           <button
@@ -427,23 +439,23 @@ function ClientDetail(props: {
               void action
                 .run(async () => {
                   const res = await api.post(`${base}/credentials`, { type: "api_key" });
-                  return shown(`API key nueva de ${client.name}`, res.body);
-                }, "Credencial agregada.")
+                  return shown(t("clients.newApiKeyOf", { name: client.name }), res.body);
+                }, t("clients.added"))
                 .then(creds.reload);
             }}
           >
-            Agregar API key
+            {t("clients.addApiKey")}
           </button>
         </div>
       )}
       {can("api-clients:delete") && (
         <ConfirmButton
-          label={`Eliminar client ${client.name}`}
+          label={t("clients.deleteClient", { name: client.name })}
           onConfirm={() => {
             void action.run(async () => {
               await api.delete(base);
               props.onDeleted();
-            }, "Client eliminado.");
+            }, t("clients.deleted"));
           }}
         />
       )}

@@ -15,10 +15,12 @@ import {
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
+import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 
 export function ConsumersPage() {
   const { api, can, tenantId } = useSession();
+  const { t } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const consumers = useList(
     (c) =>
@@ -59,7 +61,7 @@ export function ConsumersPage() {
             : {}),
         });
       },
-      kind === "consumers" ? "Consumer creado." : "Source creado.",
+      kind === "consumers" ? t("consumers.created") : t("consumers.sourceCreated"),
     );
     if (ok) {
       form.reset();
@@ -70,22 +72,28 @@ export function ConsumersPage() {
   return (
     <>
       <ActionStatus action={action} />
-      <Section title="Consumers">
+      <Section title={t("route.consumers")}>
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption="Consumers"
+          caption={t("route.consumers")}
           list={consumers}
           rowKey={(c) => c.id}
           columns={[
-            { header: "Nombre", cell: (c) => c.name },
-            { header: "Descripción", cell: (c) => c.description ?? "—" },
-            { header: "Estado", cell: (c) => stateLabel(c.status, c.deletedAt) },
+            { header: t("consumers.col.name"), cell: (c) => c.name },
             {
-              header: "Acciones",
+              header: t("consumers.col.description"),
+              cell: (c) => c.description ?? t("common.none"),
+            },
+            {
+              header: t("consumers.col.status"),
+              cell: (c) => stateLabel(t, c.status, c.deletedAt),
+            },
+            {
+              header: t("identity.actions"),
               cell: (c) => (
                 <span className="gd-row-actions">
                   <LifecycleActions
-                    name={`consumer ${c.name}`}
+                    name={t("consumers.name", { name: c.name })}
                     status={c.status}
                     deletedAt={c.deletedAt}
                     inactive="suspended"
@@ -100,7 +108,9 @@ export function ConsumersPage() {
                               { status },
                             );
                           },
-                          status === "active" ? "Consumer activado." : "Consumer inactivado.",
+                          status === "active"
+                            ? t("consumers.activated")
+                            : t("consumers.deactivated"),
                         )
                         .then(consumers.reload);
                     }}
@@ -110,20 +120,20 @@ export function ConsumersPage() {
                           await api.post(
                             tenantPath(tenantId, `/consumers/${encodeURIComponent(c.id)}/restore`),
                           );
-                        }, "Consumer restaurado.")
+                        }, t("consumers.restored"))
                         .then(consumers.reload);
                     }}
                   />
                   {c.deletedAt === null && can("consumers:delete") && (
                     <ConfirmButton
-                      label={`Eliminar consumer ${c.name}`}
+                      label={t("consumers.deleteRow", { name: c.name })}
                       onConfirm={() => {
                         void action
                           .run(async () => {
                             await api.delete(
                               tenantPath(tenantId, `/consumers/${encodeURIComponent(c.id)}`),
                             );
-                          }, "Consumer eliminado.")
+                          }, t("consumers.deleted"))
                           .then(consumers.reload);
                       }}
                     />
@@ -140,29 +150,32 @@ export function ConsumersPage() {
             }}
             noValidate
           >
-            <Field label="Nombre del consumer" name="name" maxLength={64} required />
-            <Field label="Descripción del consumer" name="extra" maxLength={500} />
+            <Field label={t("consumers.nameLabel")} name="name" maxLength={64} required />
+            <Field label={t("consumers.descriptionLabel")} name="extra" maxLength={500} />
             <button className="gd-button" type="submit" disabled={action.busy}>
-              Crear consumer
+              {t("consumers.createButton")}
             </button>
           </form>
         )}
       </Section>
-      <Section title="Sources">
+      <Section title={t("consumers.sources")}>
         <DataTable
-          caption="Sources"
+          caption={t("consumers.sources")}
           list={sources}
           rowKey={(s) => s.id}
           columns={[
-            { header: "Nombre", cell: (s) => s.name },
-            { header: "Audiencia", cell: (s) => <code>{s.audience}</code> },
-            { header: "Estado", cell: (s) => stateLabel(s.status, s.deletedAt) },
+            { header: t("consumers.col.name"), cell: (s) => s.name },
+            { header: t("consumers.col.audience"), cell: (s) => <code>{s.audience}</code> },
             {
-              header: "Acciones",
+              header: t("consumers.col.status"),
+              cell: (s) => stateLabel(t, s.status, s.deletedAt),
+            },
+            {
+              header: t("identity.actions"),
               cell: (s) => (
                 <span className="gd-row-actions">
                   <LifecycleActions
-                    name={`source ${s.name}`}
+                    name={t("consumers.sourceName", { name: s.name })}
                     status={s.status}
                     deletedAt={s.deletedAt}
                     inactive="suspended"
@@ -177,7 +190,9 @@ export function ConsumersPage() {
                               { status },
                             );
                           },
-                          status === "active" ? "Source activado." : "Source inactivado.",
+                          status === "active"
+                            ? t("consumers.sourceActivated")
+                            : t("consumers.sourceDeactivated"),
                         )
                         .then(sources.reload);
                     }}
@@ -187,20 +202,20 @@ export function ConsumersPage() {
                           await api.post(
                             tenantPath(tenantId, `/sources/${encodeURIComponent(s.id)}/restore`),
                           );
-                        }, "Source restaurado.")
+                        }, t("consumers.sourceRestored"))
                         .then(sources.reload);
                     }}
                   />
                   {s.deletedAt === null && can("sources:delete") && (
                     <ConfirmButton
-                      label={`Eliminar source ${s.name}`}
+                      label={t("consumers.deleteSource", { name: s.name })}
                       onConfirm={() => {
                         void action
                           .run(async () => {
                             await api.delete(
                               tenantPath(tenantId, `/sources/${encodeURIComponent(s.id)}`),
                             );
-                          }, "Source eliminado.")
+                          }, t("consumers.sourceDeleted"))
                           .then(sources.reload);
                       }}
                     />
@@ -217,10 +232,15 @@ export function ConsumersPage() {
             }}
             noValidate
           >
-            <Field label="Nombre del source" name="name" maxLength={64} required />
-            <Field label="Audiencia del source" name="extra" maxLength={512} required />
+            <Field label={t("consumers.sourceNameLabel")} name="name" maxLength={64} required />
+            <Field
+              label={t("consumers.sourceAudienceLabel")}
+              name="extra"
+              maxLength={512}
+              required
+            />
             <button className="gd-button" type="submit" disabled={action.busy}>
-              Crear source
+              {t("consumers.createSource")}
             </button>
           </form>
         )}

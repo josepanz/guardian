@@ -2,6 +2,7 @@
 // trabaja con strings (lo que escribe la persona) y `draftToDoc` arma el documento que viaja al PUT,
 // omitiendo lo vacío; `docToDraft` lee lo que devuelve la API. La validación autoritativa es la del
 // servidor (422 con razones cerradas); acá solo se avisa el contraste para que no haya sorpresas.
+import { makeTranslate, type Translate } from "../i18n";
 import { isRecord } from "../api/parse";
 
 export const PALETTE_KEYS = [
@@ -218,14 +219,18 @@ export function contrastRatio(a: string, b: string): number {
 export const MIN_CONTRAST = 4.5;
 
 /** Avisos de contraste AA (texto sobre fondo y sobre superficie) de una paleta; el servidor rechaza lo que no cumple. */
-export function contrastWarnings(p: PaletteDraft | undefined): readonly string[] {
+export function contrastWarnings(
+  p: PaletteDraft | undefined,
+  t: Translate = makeTranslate("es"),
+): readonly string[] {
   if (p === undefined) return [];
   const valid = (c: string): boolean => /^#[0-9a-fA-F]{6}$/.test(c);
   if (![p.text, p.bg, p.surface].every(valid)) return [];
   const out: string[] = [];
   const onBg = contrastRatio(p.text, p.bg);
   const onSurface = contrastRatio(p.text, p.surface);
-  if (onBg < MIN_CONTRAST) out.push(`texto sobre fondo ${onBg.toFixed(1)}:1`);
-  if (onSurface < MIN_CONTRAST) out.push(`texto sobre superficie ${onSurface.toFixed(1)}:1`);
+  if (onBg < MIN_CONTRAST) out.push(t("branding.contrast.onBg", { ratio: onBg.toFixed(1) }));
+  if (onSurface < MIN_CONTRAST)
+    out.push(t("branding.contrast.onSurface", { ratio: onSurface.toFixed(1) }));
   return out;
 }

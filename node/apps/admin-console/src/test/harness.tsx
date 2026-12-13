@@ -102,7 +102,10 @@ export function mount(
   render(
     <App
       api={new ConsoleApi(doFetch)}
-      initial={{ pathname: path, search: opts.search ?? "" }}
+      initial={{
+        pathname: path.split("?")[0] ?? path,
+        search: opts.search ?? (path.includes("?") ? `?${path.split("?")[1] ?? ""}` : ""),
+      }}
       go={go}
     />,
   );

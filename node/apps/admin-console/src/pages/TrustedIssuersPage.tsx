@@ -19,6 +19,7 @@ import {
   Section,
   stateLabel,
 } from "../components/ui";
+import { useI18n } from "../i18n/I18nProvider";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useSession } from "../state/session";
@@ -27,6 +28,7 @@ const ALGS = ["ES256", "EdDSA", "RS256"] as const;
 
 export function TrustedIssuersPage() {
   const { api, can, tenantId } = useSession();
+  const { t } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
     (c) =>
@@ -92,7 +94,7 @@ export function TrustedIssuersPage() {
           await api.patch(base(current.id), payload);
         }
       },
-      current === undefined ? "Emisor registrado." : "Emisor actualizado.",
+      current === undefined ? t("issuers.registered") : t("issuers.updated"),
     );
     if (ok) {
       form.reset();
@@ -111,26 +113,20 @@ export function TrustedIssuersPage() {
     >
       {current === undefined && (
         <Field
-          label="Emisor (iss)"
+          label={t("issuers.issuerField")}
           name="issuer"
-          hint="URL https sin query ni fragmento; coincide con el claim iss de sus tokens."
+          hint={t("issuers.issuerHint")}
           required
         />
       )}
       <Area
-        label={
-          current === undefined ? "JWKS (JSON, solo claves públicas)" : "Reemplazar la JWKS (JSON)"
-        }
+        label={current === undefined ? t("issuers.jwksNew") : t("issuers.jwksReplace")}
         name="jwks"
         rows={5}
-        hint={
-          current === undefined
-            ? undefined
-            : "Vacío conserva la actual. Es el juego completo: lo que falte deja de ser aceptado."
-        }
+        hint={current === undefined ? undefined : t("issuers.jwksHint")}
       />
       <fieldset className="gd-fieldset">
-        <legend>Algoritmos permitidos</legend>
+        <legend>{t("issuers.allowedAlgs")}</legend>
         {ALGS.map((a) => (
           <Check
             key={a}
@@ -142,23 +138,23 @@ export function TrustedIssuersPage() {
         ))}
       </fieldset>
       <Area
-        label="Audiencias aceptadas (una por línea)"
+        label={t("issuers.allowedAudiences")}
         name="audiences"
         defaultValue={current?.allowedAudiences.join("\n")}
       />
       <Area
-        label="client_id autorizados a presentar sus tokens (uno por línea)"
+        label={t("issuers.allowedClients")}
         name="clients"
         defaultValue={current?.allowedClientIds.join("\n")}
-        hint="Solo clientes de este tenant."
+        hint={t("issuers.allowedClientsHint")}
       />
       <Field
-        label="Claim del sujeto"
+        label={t("issuers.subject")}
         name="subject"
         defaultValue={current?.subjectClaim ?? "sub"}
       />
       <button className="gd-button" type="submit" disabled={action.busy}>
-        {current === undefined ? "Registrar emisor" : "Guardar emisor"}
+        {current === undefined ? t("issuers.register") : t("issuers.save")}
       </button>
     </form>
   );
@@ -166,20 +162,20 @@ export function TrustedIssuersPage() {
   return (
     <>
       <ActionStatus action={action} />
-      <Section title="Emisores de confianza">
+      <Section title={t("route.trusted-issuers")}>
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption={`Emisores de confianza de ${tenantId}`}
+          caption={t("issuers.caption", { tenant: tenantId })}
           list={list}
           rowKey={(i) => i.id}
           columns={[
-            { header: "Emisor", cell: (i) => <code>{i.issuer}</code> },
-            { header: "Algoritmos", cell: (i) => i.allowedAlgs.join(", ") },
-            { header: "Claves", cell: (i) => i.keyCount },
-            { header: "Audiencias", cell: (i) => i.allowedAudiences.length },
-            { header: "Estado", cell: (i) => stateLabel(i.status, i.deletedAt) },
+            { header: t("issuers.issuer"), cell: (i) => <code>{i.issuer}</code> },
+            { header: t("issuers.algs"), cell: (i) => i.allowedAlgs.join(", ") },
+            { header: t("issuers.keys"), cell: (i) => i.keyCount },
+            { header: t("issuers.audiences"), cell: (i) => i.allowedAudiences.length },
+            { header: t("integ.status"), cell: (i) => stateLabel(t, i.status, i.deletedAt) },
             {
-              header: "Acciones",
+              header: t("integ.actions"),
               cell: (i) => (
                 <span className="gd-row-actions">
                   <LifecycleActions
@@ -195,7 +191,7 @@ export function TrustedIssuersPage() {
                           async () => {
                             await api.patch(`${base(i.id)}/status`, { status });
                           },
-                          status === "active" ? "Emisor activado." : "Emisor inactivado.",
+                          status === "active" ? t("issuers.activated") : t("issuers.deactivated"),
                         )
                         .then(reload);
                     }}
@@ -203,7 +199,7 @@ export function TrustedIssuersPage() {
                       void action
                         .run(async () => {
                           await api.post(`${base(i.id)}/restore`);
-                        }, "Emisor restaurado: queda suspendido.")
+                        }, t("issuers.restored"))
                         .then(reload);
                     }}
                   />
@@ -216,17 +212,17 @@ export function TrustedIssuersPage() {
                         action.reset();
                       }}
                     >
-                      Editar {i.issuer}
+                      {t("issuers.editLabel", { issuer: i.issuer })}
                     </button>
                   )}
                   {i.deletedAt === null && can("trusted-issuers:delete") && (
                     <ConfirmButton
-                      label={`Eliminar emisor ${i.issuer}`}
+                      label={t("issuers.deleteLabel", { issuer: i.issuer })}
                       onConfirm={() => {
                         void action
                           .run(async () => {
                             await api.delete(base(i.id));
-                          }, "Emisor eliminado.")
+                          }, t("issuers.deleted"))
                           .then(reload);
                       }}
                     />
@@ -238,9 +234,13 @@ export function TrustedIssuersPage() {
         />
       </Section>
       {editing !== undefined && (
-        <Section title={`Editar ${editing.issuer}`}>{form(editing)}</Section>
+        <Section title={t("issuers.editLabel", { issuer: editing.issuer })}>
+          {form(editing)}
+        </Section>
       )}
-      {can("trusted-issuers:create") && <Section title="Nuevo emisor">{form(undefined)}</Section>}
+      {can("trusted-issuers:create") && (
+        <Section title={t("issuers.new")}>{form(undefined)}</Section>
+      )}
     </>
   );
 }
