@@ -57,17 +57,6 @@ export class AdminMasterKeysController {
   }
 }
 
-@Controller("v1/admin/notification-providers")
-export class AdminNotificationProvidersController {
-  constructor(private readonly platform: AdminPlatformService) {}
-
-  @Get()
-  @RequirePermissions("notification-providers:read")
-  list(): unknown {
-    return this.platform.providers();
-  }
-}
-
 @Controller("v1/admin/tenants/:tenantId/notifications")
 export class AdminNotificationsController {
   constructor(private readonly platform: AdminPlatformService) {}

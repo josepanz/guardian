@@ -1476,20 +1476,51 @@ model DataAuditRedaction {
 // Ajustes de la plataforma (clave/valor JSON): política de login por IP, branding de plataforma.
 // Lo cambia solo la API de administración de plataforma; la base manda sobre las variables de entorno.
 model PlatformSetting {
-  id              String   @id @default(uuid(7)) @db.Uuid
-  key             String   @unique
+  id              String    @id @default(uuid(7)) @db.Uuid
+  key             String    @unique
   value           Json
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
   // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
-  createdBy       String?  @map("created_by")
+  createdBy       String?   @map("created_by")
   lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
-  lastChangedBy   String?  @map("last_changed_by")
-  changedReason   String?  @map("changed_reason")
-  audVersion      Int      @default(1) @map("aud_version")
+  lastChangedBy   String?   @map("last_changed_by")
+  changedReason   String?   @map("changed_reason")
+  audVersion      Int       @default(1) @map("aud_version")
   checksum        String?
-  changeSignature String?  @map("change_signature")
+  changeSignature String?   @map("change_signature")
 
   @@map("platform_setting")
+}
+
+// Proveedor de notificación definido en base (plataforma). `settings` no lleva secretos;
+// `secret_block` es un bloque GKB-1 con la master key (solo escritura: la API nunca lo devuelve y
+// el trigger de auditoría de datos lo excluye por la convención `*_block`). Único parcial del
+// nombre (WHERE deleted_at IS NULL) solo en SQL: ver migración 20261221000100.
+model NotificationProvider {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  publicId        String              @unique @default(nanoid()) @map("public_id")
+  channel         NotificationChannel
+  type            String
+  name            String
+  priority        Int                 @default(100)
+  status          ConfigStatus        @default(active)
+  settings        Json                @default("{}")
+  secretBlock     String?             @map("secret_block")
+  deletedAt       DateTime?           @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
+  // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
+  createdBy       String?             @map("created_by")
+  lastChangedAt   DateTime?           @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?             @map("last_changed_by")
+  changedReason   String?             @map("changed_reason")
+  audVersion      Int                 @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?             @map("change_signature")
+
+  @@index([channel, status, priority])
+  @@map("notification_provider")
 }

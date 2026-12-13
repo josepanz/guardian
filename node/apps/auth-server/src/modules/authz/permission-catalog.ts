@@ -33,6 +33,10 @@ export const ADMIN_ROLE_NAME = "admin";
 export const PLATFORM_PERMISSIONS: readonly string[] = [
   "master-keys:read",
   "notification-providers:read",
+  "notification-providers:create",
+  "notification-providers:update",
+  "notification-providers:delete",
+  "notification-providers:test",
   "data-audit:verify",
   "platform-settings:read",
   "platform-settings:update",

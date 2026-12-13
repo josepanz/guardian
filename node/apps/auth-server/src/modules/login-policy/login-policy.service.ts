@@ -9,7 +9,7 @@ import type { AdminPrincipal } from "../../common/auth/principal";
 import { PolicyViolationException } from "../../common/http/problem.exceptions";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { PrismaService } from "../../core/prisma/prisma.service";
-import { AuditService, GLOBAL_AUDIT_SCOPE } from "../audit/audit.service";
+import { AuditService } from "../audit/audit.service";
 import { ConfigCacheService } from "../platform-settings/config-cache.service";
 import { PlatformSettingsService } from "../platform-settings/platform-settings.service";
 import { settingsSection, updateTenantSettings } from "../tenants/tenant-settings";
@@ -157,7 +157,8 @@ export class LoginPolicyService {
     if (reasons.length > 0) throw new PolicyViolationException("LOGIN_POLICY_INVALID", reasons);
     await this.platform.put(IP_POLICY_SETTING_KEY, { ...parseStoredPolicy(IP_POLICY_KEYS, input) });
     await this.audit.recordSafe({
-      scope: GLOBAL_AUDIT_SCOPE,
+      scope: `tenant:${admin.tenantPublicId}`,
+      tenantId: admin.tenantId,
       actor: `user:${admin.userPublicId}`,
       action: "admin.platform.login-policy.update",
       resource: "platform:login-policy",

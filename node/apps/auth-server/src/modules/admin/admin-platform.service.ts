@@ -71,8 +71,8 @@ export class AdminPlatformService {
     };
   }
 
-  providers() {
-    return { channels: this.notifications.providerStatus() };
+  async providers() {
+    return { channels: await this.notifications.providerStatus() };
   }
 
   /** Últimos envíos del tenant (el destinatario ya está enmascarado en el ledger). */

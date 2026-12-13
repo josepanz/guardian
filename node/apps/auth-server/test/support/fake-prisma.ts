@@ -515,6 +515,14 @@ export class FakePrisma {
     redeemed: 0,
   }));
   readonly platformSetting = new Table([["key"]]);
+  readonly notificationProvider = new Table([["name"]], undefined, () => ({
+    publicId: nanoid(),
+    priority: 100,
+    status: "active",
+    settings: {},
+    secretBlock: null,
+    deletedAt: null,
+  }));
   readonly signingKey = new Table([["kid"]]);
   readonly masterKeyVersion = new Table([["version"]]);
   readonly auditEvent = new Table([["scope", "seq"]]);

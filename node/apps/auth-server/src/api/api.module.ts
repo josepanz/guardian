@@ -9,9 +9,9 @@ import { ApiClientsModule } from "../modules/api-clients/api-clients.module";
 import {
   AdminAuditController,
   AdminMasterKeysController,
-  AdminNotificationProvidersController,
   AdminNotificationsController,
 } from "./admin/admin-platform.controller";
+import { AdminNotificationProvidersController } from "./admin/admin-notification-providers.controller";
 import { DataAuditModule } from "../modules/data-audit/data-audit.module";
 import {
   AdminDataAuditController,

@@ -1,6 +1,7 @@
 // Integración con PostgreSQL (y Redis) REALES de la configuración operativa de la oleada 14b:
 // política de login (trigger de auditoría, caché compartida entre réplicas), proveedores de
 // notificación (secretos fuera del log de auditoría de datos), branding y eventos de seguridad.
+import { NotificationService } from "../../src/modules/notifications/notification.service";
 import { PrismaService } from "../../src/core/prisma/prisma.service";
 import { LoginPolicyService } from "../../src/modules/login-policy/login-policy.service";
 import { PLATFORM_PERMISSIONS } from "../../src/modules/authz/permission-catalog";
@@ -15,6 +16,17 @@ import {
 } from "../support/admin-fixtures";
 import { createTestApp, REAL_DB, type TestApp } from "../support/app";
 import { bodyOf } from "../support/http";
+
+const twilioCreate = vi.fn<(arg: unknown) => Promise<unknown>>();
+vi.mock("twilio", () => ({
+  __esModule: true,
+  default: vi.fn(() => ({ messages: { create: twilioCreate } })),
+}));
+
+const dump = (v: unknown): string =>
+  JSON.stringify(v, (_k, x: unknown) => (typeof x === "bigint" ? String(x) : x));
+
+const SECRET = "tok-ultra-secreto-int-5a6b7c";
 
 interface LogRow {
   table_name: string;
@@ -120,5 +132,83 @@ describe.skipIf(!REAL_DB)("configuración operativa (PostgreSQL real)", () => {
         }
       },
     );
+  });
+  describe("proveedores de notificación", () => {
+    const PATH = "/v1/admin/notification-providers";
+    let providerId = "";
+
+    it("el alta guarda el bloque GKB-1 y el log de auditoría de datos NO contiene el secreto ni el bloque", async () => {
+      const res = await operator
+        .post(PATH, {
+          channel: "sms",
+          type: "twilio",
+          name: "sms-real",
+          priority: 1,
+          settings: { accountSid: "AC1234567890", from: "+15550100" },
+          secret: { authToken: SECRET },
+        })
+        .set("X-Change-Reason", "alta de prueba")
+        .expect(201);
+      providerId = String(bodyOf(res).id);
+      expect(JSON.stringify(res.body)).not.toContain(SECRET);
+      const stored = await prisma.$queryRaw<{ secret_block: string }[]>`
+        SELECT secret_block FROM notification_provider WHERE public_id = ${providerId}`;
+      expect(stored[0]?.secret_block).toMatch(/^gkb1\./);
+      expect(stored[0]?.secret_block).not.toContain(SECRET);
+      const rows = await prisma.$queryRaw<LogRow[]>`
+        SELECT * FROM data_audit_log WHERE table_name = 'notification_provider' ORDER BY seq`;
+      expect(rows.map((r) => r.operation)).toEqual(["I"]);
+      expect(rows[0]).toMatchObject({ actor: `user:${operatorId}`, reason: "alta de prueba" });
+      expect(Object.keys(rows[0]?.new_data ?? {})).not.toContain("secret_block");
+      expect(dump(rows)).not.toContain(SECRET);
+      expect(dump(rows)).not.toContain("gkb1.");
+    });
+
+    it("un cambio de secreto aparece como columna cambiada pero sin valores, ni antes ni después", async () => {
+      await operator
+        .patch(`${PATH}/${providerId}`, { secret: { authToken: "nuevo-token-int-9z8y7x" } })
+        .expect(200);
+      const rows = await prisma.$queryRaw<LogRow[]>`
+        SELECT * FROM data_audit_log WHERE table_name = 'notification_provider' ORDER BY seq`;
+      expect(rows.map((r) => r.operation)).toEqual(["I", "U"]);
+      expect(rows[1]?.changed_columns).toContain("secret_block");
+      const text = dump(rows);
+      expect(text).not.toContain("nuevo-token");
+      expect(text).not.toContain(SECRET);
+      expect(text).not.toContain("gkb1.");
+      expect(rows[1]?.old_data).not.toHaveProperty("secret_block");
+    });
+
+    it("la cadena sale de la base (secreto abierto en el servidor) y respeta el estado", async () => {
+      twilioCreate.mockReset().mockResolvedValue({});
+      const svc = t.app.get(NotificationService);
+      const send = (): Promise<boolean> =>
+        svc.deliver({
+          channel: "sms",
+          to: "+15550199",
+          template: "otp",
+          tenantSlug: "opcfg",
+          vars: { code: "123456", minutes: "5" },
+        });
+      expect(await send()).toBe(true);
+      expect(twilioCreate).toHaveBeenCalledOnce();
+      await operator.patch(`${PATH}/${providerId}/status`, { status: "disabled" }).expect(200);
+      twilioCreate.mockClear();
+      expect(await send()).toBe(true); // vuelve la cadena de entorno (console, fuera de producción)
+      expect(twilioCreate).not.toHaveBeenCalled();
+      await operator.patch(`${PATH}/${providerId}/status`, { status: "active" }).expect(200);
+      expect(await send()).toBe(true);
+      expect(twilioCreate).toHaveBeenCalledOnce();
+    });
+
+    it("el borrado lógico queda auditado (D lógico = U) y descarta el secreto de la fila", async () => {
+      await operator.delete(`${PATH}/${providerId}`).set("X-Change-Reason", "baja").expect(204);
+      const stored = await prisma.$queryRaw<{ secret_block: string | null; status: string }[]>`
+        SELECT secret_block, status::text AS status FROM notification_provider WHERE public_id = ${providerId}`;
+      expect(stored[0]).toEqual({ secret_block: null, status: "deleted" });
+      const rows = await prisma.$queryRaw<LogRow[]>`
+        SELECT * FROM data_audit_log WHERE table_name = 'notification_provider' ORDER BY seq DESC LIMIT 1`;
+      expect(rows[0]).toMatchObject({ operation: "U", reason: "baja" });
+    });
   });
 });
