@@ -28,7 +28,7 @@ public class AdminController {
     return Collections.singletonMap("status", "created");
   }
 
-  /** Solo se aplica si guardian.captcha.siteverify-url y guardian.captcha.secret están definidos. */
+  /** Sin guardian.captcha.siteverify-url y guardian.captcha.secret responde 503 (fallo cerrado). */
   @PostMapping("/contact")
   @RequireCaptcha(action = "contact")
   public Map<String, String> contact() {

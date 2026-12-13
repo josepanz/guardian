@@ -457,7 +457,8 @@ La autoconfiguración (`GuardianAutoConfiguration`, `GuardianSecurityAutoConfigu
 | `SecurityFilterChain` (*) | **no definiste otra** | Stateless, CSRF desactivado, `anyRequest().authenticated()`, y `public-paths` abiertas. |
 | `@EnableMethodSecurity` | `guardian.security.method-security` (default `true`) | Habilita `@PreAuthorize`. |
 | `StepUpInterceptor` | Spring MVC | Aplica `@RequireStepUp`. |
-| `CaptchaSiteverifyClient` (*) y `CaptchaInterceptor` | `guardian.captcha.siteverify-url` **y** `guardian.captcha.secret` | Aplica `@RequireCaptcha`. |
+| `CaptchaSiteverifyClient` (*) | `guardian.captcha.siteverify-url` **y** `guardian.captcha.secret` | Cliente de `siteverify`. |
+| `CaptchaInterceptor` | Spring MVC (siempre) | Aplica `@RequireCaptcha`; sin cliente de captcha, `503`. |
 
 ### Propiedades `guardian.*`
 
@@ -487,6 +488,8 @@ Las propiedades las define `GuardianProperties` (`@ConfigurationProperties(prefi
 | `guardian.introspection.cache-seconds` | `30` | Vida máxima de una respuesta activa en caché. |
 
 **Tokens ligados a una clave (`cnf`)**
+
+> **DPoP necesita un store de `jti`.** `dpop.enabled` es `true` por defecto, pero solo opera si hay un bean `NonceStore` compartido o `dpop.memory-store=true` (un solo nodo). Sin store, los tokens con `cnf` se rechazan (fallo cerrado) y el arranque registra un warning.
 
 | Propiedad | Default | Efecto |
 | --- | --- | --- |
@@ -542,7 +545,7 @@ Además, `Basic` en modo local se activa solo si hay un bean `Keyring` (por `mas
 | Propiedad | Default | Efecto |
 | --- | --- | --- |
 | `guardian.captcha.siteverify-url` | — | URL de `siteverify` (compatible con Turnstile). |
-| `guardian.captcha.secret` | — | Secreta del sitio. Sin `siteverify-url` **y** `secret`, no hay guard de captcha. |
+| `guardian.captcha.secret` | — | Secreta del sitio. Sin `siteverify-url` **y** `secret`, un handler con `@RequireCaptcha` responde `503` (fallo cerrado). |
 | `guardian.captcha.header` | `x-captcha-token` | Header con el token del widget. |
 | `guardian.security.public-paths` | vacío | Rutas Ant sin credencial (`/actuator/health`). |
 | `guardian.security.method-security` | `true` | Habilita `@PreAuthorize`. |
@@ -681,7 +684,7 @@ El provider convierte permisos y scopes del `Principal` en authorities de Spring
 - `hasAuthority` compara **exacto**: un permiso `users:*` figura como `PERM_users:*` y no cubre `PERM_users:read`. Usá `@guardianAuthz` si tus tokens llevan comodines. El comodín `recurso:*` cubre solo ese recurso; nunca otro recurso ni un comodín total.
 - `Authentication.getPrincipal()` devuelve el `io.github.josepanz.guardian.core.pipeline.Principal`; `getName()` devuelve `subject()`.
 - `@RequireStepUp(acr = "urn:guardian:acr:2", maxAge = 300)` (método o clase): si el token no alcanza, `401` con `WWW-Authenticate: Bearer error="insufficient_user_authentication"` y cuerpo `{"error":"insufficient_user_authentication"}` (RFC 9470). `acr` vacío no lo exige; `maxAge` `-1` no exige antigüedad.
-- `@RequireCaptcha(action = "login")`: canjea el token del header por `siteverify`. Sin token, `403` `captcha_required`; token inválido o ya canjeado, `403` `captcha_invalid`; servidor de captcha caído, `503`. Corre **después** de la cadena de Spring Security, así que una request sin credencial válida no consume el captcha.
+- `@RequireCaptcha(action = "login")`: canjea el token del header por `siteverify`. Sin token, `403` `captcha_required`; token inválido o ya canjeado, `403` `captcha_invalid`; servidor de captcha caído o captcha sin configurar, `503`. Corre **después** de la cadena de Spring Security, así que una request sin credencial válida no consume el captcha.
 
 Respuestas de rechazo del starter:
 
@@ -756,7 +759,7 @@ public class CustomChainConfig {
 | `403` con un permiso comodín | `hasAuthority` es exacto. | Usá `@guardianAuthz`. |
 | `503` | El auth-server (JWKS, `credentials/verify`, introspección) o el store de nonces no responde. Se rechaza siempre, nunca se acepta (sin *stale-if-error*). | Revisá conectividad; la caché positiva de credenciales dura como máximo 60 s. |
 | Error `INSECURE_URL` | URL `http` que no es loopback. | Usá `https`; `allow-insecure-http` solo en desarrollo. |
-| `@RequireCaptcha` no hace nada | **Si no configuraste `captcha.siteverify-url` y `captcha.secret`, no se registra el interceptor y la anotación se ignora sin avisar.** | Configurá las dos propiedades en todo servicio que use la anotación, y probá con un request sin token (debe dar `403`). |
+| `@RequireCaptcha` responde `503` `captcha_not_configured` | Faltan `captcha.siteverify-url` o `captcha.secret`: el starter falla cerrado y rechaza el handler anotado. | Configurá las dos propiedades. |
 | `@PreAuthorize` no se aplica | `guardian.security.method-security=false` o tu propia configuración. | Dejá el default `true`. |
 | Un endpoint público da `401` | `anyRequest().authenticated()`. | Agregalo a `guardian.security.public-paths` (patrones Ant). |
 | Con varios pods fallan DPoP o GRS-1 | `memory-store` o `memory-nonce-store` son por nodo. | Un `NonceStore` compartido (Redis `SET NX PX`). |
