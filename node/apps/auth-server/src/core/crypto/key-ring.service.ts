@@ -1,8 +1,17 @@
 // KeyRing del servidor, cableado por configuración. Patrón: strategy (`MasterKeyProvider` del core:
-// env, file, pkcs11) + fachada — la config elige la fuente; el resto del servidor solo ve
+// env, file, pkcs11 y `db`) + fachada — la config elige la fuente; el resto del servidor solo ve
 // `KeyRing`. Fail-closed: sin ROOT cargada el arranque falla. Los buffers de ROOT se borran tras
-// copiarlos al KeyRing.
-import { Inject, Injectable, Logger, type OnModuleInit } from "@nestjs/common";
+// copiarlos al KeyRing. Con `db`, los estados viven en la base: un pod relee periódicamente
+// (`MASTER_KEY_RELOAD_SECONDS`) para ver las rotaciones y retiros hechos por otro pod; si esa
+// relectura falla conserva el ring vigente (no tumba un servicio sano) y lo registra.
+import {
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from "@nestjs/common";
 import {
   EnvMasterKeyProvider,
   FileMasterKeyProvider,
@@ -14,6 +23,9 @@ import {
   type VersionState,
 } from "@josepanz/guardian-core";
 import { APP_CONFIG, type AppConfig } from "../config";
+import { PrismaService } from "../prisma/prisma.service";
+import { DbMasterKeyProvider } from "./db-master-key.provider";
+import { KekSet } from "./kek";
 
 export interface MasterKeyInfo {
   readonly version: number;
@@ -36,17 +48,22 @@ function parseStates(raw: string | undefined): Record<number, VersionState> {
 }
 
 @Injectable()
-export class KeyRingService implements OnModuleInit {
+export class KeyRingService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(KeyRingService.name);
   private keyRing: KeyRing | undefined;
   private info: readonly MasterKeyInfo[] = [];
+  private keks: KekSet | undefined;
+  private timer: NodeJS.Timeout | undefined;
   readonly providerName: string;
 
-  constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {
+  constructor(
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Optional() private readonly prisma?: PrismaService,
+  ) {
     this.providerName = config.masterKey.provider;
   }
 
-  private createProvider(): MasterKeyProvider {
+  private async createProvider(): Promise<MasterKeyProvider> {
     const mk = this.config.masterKey;
     switch (mk.provider) {
       case "env":
@@ -60,19 +77,64 @@ export class KeyRingService implements OnModuleInit {
         return new FileMasterKeyProvider({ files: mk.files, states: parseStates(mk.states) });
       case "pkcs11":
         return new Pkcs11MasterKeyProvider();
+      case "db": {
+        if (this.prisma === undefined) throw new Error("MASTER_KEY_PROVIDER=db requiere la base");
+        // La KEK se relee en cada carga: un archivo montado nuevo (rotación de KEK) se ve sin reiniciar.
+        const fresh = await KekSet.load(mk.kek);
+        const old = this.keks;
+        this.keks = fresh;
+        old?.destroy();
+        return new DbMasterKeyProvider(this.prisma, fresh, { bootstrap: mk.bootstrap });
+      }
     }
   }
 
   async onModuleInit(): Promise<void> {
-    const materials = await this.createProvider().load();
-    this.info = materials
+    await this.reload();
+    if (this.providerName === "db") {
+      this.timer = setInterval(() => {
+        this.reload().catch(() => {
+          this.logger.error("No se pudo releer la master key; se conserva la vigente");
+        });
+      }, this.config.masterKey.reloadSeconds * 1000);
+      this.timer.unref();
+    }
+  }
+
+  onModuleDestroy(): void {
+    if (this.timer !== undefined) clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  /** Carga (o recarga) las ROOT del provider y reemplaza el ring. Un fallo deja el ring anterior. */
+  async reload(): Promise<void> {
+    const materials = await (await this.createProvider()).load();
+    const info = materials
       .map((m) => ({ version: m.version, state: m.state, kcv: kcv(m.root) }))
       .sort((a, b) => a.version - b.version);
-    this.keyRing = new KeyRing(materials);
+    const next = new KeyRing(materials);
     for (const m of materials) wipe(m.root);
-    this.logger.log(
-      `Master keys cargadas: ${this.info.map((i) => `v${String(i.version)}=${i.state}(kcv ${i.kcv})`).join(", ")}`,
-    );
+    const previous = this.keyRing;
+    const before = this.info.map((i) => `${String(i.version)}${i.state}${i.kcv}`).join(",");
+    this.keyRing = next;
+    this.info = info;
+    // Quien ya tomó `ring` puede estar a mitad de una operación: se borra el anterior más tarde.
+    if (previous !== undefined) {
+      setTimeout(() => {
+        previous.destroy();
+      }, 10_000).unref();
+    }
+    if (before !== info.map((i) => `${String(i.version)}${i.state}${i.kcv}`).join(",")) {
+      this.logger.log(
+        `Master keys cargadas: ${info.map((i) => `v${String(i.version)}=${i.state}(kcv ${i.kcv})`).join(", ")}`,
+      );
+    }
+  }
+
+  /** KEK del provider `db` (para envolver ROOT nuevas); no existe con los otros providers. */
+  get kekSet(): KekSet {
+    if (this.keks === undefined) throw new Error("KEK_NOT_AVAILABLE");
+    return this.keks;
   }
 
   get ring(): KeyRing {

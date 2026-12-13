@@ -285,6 +285,8 @@ export class PermissionsGuard implements CanActivate {
       tenantPublicId: target.publicId,
       sessionId: claims.sid,
       ip: req.ip,
+      acr: claims.acr,
+      authTime: claims.authTime,
     };
     return true;
   }

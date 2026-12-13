@@ -161,3 +161,7 @@ La sesión viaja por cookies HttpOnly (sin tokens en JS). El refresh es single-f
 ## 8. Ejemplos
 
 `examples/node-nestjs`, `examples/node-express` y `examples/react-spa` funcionan contra el auth-server de `docker compose` (`http://localhost:3000`). Ver el README de cada uno.
+
+## 9. Servidor: master key en base (opcional)
+
+El auth-server carga las ROOT de GKD-1 por `env` (desarrollo), `file` o, desde esta versión, `db`: ROOT cifradas en la base con una KEK externa (`MASTER_KEY_PROVIDER=db`, `GUARDIAN_KEK_FILES`, y `GUARDIAN_MASTER_KEY_BOOTSTRAP=true` solo en el primer arranque de un entorno nuevo). Las librerías cliente y los adapters no cambian. Pasos de migración en `docs/MIGRATION-MASTER-KEY-DB.md`, operación en `docs/OPERATIONS.md` §3b.

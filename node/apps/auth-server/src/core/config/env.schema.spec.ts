@@ -161,6 +161,63 @@ describe("parseEnv", () => {
   });
 });
 
+describe("provider de master key `db`", () => {
+  const DB = {
+    GUARDIAN_DATABASE_URL: "postgresql://u:p@localhost:5432/db",
+    MASTER_KEY_PROVIDER: "db",
+  };
+  const KEK = "cd".repeat(32);
+
+  it("acepta la KEK por variable o por archivo y aplica defaults seguros", () => {
+    const c = parseEnv({ ...DB, GUARDIAN_KEK_V1: KEK });
+    expect(c.masterKey.provider).toBe("db");
+    expect(c.masterKey.bootstrap).toBe(false);
+    expect(c.masterKey.reloadSeconds).toBe(30);
+    expect(c.masterKey.kek.env).toEqual({ GUARDIAN_KEK_V1: KEK });
+    expect(
+      parseEnv({ ...DB, GUARDIAN_KEK_FILES: "1:/run/secrets/kek_v1" }).masterKey.kek.files,
+    ).toEqual({
+      1: "/run/secrets/kek_v1",
+    });
+    expect(
+      parseEnv({ ...DB, GUARDIAN_KEK_V1: KEK, GUARDIAN_MASTER_KEY_BOOTSTRAP: "true" }).masterKey
+        .bootstrap,
+    ).toBe(true);
+  });
+
+  it("no exige GUARDIAN_ROOT_V<n> (las ROOT viven en la base)", () => {
+    expect(() => parseEnv({ ...DB, GUARDIAN_KEK_V1: KEK })).not.toThrow();
+  });
+
+  it("falla cerrado sin KEK, con KEK mal formada o con archivos mal formados", () => {
+    expect(() => parseEnv(DB)).toThrow(/GUARDIAN_KEK_FILES o GUARDIAN_KEK_V<n>/);
+    expect(() => parseEnv({ ...DB, GUARDIAN_KEK_V1: "corta" })).toThrow(ConfigError);
+    expect(() => parseEnv({ ...DB, GUARDIAN_KEK_FILES: "sin-version" })).toThrow(
+      /GUARDIAN_KEK_FILES: formato esperado/,
+    );
+  });
+
+  it("la KEK en variable de entorno no se permite en producción salvo kill-switch", () => {
+    const prod = {
+      ...DB,
+      NODE_ENV: "production",
+      ISSUER_URL: "https://auth.example.com",
+      LOGIN_UI_URL: "https://login.example.com",
+      ADMIN_CONSOLE_URL: "https://console.example.com",
+      GUARDIAN_KEK_V1: KEK,
+    };
+    expect(() => parseEnv(prod)).toThrow(/GUARDIAN_KEK_V<n> no se permite en producción/);
+    expect(() => parseEnv({ ...prod, MASTER_KEY_ALLOW_ENV_IN_PRODUCTION: "true" })).not.toThrow(
+      /GUARDIAN_KEK_V/,
+    );
+    const noEnvKek: Record<string, string> = { ...prod };
+    delete noEnvKek.GUARDIAN_KEK_V1;
+    expect(() =>
+      parseEnv({ ...noEnvKek, GUARDIAN_KEK_FILES: "1:/run/secrets/kek_v1" }),
+    ).not.toThrow();
+  });
+});
+
 describe(".env.template", () => {
   const template = readFileSync(join(__dirname, "../../../.env.template"), "utf8");
   const documented = new Set(

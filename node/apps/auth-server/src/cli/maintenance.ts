@@ -3,6 +3,7 @@
 //   node dist/cli/maintenance.js purge             purga de filas vencidas (advisory lock: un solo pod purga)
 //   node dist/cli/maintenance.js data-audit-anchor  ancla la cabeza de data_audit_log en audit_event
 //   node dist/cli/maintenance.js master-keys-sync  refleja en DB los estados de master key (retiros)
+//   node dist/cli/maintenance.js master-keys-reencrypt  lleva lo cifrado a la versión activa (conteos)
 // Solo escribe conteos y estados en el log: nunca material de clave ni datos de usuario.
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
@@ -11,12 +12,16 @@ import { JsonLogger } from "../common/logging/json-logger";
 import { loadAppConfig } from "../core/config";
 import { DataAuditService } from "../modules/data-audit/data-audit.service";
 import { MasterKeySyncService } from "../modules/master-keys/master-key-sync.service";
+import { MasterKeyReencryptService } from "../modules/master-keys/reencrypt.service";
 import { PurgeService } from "../modules/maintenance/purge.service";
 
-type Task = "purge" | "master-keys-sync" | "data-audit-anchor";
+type Task = "purge" | "master-keys-sync" | "master-keys-reencrypt" | "data-audit-anchor";
 
 function parseTask(arg: string | undefined): Task | undefined {
-  return arg === "purge" || arg === "master-keys-sync" || arg === "data-audit-anchor"
+  return arg === "purge" ||
+    arg === "master-keys-sync" ||
+    arg === "master-keys-reencrypt" ||
+    arg === "data-audit-anchor"
     ? arg
     : undefined;
 }
@@ -24,7 +29,9 @@ function parseTask(arg: string | undefined): Task | undefined {
 async function main(): Promise<number> {
   const task = parseTask(process.argv[2]);
   if (task === undefined) {
-    process.stderr.write("Uso: maintenance.js <purge|master-keys-sync|data-audit-anchor>\n");
+    process.stderr.write(
+      "Uso: maintenance.js <purge|master-keys-sync|master-keys-reencrypt|data-audit-anchor>\n",
+    );
     return 2;
   }
   const config = loadAppConfig();
@@ -38,6 +45,9 @@ async function main(): Promise<number> {
     } else if (task === "data-audit-anchor") {
       const anchored = await app.get(DataAuditService).anchor();
       logger.log(JSON.stringify({ task, anchored }), "Maintenance");
+    } else if (task === "master-keys-reencrypt") {
+      const report = await app.get(MasterKeyReencryptService).run();
+      logger.log(JSON.stringify({ task, ...report }), "Maintenance");
     } else {
       await app.get(MasterKeySyncService).sync();
       logger.log(JSON.stringify({ task, synced: true }), "Maintenance");

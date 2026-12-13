@@ -138,6 +138,8 @@ enum KeyState {
   active
   verify_only @map("verify-only")
   retired
+  // Versión creada por una rotación que espera la aprobación del maker-checker (provider `db`).
+  pending
 
   @@map("key_state")
 }
@@ -706,6 +708,20 @@ model MasterKeyVersion {
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   activatedAt DateTime? @map("activated_at") @db.Timestamptz(3)
   retiredAt   DateTime? @map("retired_at") @db.Timestamptz(3)
+  // Provider `db`: ROOT cifrada con la KEK (iv ‖ ct ‖ tag, AAD `guardian:root:v<n>`) y la versión
+  // de KEK usada. Nunca se devuelve ni se audita (`wrapped_root` está en data_audit_redaction).
+  wrappedRoot Bytes?    @map("wrapped_root")
+  kekVersion  Int?      @map("kek_version")
+  // Pedido de maker-checker que activa esta versión (solo en estado `pending`).
+  pendingRequestId String? @map("pending_request_id")
+  // Columnas estándar de auditoría de datos (14a): las completa el trigger.
+  createdBy       String?   @map("created_by")
+  lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?   @map("last_changed_by")
+  changedReason   String?   @map("changed_reason")
+  audVersion      Int       @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?   @map("change_signature")
 
   @@map("master_key_version")
 }

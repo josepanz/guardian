@@ -3,6 +3,8 @@ import { ApiClientsModule } from "../api-clients/api-clients.module";
 import { AuthzModule } from "../authz/authz.module";
 import { OAuthModule } from "../oauth/oauth.module";
 import { OutboundModule } from "../outbound/outbound.module";
+import { MasterKeysModule } from "../master-keys/master-keys.module";
+import { AdminMasterKeysService } from "./admin-master-keys.service";
 import { AdminApiClientsService } from "./admin-api-clients.service";
 import { AdminClientProfilesService } from "./admin-client-profiles.service";
 import { AdminConsumersService, AdminM2mSourcesService } from "./admin-consumers.service";
@@ -28,12 +30,13 @@ const SERVICES = [
   AdminClientProfilesService,
   AdminApiClientsService,
   AdminPlatformService,
+  AdminMasterKeysService,
   AdminNotificationProvidersService,
   AdminVisibilityService,
 ];
 
 @Module({
-  imports: [AuthzModule, OAuthModule, OutboundModule, ApiClientsModule],
+  imports: [AuthzModule, OAuthModule, OutboundModule, ApiClientsModule, MasterKeysModule],
   providers: SERVICES,
   exports: SERVICES,
 })

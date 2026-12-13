@@ -1,6 +1,7 @@
 // Espejo en DB de las versiones de master key. Patrón: sincronización idempotente al arrancar —
 // la configuración (provider) es la fuente de verdad; la tabla permite a la consola y a los jobs
-// de retiro ver estados y KCV sin tocar la ROOT. Nunca se guarda material de clave.
+// de retiro ver estados y KCV sin tocar la ROOT. Nunca se guarda material de clave. Con el provider
+// `db` la tabla ES la fuente de verdad (estados, KCV y ROOT envuelta): no se sincroniza nada.
 import { Injectable, type OnApplicationBootstrap } from "@nestjs/common";
 import { ClockService } from "../../core/crypto/clock.service";
 import { KeyRingService } from "../../core/crypto/key-ring.service";
@@ -23,6 +24,7 @@ export class MasterKeySyncService implements OnApplicationBootstrap {
   }
 
   async sync(): Promise<void> {
+    if (this.keys.providerName === "db") return;
     const now = this.clock.nowDate();
     for (const info of this.keys.versions()) {
       const state = toDb(info.state);

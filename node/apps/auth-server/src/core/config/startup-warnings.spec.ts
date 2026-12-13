@@ -25,4 +25,17 @@ describe("collectStartupWarnings", () => {
     );
     expect(w.some((x) => x.includes("DATABASE_URL está deprecada"))).toBe(true);
   });
+
+  it("provider db: avisa de la KEK en variable de entorno y del bootstrap, y no del provider env", () => {
+    const w = collectStartupWarnings(
+      testConfig({
+        MASTER_KEY_PROVIDER: "db",
+        GUARDIAN_KEK_V1: "ef".repeat(32),
+        GUARDIAN_MASTER_KEY_BOOTSTRAP: "true",
+      }),
+    );
+    expect(w.some((x) => x.includes("GUARDIAN_KEK_V<n>"))).toBe(true);
+    expect(w.some((x) => x.includes("GUARDIAN_MASTER_KEY_BOOTSTRAP=true"))).toBe(true);
+    expect(w.some((x) => x.includes("MASTER_KEY_PROVIDER=env"))).toBe(false);
+  });
 });

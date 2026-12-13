@@ -70,6 +70,35 @@ Con `settings.auth.passkeyLogin` el login puede hacerse sin contraseña con una 
 
 La configuración (tenants, usuarios, roles, fuentes, clientes, credenciales...) se audita en la base con un trigger, de modo que ninguna ruta de escritura la esquive. Cada versión de un registro encadena su firma con la anterior (`sha256`, sin pimienta fija en SQL); el log completo lleva una cadena global y su cabeza se ancla periódicamente en la cadena `audit_event`, sellada con HMAC de clave derivada de la master key. El log es append-only, sin secretos (redacción por tabla y por convención de nombre) y se recorta solo por retención. Detalle operativo en `docs/OPERATIONS.md` §7b.
 
+### Master key en base: jerarquía KEK → ROOT → claves derivadas
+
+Con `MASTER_KEY_PROVIDER=db` las ROOT de GKD-1 viven en la base, **cifradas** (cifrado de sobre) con una KEK que nunca está en ella. Es lo único que se agrega: las claves derivadas siguen saliendo de GKD-1 sin cambios y no hay primitivas nuevas (AES-256-GCM y HKDF).
+
+```mermaid
+flowchart TD
+  subgraph fuera["Fuera de la base (despliegue)"]
+    KEK["KEK vN (32 bytes)<br/>archivo montado, variable solo en desarrollo o HSM"]
+  end
+  subgraph base["PostgreSQL: master_key_version"]
+    WR["wrapped_root = iv ‖ AES-256-GCM(KEK, ROOT_v, AAD = guardian:root:v)<br/>kcv, kek_version, estado"]
+  end
+  subgraph memoria["Memoria del servidor"]
+    ROOT["ROOT_v (32 bytes, CSPRNG)"]
+    PRK["PRK_v = HKDF-Extract(SHA-256(guardian/gkd/1), ROOT_v)"]
+    K["K(propósito, v) = HKDF-Expand(PRK_v, ...)"]
+    SK["claves por tenant, cliente y generación"]
+  end
+  KEK -- "descifra al arrancar y verifica el KCV" --> WR
+  WR --> ROOT --> PRK --> K --> SK
+  SK --> USO["GEE-1, GKB-1, GAK-1, GCT-1, audit-chain, sesiones..."]
+```
+
+- **Por qué la KEK no va en la base.** Quien lee la base (una réplica, un backup, una inyección SQL, un administrador de la base) ve solo la ROOT cifrada; sin la KEK es inútil. Poner la KEK al lado de lo que protege dejaría el sobre sin efecto. La KEK llega por otro canal (archivo montado desde el gestor de secretos; `GUARDIAN_KEK_V<n>` solo fuera de producción salvo el kill-switch, con warning; PKCS#11 está declarado sin implementar) y se puede rotar sin tocar las ROOT (`guardian-kek-rewrap`).
+- **Qué liga el sobre.** El AAD `guardian:root:v<n>` impide mover una ROOT cifrada a otra versión. Cada fila guarda además el KCV de la ROOT y la versión de KEK usada. Al arrancar se descifra y se recalcula el KCV: si la KEK no descifra o el KCV no coincide, **el arranque falla cerrado**. `wrapped_root` está redactada de `data_audit_log` (por convención de nombre y por tabla) y ninguna respuesta de la API devuelve material.
+- **Bootstrap.** Con la base vacía solo se crea la v1 si `GUARDIAN_MASTER_KEY_BOOTSTRAP=true`; si no, falla. Con filas de otro provider (sin ROOT envuelta) tampoco se inicializa: hay que importarlas (`guardian-master-key-import`, ver `docs/MIGRATION-MASTER-KEY-DB.md`).
+- **Ciclo de vida desde la API** (siempre maker-checker, aunque el tenant no lo tenga activo, y step-up MFA al pedir y al aprobar; quien pide no aprueba): `POST /v1/admin/master-keys` crea una versión `pending` que pasa a `active` al aprobarse (la anterior queda `verify-only`); `POST /v1/admin/master-keys/:version/retire` re-cifra todo lo cifrado con esa versión (secretos de fuentes de identidad, factores MFA, secretos de captcha, claves privadas de firma y secretos de proveedores de notificación) y la pasa a `retired` solo si no queda nada atado a ella; `POST /v1/admin/master-keys/verify` recalcula los KCV con la KEK. Todo queda en `audit_event` (`MASTER_KEY_ROTATED`, `MASTER_KEY_RETIRED`, `MASTER_KEY_VERIFIED`) y en `data_audit_log`.
+- **Qué no se puede re-cifrar.** Los hashes y MAC atados a una versión (secretos de cliente, API credentials, sitios de captcha, y los tokens y sesiones vivos) no se pueden pasar a otra versión sin el valor original. Mientras existan vivos, la versión no se retira (422 con el recuento por tabla). Las ROOT de versiones retiradas siguen envueltas en la base hasta que se decida destruirlas; los eventos de `audit_event` sellados con una versión retirada dejan de poder verificarse con el anillo vigente, igual que con los otros providers.
+
 ## 5. Verificación continua
 
 - **Tests por capa:** unitarios y de vectores (`core`), e2e sin base (`auth-server`, con el fake de Prisma), integración contra PostgreSQL y Redis reales (job `integration`), UIs con jsdom y Playwright sobre la pila real (login, Mi cuenta, passkey con autenticador virtual, consola).
@@ -97,4 +126,4 @@ La configuración (tenants, usuarios, roles, fuentes, clientes, credenciales...)
 
 - No protege contra un navegador o dispositivo comprometido.
 - No implementa funciones de pago ni HSM (queda para una etapa aparte; `pkcs11` está declarado y lanza `NotImplemented`).
-- La consola no rota la master key ni muestra material de clave: es una ceremonia fuera de línea (`docs/OPERATIONS.md`).
+- La consola no muestra material de clave. Con los providers `env`/`file` la rotación es una ceremonia fuera de línea; con `db` se rota y retira por la API con maker-checker (`docs/OPERATIONS.md`).
