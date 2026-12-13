@@ -14,6 +14,13 @@ import { ClockService } from "../../core/crypto/clock.service";
 import { KeyRingService } from "../../core/crypto/key-ring.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { currentTraceId } from "../../common/http/request-context";
+import {
+  type AuditCode,
+  type AuditDetail,
+  deriveDetail,
+  resolveAuditCode,
+  validateDetail,
+} from "./audit-codes";
 
 export interface AuditInput {
   /** `tenant:<publicId>` o `scope:global`. */
@@ -25,6 +32,10 @@ export interface AuditInput {
   readonly outcome: AuditOutcome;
   /** Código interno estable; nunca secretos ni PII. */
   readonly reason?: string;
+  /** Código del catálogo; si falta, se clasifica por `action`/`outcome`/`reason`. */
+  readonly code?: AuditCode;
+  /** Detalle tipado del código (ver `AUDIT_CODES`); si falta, se deriva de los campos del evento. */
+  readonly detail?: AuditDetail;
 }
 
 export const GLOBAL_AUDIT_SCOPE = "scope:global";
@@ -70,6 +81,14 @@ export class AuditService {
       const at = this.clock.nowSeconds();
       const resource = input.resource ?? "";
       const reason = input.reason ?? "";
+      // Canonicalización `ac2`: el código, el trace id y el detalle tipado entran al MAC.
+      const code = input.code ?? resolveAuditCode(input);
+      let detail = input.detail ?? deriveDetail(code, input);
+      if (!validateDetail(code, detail)) {
+        this.logger.warn(`El detalle del evento ${code} no cumple su esquema; se omite`);
+        detail = {};
+      }
+      const traceId = currentTraceId() ?? "";
       const hash = auditChainHash(ring, version, input.scope, {
         seq,
         at,
@@ -79,6 +98,7 @@ export class AuditService {
         resource,
         outcome: input.outcome,
         reason,
+        v2: { code, traceId, detail },
       });
       await tx.auditEvent.create({
         data: {
@@ -91,10 +111,13 @@ export class AuditService {
           resource,
           outcome: input.outcome,
           reason,
-          traceId: currentTraceId() ?? null,
+          traceId: traceId === "" ? null : traceId,
           prevHash: prevHex,
           hash,
           masterKeyVersion: version,
+          code,
+          detail: { ...detail },
+          canonVersion: 2,
         },
       });
     });
@@ -123,6 +146,16 @@ export class AuditService {
         reason: r.reason,
         version: r.masterKeyVersion,
         hashHex: r.hash,
+        // `ac2` solo si el evento se selló así; un `ac2` sin código no valida (BAD_FORMAT).
+        ...(r.canonVersion >= 2
+          ? {
+              v2: {
+                code: r.code ?? "",
+                traceId: r.traceId ?? "",
+                detail: (r.detail ?? {}) as AuditDetail,
+              },
+            }
+          : {}),
       }));
       const res = verifyAuditChain({ ring: this.keys.ring, scope, events, startSeq, anchorHex });
       total += res.length;

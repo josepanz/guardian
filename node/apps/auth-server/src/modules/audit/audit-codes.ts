@@ -1,0 +1,547 @@
+// Catálogo cerrado de eventos de seguridad (`AUDIT_CODES`). Patrón: tabla de códigos con plantilla
+// i18n (es/en) y esquema de detalle por código. Cada evento nuevo lleva un código, un detalle
+// tipado y el trace id, y los tres entran al MAC de la cadena (canonicalización `ac2`,
+// spec/AUDIT-CHAIN.md §2.1). Lo legible (`name`, `description`) NO se guarda: se genera al mostrar
+// a partir del código y el detalle, nunca con texto libre de una persona. El detalle solo admite
+// cadenas de un alfabeto seguro (ids y códigos), enteros y booleanos: sin secretos ni PII.
+//
+// Los eventos anteriores a esta versión (`ac1`) no tienen código guardado; `resolveAuditCode` los
+// clasifica por su `action` para mostrarlos con nombre, sin tocar su hash.
+import type { AuditDetailValue } from "@josepanz/guardian-core";
+
+export type AuditLocale = "es" | "en";
+export type DetailKind = "string" | "integer" | "boolean";
+export type AuditDetail = Readonly<Record<string, AuditDetailValue>>;
+
+interface CodeSpec {
+  /** Claves admitidas del detalle (todas opcionales) y su tipo. */
+  readonly detail: Readonly<Record<string, DetailKind>>;
+  readonly name: Readonly<Record<AuditLocale, string>>;
+  /** Plantilla con `{{clave}}` del detalle; una clave ausente se rinde vacía. */
+  readonly description: Readonly<Record<AuditLocale, string>>;
+}
+
+const T = (
+  es: string,
+  en: string,
+  esDesc: string,
+  enDesc: string,
+  detail: Readonly<Record<string, DetailKind>> = {},
+): CodeSpec => ({ detail, name: { es, en }, description: { es: esDesc, en: enDesc } });
+
+const REASON = { reason: "string" } as const;
+const CLIENT = { clientId: "string", reason: "string" } as const;
+const CONFIG = { resource: "string", resourceId: "string", verb: "string" } as const;
+
+export const AUDIT_CODES = {
+  // --- autenticación y sesión
+  LOGIN_SUCCEEDED: T(
+    "Inicio de sesión",
+    "Sign-in",
+    "Inicio de sesión correcto en el cliente {{clientId}}.",
+    "Successful sign-in to client {{clientId}}.",
+    CLIENT,
+  ),
+  LOGIN_FAILED: T(
+    "Inicio de sesión fallido",
+    "Failed sign-in",
+    "Credenciales incorrectas o cuenta no disponible ({{reason}}).",
+    "Wrong credentials or unavailable account ({{reason}}).",
+    CLIENT,
+  ),
+  LOGIN_BLOCKED: T(
+    "Inicio de sesión bloqueado",
+    "Sign-in blocked",
+    "El inicio de sesión se bloqueó por demasiados intentos desde la misma IP ({{reason}}).",
+    "Sign-in was blocked after too many attempts from the same IP ({{reason}}).",
+    CLIENT,
+  ),
+  LOGIN_PASSKEY_SUCCEEDED: T(
+    "Inicio de sesión con passkey",
+    "Passkey sign-in",
+    "Inicio de sesión sin contraseña con passkey.",
+    "Passwordless sign-in with a passkey.",
+    CLIENT,
+  ),
+  LOGIN_PASSKEY_FAILED: T(
+    "Passkey rechazada",
+    "Passkey rejected",
+    "Falló el inicio de sesión con passkey ({{reason}}).",
+    "Passkey sign-in failed ({{reason}}).",
+    CLIENT,
+  ),
+  LOGOUT: T(
+    "Cierre de sesión",
+    "Sign-out",
+    "Se cerró la sesión.",
+    "The session was closed.",
+    CLIENT,
+  ),
+  JIT_PROVISIONED: T(
+    "Usuario aprovisionado",
+    "User provisioned",
+    "Se creó un usuario desde una fuente de identidad externa.",
+    "A user was created from an external identity source.",
+    { resource: "string", resourceId: "string", reason: "string" },
+  ),
+  JIT_DENIED: T(
+    "Aprovisionamiento denegado",
+    "Provisioning denied",
+    "Se negó el alta de un usuario externo ({{reason}}).",
+    "Creating an external user was denied ({{reason}}).",
+    { resource: "string", resourceId: "string", reason: "string" },
+  ),
+  // --- segundo factor
+  MFA_VERIFIED: T(
+    "Segundo factor verificado",
+    "Second factor verified",
+    "Se verificó el segundo factor ({{method}}).",
+    "The second factor was verified ({{method}}).",
+    { method: "string", clientId: "string" },
+  ),
+  MFA_VERIFY_FAILED: T(
+    "Segundo factor rechazado",
+    "Second factor rejected",
+    "Falló la verificación del segundo factor ({{method}}, {{reason}}).",
+    "Second factor verification failed ({{method}}, {{reason}}).",
+    { method: "string", clientId: "string", reason: "string" },
+  ),
+  MFA_ENROLLED: T(
+    "Factor registrado",
+    "Factor enrolled",
+    "Se registró un factor de autenticación ({{method}}).",
+    "An authentication factor was enrolled ({{method}}).",
+    { method: "string", clientId: "string" },
+  ),
+  MFA_ENROLL_FAILED: T(
+    "Registro de factor fallido",
+    "Factor enrollment failed",
+    "No se pudo registrar el factor ({{method}}, {{reason}}).",
+    "The factor could not be enrolled ({{method}}, {{reason}}).",
+    { method: "string", clientId: "string", reason: "string" },
+  ),
+  // --- tokens y credenciales
+  TOKEN_ISSUED: T(
+    "Token emitido",
+    "Token issued",
+    "Se emitió un token.",
+    "A token was issued.",
+    CLIENT,
+  ),
+  TOKEN_DENIED: T(
+    "Emisión de token denegada",
+    "Token issuance denied",
+    "Se rechazó la emisión de un token ({{reason}}).",
+    "Token issuance was rejected ({{reason}}).",
+    CLIENT,
+  ),
+  REFRESH_REUSE_DETECTED: T(
+    "Reuso de refresh token",
+    "Refresh token reuse",
+    "Se detectó el reuso de un refresh token; se revocó la familia.",
+    "A refresh token reuse was detected; the family was revoked.",
+    CLIENT,
+  ),
+  AUTH_CODE_REUSE_DETECTED: T(
+    "Reuso de código de autorización",
+    "Authorization code reuse",
+    "Se detectó el reuso de un código de autorización.",
+    "An authorization code reuse was detected.",
+    CLIENT,
+  ),
+  CLIENT_AUTH_SUCCEEDED: T(
+    "Cliente autenticado",
+    "Client authenticated",
+    "Un cliente de API se autenticó.",
+    "An API client authenticated.",
+    { ...CLIENT, mode: "string" },
+  ),
+  CLIENT_AUTH_FAILED: T(
+    "Autenticación de cliente fallida",
+    "Client authentication failed",
+    "Falló la autenticación de un cliente de API ({{reason}}).",
+    "An API client failed to authenticate ({{reason}}).",
+    { ...CLIENT, mode: "string" },
+  ),
+  CLIENT_ACCESS_DENIED: T(
+    "Acceso de cliente denegado",
+    "Client access denied",
+    "Un cliente de API intentó acceder sin permiso ({{reason}}).",
+    "An API client tried to access without permission ({{reason}}).",
+    REASON,
+  ),
+  CREDENTIALS_VERIFIED: T(
+    "Credencial verificada",
+    "Credential verified",
+    "Se verificó una credencial de un integrador.",
+    "An integrator credential was verified.",
+    { ok: "boolean", reason: "string" },
+  ),
+  // --- administración y acceso
+  ADMIN_ACCESS_DENIED: T(
+    "Acceso administrativo denegado",
+    "Administrative access denied",
+    "Se denegó el acceso a una ruta de administración ({{reason}}).",
+    "Access to an administration route was denied ({{reason}}).",
+    REASON,
+  ),
+  MAKER_CHECKER_SUBMITTED: T(
+    "Pedido de aprobación",
+    "Approval requested",
+    "Se pidió aprobación para {{reason}}.",
+    "Approval was requested for {{reason}}.",
+    { resourceId: "string", reason: "string" },
+  ),
+  MAKER_CHECKER_APPROVED: T(
+    "Pedido aprobado",
+    "Request approved",
+    "Se aprobó un pedido de aprobación ({{reason}}).",
+    "An approval request was approved ({{reason}}).",
+    { resourceId: "string", reason: "string" },
+  ),
+  MAKER_CHECKER_REJECTED: T(
+    "Pedido rechazado",
+    "Request rejected",
+    "Se rechazó un pedido de aprobación ({{reason}}).",
+    "An approval request was rejected ({{reason}}).",
+    { resourceId: "string", reason: "string" },
+  ),
+  // --- claves
+  KEY_GENERATED: T(
+    "Clave generada",
+    "Key generated",
+    "Se generó una clave de firma.",
+    "A signing key was generated.",
+    { resourceId: "string" },
+  ),
+  KEY_ROTATED: T(
+    "Clave rotada",
+    "Key rotated",
+    "Se rotó la clave de firma.",
+    "The signing key was rotated.",
+    { resourceId: "string" },
+  ),
+  KEY_ACCESS_DENIED: T(
+    "Uso de clave rechazado",
+    "Key use rejected",
+    "Se rechazó un uso no permitido de una clave ({{reason}}).",
+    "A disallowed key use was rejected ({{reason}}).",
+    { resourceId: "string", reason: "string" },
+  ),
+  KEY_EXPORTED: T(
+    "Clave exportada",
+    "Key exported",
+    "Se exportó una clave.",
+    "A key was exported.",
+    { resourceId: "string" },
+  ),
+  KEY_IMPORTED: T(
+    "Clave importada",
+    "Key imported",
+    "Se importó una clave.",
+    "A key was imported.",
+    { resourceId: "string" },
+  ),
+  // Reservados para la master key versionada en base (oleada 14c); todavía no se emiten.
+  MASTER_KEY_ROTATED: T(
+    "Master key rotada",
+    "Master key rotated",
+    "Se creó y activó una versión nueva de la master key.",
+    "A new master key version was created and activated.",
+    { version: "integer" },
+  ),
+  MASTER_KEY_RETIRED: T(
+    "Master key retirada",
+    "Master key retired",
+    "Se retiró la versión {{version}} de la master key.",
+    "Master key version {{version}} was retired.",
+    { version: "integer" },
+  ),
+  MASTER_KEY_VERIFIED: T(
+    "Master key verificada",
+    "Master key verified",
+    "Se verificó la master key (KCV).",
+    "The master key was verified (KCV).",
+    { version: "integer", ok: "boolean" },
+  ),
+  // --- auditoría
+  AUDIT_CHAIN_VERIFIED: T(
+    "Cadena de auditoría verificada",
+    "Audit chain verified",
+    "Se verificó la cadena de auditoría.",
+    "The audit chain was verified.",
+    { ok: "boolean", reason: "string" },
+  ),
+  DATA_AUDIT_ANCHORED: T(
+    "Auditoría de datos anclada",
+    "Data audit anchored",
+    "Se ancló la cabeza del log de auditoría de datos.",
+    "The data audit log head was anchored.",
+    { reason: "string" },
+  ),
+  // --- cambios de configuración
+  LOGIN_POLICY_CHANGED: T(
+    "Política de login cambiada",
+    "Login policy changed",
+    "Se cambió la política de intentos y bloqueos del tenant.",
+    "The tenant's failed-attempt and lockout policy was changed.",
+    {},
+  ),
+  PLATFORM_LOGIN_POLICY_CHANGED: T(
+    "Política de login de plataforma cambiada",
+    "Platform login policy changed",
+    "Se cambió la política de bloqueo por IP de la plataforma.",
+    "The platform IP lockout policy was changed.",
+    {},
+  ),
+  BRANDING_CHANGED: T(
+    "Branding cambiado",
+    "Branding changed",
+    "Se cambió el branding del tenant.",
+    "The tenant branding was changed.",
+    {},
+  ),
+  PLATFORM_BRANDING_CHANGED: T(
+    "Branding de plataforma cambiado",
+    "Platform branding changed",
+    "Se cambió el branding de la plataforma.",
+    "The platform branding was changed.",
+    {},
+  ),
+  NOTIFICATION_PROVIDER_CHANGED: T(
+    "Proveedor de notificación cambiado",
+    "Notification provider changed",
+    "Se aplicó «{{verb}}» a un proveedor de notificación.",
+    "“{{verb}}” was applied to a notification provider.",
+    { resourceId: "string", verb: "string" },
+  ),
+  NOTIFICATION_PROVIDER_TESTED: T(
+    "Prueba de proveedor de notificación",
+    "Notification provider test",
+    "Se probó el envío por un proveedor de notificación.",
+    "A notification provider send was tested.",
+    { resourceId: "string", ok: "boolean", reason: "string" },
+  ),
+  CONFIG_CREATED: T(
+    "Configuración creada",
+    "Configuration created",
+    "Se creó {{resource}}.",
+    "{{resource}} was created.",
+    CONFIG,
+  ),
+  CONFIG_UPDATED: T(
+    "Configuración cambiada",
+    "Configuration changed",
+    "Se cambió {{resource}} ({{verb}}).",
+    "{{resource}} was changed ({{verb}}).",
+    CONFIG,
+  ),
+  CONFIG_DELETED: T(
+    "Configuración borrada",
+    "Configuration deleted",
+    "Se borró {{resource}}.",
+    "{{resource}} was deleted.",
+    CONFIG,
+  ),
+  CONFIG_RESTORED: T(
+    "Configuración restaurada",
+    "Configuration restored",
+    "Se restauró {{resource}}.",
+    "{{resource}} was restored.",
+    CONFIG,
+  ),
+  // --- sin clasificar (acción que el catálogo todavía no conoce)
+  OTHER_EVENT: T(
+    "Evento",
+    "Event",
+    "Evento de seguridad ({{action}}).",
+    "Security event ({{action}}).",
+    { action: "string", reason: "string" },
+  ),
+} as const satisfies Record<string, CodeSpec>;
+
+export type AuditCode = keyof typeof AUDIT_CODES;
+export const AUDIT_CODE_LIST = Object.keys(AUDIT_CODES) as readonly AuditCode[];
+export const isAuditCode = (v: unknown): v is AuditCode =>
+  typeof v === "string" && Object.hasOwn(AUDIT_CODES, v);
+
+// ---------------------------------------------------------------- detalle (validación)
+
+const SAFE = /^[A-Za-z0-9._:-]{1,64}$/;
+const SAFE_INT_MAX = Number.MAX_SAFE_INTEGER;
+
+/** Valida el detalle contra el esquema del código: solo claves declaradas y del tipo declarado. */
+export function validateDetail(code: AuditCode, detail: unknown): detail is AuditDetail {
+  if (typeof detail !== "object" || detail === null || Array.isArray(detail)) return false;
+  const schema: Readonly<Record<string, DetailKind>> = AUDIT_CODES[code].detail;
+  for (const [key, value] of Object.entries(detail)) {
+    const kind = schema[key];
+    if (kind === undefined) return false;
+    if (kind === "string" && !(typeof value === "string" && SAFE.test(value))) return false;
+    if (
+      kind === "integer" &&
+      !(typeof value === "number" && Number.isSafeInteger(value) && Math.abs(value) <= SAFE_INT_MAX)
+    )
+      return false;
+    if (kind === "boolean" && typeof value !== "boolean") return false;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------- clasificación de lo existente
+
+export interface ClassifiableEvent {
+  readonly action: string;
+  readonly resource?: string | undefined;
+  readonly outcome: "success" | "failure" | "denied";
+  readonly reason?: string | undefined;
+}
+
+const ok = (e: ClassifiableEvent): boolean => e.outcome === "success";
+const safe = (v: string | undefined): string | undefined =>
+  v !== undefined && SAFE.test(v) ? v : undefined;
+
+/** Código del catálogo para un evento por su `action`/`outcome`/`reason` (reglas en orden). */
+export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
+  const a = e.action;
+  switch (a) {
+    case "login":
+      return ok(e)
+        ? "LOGIN_SUCCEEDED"
+        : e.reason === "IP_LOCKED"
+          ? "LOGIN_BLOCKED"
+          : "LOGIN_FAILED";
+    case "login.passkey":
+      return ok(e) ? "LOGIN_PASSKEY_SUCCEEDED" : "LOGIN_PASSKEY_FAILED";
+    case "logout":
+      return "LOGOUT";
+    case "jit":
+      return ok(e) ? "JIT_PROVISIONED" : "JIT_DENIED";
+    case "token.issue":
+      return ok(e) ? "TOKEN_ISSUED" : "TOKEN_DENIED";
+    case "refresh.reuse":
+      return "REFRESH_REUSE_DETECTED";
+    case "code.reuse":
+      return "AUTH_CODE_REUSE_DETECTED";
+    case "client.auth":
+      return ok(e) ? "CLIENT_AUTH_SUCCEEDED" : "CLIENT_AUTH_FAILED";
+    case "client.access":
+      return "CLIENT_ACCESS_DENIED";
+    case "credentials.verify":
+      return "CREDENTIALS_VERIFIED";
+    case "admin.access":
+      return "ADMIN_ACCESS_DENIED";
+    case "maker-checker.submit":
+      return "MAKER_CHECKER_SUBMITTED";
+    case "maker-checker.approve":
+      return "MAKER_CHECKER_APPROVED";
+    case "maker-checker.reject":
+      return "MAKER_CHECKER_REJECTED";
+    case "key.generate":
+      return "KEY_GENERATED";
+    case "key.rotate":
+      return "KEY_ROTATED";
+    case "key.reject":
+      return "KEY_ACCESS_DENIED";
+    case "key.export":
+      return "KEY_EXPORTED";
+    case "key.import":
+      return "KEY_IMPORTED";
+    case "admin.audit.verify":
+      return "AUDIT_CHAIN_VERIFIED";
+    case "data_audit.anchor":
+      return "DATA_AUDIT_ANCHORED";
+    case "admin.login-policy.update":
+      return "LOGIN_POLICY_CHANGED";
+    case "admin.platform.login-policy.update":
+      return "PLATFORM_LOGIN_POLICY_CHANGED";
+    case "admin.branding.update":
+      return "BRANDING_CHANGED";
+    case "admin.platform.branding.update":
+      return "PLATFORM_BRANDING_CHANGED";
+    case "admin.notification-providers.test":
+      return "NOTIFICATION_PROVIDER_TESTED";
+    default:
+      break;
+  }
+  if (a.startsWith("mfa.verify.")) return ok(e) ? "MFA_VERIFIED" : "MFA_VERIFY_FAILED";
+  if (a.startsWith("mfa.enroll.")) return ok(e) ? "MFA_ENROLLED" : "MFA_ENROLL_FAILED";
+  if (a.startsWith("admin.notification-providers.")) return "NOTIFICATION_PROVIDER_CHANGED";
+  if (a.startsWith("admin.")) {
+    const verb = a.split(".").at(-1) ?? "";
+    if (verb === "create" || verb === "add") return "CONFIG_CREATED";
+    if (verb === "delete" || verb === "remove") return "CONFIG_DELETED";
+    if (verb === "restore") return "CONFIG_RESTORED";
+    return "CONFIG_UPDATED";
+  }
+  return "OTHER_EVENT";
+}
+
+/**
+ * Detalle derivado de los campos existentes del evento, filtrado por el esquema del código (lo que
+ * no tiene lugar o no es seguro se omite). Nunca incluye texto libre: solo ids y códigos.
+ */
+export function deriveDetail(code: AuditCode, e: ClassifiableEvent): AuditDetail {
+  const schema: Readonly<Record<string, DetailKind>> = AUDIT_CODES[code].detail;
+  const out: Record<string, AuditDetailValue> = {};
+  const put = (key: string, value: AuditDetailValue | undefined): void => {
+    if (value === undefined || schema[key] === undefined) return;
+    if (typeof value === "string" && !SAFE.test(value)) return;
+    out[key] = value;
+  };
+  const colon = e.resource?.indexOf(":") ?? -1;
+  const resourceType = colon > 0 ? safe(e.resource?.slice(0, colon)) : undefined;
+  const resourceId = colon > 0 ? safe(e.resource?.slice(colon + 1)) : undefined;
+  const parts = e.action.split(".");
+  put("reason", safe(e.reason));
+  put("clientId", resourceType === "client" ? resourceId : undefined);
+  put("resourceId", resourceId);
+  put(
+    "ok",
+    [
+      "AUDIT_CHAIN_VERIFIED",
+      "CREDENTIALS_VERIFIED",
+      "NOTIFICATION_PROVIDER_TESTED",
+      "MASTER_KEY_VERIFIED",
+    ].includes(code)
+      ? ok(e)
+      : undefined,
+  );
+  if (code.startsWith("CONFIG_")) {
+    put("resource", parts.length > 2 ? parts[1] : resourceType);
+    put("verb", parts.slice(2).join(".") || parts[1]);
+    if (resourceId !== undefined) put("resourceId", resourceId);
+  }
+  if (code === "NOTIFICATION_PROVIDER_CHANGED") put("verb", parts.at(-1));
+  if (code.startsWith("MFA_")) put("method", parts.at(-1));
+  if (code === "OTHER_EVENT") put("action", safe(e.action));
+  return out;
+}
+
+// ---------------------------------------------------------------- texto legible (i18n)
+
+function fill(template: string, detail: AuditDetail | null): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (_m, key: string) => {
+    const v = detail?.[key];
+    return v === undefined ? "" : String(v);
+  });
+}
+
+export const resolveLocale = (lang: string | undefined): AuditLocale =>
+  lang?.toLowerCase().startsWith("en") === true ? "en" : "es";
+
+/** Nombre y descripción legibles de un evento, en el idioma pedido. */
+export function describeAuditEvent(
+  code: AuditCode,
+  locale: AuditLocale,
+  detail: AuditDetail | null,
+): { readonly name: string; readonly description: string } {
+  const spec = AUDIT_CODES[code];
+  return {
+    name: spec.name[locale],
+    description: fill(spec.description[locale], detail)
+      .replace(/\s+\(\)/g, "")
+      .replace(/\s{2,}/g, " ")
+      .trim(),
+  };
+}

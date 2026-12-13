@@ -2,6 +2,8 @@
 // política de login (trigger de auditoría, caché compartida entre réplicas), proveedores de
 // notificación (secretos fuera del log de auditoría de datos), branding y eventos de seguridad.
 import { NotificationService } from "../../src/modules/notifications/notification.service";
+import { auditChainHash } from "@josepanz/guardian-core";
+import { KeyRingService } from "../../src/core/crypto/key-ring.service";
 import { PrismaService } from "../../src/core/prisma/prisma.service";
 import { LoginPolicyService } from "../../src/modules/login-policy/login-policy.service";
 import { PLATFORM_PERMISSIONS } from "../../src/modules/authz/permission-catalog";
@@ -251,6 +253,104 @@ describe.skipIf(!REAL_DB)("configuración operativa (PostgreSQL real)", () => {
         .expect(422);
       const pub = await admin.get(`/v1/admin/tenants/${a.tenant.publicId}/branding`).expect(200);
       expect(bodyOf(pub)).toMatchObject({ radius: 6 });
+    });
+  });
+  describe("eventos de seguridad", () => {
+    const audit = (): string => `/v1/admin/tenants/${a.tenant.publicId}/audit`;
+
+    it("un cambio de configuración deja el evento v2 y el diff de datos con el MISMO trace id (vista unificada)", async () => {
+      await admin
+        .put(`/v1/admin/tenants/${a.tenant.publicId}/login-policy`, { lockoutSeconds: 45 })
+        .set("X-Change-Reason", "unificada")
+        .expect(200);
+      const events = await prisma.$queryRaw<
+        { trace_id: string; code: string; canon_version: number; detail: unknown }[]
+      >`SELECT trace_id, code, canon_version, detail FROM audit_event
+        WHERE action = 'admin.login-policy.update' ORDER BY seq DESC LIMIT 1`;
+      expect(events[0]).toMatchObject({
+        code: "LOGIN_POLICY_CHANGED",
+        canon_version: 2,
+        detail: {},
+      });
+      const trace = String(events[0]?.trace_id);
+      expect(trace).toMatch(/^[0-9a-f]{32}$/);
+      const data = await prisma.$queryRaw<{ n: bigint }[]>`
+        SELECT count(*)::bigint AS n FROM data_audit_log WHERE trace_id = ${trace} AND table_name = 'tenant'`;
+      expect(Number(data[0]?.n)).toBeGreaterThanOrEqual(1);
+      const res = bodyOf(
+        await admin.get(`${audit()}?traceId=${trace}&includeData=true&lang=en`).expect(200),
+      );
+      const item = (res.items as Record<string, unknown>[])[0];
+      expect(item).toMatchObject({
+        code: "LOGIN_POLICY_CHANGED",
+        name: "Login policy changed",
+        canonVersion: 2,
+        traceId: trace,
+      });
+      const changes = item?.dataChanges as { table: string; changedColumns: string[] }[];
+      expect(changes.find((c) => c.table === "tenant")?.changedColumns).toContain("settings");
+      // el filtro por código usa el índice (scope, code, seq) y solo ve eventos v2
+      const byCode = bodyOf(await admin.get(`${audit()}?code=LOGIN_POLICY_CHANGED`).expect(200));
+      expect((byCode.items as unknown[]).length).toBeGreaterThanOrEqual(1);
+    });
+
+    it("la cadena real con un evento v1 en el medio verifica; manipular el detalle de un v2 la rompe", async () => {
+      const scope = `tenant:${a.tenant.publicId}`;
+      const ring = t.app.get(KeyRingService).ring;
+      const last = await prisma.auditEvent.findFirst({
+        where: { scope },
+        orderBy: { seq: "desc" },
+      });
+      if (last === null) throw new Error("sin eventos");
+      const at = Math.floor(Date.now() / 1000);
+      const legacy = {
+        seq: last.seq + 1,
+        at,
+        prevHex: last.hash,
+        actor: "legacy",
+        action: "login",
+        resource: "client:web",
+        outcome: "success" as const,
+        reason: "",
+      };
+      await prisma.auditEvent.create({
+        data: {
+          scope,
+          seq: legacy.seq,
+          at: new Date(at * 1000),
+          actor: legacy.actor,
+          action: legacy.action,
+          resource: legacy.resource,
+          outcome: "success",
+          reason: "",
+          prevHash: last.hash,
+          hash: auditChainHash(ring, last.masterKeyVersion, scope, legacy),
+          masterKeyVersion: last.masterKeyVersion,
+        },
+      });
+      // un v2 después del v1: la cadena queda mezclada ac2 / ac1 / ac2
+      await admin.put(`/v1/admin/tenants/${a.tenant.publicId}/branding`, { radius: 2 }).expect(200);
+      const verify = bodyOf(await admin.post(`${audit()}/verify`, {}).expect(200));
+      expect(verify.ok).toBe(true);
+      const target = await prisma.auditEvent.findFirst({
+        where: { scope, action: "admin.login-policy.update" },
+        orderBy: { seq: "desc" },
+      });
+      if (target === null) throw new Error("sin evento");
+      // Alterar el evento exige saltear el append-only (como un atacante con acceso a la base).
+      const tamper = async (detail: string): Promise<void> => {
+        await prisma.$transaction([
+          prisma.$executeRawUnsafe("SET LOCAL session_replication_role = replica"),
+          prisma.$executeRawUnsafe(
+            `UPDATE audit_event SET detail = '${detail}'::jsonb WHERE id = '${target.id}'`,
+          ),
+        ]);
+      };
+      await tamper('{"resource": "tenant"}');
+      const broken = bodyOf(await admin.post(`${audit()}/verify`, {}).expect(200));
+      expect(broken).toMatchObject({ ok: false, code: "HASH_MISMATCH" });
+      await tamper("{}");
+      expect(bodyOf(await admin.post(`${audit()}/verify`, {}).expect(200)).ok).toBe(true);
     });
   });
 });

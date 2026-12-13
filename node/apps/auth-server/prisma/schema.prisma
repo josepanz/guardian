@@ -1157,10 +1157,20 @@ model AuditEvent {
   prevHash         String       @map("prev_hash")
   hash             String
   masterKeyVersion Int          @map("master_key_version")
+  // Oleada 14b (canonicalización `ac2`, spec/AUDIT-CHAIN.md §2.1): código del catálogo, detalle
+  // tipado y versión de canonicalización. Los eventos viejos son `ac1` (code y detail nulos); en
+  // los `ac2` el código, el trace id y el detalle entran al MAC. Nombre y descripción NO se guardan:
+  // se generan al mostrar.
+  code             String?
+  detail           Json?
+  canonVersion     Int          @default(1) @map("canon_version") @db.SmallInt
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
 
   // La restricción única serializa las altas concurrentes del mismo ámbito.
   @@unique([scope, seq])
+  @@index([scope, code, seq])
+  @@index([scope, actor, seq])
+  @@index([traceId])
   @@index([tenantId, at])
   @@map("audit_event")
 }

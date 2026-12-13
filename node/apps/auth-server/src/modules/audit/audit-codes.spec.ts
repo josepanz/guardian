@@ -1,0 +1,169 @@
+import {
+  AUDIT_CODES,
+  AUDIT_CODE_LIST,
+  deriveDetail,
+  describeAuditEvent,
+  isAuditCode,
+  resolveAuditCode,
+  resolveLocale,
+  validateDetail,
+  type AuditCode,
+  type ClassifiableEvent,
+} from "./audit-codes";
+
+const ev = (
+  action: string,
+  outcome: ClassifiableEvent["outcome"] = "success",
+  extra: Partial<ClassifiableEvent> = {},
+): ClassifiableEvent => ({ action, outcome, ...extra });
+
+describe("catálogo cerrado de eventos (AUDIT_CODES)", () => {
+  it("cada código tiene nombre y descripción en es y en, y un esquema de detalle", () => {
+    for (const code of AUDIT_CODE_LIST) {
+      const spec = AUDIT_CODES[code];
+      expect(spec.name.es.length).toBeGreaterThan(0);
+      expect(spec.name.en.length).toBeGreaterThan(0);
+      expect(spec.description.es.length).toBeGreaterThan(0);
+      expect(spec.description.en.length).toBeGreaterThan(0);
+      expect(code).toMatch(/^[A-Z][A-Z0-9_]{0,63}$/); // formato que exige la cadena (ac2)
+      // toda variable de la plantilla existe en el esquema del detalle
+      for (const text of [spec.description.es, spec.description.en]) {
+        for (const m of text.matchAll(/\{\{(\w+)\}\}/g)) {
+          expect(Object.keys(spec.detail), `${code}: {{${String(m[1])}}}`).toContain(m[1]);
+        }
+      }
+    }
+    expect(new Set(AUDIT_CODE_LIST).size).toBe(AUDIT_CODE_LIST.length);
+    expect(isAuditCode("LOGIN_FAILED")).toBe(true);
+    expect(isAuditCode("INVENTADO")).toBe(false);
+    expect(isAuditCode(undefined)).toBe(false);
+  });
+
+  it("cubre los grupos pedidos: login, MFA, tokens, revocaciones, credenciales, claves, maker-checker y configuración", () => {
+    for (const code of [
+      "LOGIN_SUCCEEDED",
+      "LOGIN_FAILED",
+      "LOGIN_BLOCKED",
+      "MFA_VERIFIED",
+      "MFA_VERIFY_FAILED",
+      "TOKEN_ISSUED",
+      "REFRESH_REUSE_DETECTED",
+      "CREDENTIALS_VERIFIED",
+      "MASTER_KEY_ROTATED",
+      "KEY_ROTATED",
+      "MAKER_CHECKER_APPROVED",
+      "CONFIG_UPDATED",
+    ] as const) {
+      expect(AUDIT_CODES).toHaveProperty(code);
+    }
+  });
+
+  it("clasifica las acciones que el servidor ya emite", () => {
+    const table: readonly [ClassifiableEvent, AuditCode][] = [
+      [ev("login"), "LOGIN_SUCCEEDED"],
+      [ev("login", "failure", { reason: "LOGIN_FAILED" }), "LOGIN_FAILED"],
+      [ev("login", "failure", { reason: "IP_LOCKED" }), "LOGIN_BLOCKED"],
+      [ev("login.passkey", "failure"), "LOGIN_PASSKEY_FAILED"],
+      [ev("mfa.verify.totp"), "MFA_VERIFIED"],
+      [ev("mfa.verify.sms", "failure"), "MFA_VERIFY_FAILED"],
+      [ev("mfa.enroll.totp"), "MFA_ENROLLED"],
+      [ev("token.issue", "denied"), "TOKEN_DENIED"],
+      [ev("refresh.reuse", "denied"), "REFRESH_REUSE_DETECTED"],
+      [ev("client.auth", "failure"), "CLIENT_AUTH_FAILED"],
+      [ev("admin.access", "denied"), "ADMIN_ACCESS_DENIED"],
+      [ev("maker-checker.approve"), "MAKER_CHECKER_APPROVED"],
+      [ev("key.rotate"), "KEY_ROTATED"],
+      [ev("key.reject", "denied"), "KEY_ACCESS_DENIED"],
+      [ev("admin.audit.verify"), "AUDIT_CHAIN_VERIFIED"],
+      [ev("data_audit.anchor"), "DATA_AUDIT_ANCHORED"],
+      [ev("admin.login-policy.update"), "LOGIN_POLICY_CHANGED"],
+      [ev("admin.platform.branding.update"), "PLATFORM_BRANDING_CHANGED"],
+      [ev("admin.notification-providers.test"), "NOTIFICATION_PROVIDER_TESTED"],
+      [ev("admin.notification-providers.disable"), "NOTIFICATION_PROVIDER_CHANGED"],
+      [ev("admin.users.create"), "CONFIG_CREATED"],
+      [ev("admin.roles.restore"), "CONFIG_RESTORED"],
+      [ev("admin.captcha-sites.delete"), "CONFIG_DELETED"],
+      [ev("admin.api-clients.credential.rotate"), "CONFIG_UPDATED"],
+      [ev("algo.que.no.existe"), "OTHER_EVENT"],
+    ];
+    for (const [event, code] of table) expect(resolveAuditCode(event), event.action).toBe(code);
+  });
+
+  it("el detalle derivado siempre cumple el esquema de su código", () => {
+    const samples: readonly ClassifiableEvent[] = [
+      ev("login", "failure", { reason: "LOGIN_FAILED", resource: "client:web-spa" }),
+      ev("mfa.verify.totp", "failure", { reason: "MFA_INVALID", resource: "client:web" }),
+      ev("admin.users.update", "success", { resource: "user:abc123_-X" }),
+      ev("admin.roles.roles.create", "success", { resource: "role:r1" }),
+      ev("admin.notification-providers.test", "failure", {
+        reason: "TIMEOUT",
+        resource: "notification-provider:p1",
+      }),
+      ev("data_audit.anchor", "success", { resource: "data-audit:seq=12:hash=abc" }), // '=' no es seguro: se omite
+      ev("key.rotate", "success", {
+        reason: "alg=ES256 mk=1 retired=kid",
+        resource: "signing_key:k1",
+      }),
+      ev("algo.raro", "denied", { reason: "NO SEGURO <script>" }),
+      ev("admin.audit.verify", "failure", { reason: "HASH_MISMATCH" }),
+    ];
+    for (const event of samples) {
+      const code = resolveAuditCode(event);
+      const detail = deriveDetail(code, event);
+      expect(
+        validateDetail(code, detail),
+        `${event.action} -> ${code} ${JSON.stringify(detail)}`,
+      ).toBe(true);
+    }
+    const first = samples[0] ?? ev("login");
+    expect(deriveDetail("LOGIN_FAILED", first)).toEqual({
+      clientId: "web-spa",
+      resourceId: undefined,
+      reason: "LOGIN_FAILED",
+    });
+  });
+
+  it("nunca deriva texto libre: razones o ids fuera del alfabeto seguro se omiten", () => {
+    const d = deriveDetail("OTHER_EVENT", ev("x", "denied", { reason: "<img src=x onerror=1>" }));
+    expect(d).toEqual({ action: "x" });
+    expect(
+      deriveDetail("KEY_ROTATED", ev("key.rotate", "success", { resource: "signing_key:a b" })),
+    ).toEqual({});
+  });
+
+  it("validateDetail: claves desconocidas, tipos y valores fuera del alfabeto seguro", () => {
+    expect(validateDetail("LOGIN_FAILED", { reason: "LOGIN_FAILED" })).toBe(true);
+    expect(validateDetail("LOGIN_FAILED", { reason: "x".repeat(65) })).toBe(false);
+    expect(validateDetail("LOGIN_FAILED", { reason: "con espacio" })).toBe(false);
+    expect(validateDetail("LOGIN_FAILED", { reason: "<b>" })).toBe(false);
+    expect(validateDetail("LOGIN_FAILED", { desconocida: "x" })).toBe(false);
+    expect(validateDetail("LOGIN_FAILED", { reason: 3 })).toBe(false);
+    expect(validateDetail("MASTER_KEY_RETIRED", { version: 3 })).toBe(true);
+    expect(validateDetail("MASTER_KEY_RETIRED", { version: 3.5 })).toBe(false);
+    expect(validateDetail("MASTER_KEY_RETIRED", { version: "3" })).toBe(false);
+    expect(validateDetail("CREDENTIALS_VERIFIED", { ok: true })).toBe(true);
+    expect(validateDetail("CREDENTIALS_VERIFIED", { ok: "true" })).toBe(false);
+    expect(validateDetail("LOGIN_FAILED", null)).toBe(false);
+    expect(validateDetail("LOGIN_FAILED", [])).toBe(false);
+  });
+
+  it("nombre y descripción i18n (es/en) generados por código, con el detalle ya validado", () => {
+    const d = { resource: "users", verb: "update" } as const;
+    expect(describeAuditEvent("CONFIG_UPDATED", "es", d)).toEqual({
+      name: "Configuración cambiada",
+      description: "Se cambió users (update).",
+    });
+    expect(describeAuditEvent("CONFIG_UPDATED", "en", d)).toEqual({
+      name: "Configuration changed",
+      description: "users was changed (update).",
+    });
+    // una clave ausente se rinde vacía y no deja restos como "()"
+    expect(describeAuditEvent("LOGIN_FAILED", "es", {}).description).toBe(
+      "Credenciales incorrectas o cuenta no disponible.",
+    );
+    expect(describeAuditEvent("LOGOUT", "en", null).name).toBe("Sign-out");
+    expect(resolveLocale("en-US")).toBe("en");
+    expect(resolveLocale("fr")).toBe("es");
+    expect(resolveLocale(undefined)).toBe("es");
+  });
+});

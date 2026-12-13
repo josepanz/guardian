@@ -1250,6 +1250,1104 @@
       "expected": {
         "error": "HASH_MISMATCH"
       }
+    },
+    {
+      "id": "audit-chain-035",
+      "operation": "audit-chain-hash",
+      "description": "ac2: code, trace_id y detail (string, entero y booleano)",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 4,
+          "at": 1700000180,
+          "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+          "actor": "anonymous",
+          "action": "login",
+          "resource": "client:web",
+          "outcome": "failure",
+          "reason": "LOGIN_FAILED",
+          "code": "LOGIN_FAILED",
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "detail": {
+            "attempts": 3,
+            "locked": false,
+            "channel": "password"
+          }
+        }
+      },
+      "expected": {
+        "hash_hex": "55ee7aff61573904e2bad80f600455fa8955f1dd26a99390150ffd449de67100"
+      }
+    },
+    {
+      "id": "audit-chain-036",
+      "operation": "audit-chain-hash",
+      "description": "ac2 encadenado a otro ac2",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 5,
+          "at": 1700000240,
+          "prev_hex": "55ee7aff61573904e2bad80f600455fa8955f1dd26a99390150ffd449de67100",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": "",
+          "code": "CONFIG_UPDATED",
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "detail": {
+            "resource": "tenant",
+            "verb": "update"
+          }
+        }
+      },
+      "expected": {
+        "hash_hex": "59bd2ada96a41c81f2044951aedcaea6d6680d72fd4c31b983bf3b5c9c2b16cb"
+      }
+    },
+    {
+      "id": "audit-chain-037",
+      "operation": "audit-chain-hash",
+      "description": "ac2: trace_id y detail vacíos",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 4,
+          "at": 1700000180,
+          "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+          "actor": "anonymous",
+          "action": "login",
+          "resource": "signing_key:k1",
+          "outcome": "failure",
+          "reason": "",
+          "code": "LOGIN_FAILED",
+          "trace_id": "",
+          "detail": {}
+        }
+      },
+      "expected": {
+        "hash_hex": "66ae05a71992f70804a9a2f153d0b93dceb2cf80b62b952a776e891d23249147"
+      }
+    },
+    {
+      "id": "audit-chain-038",
+      "operation": "audit-chain-hash",
+      "description": "ac2: el orden de las claves del detail no cambia el hash",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 4,
+          "at": 1700000180,
+          "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": "",
+          "code": "KEY_ROTATED",
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "detail": {
+            "zeta": 1,
+            "alfa": "x",
+            "mid": true
+          }
+        }
+      },
+      "expected": {
+        "hash_hex": "119fb22dd0a1051ad505e4a3b9cf099828a58b040d9ca0884afb9f2edee76ecb"
+      }
+    },
+    {
+      "id": "audit-chain-039",
+      "operation": "audit-chain-hash",
+      "description": "ac2: mismas entradas en otro orden: mismo hash",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 4,
+          "at": 1700000180,
+          "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": "",
+          "code": "KEY_ROTATED",
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "detail": {
+            "alfa": "x",
+            "mid": true,
+            "zeta": 1
+          }
+        }
+      },
+      "expected": {
+        "hash_hex": "119fb22dd0a1051ad505e4a3b9cf099828a58b040d9ca0884afb9f2edee76ecb"
+      }
+    },
+    {
+      "id": "audit-chain-040",
+      "operation": "audit-chain-hash",
+      "description": "ac2: entero negativo y unicode en el detail",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 4,
+          "at": 1700000180,
+          "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+          "actor": "admin-1",
+          "action": "key.rotate",
+          "resource": "signing_key:k1",
+          "outcome": "success",
+          "reason": "",
+          "code": "KEY_ROTATED",
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "detail": {
+            "negativo": -5,
+            "texto": "ñandú-日本"
+          }
+        }
+      },
+      "expected": {
+        "hash_hex": "c14cfe74c38722517b675ce142b8a3ed2050f960ac24c5a8443416542e1102ac"
+      }
+    },
+    {
+      "id": "audit-chain-041",
+      "operation": "audit-chain-hash",
+      "description": "ac2: code en minúsculas",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 4,
+          "at": 1700000180,
+          "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+          "actor": "anonymous",
+          "action": "login",
+          "resource": "client:web",
+          "outcome": "failure",
+          "reason": "LOGIN_FAILED",
+          "code": "login_failed",
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "detail": {
+            "attempts": 3,
+            "locked": false,
+            "channel": "password"
+          }
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-042",
+      "operation": "audit-chain-hash",
+      "description": "ac2: code vacío",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 4,
+          "at": 1700000180,
+          "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+          "actor": "anonymous",
+          "action": "login",
+          "resource": "client:web",
+          "outcome": "failure",
+          "reason": "LOGIN_FAILED",
+          "code": "",
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "detail": {
+            "attempts": 3,
+            "locked": false,
+            "channel": "password"
+          }
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-043",
+      "operation": "audit-chain-hash",
+      "description": "ac2: code de más de 64",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 4,
+          "at": 1700000180,
+          "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+          "actor": "anonymous",
+          "action": "login",
+          "resource": "client:web",
+          "outcome": "failure",
+          "reason": "LOGIN_FAILED",
+          "code": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "detail": {
+            "attempts": 3,
+            "locked": false,
+            "channel": "password"
+          }
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-044",
+      "operation": "audit-chain-hash",
+      "description": "ac2: clave del detail con mayúscula inicial",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 4,
+          "at": 1700000180,
+          "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+          "actor": "anonymous",
+          "action": "login",
+          "resource": "client:web",
+          "outcome": "failure",
+          "reason": "LOGIN_FAILED",
+          "code": "LOGIN_FAILED",
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "detail": {
+            "Mala": "x"
+          }
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-045",
+      "operation": "audit-chain-hash",
+      "description": "ac2: valor del detail que no es string, entero ni booleano",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 4,
+          "at": 1700000180,
+          "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+          "actor": "anonymous",
+          "action": "login",
+          "resource": "client:web",
+          "outcome": "failure",
+          "reason": "LOGIN_FAILED",
+          "code": "LOGIN_FAILED",
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "detail": {
+            "k": 1.5
+          }
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-046",
+      "operation": "audit-chain-hash",
+      "description": "ac2: valor nulo en el detail",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 4,
+          "at": 1700000180,
+          "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+          "actor": "anonymous",
+          "action": "login",
+          "resource": "client:web",
+          "outcome": "failure",
+          "reason": "LOGIN_FAILED",
+          "code": "LOGIN_FAILED",
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "detail": {
+            "k": null
+          }
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-047",
+      "operation": "audit-chain-hash",
+      "description": "ac2: carácter de control en un valor del detail",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 4,
+          "at": 1700000180,
+          "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+          "actor": "anonymous",
+          "action": "login",
+          "resource": "client:web",
+          "outcome": "failure",
+          "reason": "LOGIN_FAILED",
+          "code": "LOGIN_FAILED",
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "detail": {
+            "k": "a\nb"
+          }
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-048",
+      "operation": "audit-chain-hash",
+      "description": "ac2: valor del detail de más de 128 bytes",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 4,
+          "at": 1700000180,
+          "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+          "actor": "anonymous",
+          "action": "login",
+          "resource": "client:web",
+          "outcome": "failure",
+          "reason": "LOGIN_FAILED",
+          "code": "LOGIN_FAILED",
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "detail": {
+            "k": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-049",
+      "operation": "audit-chain-hash",
+      "description": "ac2: más de 16 entradas en el detail",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 4,
+          "at": 1700000180,
+          "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+          "actor": "anonymous",
+          "action": "login",
+          "resource": "client:web",
+          "outcome": "failure",
+          "reason": "LOGIN_FAILED",
+          "code": "LOGIN_FAILED",
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "detail": {
+            "k0": 0,
+            "k1": 1,
+            "k2": 2,
+            "k3": 3,
+            "k4": 4,
+            "k5": 5,
+            "k6": 6,
+            "k7": 7,
+            "k8": 8,
+            "k9": 9,
+            "k10": 10,
+            "k11": 11,
+            "k12": 12,
+            "k13": 13,
+            "k14": 14,
+            "k15": 15,
+            "k16": 16
+          }
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-050",
+      "operation": "audit-chain-hash",
+      "description": "ac2: detail que no es un objeto",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 4,
+          "at": 1700000180,
+          "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+          "actor": "anonymous",
+          "action": "login",
+          "resource": "client:web",
+          "outcome": "failure",
+          "reason": "LOGIN_FAILED",
+          "code": "LOGIN_FAILED",
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "detail": [
+            1
+          ]
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-051",
+      "operation": "audit-chain-hash",
+      "description": "ac2: carácter de control en trace_id",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "version": 1,
+        "state": "active",
+        "scope": "tenant:demo",
+        "event": {
+          "seq": 4,
+          "at": 1700000180,
+          "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+          "actor": "anonymous",
+          "action": "login",
+          "resource": "client:web",
+          "outcome": "failure",
+          "reason": "LOGIN_FAILED",
+          "code": "LOGIN_FAILED",
+          "trace_id": "a\nb",
+          "detail": {
+            "attempts": 3,
+            "locked": false,
+            "channel": "password"
+          }
+        }
+      },
+      "expected": {
+        "error": "BAD_FORMAT"
+      }
+    },
+    {
+      "id": "audit-chain-052",
+      "operation": "audit-chain-verify",
+      "description": "cadena mezclada ac1 y ac2",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+          },
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          },
+          {
+            "seq": 4,
+            "at": 1700000180,
+            "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+            "actor": "anonymous",
+            "action": "login",
+            "resource": "client:web",
+            "outcome": "failure",
+            "reason": "LOGIN_FAILED",
+            "code": "LOGIN_FAILED",
+            "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+            "detail": {
+              "attempts": 3,
+              "locked": false,
+              "channel": "password"
+            },
+            "version": 1,
+            "hash_hex": "55ee7aff61573904e2bad80f600455fa8955f1dd26a99390150ffd449de67100"
+          },
+          {
+            "seq": 5,
+            "at": 1700000240,
+            "prev_hex": "55ee7aff61573904e2bad80f600455fa8955f1dd26a99390150ffd449de67100",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "code": "CONFIG_UPDATED",
+            "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+            "detail": {
+              "resource": "tenant",
+              "verb": "update"
+            },
+            "version": 1,
+            "hash_hex": "59bd2ada96a41c81f2044951aedcaea6d6680d72fd4c31b983bf3b5c9c2b16cb"
+          }
+        ]
+      },
+      "expected": {
+        "valid": true,
+        "length": 5,
+        "head_hex": "59bd2ada96a41c81f2044951aedcaea6d6680d72fd4c31b983bf3b5c9c2b16cb"
+      }
+    },
+    {
+      "id": "audit-chain-053",
+      "operation": "audit-chain-verify",
+      "description": "tramo ac2 con ancla ac1",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 4,
+        "anchor_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+        "events": [
+          {
+            "seq": 4,
+            "at": 1700000180,
+            "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+            "actor": "anonymous",
+            "action": "login",
+            "resource": "client:web",
+            "outcome": "failure",
+            "reason": "LOGIN_FAILED",
+            "code": "LOGIN_FAILED",
+            "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+            "detail": {
+              "attempts": 3,
+              "locked": false,
+              "channel": "password"
+            },
+            "version": 1,
+            "hash_hex": "55ee7aff61573904e2bad80f600455fa8955f1dd26a99390150ffd449de67100"
+          },
+          {
+            "seq": 5,
+            "at": 1700000240,
+            "prev_hex": "55ee7aff61573904e2bad80f600455fa8955f1dd26a99390150ffd449de67100",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "code": "CONFIG_UPDATED",
+            "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+            "detail": {
+              "resource": "tenant",
+              "verb": "update"
+            },
+            "version": 1,
+            "hash_hex": "59bd2ada96a41c81f2044951aedcaea6d6680d72fd4c31b983bf3b5c9c2b16cb"
+          }
+        ]
+      },
+      "expected": {
+        "valid": true,
+        "length": 2,
+        "head_hex": "59bd2ada96a41c81f2044951aedcaea6d6680d72fd4c31b983bf3b5c9c2b16cb"
+      }
+    },
+    {
+      "id": "audit-chain-054",
+      "operation": "audit-chain-verify",
+      "description": "ac2 alterado (code)",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+          },
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          },
+          {
+            "seq": 4,
+            "at": 1700000180,
+            "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+            "actor": "anonymous",
+            "action": "login",
+            "resource": "client:web",
+            "outcome": "failure",
+            "reason": "LOGIN_FAILED",
+            "code": "LOGIN_BLOCKED",
+            "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+            "detail": {
+              "attempts": 3,
+              "locked": false,
+              "channel": "password"
+            },
+            "version": 1,
+            "hash_hex": "55ee7aff61573904e2bad80f600455fa8955f1dd26a99390150ffd449de67100"
+          },
+          {
+            "seq": 5,
+            "at": 1700000240,
+            "prev_hex": "55ee7aff61573904e2bad80f600455fa8955f1dd26a99390150ffd449de67100",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "code": "CONFIG_UPDATED",
+            "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+            "detail": {
+              "resource": "tenant",
+              "verb": "update"
+            },
+            "version": 1,
+            "hash_hex": "59bd2ada96a41c81f2044951aedcaea6d6680d72fd4c31b983bf3b5c9c2b16cb"
+          }
+        ]
+      },
+      "expected": {
+        "error": "HASH_MISMATCH"
+      }
+    },
+    {
+      "id": "audit-chain-055",
+      "operation": "audit-chain-verify",
+      "description": "ac2 alterado (detail)",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+          },
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          },
+          {
+            "seq": 4,
+            "at": 1700000180,
+            "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+            "actor": "anonymous",
+            "action": "login",
+            "resource": "client:web",
+            "outcome": "failure",
+            "reason": "LOGIN_FAILED",
+            "code": "LOGIN_FAILED",
+            "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+            "detail": {
+              "attempts": 4,
+              "locked": false,
+              "channel": "password"
+            },
+            "version": 1,
+            "hash_hex": "55ee7aff61573904e2bad80f600455fa8955f1dd26a99390150ffd449de67100"
+          },
+          {
+            "seq": 5,
+            "at": 1700000240,
+            "prev_hex": "55ee7aff61573904e2bad80f600455fa8955f1dd26a99390150ffd449de67100",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "code": "CONFIG_UPDATED",
+            "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+            "detail": {
+              "resource": "tenant",
+              "verb": "update"
+            },
+            "version": 1,
+            "hash_hex": "59bd2ada96a41c81f2044951aedcaea6d6680d72fd4c31b983bf3b5c9c2b16cb"
+          }
+        ]
+      },
+      "expected": {
+        "error": "HASH_MISMATCH"
+      }
+    },
+    {
+      "id": "audit-chain-056",
+      "operation": "audit-chain-verify",
+      "description": "ac2 alterado (trace_id)",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+          },
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          },
+          {
+            "seq": 4,
+            "at": 1700000180,
+            "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+            "actor": "anonymous",
+            "action": "login",
+            "resource": "client:web",
+            "outcome": "failure",
+            "reason": "LOGIN_FAILED",
+            "code": "LOGIN_FAILED",
+            "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+            "detail": {
+              "attempts": 3,
+              "locked": false,
+              "channel": "password"
+            },
+            "version": 1,
+            "hash_hex": "55ee7aff61573904e2bad80f600455fa8955f1dd26a99390150ffd449de67100"
+          },
+          {
+            "seq": 5,
+            "at": 1700000240,
+            "prev_hex": "55ee7aff61573904e2bad80f600455fa8955f1dd26a99390150ffd449de67100",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "code": "CONFIG_UPDATED",
+            "trace_id": "00000000000000000000000000000000",
+            "detail": {
+              "resource": "tenant",
+              "verb": "update"
+            },
+            "version": 1,
+            "hash_hex": "59bd2ada96a41c81f2044951aedcaea6d6680d72fd4c31b983bf3b5c9c2b16cb"
+          }
+        ]
+      },
+      "expected": {
+        "error": "HASH_MISMATCH"
+      }
+    },
+    {
+      "id": "audit-chain-057",
+      "operation": "audit-chain-verify",
+      "description": "ac2 al que se le quita el code (queda como ac1)",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132"
+          },
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          },
+          {
+            "seq": 4,
+            "at": 1700000180,
+            "prev_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d",
+            "actor": "anonymous",
+            "action": "login",
+            "resource": "client:web",
+            "outcome": "failure",
+            "reason": "LOGIN_FAILED",
+            "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+            "detail": {
+              "attempts": 3,
+              "locked": false,
+              "channel": "password"
+            },
+            "version": 1,
+            "hash_hex": "55ee7aff61573904e2bad80f600455fa8955f1dd26a99390150ffd449de67100"
+          },
+          {
+            "seq": 5,
+            "at": 1700000240,
+            "prev_hex": "55ee7aff61573904e2bad80f600455fa8955f1dd26a99390150ffd449de67100",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "code": "CONFIG_UPDATED",
+            "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+            "detail": {
+              "resource": "tenant",
+              "verb": "update"
+            },
+            "version": 1,
+            "hash_hex": "59bd2ada96a41c81f2044951aedcaea6d6680d72fd4c31b983bf3b5c9c2b16cb"
+          }
+        ]
+      },
+      "expected": {
+        "error": "HASH_MISMATCH"
+      }
+    },
+    {
+      "id": "audit-chain-058",
+      "operation": "audit-chain-verify",
+      "description": "ac1 al que se le agrega un code",
+      "inputs": {
+        "root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "versions": {
+          "1": "active"
+        },
+        "scope": "tenant:demo",
+        "start_seq": 1,
+        "anchor_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+        "events": [
+          {
+            "seq": 1,
+            "at": 1700000000,
+            "prev_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+            "actor": "admin-1",
+            "action": "key.rotate",
+            "resource": "signing_key:k1",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "code": "KEY_ROTATED"
+          },
+          {
+            "seq": 2,
+            "at": 1700000060,
+            "prev_hex": "3b91c37eb8d45f9cbe06d2cafa690c58944039279d459667a437ef36aa529132",
+            "actor": "user-7",
+            "action": "auth.denied",
+            "resource": "",
+            "outcome": "denied",
+            "reason": "sign:MODE_VIOLATION",
+            "version": 1,
+            "hash_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020"
+          },
+          {
+            "seq": 3,
+            "at": 1700000120,
+            "prev_hex": "b65030618099c81062986846664ff31f194cbbc9bef9a235d02f8c0487721020",
+            "actor": "sistema-日本",
+            "action": "key.destroy",
+            "resource": "signing_key:ñ",
+            "outcome": "success",
+            "reason": "",
+            "version": 1,
+            "hash_hex": "149a63206534d17646f8e3d20ab4f4fd5b6d8b6a3530a7202ac7291187c7fb8d"
+          }
+        ]
+      },
+      "expected": {
+        "error": "HASH_MISMATCH"
+      }
     }
   ]
 }
