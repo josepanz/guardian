@@ -14,6 +14,7 @@ import { PasswordPolicyService } from "../users/password-policy.service";
 import {
   decodeCursor,
   isUniqueViolation,
+  type ListOptions,
   notFound,
   pageLimit,
   toPage,
@@ -25,6 +26,7 @@ export interface UserView {
   readonly email: string;
   readonly displayName: string | null;
   readonly status: string;
+  readonly deletedAt: string | null;
   readonly emailVerified: boolean;
   readonly createdAt: string;
   readonly lastLoginAt: string | null;
@@ -35,6 +37,7 @@ const view = (u: User): UserView => ({
   email: u.email,
   displayName: u.displayName,
   status: u.status,
+  deletedAt: u.deletedAt?.toISOString() ?? null,
   emailVerified: u.emailVerified,
   createdAt: u.createdAt.toISOString(),
   lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
@@ -49,9 +52,13 @@ export class AdminUsersService {
     private readonly audit: AuditService,
   ) {}
 
-  private async find(tenantId: string, publicId: string): Promise<User> {
+  private async find(tenantId: string, publicId: string, withDeleted = false): Promise<User> {
     const user = await this.prisma.user.findFirst({
-      where: { tenantId, publicId: publicId.slice(0, 64), deletedAt: null },
+      where: {
+        tenantId,
+        publicId: publicId.slice(0, 64),
+        ...(withDeleted ? {} : { deletedAt: null }),
+      },
     });
     return user ?? notFound();
   }
@@ -67,22 +74,23 @@ export class AdminUsersService {
     });
   }
 
-  async list(
-    tenantId: string,
-    opts: { limit?: number | undefined; cursor?: string | undefined },
-  ): Promise<Page<UserView>> {
+  async list(tenantId: string, opts: ListOptions): Promise<Page<UserView>> {
     const limit = pageLimit(opts.limit);
     const after = decodeCursor(opts.cursor);
     const rows = await this.prisma.user.findMany({
-      where: { tenantId, deletedAt: null, ...(after === undefined ? {} : { id: { gt: after } }) },
+      where: {
+        tenantId,
+        ...(opts.includeDeleted === true ? {} : { deletedAt: null }),
+        ...(after === undefined ? {} : { id: { gt: after } }),
+      },
       orderBy: { id: "asc" },
       take: limit + 1,
     });
     return toPage(rows, limit, view);
   }
 
-  async get(tenantId: string, publicId: string): Promise<UserView> {
-    return view(await this.find(tenantId, publicId));
+  async get(tenantId: string, publicId: string, withDeleted = false): Promise<UserView> {
+    return view(await this.find(tenantId, publicId, withDeleted));
   }
 
   async create(
@@ -97,7 +105,7 @@ export class AdminUsersService {
     const passwordHash =
       input.password === undefined ? undefined : await hashPassword(input.password);
     const source = await this.prisma.identitySource.findFirst({
-      where: { tenantId: caller.tenantId, kind: "internal" },
+      where: { tenantId: caller.tenantId, kind: "internal", deletedAt: null },
     });
     try {
       const user = await this.prisma.$transaction(async (tx) => {
@@ -154,5 +162,17 @@ export class AdminUsersService {
     });
     await this.sessions.revokeAllForUser(user.id);
     await this.record(caller, "delete", user);
+  }
+
+  /** Restaura un usuario borrado: vuelve `disabled` (hay que activarlo a propósito). 409 si no estaba borrado. */
+  async restore(caller: AdminPrincipal, publicId: string): Promise<UserView> {
+    const user = await this.find(caller.tenantId, publicId, true);
+    if (user.deletedAt === null) throw new ConflictException();
+    const restored = await this.prisma.user.update({
+      where: { id: user.id },
+      data: { deletedAt: null, status: "disabled" },
+    });
+    await this.record(caller, "restore", restored);
+    return view(restored);
   }
 }

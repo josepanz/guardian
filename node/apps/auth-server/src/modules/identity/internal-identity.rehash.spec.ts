@@ -4,6 +4,7 @@ import * as core from "@josepanz/guardian-core";
 import type * as CoreModule from "@josepanz/guardian-core";
 import { FakePrisma } from "../../../test/support/fake-prisma";
 import { FakeClock } from "../../../test/support/harness";
+import { makeLoginPolicy } from "../../../test/support/policy";
 import { testConfig } from "../../../test/support/test-env";
 import { InternalIdentitySource } from "./internal-identity.source";
 
@@ -23,7 +24,13 @@ describe("InternalIdentitySource: rehash y vencimiento", () => {
     });
     const original = await core.hashPassword(PASSWORD);
     await prisma.userCredential.create({ data: { userId: user.id, passwordHash: original } });
-    const source = new InternalIdentitySource(testConfig(env), prisma.asPrisma(), clock);
+    const config = testConfig(env);
+    const source = new InternalIdentitySource(
+      config,
+      prisma.asPrisma(),
+      clock,
+      makeLoginPolicy(prisma, config, clock).policy,
+    );
     const credential = prisma.userCredential.rows[0];
     return { prisma, clock, source, tenantId: String(tenant.id), original, credential };
   }

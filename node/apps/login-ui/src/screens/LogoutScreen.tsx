@@ -49,20 +49,25 @@ export function LogoutScreen(props: { readonly api: GuardianApi }) {
 
   if (state.kind === "done") {
     return (
-      <Layout title={t("logout.done.title")}>
+      <Layout screen="logout" title={t("logout.done.title")}>
         <p>{t("logout.done.body")}</p>
       </Layout>
     );
   }
   return (
-    <Layout title={t("logout.title")}>
+    <Layout screen="logout" title={t("logout.title")}>
       {state.kind === "loading" ? (
         <p>{t("common.loading")}</p>
       ) : (
         <>
           <p>{t("logout.body")}</p>
           <Alert message={error ? t("logout.error") : undefined} />
-          <button type="button" disabled={busy} onClick={() => void confirm(state.csrf)}>
+          <button
+            className="gd-button"
+            type="button"
+            disabled={busy}
+            onClick={() => void confirm(state.csrf)}
+          >
             {t("logout.confirm")}
           </button>
         </>

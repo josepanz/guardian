@@ -14,6 +14,9 @@ export interface AdminPrincipal {
   readonly tenantPublicId: string;
   readonly sessionId: string | undefined;
   readonly ip: string | undefined;
+  /** `acr` y `auth_time` del token: los usa el maker-checker para exigir step-up al aprobar. */
+  readonly acr?: string | undefined;
+  readonly authTime?: number | undefined;
 }
 
 export const PRINCIPAL_KEY = "guardianPrincipal";

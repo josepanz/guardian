@@ -18,6 +18,9 @@ import { UserTokenService } from "../users/user-token.service";
 import { ClientPolicyModule } from "../api-clients/client-policy.module";
 import { PrismaApiKeyRegistry } from "../clients/api-key.registry";
 import { ClientAuthService } from "../clients/client-auth.service";
+import { DeviceAuthorizationService } from "../device/device-authorization.service";
+import { DeviceCodeGrant } from "../grants/device-code.grant";
+import { SessionTokenIssuer } from "../grants/session-token.issuer";
 import { AuthorizationCodeGrant } from "../grants/authorization-code.grant";
 import { ClientCredentialsGrant } from "../grants/client-credentials.grant";
 import { GRANT_HANDLERS } from "../grants/grant";
@@ -49,6 +52,7 @@ import { TenantService } from "../tenants/tenant.service";
 import { AccessTokenVerifierService } from "../tokens/access-token-verifier.service";
 import { DpopService } from "../tokens/dpop.service";
 import { TokenIssuerService } from "../tokens/token-issuer.service";
+import { TokenProfileService } from "../tokens/token-profile.service";
 import { IntrospectionService } from "./introspection.service";
 import { JtiService } from "./jti.service";
 import { LogoutService } from "./logout.service";
@@ -58,6 +62,7 @@ import { UserinfoService } from "./userinfo.service";
 
 const GRANTS = [
   AuthorizationCodeGrant,
+  DeviceCodeGrant,
   ClientCredentialsGrant,
   RefreshTokenGrant,
   TokenExchangeGrant,
@@ -93,6 +98,9 @@ const GRANTS = [
     CsrfService,
     SessionCookiesService,
     TokenIssuerService,
+    SessionTokenIssuer,
+    DeviceAuthorizationService,
+    TokenProfileService,
     AccessTokenVerifierService,
     DpopService,
     TrustedIssuerService,
@@ -132,6 +140,7 @@ const GRANTS = [
     SourceSecretService,
     PasswordPolicyService,
     AccessTokenVerifierService,
+    DeviceAuthorizationService,
     TokenEndpointService,
     TokenResponseService,
     AuthorizeService,

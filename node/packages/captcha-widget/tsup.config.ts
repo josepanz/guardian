@@ -4,7 +4,7 @@ import { defineConfig } from "tsup";
 // autocontenido que sirve el auth-server en `GET /captcha/v1/api.js`.
 export default defineConfig([
   {
-    entry: ["src/index.ts", "src/react.tsx"],
+    entry: ["src/index.ts", "src/react.tsx", "src/headless.ts"],
     format: ["esm", "cjs"],
     dts: true,
     sourcemap: true,

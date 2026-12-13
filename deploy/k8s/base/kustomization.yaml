@@ -16,6 +16,7 @@ resources:
   - migrate-job.yaml
   - cronjobs.yaml
   - ui.yaml
+  - ui-theme.yaml
   - networkpolicy.yaml
   # - ingress.yaml          # ver ingress.example.yaml (cert-manager); se activa por overlay
   # - externalsecret.yaml   # ver externalsecret.example.yaml (ExternalSecrets + Vault)

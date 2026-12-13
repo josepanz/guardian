@@ -5,19 +5,28 @@
 import { GuardianHttp } from "@josepanz/guardian-react";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { ConsoleApi } from "./api/http";
+import { BrandingBoundary } from "./branding/BrandingBoundary";
 import { Layout } from "./components/Layout";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { AuditPage } from "./pages/AuditPage";
+import { BrandingPage } from "./pages/BrandingPage";
 import { CaptchaPage } from "./pages/CaptchaPage";
 import { ClientsPage } from "./pages/ClientsPage";
 import { ConsumersPage } from "./pages/ConsumersPage";
+import { DataAuditPage } from "./pages/DataAuditPage";
 import { HomePage } from "./pages/HomePage";
+import { LoginPolicyPage } from "./pages/LoginPolicyPage";
+import { MaintenancePage } from "./pages/MaintenancePage";
 import { MasterKeysPage } from "./pages/MasterKeysPage";
+import { OAuthClientsPage } from "./pages/OAuthClientsPage";
 import { ProvidersPage } from "./pages/ProvidersPage";
 import { RolesPage } from "./pages/RolesPage";
+import { SigningKeysPage } from "./pages/SigningKeysPage";
 import { SourcesPage } from "./pages/SourcesPage";
 import { TenantsPage } from "./pages/TenantsPage";
+import { TrustedIssuersPage } from "./pages/TrustedIssuersPage";
 import { UsersPage } from "./pages/UsersPage";
+import { WebhooksPage } from "./pages/WebhooksPage";
 import { ROUTES, resolveRoute, type RouteName } from "./router";
 import { SessionProvider, useSession } from "./state/session";
 
@@ -46,7 +55,8 @@ export function App(props: {
   );
   const navigate = useCallback((path: string) => {
     window.history.pushState(null, "", path);
-    setLocation({ pathname: path.split("?")[0] ?? path, search: "" });
+    const [pathname = path, search = ""] = path.split("?");
+    setLocation({ pathname, search: search === "" ? "" : `?${search}` });
   }, []);
   const { go: injectedGo } = props;
   const go = useCallback(
@@ -57,14 +67,16 @@ export function App(props: {
     [injectedGo],
   );
   return (
-    <SessionProvider
-      api={api}
-      clientId={CONSOLE_CLIENT}
-      go={go}
-      loginFailed={new URLSearchParams(location.search).get("login") === "failed"}
-    >
-      <Routes location={location} navigate={navigate} />
-    </SessionProvider>
+    <BrandingBoundary api={api}>
+      <SessionProvider
+        api={api}
+        clientId={CONSOLE_CLIENT}
+        go={go}
+        loginFailed={new URLSearchParams(location.search).get("login") === "failed"}
+      >
+        <Routes location={location} navigate={navigate} />
+      </SessionProvider>
+    </BrandingBoundary>
   );
 }
 
@@ -76,7 +88,7 @@ function Routes(props: { readonly location: Location; readonly navigate: (path: 
   return (
     <Layout route={route} title={def?.title ?? "No encontrado"} navigate={props.navigate}>
       {allowed ? (
-        <Screen route={route} />
+        <Screen route={route} search={props.location.search} navigate={props.navigate} />
       ) : (
         <p>
           {def === undefined
@@ -88,7 +100,11 @@ function Routes(props: { readonly location: Location; readonly navigate: (path: 
   );
 }
 
-function Screen(props: { readonly route: RouteName }): ReactNode {
+function Screen(props: {
+  readonly route: RouteName;
+  readonly search: string;
+  readonly navigate: (path: string) => void;
+}): ReactNode {
   switch (props.route) {
     case "home":
       return <HomePage />;
@@ -100,6 +116,12 @@ function Screen(props: { readonly route: RouteName }): ReactNode {
       return <RolesPage />;
     case "clients":
       return <ClientsPage />;
+    case "oauth-clients":
+      return <OAuthClientsPage />;
+    case "trusted-issuers":
+      return <TrustedIssuersPage />;
+    case "webhooks":
+      return <WebhooksPage />;
     case "consumers":
       return <ConsumersPage />;
     case "sources":
@@ -110,8 +132,18 @@ function Screen(props: { readonly route: RouteName }): ReactNode {
       return <ProvidersPage />;
     case "master-keys":
       return <MasterKeysPage />;
+    case "signing-keys":
+      return <SigningKeysPage />;
+    case "maintenance":
+      return <MaintenancePage />;
     case "audit":
-      return <AuditPage />;
+      return <AuditPage navigate={props.navigate} />;
+    case "data-audit":
+      return <DataAuditPage search={props.search} />;
+    case "login-policy":
+      return <LoginPolicyPage />;
+    case "branding":
+      return <BrandingPage />;
     case "approvals":
       return <ApprovalsPage />;
     case "not-found":

@@ -99,7 +99,7 @@ export class MfaService extends MfaGate {
       live.length === 0
         ? []
         : await this.prisma.role.findMany({
-            where: { tenantId: tenant.id, id: { in: live.map((m) => m.roleId) } },
+            where: { tenantId: tenant.id, id: { in: live.map((m) => m.roleId) }, deletedAt: null },
           });
     return resolvePolicy(
       parseTenantPolicy(tenant.settings),

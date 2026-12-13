@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { ConfigError, KNOWN_ENV_VARS, parseEnv } from "./env.schema";
 
 const BASE = {
-  DATABASE_URL: "postgresql://u:p@localhost:5432/db",
+  GUARDIAN_DATABASE_URL: "postgresql://u:p@localhost:5432/db",
   GUARDIAN_ROOT_V1: "ab".repeat(32),
 };
 
@@ -20,12 +20,43 @@ describe("parseEnv", () => {
     expect(c.telemetry.enabled).toBe(false);
   });
 
-  it("exige DATABASE_URL", () => {
+  it("acepta DATABASE_URL y REDIS_URL como fallback deprecado", () => {
+    const c = parseEnv({
+      GUARDIAN_ROOT_V1: BASE.GUARDIAN_ROOT_V1,
+      DATABASE_URL: "postgresql://legacy:p@localhost:5432/legacy",
+      REDIS_URL: "redis://legacy:6379",
+    });
+    expect(c.databaseUrl).toBe("postgresql://legacy:p@localhost:5432/legacy");
+    expect(c.redisUrl).toBe("redis://legacy:6379");
+    expect(c.deprecatedEnvVars).toEqual(["DATABASE_URL", "REDIS_URL"]);
+  });
+
+  it("la variable con prefijo gana sobre la legada y no emite deprecación", () => {
+    const c = parseEnv({
+      ...BASE,
+      DATABASE_URL: "postgresql://legacy:p@localhost:5432/legacy",
+      GUARDIAN_REDIS_URL: "redis://own:6379",
+      REDIS_URL: "redis://legacy:6379",
+    });
+    expect(c.databaseUrl).toBe(BASE.GUARDIAN_DATABASE_URL);
+    expect(c.redisUrl).toBe("redis://own:6379");
+    expect(c.deprecatedEnvVars).toEqual([]);
+  });
+
+  it("una legada vacía no cuenta como definida", () => {
+    expect(() => parseEnv({ GUARDIAN_ROOT_V1: BASE.GUARDIAN_ROOT_V1, DATABASE_URL: "" })).toThrow(
+      ConfigError,
+    );
+  });
+
+  it("exige GUARDIAN_DATABASE_URL", () => {
     expect(() => parseEnv({ GUARDIAN_ROOT_V1: BASE.GUARDIAN_ROOT_V1 })).toThrow(ConfigError);
   });
 
   it("exige al menos una master key con el provider env", () => {
-    expect(() => parseEnv({ DATABASE_URL: BASE.DATABASE_URL })).toThrow(/GUARDIAN_ROOT_V/);
+    expect(() => parseEnv({ GUARDIAN_DATABASE_URL: BASE.GUARDIAN_DATABASE_URL })).toThrow(
+      /GUARDIAN_ROOT_V/,
+    );
   });
 
   it("rechaza una master key corta", () => {
@@ -80,7 +111,7 @@ describe("parseEnv", () => {
   });
 
   it("valida el provider file", () => {
-    const base = { DATABASE_URL: BASE.DATABASE_URL, MASTER_KEY_PROVIDER: "file" };
+    const base = { GUARDIAN_DATABASE_URL: BASE.GUARDIAN_DATABASE_URL, MASTER_KEY_PROVIDER: "file" };
     expect(() => parseEnv(base)).toThrow(/MASTER_KEY_FILES/);
     expect(() => parseEnv({ ...base, MASTER_KEY_FILES: "basura" })).toThrow(/MASTER_KEY_FILES/);
     const c = parseEnv({ ...base, MASTER_KEY_FILES: "1:/run/secrets/a,2:/run/secrets/b" });
@@ -122,11 +153,68 @@ describe("parseEnv", () => {
     expect(c.telemetry.enabled).toBe(true);
   });
 
-  it("trata REDIS_URL vacía como no configurada", () => {
-    expect(parseEnv({ ...BASE, REDIS_URL: "" }).redisUrl).toBeUndefined();
-    expect(parseEnv({ ...BASE, REDIS_URL: "redis://localhost:6379" }).redisUrl).toBe(
+  it("trata GUARDIAN_REDIS_URL vacía como no configurada", () => {
+    expect(parseEnv({ ...BASE, GUARDIAN_REDIS_URL: "" }).redisUrl).toBeUndefined();
+    expect(parseEnv({ ...BASE, GUARDIAN_REDIS_URL: "redis://localhost:6379" }).redisUrl).toBe(
       "redis://localhost:6379",
     );
+  });
+});
+
+describe("provider de master key `db`", () => {
+  const DB = {
+    GUARDIAN_DATABASE_URL: "postgresql://u:p@localhost:5432/db",
+    MASTER_KEY_PROVIDER: "db",
+  };
+  const KEK = "cd".repeat(32);
+
+  it("acepta la KEK por variable o por archivo y aplica defaults seguros", () => {
+    const c = parseEnv({ ...DB, GUARDIAN_KEK_V1: KEK });
+    expect(c.masterKey.provider).toBe("db");
+    expect(c.masterKey.bootstrap).toBe(false);
+    expect(c.masterKey.reloadSeconds).toBe(30);
+    expect(c.masterKey.kek.env).toEqual({ GUARDIAN_KEK_V1: KEK });
+    expect(
+      parseEnv({ ...DB, GUARDIAN_KEK_FILES: "1:/run/secrets/kek_v1" }).masterKey.kek.files,
+    ).toEqual({
+      1: "/run/secrets/kek_v1",
+    });
+    expect(
+      parseEnv({ ...DB, GUARDIAN_KEK_V1: KEK, GUARDIAN_MASTER_KEY_BOOTSTRAP: "true" }).masterKey
+        .bootstrap,
+    ).toBe(true);
+  });
+
+  it("no exige GUARDIAN_ROOT_V<n> (las ROOT viven en la base)", () => {
+    expect(() => parseEnv({ ...DB, GUARDIAN_KEK_V1: KEK })).not.toThrow();
+  });
+
+  it("falla cerrado sin KEK, con KEK mal formada o con archivos mal formados", () => {
+    expect(() => parseEnv(DB)).toThrow(/GUARDIAN_KEK_FILES o GUARDIAN_KEK_V<n>/);
+    expect(() => parseEnv({ ...DB, GUARDIAN_KEK_V1: "corta" })).toThrow(ConfigError);
+    expect(() => parseEnv({ ...DB, GUARDIAN_KEK_FILES: "sin-version" })).toThrow(
+      /GUARDIAN_KEK_FILES: formato esperado/,
+    );
+  });
+
+  it("la KEK en variable de entorno no se permite en producción salvo kill-switch", () => {
+    const prod = {
+      ...DB,
+      NODE_ENV: "production",
+      ISSUER_URL: "https://auth.example.com",
+      LOGIN_UI_URL: "https://login.example.com",
+      ADMIN_CONSOLE_URL: "https://console.example.com",
+      GUARDIAN_KEK_V1: KEK,
+    };
+    expect(() => parseEnv(prod)).toThrow(/GUARDIAN_KEK_V<n> no se permite en producción/);
+    expect(() => parseEnv({ ...prod, MASTER_KEY_ALLOW_ENV_IN_PRODUCTION: "true" })).not.toThrow(
+      /GUARDIAN_KEK_V/,
+    );
+    const noEnvKek: Record<string, string> = { ...prod };
+    delete noEnvKek.GUARDIAN_KEK_V1;
+    expect(() =>
+      parseEnv({ ...noEnvKek, GUARDIAN_KEK_FILES: "1:/run/secrets/kek_v1" }),
+    ).not.toThrow();
   });
 });
 
@@ -206,5 +294,92 @@ describe(".env.template", () => {
         parseEnv({ ...prod, ADMIN_CONSOLE_URL: "https://admin.example.com/ui" }),
       ).toThrow(/ADMIN_CONSOLE_URL/);
     });
+  });
+
+  describe("GUARDIAN_BRANDING_FONT_ORIGINS y rangos de la política de login", () => {
+    it("por defecto no admite ninguna fuente externa; acepta orígenes https normalizados", () => {
+      expect(parseEnv(BASE).branding.fontOrigins).toEqual([]);
+      expect(
+        parseEnv({
+          ...BASE,
+          GUARDIAN_BRANDING_FONT_ORIGINS:
+            "https://fonts.example.com, https://static.example.org:8443/",
+        }).branding.fontOrigins,
+      ).toEqual(["https://fonts.example.com", "https://static.example.org:8443"]);
+    });
+
+    it("rechaza http, paths y valores que no son origen", () => {
+      for (const bad of [
+        "http://fonts.example.com",
+        "https://fonts.example.com/css",
+        "fonts",
+        "*",
+      ]) {
+        expect(() => parseEnv({ ...BASE, GUARDIAN_BRANDING_FONT_ORIGINS: bad })).toThrow(
+          /GUARDIAN_BRANDING_FONT_ORIGINS/,
+        );
+      }
+    });
+
+    it("los rangos de LOGIN_* salen de la misma fuente que la validación de la API", () => {
+      expect(() => parseEnv({ ...BASE, LOGIN_MAX_FAILED_ATTEMPTS: "2" })).toThrow();
+      expect(() => parseEnv({ ...BASE, LOGIN_MAX_FAILED_ATTEMPTS: "51" })).toThrow();
+      expect(parseEnv({ ...BASE, LOGIN_MAX_FAILED_ATTEMPTS: "50" }).login.maxFailedAttempts).toBe(
+        50,
+      );
+    });
+  });
+});
+
+describe("provider de master key `pkcs11` (roadmap, sin implementar)", () => {
+  it("falla el arranque con un mensaje claro que dice qué usar, antes de tocar nada", () => {
+    for (const env of [{}, { NODE_ENV: "production" }]) {
+      let error: unknown;
+      try {
+        parseEnv({ ...BASE, ...env, MASTER_KEY_PROVIDER: "pkcs11" });
+      } catch (e) {
+        error = e;
+      }
+      expect(error).toBeInstanceOf(ConfigError);
+      const problems = (error as ConfigError).problems.join(" | ");
+      expect(problems).toMatch(/MASTER_KEY_PROVIDER=pkcs11 no está implementado/);
+      expect(problems).toMatch(/env.*file.*db/);
+    }
+  });
+});
+
+describe("claims mapeados permitidos (GUARDIAN_MAPPED_CLAIMS_ALLOWED)", () => {
+  it("por defecto no se permite ninguno", () => {
+    expect(parseEnv(BASE).mapping.allowedClaims).toEqual([]);
+  });
+
+  it("lista separada por comas, sin espacios sobrantes", () => {
+    expect(
+      parseEnv({ ...BASE, GUARDIAN_MAPPED_CLAIMS_ALLOWED: "dept, tier ,region" }).mapping
+        .allowedClaims,
+    ).toEqual(["dept", "tier", "region"]);
+  });
+
+  it("rechaza los reservados (sub, iss, aud, exp, iat, nbf, jti, scope, cnf, tenant...) y los nombres inseguros", () => {
+    for (const bad of [
+      "sub",
+      "iss",
+      "aud",
+      "exp",
+      "iat",
+      "nbf",
+      "jti",
+      "scope",
+      "cnf",
+      "tenant",
+      "dept,SUB",
+      "con espacio",
+      "1x",
+      "a.b",
+    ]) {
+      expect(() => parseEnv({ ...BASE, GUARDIAN_MAPPED_CLAIMS_ALLOWED: bad })).toThrow(
+        /GUARDIAN_MAPPED_CLAIMS_ALLOWED/,
+      );
+    }
   });
 });

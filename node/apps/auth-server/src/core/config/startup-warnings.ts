@@ -4,13 +4,28 @@ import type { AppConfig } from "./app-config";
 
 export function collectStartupWarnings(config: AppConfig): string[] {
   const warnings: string[] = [];
+  for (const legacy of config.deprecatedEnvVars) {
+    warnings.push(`${legacy} está deprecada: usar GUARDIAN_${legacy} (el fallback se retirará)`);
+  }
   if (config.redisUrl === undefined) {
     warnings.push(
-      "REDIS_URL ausente: rate limit en memoria por pod; sin estado compartido entre réplicas",
+      "GUARDIAN_REDIS_URL ausente: rate limit en memoria por pod; sin estado compartido entre réplicas",
     );
   }
   if (config.masterKey.provider === "env") {
     warnings.push("MASTER_KEY_PROVIDER=env: solo apto para desarrollo; usar `file` o un KMS");
+  }
+  if (config.masterKey.provider === "db") {
+    if (Object.keys(config.masterKey.kek.env).length > 0) {
+      warnings.push(
+        "GUARDIAN_KEK_V<n>: la KEK en variables de entorno es solo para desarrollo; usar GUARDIAN_KEK_FILES",
+      );
+    }
+    if (config.masterKey.bootstrap) {
+      warnings.push(
+        "GUARDIAN_MASTER_KEY_BOOTSTRAP=true: crea la master key v1 si la base no tiene ninguna; apagar tras el primer arranque",
+      );
+    }
   }
   if (!config.signing.rotationEnabled) {
     warnings.push("SIGNING_ROTATION_ENABLED=false: la rotación automática de claves está apagada");

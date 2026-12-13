@@ -180,7 +180,11 @@ class Table {
     for (const cols of this.uniques) {
       // Igual que PostgreSQL: un NULL en una columna única no choca con otro NULL.
       const unique = cols.every((c) => args.data[c] !== undefined && args.data[c] !== null);
-      if (unique && this.rows.some((r) => cols.every((c) => r[c] === args.data[c]))) {
+      // Los únicos de nombre/clave son parciales (`WHERE deleted_at IS NULL`): lo borrado no choca.
+      const clash = this.rows.some(
+        (r) => (r.deletedAt ?? null) === null && cols.every((c) => r[c] === args.data[c]),
+      );
+      if (unique && clash) {
         return Promise.reject(Object.assign(new Error("Unique constraint"), { code: "P2002" }));
       }
     }
@@ -242,6 +246,7 @@ export class FakePrisma {
     status: "active",
     deletedAt: null,
     settings: null,
+    tokenProfile: "classic",
   }));
   readonly client = new Table([["clientId"]], undefined, () => ({
     publicId: nanoid(),
@@ -257,6 +262,7 @@ export class FakePrisma {
     requireConsent: false,
     dpopRequired: false,
     cookieSession: false,
+    tokenProfile: null,
     accessTokenTtlSeconds: 600,
     refreshAbsoluteTtlSeconds: 2_592_000,
     refreshIdleTtlSeconds: 604_800,
@@ -300,6 +306,7 @@ export class FakePrisma {
     requireExpiry: false,
     maxExpiryDays: null,
     enabled: true,
+    deletedAt: null,
   }));
   readonly consumer = new Table([["tenantId", "name"]], undefined, () => ({
     publicId: nanoid(),
@@ -316,6 +323,7 @@ export class FakePrisma {
     () => ({
       publicId: nanoid(),
       status: "active",
+      deletedAt: null,
     }),
   );
   /** `seq` autoincremental (bigserial) del feed de revocaciones. */
@@ -344,6 +352,7 @@ export class FakePrisma {
     publicId: nanoid(),
     status: "active",
     deletedAt: null,
+    mappedClaims: {},
     emailVerified: false,
     failedLoginCount: 0,
     lockedUntil: null,
@@ -394,6 +403,17 @@ export class FakePrisma {
     scopes: [],
   }));
   readonly jtiRecord = new Table([["scope", "jti"]]);
+  readonly deviceAuthorization = new Table(
+    [["deviceCodeHash"], ["userCodeHash"]],
+    undefined,
+    () => ({
+      status: "pending",
+      claimedAt: null,
+      sessionId: null,
+      audience: null,
+      lastPolledAt: null,
+    }),
+  );
   readonly parRequest = new Table([["requestUriHash"]], undefined, () => ({ usedAt: null }));
   readonly revokedToken = new Table([["jti"]]);
   readonly trustedIssuer = new Table([["tenantId", "issuer"]], undefined, () => ({
@@ -406,10 +426,31 @@ export class FakePrisma {
     requiredClaims: {},
     claimMapping: {},
     identitySourceId: null,
+    deletedAt: null,
+  }));
+  readonly webhookEndpoint = new Table([["tenantId", "endpointId"]], undefined, () => ({
+    publicId: nanoid(),
+    status: "active",
+    events: [],
+    maxRetries: 5,
+    backoffBaseMs: 500,
+    backoffMaxMs: 30_000,
+    secretGeneration: 1,
+    lastStatus: null,
+    lastDeliveryAt: null,
+    deletedAt: null,
+  }));
+  readonly identitySourceMapRule = new Table([], undefined, () => ({
+    publicId: nanoid(),
+    enabled: true,
+    deletedAt: null,
+    priority: 100,
+    claimValue: null,
   }));
   readonly identitySource = new Table([["tenantId", "name"]], undefined, () => ({
     publicId: nanoid(),
     enabled: true,
+    deletedAt: null,
     priority: 100,
     config: {},
     secretCiphertext: null,
@@ -418,6 +459,7 @@ export class FakePrisma {
   readonly identitySourceRule = new Table([], undefined, () => ({
     publicId: nanoid(),
     enabled: true,
+    deletedAt: null,
     priority: 100,
   }));
   readonly userToken = new Table([["tokenHash"]], undefined, () => ({ usedAt: null }));
@@ -436,8 +478,14 @@ export class FakePrisma {
     system: false,
     privileged: false,
     description: null,
+    status: "active",
+    deletedAt: null,
   }));
-  readonly permission = new Table([["key"]], undefined, () => ({ description: null }));
+  readonly permission = new Table([["key"]], undefined, () => ({
+    description: null,
+    status: "active",
+    deletedAt: null,
+  }));
   readonly rolePermission = new Table([["roleId", "permissionId"]]);
   readonly userRole = new Table([["userId", "roleId"]], undefined, () => ({
     expiresAt: null,
@@ -490,6 +538,7 @@ export class FakePrisma {
       graceUntil: null,
       gatewaySecret: null,
       config: {},
+      deletedAt: null,
     }),
   );
   /** `cid` es la clave primaria: la unicidad hace el canje atómico, como en PostgreSQL. */
@@ -501,9 +550,19 @@ export class FakePrisma {
     failed: 0,
     redeemed: 0,
   }));
+  readonly platformSetting = new Table([["key"]]);
+  readonly notificationProvider = new Table([["name"]], undefined, () => ({
+    publicId: nanoid(),
+    priority: 100,
+    status: "active",
+    settings: {},
+    secretBlock: null,
+    deletedAt: null,
+  }));
   readonly signingKey = new Table([["kid"]]);
   readonly masterKeyVersion = new Table([["version"]]);
   readonly auditEvent = new Table([["scope", "seq"]]);
+  readonly dataAuditLog = new Table([["seq"]]);
   /** Simula una base caída: `$queryRaw` falla. */
   databaseDown = false;
   private lockHeld = false;

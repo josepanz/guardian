@@ -16,7 +16,9 @@ export type OpaqueKind =
   | "password-reset"
   | "sso"
   | "federation-state"
-  | "login-ip";
+  | "login-ip"
+  | "device-code"
+  | "user-code";
 
 export interface HashedToken {
   readonly hash: string;

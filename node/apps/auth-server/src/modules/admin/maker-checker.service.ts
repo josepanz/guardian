@@ -5,17 +5,61 @@
 // rechaza. Los pedidos vencen. Activo por `MAKER_CHECKER_ENABLED` o por tenant
 // (`settings.makerChecker.enabled`). El pedido pertenece a un tenant: otro tenant ve 404.
 import { ConflictException, Inject, Injectable } from "@nestjs/common";
-import type { MakerCheckerRequest, MakerCheckerStatus, Tenant } from "@prisma/client";
+import type { MakerCheckerRequest, MakerCheckerStatus, Prisma, Tenant } from "@prisma/client";
 import type { AdminPrincipal } from "../../common/auth/principal";
+import { PolicyViolationException } from "../../common/http/problem.exceptions";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { asConfig, cfgBool, cfgObject } from "../identity/source-config";
+import { evaluateStepUp, stepUpError } from "../../common/auth/step-up";
+import { ACR_MFA } from "../mfa/acr";
+import { updateTenantSettings } from "../tenants/tenant-settings";
 import { decodeCursor, notFound, pageLimit, toPage, type Page } from "./admin-support";
 
-export type MakerAction = "tenant.create" | "role.assign" | "permission.grant";
+export type MakerAction =
+  | "tenant.create"
+  | "role.assign"
+  | "permission.grant"
+  | "notification-provider.create"
+  | "notification-provider.update"
+  | "master-key.rotate"
+  | "master-key.retire";
 
+/**
+ * Acciones cuyo doble control decide la POLÍTICA del tenant (`settings.makerChecker`). Las demás
+ * (rotación y retiro de master key) son SIEMPRE obligatorias: ninguna política las apaga.
+ */
+export const POLICY_ACTIONS = [
+  "tenant.create",
+  "role.assign",
+  "permission.grant",
+  "notification-provider.create",
+  "notification-provider.update",
+] as const;
+export type PolicyAction = (typeof POLICY_ACTIONS)[number];
+export const MANDATORY_ACTIONS = ["master-key.rotate", "master-key.retire"] as const;
+
+export interface MakerCheckerPolicyView {
+  /** Si el doble control está activo (documento del tenant, o `MAKER_CHECKER_ENABLED` por defecto). */
+  readonly enabled: boolean;
+  readonly source: "tenant" | "environment";
+  /** Acciones que exigen doble control cuando está activo. */
+  readonly actions: readonly PolicyAction[];
+  /** Acciones que se pueden elegir en la política. */
+  readonly available: readonly PolicyAction[];
+  /** Acciones siempre obligatorias, fuera de la política. */
+  readonly mandatory: readonly string[];
+  readonly ttlSeconds: number;
+}
+
+/** Acciones que, además de otra persona, exigen step-up MFA reciente en quien aprueba. */
+const STEP_UP_ON_APPROVAL: ReadonlySet<MakerAction> = new Set([
+  "master-key.rotate",
+  "master-key.retire",
+]);
+const APPROVAL_STEP_UP = { acr: ACR_MFA, maxAge: 900 } as const;
 export interface ExecutionActor {
   readonly userId: string;
   readonly userPublicId: string;
@@ -54,6 +98,73 @@ export class MakerCheckerService {
   isEnabled(tenant: Pick<Tenant, "settings"> | null): boolean {
     const own = cfgBool(cfgObject(asConfig(tenant?.settings), "makerChecker"), "enabled");
     return own ?? this.config.makerChecker.enabled;
+  }
+
+  /** `true` si la política del tenant exige doble control para `action` (activo y en la lista). */
+  requires(tenant: Pick<Tenant, "settings"> | null, action: PolicyAction): boolean {
+    return this.isEnabled(tenant) && this.policyActions(tenant).includes(action);
+  }
+
+  private policyActions(tenant: Pick<Tenant, "settings"> | null): readonly PolicyAction[] {
+    const raw = cfgObject(asConfig(tenant?.settings), "makerChecker").actions;
+    if (!Array.isArray(raw)) return POLICY_ACTIONS;
+    return POLICY_ACTIONS.filter((a) => raw.includes(a));
+  }
+
+  policyView(tenant: Pick<Tenant, "settings"> | null): MakerCheckerPolicyView {
+    const own = cfgBool(cfgObject(asConfig(tenant?.settings), "makerChecker"), "enabled");
+    return {
+      enabled: this.isEnabled(tenant),
+      source: own === undefined ? "environment" : "tenant",
+      actions: this.policyActions(tenant),
+      available: POLICY_ACTIONS,
+      mandatory: MANDATORY_ACTIONS,
+      ttlSeconds: this.config.makerChecker.ttlSeconds,
+    };
+  }
+
+  async getPolicy(tenantId: string): Promise<MakerCheckerPolicyView> {
+    const tenant = await this.prisma.tenant.findFirst({ where: { id: tenantId, deletedAt: null } });
+    if (tenant === null) return notFound();
+    return this.policyView(tenant);
+  }
+
+  /**
+   * Reemplaza la política del tenant: `enabled` ausente vuelve al valor de entorno y `actions`
+   * ausente significa todas. Una acción fuera del catálogo es 422 (no se ignora en silencio).
+   */
+  async putPolicy(
+    admin: AdminPrincipal,
+    input: {
+      readonly enabled?: boolean | undefined;
+      readonly actions?: readonly string[] | undefined;
+    },
+  ): Promise<MakerCheckerPolicyView> {
+    const actions = input.actions;
+    if (
+      actions !== undefined &&
+      (new Set(actions).size !== actions.length ||
+        actions.some((a) => !(POLICY_ACTIONS as readonly string[]).includes(a)))
+    ) {
+      throw new PolicyViolationException("MAKER_CHECKER_POLICY_INVALID", ["actions"]);
+    }
+    const updated = await updateTenantSettings(this.prisma, admin.tenantId, (current) => ({
+      ...(current as Prisma.InputJsonObject),
+      makerChecker: {
+        ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
+        ...(actions === undefined ? {} : { actions: [...actions] }),
+      },
+    }));
+    if (updated === null) return notFound();
+    await this.audit.recordSafe({
+      scope: `tenant:${admin.tenantPublicId}`,
+      tenantId: admin.tenantId,
+      actor: `user:${admin.userPublicId}`,
+      action: "admin.maker-checker.policy",
+      resource: `tenant:${admin.tenantPublicId}`,
+      outcome: "success",
+    });
+    return this.policyView(updated);
   }
 
   private view(r: MakerCheckerRequest): MakerCheckerView {
@@ -138,6 +249,14 @@ export class MakerCheckerService {
     }
     const actor = `user:${checker.userPublicId}`;
     if (request.requestedBy === actor) throw new ConflictException(); // el maker no se aprueba a sí mismo
+    if (approve && STEP_UP_ON_APPROVAL.has(request.action as MakerAction)) {
+      const verdict = evaluateStepUp(
+        { acr: checker.acr, authTime: checker.authTime },
+        APPROVAL_STEP_UP,
+        this.clock.nowSeconds(),
+      );
+      if (!verdict.ok) throw stepUpError(APPROVAL_STEP_UP, verdict.acrOk);
+    }
     // Decisión atómica: solo un checker gana un pedido pendiente.
     const claimed = await this.prisma.makerCheckerRequest.updateMany({
       where: { id: request.id, status: "pending" },

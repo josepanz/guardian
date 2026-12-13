@@ -44,6 +44,7 @@ export const GRANT = {
   refreshToken: "refresh_token",
   tokenExchange: "urn:ietf:params:oauth:grant-type:token-exchange",
   jwtBearer: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+  deviceCode: "urn:ietf:params:oauth:grant-type:device_code",
 } as const;
 
 /** Prohibidos por OAuth 2.1 / RFC 9700: nunca se atienden, ni siquiera si un cliente los declara. */

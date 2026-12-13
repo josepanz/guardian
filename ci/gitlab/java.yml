@@ -43,6 +43,10 @@ java:examples:
         TOOL: gradle
       - EXAMPLE: java-maven-boot3
         TOOL: maven
+      - EXAMPLE: java-plain-jakarta
+        TOOL: gradle
+      - EXAMPLE: java-m2m-boot3
+        TOOL: gradle
   script:
     - (cd java && chmod +x gradlew && ./gradlew publishToMavenLocal -Pversion=0.0.0-SNAPSHOT --max-workers=2)
     - cd examples/$EXAMPLE

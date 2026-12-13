@@ -26,19 +26,48 @@ import {
 import type { Page } from "../../modules/admin/admin-support";
 import { AdminTenantsService, type TenantView } from "../../modules/admin/admin-tenants.service";
 import { AdminRolesService, type PermissionView } from "../../modules/admin/admin-roles.service";
-import { CreatePermissionDto, CreateTenantDto, PageQuery, UpdateTenantDto } from "./admin-dto";
+import { AdminVisibilityService } from "../../modules/admin/admin-visibility.service";
+import {
+  CreatePermissionDto,
+  CreateTenantDto,
+  IncludeDeletedQuery,
+  PageQuery,
+  UpdatePermissionDto,
+  UpdateTenantDto,
+} from "./admin-dto";
 
 /** Antigüedad máxima de la autenticación para operaciones sensibles (step-up). */
 const STEP_UP_MAX_AGE_SECONDS = 900;
 
 @Controller("v1/admin/tenants")
 export class AdminTenantsController {
-  constructor(private readonly tenants: AdminTenantsService) {}
+  constructor(
+    private readonly tenants: AdminTenantsService,
+    private readonly visibility: AdminVisibilityService,
+  ) {}
 
   @Get()
   @RequirePermissions("tenants:read")
-  list(@CurrentAdmin() admin: AdminPrincipal, @Query() q: PageQuery): Promise<Page<TenantView>> {
-    return this.tenants.list(admin, q);
+  async list(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Query() q: IncludeDeletedQuery,
+  ): Promise<Page<TenantView>> {
+    return this.tenants.list(admin, await this.visibility.options(admin, q));
+  }
+
+  /**
+   * Restaura un tenant borrado. El parámetro NO se llama `tenantId` a propósito: el guard no
+   * resuelve tenants borrados, y los permisos se evalúan en el tenant de origen de quien llama.
+   */
+  @Post(":deletedTenant/restore")
+  @HttpCode(200)
+  @RequirePermissions("tenants:update")
+  @StepUp({ acr: ACR_MFA, maxAge: STEP_UP_MAX_AGE_SECONDS })
+  restore(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("deletedTenant") deletedTenant: string,
+  ): Promise<TenantView> {
+    return this.tenants.restore(admin, deletedTenant);
   }
 
   @Post()
@@ -79,12 +108,39 @@ export class AdminTenantsController {
 
 @Controller("v1/admin/permissions")
 export class AdminPermissionsController {
-  constructor(private readonly roles: AdminRolesService) {}
+  constructor(
+    private readonly roles: AdminRolesService,
+    private readonly visibility: AdminVisibilityService,
+  ) {}
 
   @Get()
   @RequirePermissions("permissions:read")
-  list(@Query() q: PageQuery): Promise<Page<PermissionView>> {
-    return this.roles.listPermissions(q);
+  async list(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Query() q: IncludeDeletedQuery,
+  ): Promise<Page<PermissionView>> {
+    return this.roles.listPermissions(await this.visibility.options(admin, q));
+  }
+
+  @Patch(":permissionId")
+  @RequirePermissions("permissions:update")
+  update(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("permissionId") permissionId: string,
+    @Body() dto: UpdatePermissionDto,
+  ): Promise<PermissionView> {
+    return this.roles.updatePermission(admin, permissionId, dto);
+  }
+
+  /** Borrado lógico; un permiso asignado a un rol o a un usuario no se borra (409). */
+  @Delete(":permissionId")
+  @HttpCode(204)
+  @RequirePermissions("permissions:delete")
+  remove(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("permissionId") permissionId: string,
+  ): Promise<void> {
+    return this.roles.deletePermission(admin, permissionId);
   }
 
   @Post()

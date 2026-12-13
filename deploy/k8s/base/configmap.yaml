@@ -1,4 +1,4 @@
-# Configuracion NO secreta. Los secretos (DATABASE_URL, master key, REDIS_URL) viven en el Secret
+# Configuracion NO secreta. Los secretos (GUARDIAN_DATABASE_URL, master key, GUARDIAN_REDIS_URL) viven en el Secret
 # `guardian-secrets` (secret.example.yaml / ExternalSecrets).
 apiVersion: v1
 kind: ConfigMap

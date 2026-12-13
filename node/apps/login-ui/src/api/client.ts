@@ -10,6 +10,8 @@ export interface InteractionView {
   readonly tenant: { readonly slug: string; readonly name: string };
   readonly client: { readonly name: string };
   readonly scopes: readonly string[];
+  /** La interacción autoriza un dispositivo (RFC 8628): el consentimiento lo aclara. */
+  readonly device: boolean;
   readonly csrfToken: string;
   /** Fuentes de federación habilitadas (botones "continuar con..."). */
   readonly federation: readonly { readonly id: string; readonly name: string }[];
@@ -51,13 +53,12 @@ export interface TotpEnrollment {
   readonly secret: string;
 }
 
+/** Branding público del tenant: identidad y el documento crudo, que se valida al aplicarlo. */
 export interface Branding {
   readonly slug: string;
   readonly name: string;
-  readonly logoUrl?: string;
-  readonly primaryColor?: string;
-  readonly accentColor?: string;
-  readonly texts?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /** Documento completo (tokens globales y `screens.<screenId>`); `parseBrandingTokens` lo revalida. */
+  readonly tokens: unknown;
 }
 
 /** Acciones del tenant que exigen captcha y la sitekey pública que debe usar cada una. */
@@ -110,6 +111,7 @@ function parseView(v: unknown): InteractionView | undefined {
     step,
     csrfToken,
     stepUp: v.stepUp === true,
+    device: v.device === true,
     scopes,
     tenant: { slug, name },
     client: { name: v.client.name },
@@ -170,23 +172,7 @@ function parseNext(v: unknown): NextStep | undefined {
 
 function parseBranding(v: unknown): Branding | undefined {
   if (!isRecord(v) || typeof v.slug !== "string" || typeof v.name !== "string") return undefined;
-  const texts: Record<string, Record<string, string>> = {};
-  if (isRecord(v.texts)) {
-    for (const [lang, bundle] of Object.entries(v.texts)) {
-      if (!isRecord(bundle)) continue;
-      texts[lang] = Object.fromEntries(
-        Object.entries(bundle).filter((e): e is [string, string] => typeof e[1] === "string"),
-      );
-    }
-  }
-  return {
-    slug: v.slug,
-    name: v.name,
-    ...(typeof v.logoUrl === "string" ? { logoUrl: v.logoUrl } : {}),
-    ...(typeof v.primaryColor === "string" ? { primaryColor: v.primaryColor } : {}),
-    ...(typeof v.accentColor === "string" ? { accentColor: v.accentColor } : {}),
-    ...(Object.keys(texts).length > 0 ? { texts } : {}),
-  };
+  return { slug: v.slug, name: v.name, tokens: v };
 }
 
 function parseCaptchaPolicy(v: unknown): CaptchaPolicy {
@@ -415,6 +401,21 @@ export class GuardianApi {
 
   consent(id: string, approve: boolean): Promise<NextStep> {
     return this.#post(id, "consent", { approve });
+  }
+
+  /**
+   * Device grant (RFC 8628): la persona ingresó el `user_code`; devuelve el `interaction_id` de la
+   * interacción de login y consentimiento. 404 = código inválido, vencido o ya usado; 429 = demasiados
+   * intentos desde esta IP.
+   */
+  async verifyDeviceCode(userCode: string): Promise<string> {
+    const { body } = await this.#request("/v1/device/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ userCode }),
+    });
+    if (!isRecord(body) || typeof body.interactionId !== "string") throw new ApiError(502);
+    return body.interactionId;
   }
 
   async getBranding(slug: string): Promise<Branding | undefined> {

@@ -20,11 +20,16 @@ export class StepUpRequiredError extends Error {
   }
 }
 
-/** Error HTTP genérico: solo el estado y el `traceId` de soporte, nunca el cuerpo. */
+/**
+ * Error HTTP genérico: el estado, el `traceId` de soporte y, en un 422, las razones de política (un
+ * conjunto cerrado de códigos del servidor, p. ej. `CONTRAST:text-on-bg:palette.light`); nunca el
+ * cuerpo ni texto libre.
+ */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly traceId?: string,
+    readonly reasons: readonly string[] = [],
   ) {
     super(`HTTP ${String(status)}`);
     this.name = "ApiError";
@@ -48,6 +53,15 @@ export interface Reply {
 }
 
 const TRACE = /^[0-9a-f]{32}$/;
+const REASON = /^[A-Za-z0-9_.:-]{1,80}$/;
+const MAX_REASONS = 20;
+
+function reasonsOf(body: unknown): readonly string[] {
+  const raw = isRecord(body) ? body.reasons : undefined;
+  return Array.isArray(raw)
+    ? raw.filter((r): r is string => typeof r === "string" && REASON.test(r)).slice(0, MAX_REASONS)
+    : [];
+}
 
 export class ConsoleApi {
   constructor(private readonly doFetch: FetchLike) {}
@@ -80,7 +94,11 @@ export class ConsoleApi {
     }
     if (!res.ok) {
       const trace = isRecord(parsed) ? str(parsed.traceId) : undefined;
-      throw new ApiError(res.status, trace !== undefined && TRACE.test(trace) ? trace : undefined);
+      throw new ApiError(
+        res.status,
+        trace !== undefined && TRACE.test(trace) ? trace : undefined,
+        reasonsOf(parsed),
+      );
     }
     return { status: res.status, body: parsed };
   }
@@ -112,6 +130,17 @@ export class ConsoleApi {
   async logout(): Promise<void> {
     await this.request("POST", "/oauth2/logout");
   }
+}
+
+/** Query string de un listado: cursor, `includeDeleted` y filtros; vacío si no hay nada. */
+export function query(params: Readonly<Record<string, string | boolean | undefined>>): string {
+  const q = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === "" || value === false) continue;
+    q.set(key, value === true ? "true" : value);
+  }
+  const text = q.toString();
+  return text === "" ? "" : `?${text}`;
 }
 
 /** Ruta de un recurso del tenant (`id` público). */

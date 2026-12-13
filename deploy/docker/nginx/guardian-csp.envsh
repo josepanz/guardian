@@ -1,0 +1,47 @@
+# Valida y compone las listas de origenes de la CSP. Lo "source" el entrypoint de nginx (extension
+# .envsh) ANTES de renderizar las plantillas con envsubst; ante un origen invalido hace `exit 1` y el
+# contenedor no arranca (falla cerrado). Reglas: solo `https://host[:puerto]` exacto (sin ruta, sin
+# comodines, sin `data:`, `http:`, `*`, comillas ni `;`). Entradas separadas por espacios.
+#   GUARDIAN_CSP_FONT_ORIGINS   se suma a font-src   (p. ej. https://fonts.gstatic.example.com)
+#   GUARDIAN_CSP_STYLE_ORIGINS  se suma a style-src  (hojas de estilo de fuentes u otras)
+#   GUARDIAN_CSP_IMG_ORIGINS    se suma a img-src    (logos y favicon del branding)
+# Salidas: GUARDIAN_CSP_FONT_SRC, GUARDIAN_CSP_STYLE_SRC, GUARDIAN_CSP_IMG_SRC y
+# GUARDIAN_THEME_FONT_ORIGINS_JSON (lista JSON de los origenes de style-src: `/theme/config.json`).
+
+guardian_csp_list() {
+  # $1 = nombre de la variable (para el mensaje); $2 = valor. Imprime la lista normalizada.
+  _gc_count=0
+  _gc_out=""
+  set -f
+  for _gc_origin in $2; do
+    _gc_count=$((_gc_count + 1))
+    if [ "$_gc_count" -gt 20 ]; then
+      echo "guardian-csp: $1 admite hasta 20 origenes" >&2
+      exit 1
+    fi
+    if ! printf '%s' "$_gc_origin" | grep -Eq '^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$'; then
+      echo "guardian-csp: $1 tiene un origen invalido (solo https://host[:puerto], sin comodines ni rutas)" >&2
+      exit 1
+    fi
+    _gc_out="$_gc_out $_gc_origin"
+  done
+  set +f
+  printf '%s' "$_gc_out"
+}
+
+_gc_font="$(guardian_csp_list GUARDIAN_CSP_FONT_ORIGINS "${GUARDIAN_CSP_FONT_ORIGINS:-}")" || exit 1
+_gc_style="$(guardian_csp_list GUARDIAN_CSP_STYLE_ORIGINS "${GUARDIAN_CSP_STYLE_ORIGINS:-}")" || exit 1
+_gc_img="$(guardian_csp_list GUARDIAN_CSP_IMG_ORIGINS "${GUARDIAN_CSP_IMG_ORIGINS:-}")" || exit 1
+
+GUARDIAN_CSP_FONT_SRC="'self'${_gc_font}"
+GUARDIAN_CSP_STYLE_SRC="'self'${_gc_style}"
+GUARDIAN_CSP_IMG_SRC="'self' data:${_gc_img}"
+
+_gc_json=""
+for _gc_origin in $_gc_style; do
+  _gc_json="${_gc_json:+$_gc_json,}\"$_gc_origin\""
+done
+GUARDIAN_THEME_FONT_ORIGINS_JSON="[${_gc_json}]"
+
+export GUARDIAN_CSP_FONT_SRC GUARDIAN_CSP_STYLE_SRC GUARDIAN_CSP_IMG_SRC GUARDIAN_THEME_FONT_ORIGINS_JSON
+unset _gc_font _gc_style _gc_img _gc_json _gc_origin _gc_count _gc_out

@@ -23,6 +23,7 @@ import {
   type IssuedCredentials,
 } from "../../modules/admin/admin-api-clients.service";
 import type { Page } from "../../modules/admin/admin-support";
+import { AdminVisibilityService } from "../../modules/admin/admin-visibility.service";
 import {
   AddCredentialDto,
   ApiClientListQuery,
@@ -39,15 +40,36 @@ const dateOf = (v: string | null | undefined): Date | null | undefined =>
 
 @Controller("v1/admin/tenants/:tenantId/api-clients")
 export class AdminApiClientsController {
-  constructor(private readonly clients: AdminApiClientsService) {}
+  constructor(
+    private readonly clients: AdminApiClientsService,
+    private readonly visibility: AdminVisibilityService,
+  ) {}
 
   @Get()
   @RequirePermissions("api-clients:read")
-  list(
+  async list(
     @CurrentAdmin() admin: AdminPrincipal,
     @Query() q: ApiClientListQuery,
   ): Promise<Page<ApiClientView>> {
-    return this.clients.list(admin.tenantId, q);
+    const includeDeleted = await this.visibility.includeDeleted(admin, q.includeDeleted);
+    return this.clients.list(admin.tenantId, {
+      limit: q.limit,
+      cursor: q.cursor,
+      status: q.status,
+      consumerId: q.consumerId,
+      includeDeleted,
+    });
+  }
+
+  /** Restaura un cliente borrado (vuelve `suspended`, con sus credenciales revocadas). */
+  @Post(":clientId/restore")
+  @HttpCode(200)
+  @RequirePermissions("api-clients:update")
+  restore(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("clientId") clientId: string,
+  ): Promise<ApiClientView> {
+    return this.clients.restore(admin, clientId);
   }
 
   @Post()

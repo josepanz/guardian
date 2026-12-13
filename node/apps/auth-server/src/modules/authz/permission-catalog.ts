@@ -9,10 +9,10 @@ export const ADMIN_PERMISSIONS: readonly string[] = [
   "api-clients:*",
   "client-profiles:*",
   "identity-sources:*",
-  "signing-keys:*",
   "captcha:*",
   "audit:read",
   "audit:verify",
+  "data-audit:read",
   "notifications:read",
   "sessions:*",
   "consumers:*",
@@ -20,6 +20,10 @@ export const ADMIN_PERMISSIONS: readonly string[] = [
   "memberships:*",
   "permissions:*",
   "maker-checker:*",
+  "login-policy:*",
+  "branding:*",
+  "trusted-issuers:*",
+  "webhooks:*",
 ];
 
 export const ADMIN_ROLE_NAME = "admin";
@@ -30,5 +34,21 @@ export const ADMIN_ROLE_NAME = "admin";
  */
 export const PLATFORM_PERMISSIONS: readonly string[] = [
   "master-keys:read",
+  "master-keys:rotate",
+  "master-keys:retire",
+  "master-keys:verify",
   "notification-providers:read",
+  "notification-providers:create",
+  "notification-providers:update",
+  "notification-providers:delete",
+  "notification-providers:test",
+  "data-audit:verify",
+  "platform-settings:read",
+  "platform-settings:update",
+  // Claves de firma de tokens (JWKS): son globales, no de un tenant.
+  "signing-keys:read",
+  "signing-keys:rotate",
+  "signing-keys:retire",
+  // Purga bajo demanda de filas vencidas (global).
+  "maintenance:purge",
 ];

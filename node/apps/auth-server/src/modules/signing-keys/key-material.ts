@@ -15,24 +15,36 @@ import {
 import {
   b64uDecode,
   b64uEncode,
+  akpJwkFromSeed,
+  akpThumbprint,
   jwkThumbprint,
+  mldsa65GenerateSeed,
   p256PrivateKeyFromScalar,
   wipe,
   type GkbAlg,
 } from "@josepanz/guardian-core";
 import type { SigningAlgorithm } from "../../core/config";
 
+/** Algoritmos de clave de firma: los clásicos de `SIGNING_ALG` y ML-DSA-65 (familia PQ). */
+export type KeyAlgorithm = SigningAlgorithm | "ML-DSA-65";
+/** Familia de claves: una activa (y una pendiente) por familia. `hybrid` usa las dos. */
+export type KeyFamily = "classic" | "pq";
+
+export function familyOf(alg: KeyAlgorithm): KeyFamily {
+  return alg === "ML-DSA-65" ? "pq" : "classic";
+}
+
 export interface PublicSigningJwk {
   readonly kty: string;
   readonly kid: string;
   readonly use: "sig";
-  readonly alg: SigningAlgorithm;
+  readonly alg: KeyAlgorithm;
   readonly [member: string]: string;
 }
 
 export interface GeneratedKey {
   readonly kid: string;
-  readonly alg: SigningAlgorithm;
+  readonly alg: KeyAlgorithm;
   readonly publicJwk: PublicSigningJwk;
   /** Material a envolver en GKB-1. El llamador lo borra tras envolverlo. */
   readonly material: Buffer;
@@ -128,7 +140,22 @@ function generateRs256(): GeneratedKey {
   };
 }
 
-export function generateSigningKey(alg: SigningAlgorithm): GeneratedKey {
+/** ML-DSA-65: el bloque GKB-1 guarda la semilla de 32 bytes (spec/PQ-PROFILES §7), alg `raw`. */
+function generateMldsa65(): GeneratedKey {
+  const seed = mldsa65GenerateSeed();
+  const probe = akpJwkFromSeed(seed, "", false);
+  const kid = akpThumbprint(probe);
+  return {
+    kid,
+    alg: "ML-DSA-65",
+    gkbAlg: "raw",
+    material: seed,
+    publicJwk: { kty: "AKP", alg: "ML-DSA-65", kid, use: "sig", pub: probe.pub },
+  };
+}
+
+export function generateSigningKey(alg: KeyAlgorithm): GeneratedKey {
+  if (alg === "ML-DSA-65") return generateMldsa65();
   return alg === "ES256" ? generateEs256() : generateRs256();
 }
 

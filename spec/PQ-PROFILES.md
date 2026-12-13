@@ -75,6 +75,23 @@ Reglas comunes (se aplican a todo el token, antes de lo anterior): estructura in
 - El resultado informa qué algoritmos se verificaron.
 - Las claims (`exp`, `aud`, `iss`…) se validan después, como en TOKENS.
 
+### 6.1 Tokens de acceso y de ID bajo un perfil (auth-server)
+
+El auth-server aplica el registro de §2 a sus propios tokens. El perfil sale de la política (`cliente ?? tenant ?? classic`) y decide la forma:
+
+| Perfil    | Access token (`typ: at+jwt`) e ID token (`typ: JWT`)                                     |
+| --------- | ---------------------------------------------------------------------------------------- |
+| `classic` | JWS compacto ES256 (sin cambios)                                                         |
+| `hybrid`  | JWS compacto ES256 con `pqk` y `pqs` en el header (§4); un verificador clásico lo acepta |
+| `pq`      | JWS compacto `alg: "ML-DSA-65"` (§5)                                                     |
+
+- Solo la forma **compacta** viaja como token: es la que entra en `Authorization` y en cookies. La serialización JSON general (§3) es válida para JWS en general pero un verificador de access tokens la rechaza con `BAD_JWS` (Node y Java por igual).
+- Verificación de un access token con perfil: §6 (firmas exigidas por el perfil, claves de la JWKS por `kid`, `alg` de la clave) y después los claims de TOKENS §1.1 (`typ` igual a `at+jwt`, `BAD_TYP` si no; `iss`, `aud`, `exp`, `iat`, `nbf`, `jti`, `tid`, `client_id`). El ID token se verifica solo en la firma; sus claims los valida el cliente OIDC.
+- El servidor verifica sus propios tokens (introspección, userinfo) con el perfil **de la política del cliente del token** (`client_id` leído sin verificar solo para elegir la política; la firma decide después): un ES256 pelado contra un cliente `hybrid` o `pq` no es un token activo, y cambiar el perfil de un cliente invalida sus access tokens vigentes.
+- `hybrid` firma ES256 con la clave clásica: con `SIGNING_ALG=RS256` no se puede cumplir y el servidor falla cerrado (no emite algo más débil). Los clientes de sesión BFF quedan en `classic`: un access token PQ pesa ≈ 6 KB y no entra en una cookie de 4 KB.
+- Las claves ML-DSA-65 del servidor se guardan como bloque GKB-1 (`alg raw`, la semilla de 32 bytes), rotan en dos tiempos como las clásicas y se publican como `AKP` en la JWKS solo cuando algún tenant o cliente usa `hybrid` o `pq`.
+- El límite de longitud de un Bearer sube de 4096 a 16384 caracteres en los core y en el servidor (un token `pq` mide ≈ 4.5 KB y uno `hybrid` ≈ 6 KB).
+
 ## 7. Claves JWK `AKP`
 
 ```
@@ -130,5 +147,5 @@ FIPS 204 firma por defecto de forma **hedged** (aleatoria): dos firmas del mismo
 - `mlkem.json`, `mldsa65.json`, `slhdsa.json`: KAT oficiales de NIST (ACVP), subconjunto fijo: ML-KEM-768/1024 (keyGen, encapsulation, decapsulation, 10 por parámetro), ML-DSA-65 (keyGen 10, firma determinista 10, verificación 12) y SLH-DSA-SHA2-128s (keyGen 10, verificación 10). La referencia Python los recalcula; SLH-DSA no tiene referencia independiente en Python y se toma verbatim de NIST.
 - `xwing.json`: los tres vectores del apéndice C del draft-11 más derivados (rechazo implícito, largos inválidos).
 - `ghe1.json`, `jws.json` (AKP y JWS híbrido), `grs1-mldsa65.json`: los genera la referencia.
-- `spec/vectors/pq/cross/`: fixtures de interoperabilidad que escriben los tests de Node y de Java (un sobre GHE-1 y tokens híbridos de cada lado); cada lado verifica y abre los del otro.
+- `spec/vectors/pq/cross/`: fixtures de interoperabilidad que escriben los tests de Node y de Java (un sobre GHE-1 y tokens híbridos de cada lado); cada lado verifica y abre los del otro. `auth-server.json` lo escribe el e2e `token-profiles` del servidor (`GUARDIAN_WRITE_CROSS=1`): access e ID token reales de un cliente `classic`, `hybrid` y `pq` con la JWKS que los verifica; lo cargan el core Node (`pq.server-tokens.test.ts`) y el core Java (`AuthServerTokensTest`).
 - Procedencia, versiones y URLs: `spec/vectors/pq/SOURCES.md`.

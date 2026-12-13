@@ -91,6 +91,24 @@ describe("hostnames permitidos y frame-ancestors", () => {
     expect(html).not.toContain("<img");
     expect(html).toContain("data-gdn-frame");
   });
+
+  it("el HTML del frame lleva los tokens de tema escapados y solo si vienen", () => {
+    const base = {
+      siteKey: "k",
+      parentOrigin: "https://a.example.com",
+      action: "login",
+      locale: "es",
+    };
+    expect(frameHtml(base)).not.toContain("data-primary");
+    const html = frameHtml({
+      ...base,
+      theme: { theme: "dark", primary: "112233", radius: "12" },
+    });
+    expect(html).toContain(`data-theme="dark" data-primary="112233" data-radius="12"`);
+    const hostile = frameHtml({ ...base, theme: { primary: `"><script>` } });
+    expect(hostile).not.toContain("<script>x");
+    expect(hostile).toContain("&quot;&gt;&lt;script&gt;");
+  });
 });
 
 describe("configuración por sitio", () => {

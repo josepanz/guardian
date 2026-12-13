@@ -1,0 +1,8 @@
+# CSP de la UI (misma politica que node/apps/*/csp.ts) mas cabeceras que una meta no puede fijar.
+# La plantilla la renderiza el entrypoint con envsubst a conf.d/guardian/security-headers.conf; las
+# listas salen de guardian-csp.envsh (validadas). img-src ya NO acepta `https:` generico.
+add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src ${GUARDIAN_CSP_STYLE_SRC}; img-src ${GUARDIAN_CSP_IMG_SRC}; font-src ${GUARDIAN_CSP_FONT_SRC}; connect-src 'self'; frame-src ${GUARDIAN_CSP_FRAME_SRC}; form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header Referrer-Policy "no-referrer" always;
+add_header Cross-Origin-Opener-Policy "same-origin" always;
+add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;

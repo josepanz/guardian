@@ -29,6 +29,11 @@ export interface AuthorizeParams {
   readonly maxAge: number | null;
   /** `acr_values` pedidos (RFC 9470), en orden de preferencia; vacío si no se pidió. */
   readonly acrValues: readonly string[];
+  /**
+   * Autorización de dispositivo (RFC 8628) a la que sirve esta interacción: al completarla no se emite
+   * un código sino que se aprueba esa autorización. `null`/ausente en un `/authorize` normal.
+   */
+  readonly deviceId?: string | null;
 }
 
 const PROMPTS = new Set(["none", "login", "consent", "select_account"]);
@@ -76,6 +81,7 @@ export function readAuthorizeParams(json: unknown): AuthorizeParams {
     acrValues: Array.isArray(j.acrValues)
       ? (j.acrValues as unknown[]).filter((v): v is string => typeof v === "string")
       : [],
+    deviceId: strOrNull(j.deviceId),
   };
 }
 

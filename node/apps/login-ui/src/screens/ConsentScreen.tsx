@@ -62,36 +62,46 @@ export function ConsentScreen(props: {
 
   if (failed) {
     return (
-      <Layout title={t("consent.title")}>
+      <Layout screen="consent" title={t("consent.title")}>
         <Alert message={t("login.error.expired")} />
       </Layout>
     );
   }
   if (view === undefined) {
     return (
-      <Layout title={t("consent.title")}>
+      <Layout screen="consent" title={t("consent.title")}>
         <p>{t("common.loading")}</p>
       </Layout>
     );
   }
   return (
-    <Layout title={t("consent.title")}>
-      <p>{t("consent.intro", { client: view.client.name, tenant: view.tenant.name })}</p>
+    <Layout screen="consent" title={t("consent.title")}>
+      <p>
+        {t(view.device ? "consent.device.intro" : "consent.intro", {
+          client: view.client.name,
+          tenant: view.tenant.name,
+        })}
+      </p>
       <h2 id="scopes-title">{t("consent.scopes")}</h2>
-      <ul aria-labelledby="scopes-title" className="scopes">
+      <ul aria-labelledby="scopes-title" className="gd-scopes">
         {view.scopes.map((scope) => {
           const key = KNOWN_SCOPES[scope];
           return <li key={scope}>{key === undefined ? t("scope.unknown", { scope }) : t(key)}</li>;
         })}
       </ul>
       <Alert message={error ? t("consent.error") : undefined} />
-      <div className="actions">
-        <button type="button" disabled={busy} onClick={() => void decide(true)}>
+      <div className="gd-actions">
+        <button
+          className="gd-button"
+          type="button"
+          disabled={busy}
+          onClick={() => void decide(true)}
+        >
           {t("consent.approve")}
         </button>
         <button
           type="button"
-          className="secondary"
+          className="gd-button gd-button--secondary"
           disabled={busy}
           onClick={() => void decide(false)}
         >

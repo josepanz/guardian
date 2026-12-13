@@ -17,6 +17,7 @@ import { randomToken, randomUuid } from "@josepanz/guardian-core";
 import type { AdminPrincipal } from "../../common/auth/principal";
 import { PolicyViolationException } from "../../common/http/problem.exceptions";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
+import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { asConfig, cfgString, type ConfigObject } from "../identity/source-config";
@@ -25,9 +26,12 @@ import { isValidRegex, MAX_PATTERN_LENGTH } from "../jit/rule-matcher";
 import { OutboundService } from "../outbound/outbound.service";
 import {
   decodeCursor,
+  enabledPatch,
   isUniqueViolation,
+  type ListOptions,
   notFound,
   pageLimit,
+  toggleStatus,
   toPage,
   type Page,
 } from "./admin-support";
@@ -37,6 +41,9 @@ export interface SourceView {
   readonly kind: string;
   readonly name: string;
   readonly enabled: boolean;
+  /** `active` | `disabled` | `deleted` (borrado lógico). */
+  readonly status: string;
+  readonly deletedAt: string | null;
   readonly priority: number;
   readonly config: ConfigObject;
   readonly hasSecret: boolean;
@@ -53,6 +60,8 @@ export interface RuleView {
   readonly pattern: string;
   readonly priority: number;
   readonly enabled: boolean;
+  readonly status: string;
+  readonly deletedAt: string | null;
 }
 
 export interface CreateSourceInput {
@@ -68,6 +77,7 @@ export interface CreateSourceInput {
 export interface UpdateSourceInput {
   readonly name?: string | undefined;
   readonly enabled?: boolean | undefined;
+  readonly status?: "active" | "disabled" | undefined;
   readonly priority?: number | undefined;
   readonly config?: Record<string, unknown> | undefined;
   readonly secret?: string | undefined;
@@ -84,7 +94,9 @@ export interface CreateRuleInput {
   readonly enabled?: boolean | undefined;
 }
 
-export type UpdateRuleInput = Partial<CreateRuleInput>;
+export type UpdateRuleInput = Partial<CreateRuleInput> & {
+  readonly status?: "active" | "disabled" | undefined;
+};
 
 /** Copia profunda a JSON puro (descarta lo no serializable) para guardarla en una columna Json. */
 function toJson(config: ConfigObject): Prisma.InputJsonObject {
@@ -100,6 +112,8 @@ const sourceView = (s: IdentitySource): SourceView => ({
   kind: s.kind,
   name: s.name,
   enabled: s.enabled,
+  status: toggleStatus(s.enabled, s.deletedAt),
+  deletedAt: s.deletedAt?.toISOString() ?? null,
   priority: s.priority,
   config: asConfig(s.config),
   hasSecret: s.secretCiphertext !== null,
@@ -115,6 +129,8 @@ const ruleView = (r: IdentitySourceRule): RuleView => ({
   pattern: r.pattern,
   priority: r.priority,
   enabled: r.enabled,
+  status: toggleStatus(r.enabled, r.deletedAt),
+  deletedAt: r.deletedAt?.toISOString() ?? null,
 });
 
 @Injectable()
@@ -122,6 +138,7 @@ export class AdminSourcesService {
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly prisma: PrismaService,
+    private readonly clock: ClockService,
     private readonly audit: AuditService,
     private readonly secrets: SourceSecretService,
     private readonly outbound: OutboundService,
@@ -140,7 +157,7 @@ export class AdminSourcesService {
 
   private async find(tenantId: string, publicId: string): Promise<IdentitySource> {
     const row = await this.prisma.identitySource.findFirst({
-      where: { tenantId, publicId: publicId.slice(0, 64) },
+      where: { tenantId, publicId: publicId.slice(0, 64), deletedAt: null },
     });
     return row ?? notFound();
   }
@@ -213,14 +230,15 @@ export class AdminSourcesService {
 
   // ------------------------------------------------------------------ fuentes
 
-  async list(
-    tenantId: string,
-    opts: { limit?: number | undefined; cursor?: string | undefined },
-  ): Promise<Page<SourceView>> {
+  async list(tenantId: string, opts: ListOptions): Promise<Page<SourceView>> {
     const limit = pageLimit(opts.limit);
     const after = decodeCursor(opts.cursor);
     const rows = await this.prisma.identitySource.findMany({
-      where: { tenantId, ...(after === undefined ? {} : { id: { gt: after } }) },
+      where: {
+        tenantId,
+        ...(opts.includeDeleted === true ? {} : { deletedAt: null }),
+        ...(after === undefined ? {} : { id: { gt: after } }),
+      },
       orderBy: { id: "asc" },
       take: limit + 1,
     });
@@ -288,7 +306,7 @@ export class AdminSourcesService {
         where: { id: row.id },
         data: {
           ...(input.name === undefined ? {} : { name: input.name }),
-          ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
+          ...enabledPatch(input),
           ...(input.priority === undefined ? {} : { priority: input.priority }),
           ...(input.config === undefined ? {} : { config: toJson(config) }),
           ...(input.federatedMfaPolicy === undefined
@@ -310,9 +328,17 @@ export class AdminSourcesService {
 
   async remove(caller: AdminPrincipal, publicId: string): Promise<void> {
     const row = await this.find(caller.tenantId, publicId);
+    // Borrado lógico: la fuente y sus reglas quedan inhabilitadas y con `deletedAt`.
+    const now = this.clock.nowDate();
     await this.prisma.$transaction(async (tx) => {
-      await tx.identitySourceRule.deleteMany({ where: { identitySourceId: row.id } });
-      await tx.identitySource.delete({ where: { id: row.id } });
+      await tx.identitySourceRule.updateMany({
+        where: { identitySourceId: row.id, deletedAt: null },
+        data: { enabled: false, deletedAt: now },
+      });
+      await tx.identitySource.update({
+        where: { id: row.id },
+        data: { enabled: false, deletedAt: now },
+      });
     });
     await this.record(caller, "delete", `identity-source:${row.publicId}`);
   }
@@ -331,7 +357,7 @@ export class AdminSourcesService {
   async listRules(
     tenantId: string,
     sourcePublicId: string,
-    opts: { limit?: number | undefined; cursor?: string | undefined },
+    opts: ListOptions,
   ): Promise<Page<RuleView>> {
     const source = await this.find(tenantId, sourcePublicId);
     const limit = pageLimit(opts.limit);
@@ -340,6 +366,7 @@ export class AdminSourcesService {
       where: {
         identitySourceId: source.id,
         tenantId,
+        ...(opts.includeDeleted === true ? {} : { deletedAt: null }),
         ...(after === undefined ? {} : { id: { gt: after } }),
       },
       orderBy: { id: "asc" },
@@ -373,7 +400,12 @@ export class AdminSourcesService {
 
   private async findRule(tenantId: string, source: IdentitySource, rulePublicId: string) {
     const row = await this.prisma.identitySourceRule.findFirst({
-      where: { publicId: rulePublicId.slice(0, 64), identitySourceId: source.id, tenantId },
+      where: {
+        publicId: rulePublicId.slice(0, 64),
+        identitySourceId: source.id,
+        tenantId,
+        deletedAt: null,
+      },
     });
     return row ?? notFound();
   }
@@ -398,7 +430,7 @@ export class AdminSourcesService {
         ...(input.operator === undefined ? {} : { operator: input.operator }),
         ...(input.pattern === undefined ? {} : { pattern: input.pattern }),
         ...(input.priority === undefined ? {} : { priority: input.priority }),
-        ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
+        ...enabledPatch(input),
       },
     });
     await this.record(caller, "rules.update", `identity-source:${source.publicId}`);
@@ -412,7 +444,10 @@ export class AdminSourcesService {
   ): Promise<void> {
     const source = await this.find(caller.tenantId, sourcePublicId);
     const rule = await this.findRule(caller.tenantId, source, rulePublicId);
-    await this.prisma.identitySourceRule.delete({ where: { id: rule.id } });
+    await this.prisma.identitySourceRule.update({
+      where: { id: rule.id },
+      data: { enabled: false, deletedAt: this.clock.nowDate() },
+    });
     await this.record(caller, "rules.delete", `identity-source:${source.publicId}`);
   }
 }

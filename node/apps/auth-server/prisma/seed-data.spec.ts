@@ -94,7 +94,11 @@ describe("bffClientSeeds", () => {
     expect(account?.allowedOrigins).toEqual(["https://login.example.com"]);
   });
 
-  it("los permisos de plataforma son solo de lectura", () => {
-    expect(PLATFORM_PERMISSIONS.every((p) => p.endsWith(":read"))).toBe(true);
+  it("los permisos de plataforma son acciones acotadas, sin comodines", () => {
+    expect(
+      PLATFORM_PERMISSIONS.every((p) =>
+        /:(read|verify|create|update|delete|test|rotate|retire|purge)$/.test(p),
+      ),
+    ).toBe(true);
   });
 });

@@ -5,7 +5,7 @@ import { Injectable } from "@nestjs/common";
 import { Prisma, type SigningKey } from "@prisma/client";
 import { ADVISORY_LOCKS } from "../../core/prisma/advisory-locks";
 import { PrismaService } from "../../core/prisma/prisma.service";
-import type { PublicSigningJwk } from "./key-material";
+import type { KeyAlgorithm, KeyFamily, PublicSigningJwk } from "./key-material";
 import {
   type LockResult,
   type NewSigningKey,
@@ -23,12 +23,27 @@ function isPublicJwk(v: Prisma.JsonValue): v is Prisma.JsonObject {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+// El enum de Prisma no admite guiones: `ML_DSA_65` se mapea a `ML-DSA-65` en la base.
+function fromDbAlg(alg: SigningKey["alg"]): KeyAlgorithm {
+  if (alg === "EdDSA") throw new Error("SIGNING_KEY_CORRUPT");
+  return alg === "ML_DSA_65" ? "ML-DSA-65" : alg;
+}
+
+function toDbAlg(alg: KeyAlgorithm): SigningKey["alg"] {
+  return alg === "ML-DSA-65" ? "ML_DSA_65" : alg;
+}
+
+/** Filtro de familia: la PQ es ML-DSA-65; la clásica, todo lo demás. */
+function familyWhere(family: KeyFamily): Prisma.SigningKeyWhereInput {
+  return family === "pq" ? { alg: "ML_DSA_65" } : { alg: { not: "ML_DSA_65" } };
+}
+
 function toRecord(row: SigningKey): SigningKeyRecord {
-  if (!isPublicJwk(row.publicJwk) || row.alg === "EdDSA") throw new Error("SIGNING_KEY_CORRUPT");
+  if (!isPublicJwk(row.publicJwk)) throw new Error("SIGNING_KEY_CORRUPT");
   return {
     id: row.id,
     kid: row.kid,
-    alg: row.alg,
+    alg: fromDbAlg(row.alg),
     state: row.state,
     // La columna solo la escribe este repositorio con la forma de PublicSigningJwk.
     publicJwk: row.publicJwk as unknown as PublicSigningJwk,
@@ -43,16 +58,16 @@ function toRecord(row: SigningKey): SigningKeyRecord {
 
 function storeOver(db: Db): SigningKeyStore {
   return {
-    async findActive() {
+    async findActive(family) {
       const row = await db.signingKey.findFirst({
-        where: { state: "active" },
+        where: { state: "active", ...familyWhere(family) },
         orderBy: { activatedAt: "desc" },
       });
       return row === null ? null : toRecord(row);
     },
-    async findPending() {
+    async findPending(family) {
       const row = await db.signingKey.findFirst({
-        where: { state: "pending" },
+        where: { state: "pending", ...familyWhere(family) },
         orderBy: { activatedAt: "desc" },
       });
       return row === null ? null : toRecord(row);
@@ -61,7 +76,7 @@ function storeOver(db: Db): SigningKeyStore {
       const row = await db.signingKey.create({
         data: {
           kid: key.kid,
-          alg: key.alg,
+          alg: toDbAlg(key.alg),
           state: key.state,
           publicJwk: key.publicJwk,
           privateKeyBlock: key.privateKeyBlock,
@@ -81,6 +96,13 @@ function storeOver(db: Db): SigningKeyStore {
         data: { state: "retired", retiredAt, verifyUntil },
       });
     },
+    async findByKid(kid) {
+      const row = await db.signingKey.findFirst({ where: { kid } });
+      return row === null ? null : toRecord(row);
+    },
+    async endVerification(id, verifyUntil) {
+      await db.signingKey.update({ where: { id }, data: { verifyUntil } });
+    },
   };
 }
 
@@ -90,12 +112,12 @@ export class PrismaSigningKeyRepository extends SigningKeyRepository {
     super();
   }
 
-  findActive(): Promise<SigningKeyRecord | null> {
-    return storeOver(this.prisma).findActive();
+  findActive(family: KeyFamily): Promise<SigningKeyRecord | null> {
+    return storeOver(this.prisma).findActive(family);
   }
 
-  findPending(): Promise<SigningKeyRecord | null> {
-    return storeOver(this.prisma).findPending();
+  findPending(family: KeyFamily): Promise<SigningKeyRecord | null> {
+    return storeOver(this.prisma).findPending(family);
   }
 
   insert(key: NewSigningKey): Promise<SigningKeyRecord> {
@@ -108,6 +130,22 @@ export class PrismaSigningKeyRepository extends SigningKeyRepository {
 
   retire(id: string, retiredAt: Date, verifyUntil: Date): Promise<void> {
     return storeOver(this.prisma).retire(id, retiredAt, verifyUntil);
+  }
+
+  findByKid(kid: string): Promise<SigningKeyRecord | null> {
+    return storeOver(this.prisma).findByKid(kid);
+  }
+
+  endVerification(id: string, verifyUntil: Date): Promise<void> {
+    return storeOver(this.prisma).endVerification(id, verifyUntil);
+  }
+
+  async listAll(limit: number): Promise<SigningKeyRecord[]> {
+    const rows = await this.prisma.signingKey.findMany({
+      orderBy: { activatedAt: "desc" },
+      take: limit,
+    });
+    return rows.map(toRecord);
   }
 
   async listPublishable(now: Date): Promise<SigningKeyRecord[]> {

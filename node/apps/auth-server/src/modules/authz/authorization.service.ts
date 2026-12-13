@@ -27,7 +27,18 @@ export class AuthorizationService {
     const assignments = (
       await this.prisma.userRole.findMany({ where: { userId, tenantId } })
     ).filter((a) => this.live(a.expiresAt));
-    const roleIds = assignments.map((a) => a.roleId);
+    // Un rol deshabilitado o borrado no concede nada (aunque quedara alguna asignación).
+    const liveRoles =
+      assignments.length === 0
+        ? []
+        : await this.prisma.role.findMany({
+            where: {
+              id: { in: assignments.map((a) => a.roleId) },
+              status: "active",
+              deletedAt: null,
+            },
+          });
+    const roleIds = liveRoles.map((r) => r.id);
     const rolePerms =
       roleIds.length === 0
         ? []
@@ -40,7 +51,7 @@ export class AuthorizationService {
     ];
     if (permissionIds.length === 0) return [];
     const catalogue = await this.prisma.permission.findMany({
-      where: { id: { in: permissionIds } },
+      where: { id: { in: permissionIds }, status: "active", deletedAt: null },
     });
     return catalogue.map((p) => p.key);
   }

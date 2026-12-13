@@ -79,3 +79,50 @@ describe("CaptchaWidget", () => {
     expect(() => new CaptchaWidget(host, { sitekey: "k", baseUrl: "nada" })).toThrow();
   });
 });
+
+describe("tokens de tema del widget", () => {
+  it("van al iframe solo si son válidos", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const ok = new CaptchaWidget(host, {
+      sitekey: "k",
+      baseUrl: BASE,
+      theme: "dark",
+      primary: "#112233",
+      radius: 8,
+    });
+    const src = new URL(host.querySelector("iframe")?.src ?? "");
+    expect(src.searchParams.get("theme")).toBe("dark");
+    expect(src.searchParams.get("primary")).toBe("112233");
+    expect(src.searchParams.get("radius")).toBe("8");
+    ok.remove();
+    const bad = new CaptchaWidget(host, {
+      sitekey: "k",
+      baseUrl: BASE,
+      primary: "red;x",
+      radius: 99,
+    });
+    const badSrc = new URL(host.querySelector("iframe")?.src ?? "");
+    expect(badSrc.searchParams.has("primary")).toBe(false);
+    expect(badSrc.searchParams.has("radius")).toBe(false);
+    bad.remove();
+    host.remove();
+  });
+
+  it("el web component toma los atributos y descarta los inválidos", async () => {
+    const { defineGuardianCaptcha, ELEMENT_NAME } = await import("./element");
+    defineGuardianCaptcha();
+    const el = document.createElement(ELEMENT_NAME);
+    el.setAttribute("sitekey", "k");
+    el.setAttribute("base-url", BASE);
+    el.setAttribute("primary", "#abcdef");
+    el.setAttribute("radius", "zz");
+    el.setAttribute("theme", "light");
+    document.body.append(el);
+    const src = new URL(el.querySelector("iframe")?.src ?? "");
+    expect(src.searchParams.get("primary")).toBe("abcdef");
+    expect(src.searchParams.get("theme")).toBe("light");
+    expect(src.searchParams.has("radius")).toBe(false);
+    el.remove();
+  });
+});

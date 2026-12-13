@@ -16,11 +16,13 @@
 !node/apps/auth-server/tsconfig*.json
 !node/apps/login-ui/src/**
 !node/apps/login-ui/index.html
+!node/apps/login-ui/public/**
 !node/apps/login-ui/csp.ts
 !node/apps/login-ui/vite.config.ts
 !node/apps/login-ui/tsconfig.json
 !node/apps/admin-console/src/**
 !node/apps/admin-console/index.html
+!node/apps/admin-console/public/**
 !node/apps/admin-console/csp.ts
 !node/apps/admin-console/vite.config.ts
 !node/apps/admin-console/tsconfig.json

@@ -113,8 +113,12 @@ describe("GuardianApi", () => {
     expect(await api.getBranding("demo")).toEqual({
       slug: "demo",
       name: "Demo",
-      primaryColor: "#112233",
-      texts: { es: { loginTitle: "Hola" } },
+      tokens: {
+        slug: "demo",
+        name: "Demo",
+        primaryColor: "#112233",
+        texts: { es: { loginTitle: "Hola" } },
+      },
     });
     expect(await api.getSessionCsrf()).toBeUndefined();
   });

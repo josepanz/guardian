@@ -72,6 +72,31 @@ export function globMatch(pattern: string, value: string): boolean {
   return p === pattern.length;
 }
 
+/**
+ * Coincidencia de un valor cualquiera (atributo de la fuente) con `operator`/`pattern`. `equals`,
+ * `suffix` y `glob` no distinguen mayúsculas; la regex (RE2, valor completo) se evalúa tal cual (para
+ * ignorar mayúsculas, `(?i)`). `undefined` si la regex no compila (el llamador falla cerrado).
+ */
+export function valueMatches(
+  operator: RuleOperator,
+  pattern: string,
+  value: string,
+): boolean | undefined {
+  if (value.length > MAX_VALUE_LENGTH * 2 || pattern.length > MAX_PATTERN_LENGTH) return false;
+  switch (operator) {
+    case "equals":
+      return value.toLowerCase() === pattern.toLowerCase();
+    case "suffix":
+      return value.toLowerCase().endsWith(pattern.toLowerCase());
+    case "glob":
+      return globMatch(pattern.toLowerCase(), value.toLowerCase());
+    case "regex": {
+      const re = compile(pattern);
+      return re === null ? undefined : re.test(value);
+    }
+  }
+}
+
 /** `true`/`false` si la regla coincide; `undefined` si es una regex inválida (no compila). */
 export function ruleMatches(rule: JitRule, email: string): boolean | undefined {
   const normalized = email.trim().toLowerCase();

@@ -28,11 +28,11 @@ spec:
         - name: migrate
           image: ghcr.io/josepanz/guardian-auth-server-migrate
           env:
-            - name: DATABASE_URL
+            - name: GUARDIAN_DATABASE_URL
               valueFrom:
                 secretKeyRef:
                   name: guardian-secrets
-                  key: DATABASE_URL
+                  key: GUARDIAN_DATABASE_URL
           resources:
             requests:
               cpu: 100m
