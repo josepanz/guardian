@@ -178,6 +178,8 @@ export interface ApplyBrandingOptions {
   readonly screen?: string;
   /** Ancla del documento donde van el favicon y la fuente (default: `root.ownerDocument`). */
   readonly document?: Document;
+  /** Con `false` no toca favicon ni fuente (para aplicar solo variables a un subárbol). Default `true`. */
+  readonly links?: boolean;
   /** Prefiere oscuro cuando `colorScheme` es `auto` (inyectable en tests). */
   readonly prefersDark?: boolean;
 }
@@ -207,6 +209,17 @@ function setLink(doc: Document, attr: string, rel: string, href: string | undefi
   link.setAttribute("href", href);
   link.setAttribute(attr, "");
   if (existing === null) doc.head.append(link);
+}
+
+/** Texto legible (`#ffffff` o `#111111`) sobre un color `#RRGGBB`, por luminancia WCAG. */
+export function readableOn(hex: string): string {
+  const n = Number.parseInt(hex.slice(1), 16);
+  const lin = (c: number): number => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const lum = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  return lum > 0.179 ? "#111111" : "#ffffff";
 }
 
 /** ¿El origen de `url` está en la lista permitida? (comparación exacta de origen https). */
@@ -253,6 +266,8 @@ export function applyBranding(
       key === "primary" ? doc.primaryColor : key === "accent" ? doc.accentColor : undefined;
     set(PALETTE_VARS[key], palette?.[key] ?? legacy);
   }
+  const primary = palette?.primary ?? doc.primaryColor;
+  set("on-primary", primary === undefined ? undefined : readableOn(primary));
   set("radius", tokens.radius === undefined ? undefined : `${String(tokens.radius)}px`);
   set("spacing", tokens.spacing === undefined ? undefined : String(tokens.spacing));
   set("shadow", tokens.shadow === undefined ? undefined : SHADOWS[tokens.shadow]);
@@ -261,6 +276,7 @@ export function applyBranding(
   root.dataset.gdButton = tokens.buttonStyle ?? "solid";
   root.dataset.gdLogo = tokens.logoPosition ?? "top";
   root.style.setProperty("color-scheme", scheme);
+  if (options.links === false) return scheme;
   const target = options.document ?? root.ownerDocument;
   setLink(target, FAVICON_LINK, "icon", doc.faviconUrl);
   const font =

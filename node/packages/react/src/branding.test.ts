@@ -52,6 +52,7 @@ describe("applyBranding", () => {
     const v = (n: string): string => root.style.getPropertyValue(`--gd-${n}`);
     expect(v("primary")).toBe("#112233");
     expect(v("bg")).toBe("#ffffff");
+    expect(v("on-primary")).toBe("#ffffff");
     expect(v("radius")).toBe("12px");
     expect(v("spacing")).toBe("1.25");
     expect(v("shadow")).toContain("rgb(0 0 0");
@@ -65,6 +66,7 @@ describe("applyBranding", () => {
   it("auto sigue prefers-color-scheme y light/dark lo fuerzan", () => {
     expect(applyBranding(root, doc, { prefersDark: true })).toBe("dark");
     expect(root.style.getPropertyValue("--gd-primary")).toBe("#99aaff");
+    expect(root.style.getPropertyValue("--gd-on-primary")).toBe("#111111");
     expect(applyBranding(root, { ...doc, colorScheme: "light" }, { prefersDark: true })).toBe(
       "light",
     );
@@ -98,6 +100,12 @@ describe("applyBranding", () => {
     applyBranding(root, doc, { fontOrigins: ["https://fonts.example.com"] });
     expect(document.head.querySelectorAll("link[rel=stylesheet]")).toHaveLength(1);
     expect(fontOriginAllowed("javascript:alert(1)", ["https://fonts.example.com"])).toBe(false);
+  });
+
+  it("con links=false solo toca variables, no el documento", () => {
+    applyBranding(root, doc, { links: false, fontOrigins: ["https://fonts.example.com"] });
+    expect(document.head.querySelector("link")).toBeNull();
+    expect(root.style.getPropertyValue("--gd-radius")).toBe("12px");
   });
 
   it("descarta valores inválidos (inyección, rangos, familia con símbolos)", () => {
