@@ -10,7 +10,7 @@ import {
   PreconditionFailedException,
 } from "../../common/http/problem.exceptions";
 import type { CaptchaSite, Prisma } from "@prisma/client";
-import { decrypt, encrypt, randomToken, wipe } from "@josepanz/guardian-core";
+import { decrypt, encrypt, wipe } from "@josepanz/guardian-core";
 import type { AdminPrincipal } from "../../common/auth/principal";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
@@ -34,12 +34,17 @@ import { AuditService } from "../audit/audit.service";
 import { CaptchaKeysService } from "./captcha-keys.service";
 import { CaptchaMetricsService, type MetricBucketView } from "./captcha-metrics.service";
 import type { SiteConfig } from "./captcha.types";
-import { normalizeHostPattern } from "./hosts";
+import {
+  newSiteKey,
+  newSiteSecret,
+  normalizeAllowedHosts,
+  SECRET_PREFIX,
+  SITE_KEY_PREFIX,
+} from "./site-provisioning";
 import { answerRefs, readSiteConfig, storableConfig, validateSiteConfigInput } from "./site-config";
 
 export const GATEWAY_SECRET_CONTEXT = "captcha_site.gateway_secret";
-export const SITE_KEY_PREFIX = "gck_";
-export const SECRET_PREFIX = "gcs";
+export { SECRET_PREFIX, SITE_KEY_PREFIX };
 const SECRET_MAX = 200;
 
 export interface SiteView {
@@ -127,11 +132,9 @@ export class CaptchaSiteService {
   }
 
   private hosts(raw: readonly string[]): string[] {
-    const out = raw.map((h) => normalizeHostPattern(h));
-    if (out.length === 0 || out.some((h) => h === undefined)) {
-      throw new BadRequestException("allowedHosts inválido");
-    }
-    return [...new Set(out as string[])];
+    const out = normalizeAllowedHosts(raw);
+    if (out === undefined) throw new BadRequestException("allowedHosts inválido");
+    return out;
   }
 
   private sealRiddle(site: CaptchaSite): (id: string, answer: string) => string {
@@ -172,8 +175,7 @@ export class CaptchaSiteService {
   }
 
   private newSecret(site: CaptchaSite): { plain: string; hash: string } {
-    const plain = `${SECRET_PREFIX}.${site.publicId}.${randomToken(24)}`;
-    return { plain, hash: this.keys.secretHash(site.id, site.masterKeyVersion, plain) };
+    return newSiteSecret(this.keys, site);
   }
 
   async create(
@@ -190,7 +192,7 @@ export class CaptchaSiteService {
           data: {
             tenantId: admin.tenantId,
             name: input.name,
-            siteKey: `${SITE_KEY_PREFIX}${randomToken(16)}`,
+            siteKey: newSiteKey(),
             secretHash: "",
             masterKeyVersion: this.keys.activeVersion(),
             allowedHosts,
@@ -354,7 +356,7 @@ export class CaptchaSiteService {
     const row = await this.prisma.captchaSite.update({
       where: { id: site.id },
       data: {
-        siteKey: `${SITE_KEY_PREFIX}${randomToken(16)}`,
+        siteKey: newSiteKey(),
         previousSiteKey: site.siteKey,
         siteKeyGraceUntil: new Date(this.clock.nowDate().getTime() + graceMs),
       },

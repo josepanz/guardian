@@ -9,13 +9,14 @@
 //  - los problemas se informan como nombres de variable, nunca con sus valores.
 import { readFileSync } from "node:fs";
 import type { RawEnv } from "../core/config";
+import { type CaptchaSiteSeed, parseCaptchaSites } from "./seed-captcha";
 
 export const DEV_DEFAULT_ADMIN_PASSWORD = "ChangeMe-dev-only-0001";
 export const MIN_PASSWORD_LENGTH = 12;
 export const MAX_PASSWORD_LENGTH = 128;
 const SLUG = /^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$/;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
-const MAX_FILE_BYTES = 64 * 1024;
+const MAX_FILE_BYTES = 512 * 1024;
 
 export interface SeedPlan {
   readonly tenant: { readonly slug: string; readonly name: string };
@@ -25,6 +26,10 @@ export interface SeedPlan {
     readonly password: string;
   };
   readonly production: boolean;
+  /** Sitios de captcha declarados en el seed.json (`captchaSites`); vacío si no hay. */
+  readonly captchaSites: readonly CaptchaSiteSeed[];
+  /** Archivo donde van las secretas de los sitios nuevos (`GUARDIAN_SEED_SECRETS_OUT`). */
+  readonly secretsOut: string | undefined;
 }
 
 export class SeedConfigError extends Error {
@@ -37,25 +42,28 @@ export class SeedConfigError extends Error {
 export interface SeedArgs {
   readonly file?: string | undefined;
   readonly confirm?: string | undefined;
+  readonly secretsOut?: string | undefined;
   readonly dryRun: boolean;
 }
 
-/** `--file <ruta>`, `--confirm <slug>` y `--dry-run`; cualquier otra cosa es un error de uso. */
+/** `--file <ruta>`, `--confirm <slug>`, `--secrets-out <ruta>` y `--dry-run`; cualquier otra cosa es un error de uso. */
 export function parseSeedArgs(argv: readonly string[]): SeedArgs | undefined {
   let file: string | undefined;
   let confirm: string | undefined;
+  let secretsOut: string | undefined;
   let dryRun = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--dry-run") dryRun = true;
-    else if (arg === "--file" || arg === "--confirm") {
+    else if (arg === "--file" || arg === "--confirm" || arg === "--secrets-out") {
       const value = argv[++i];
       if (value === undefined || value === "" || value.startsWith("--")) return undefined;
       if (arg === "--file") file = value;
-      else confirm = value;
+      else if (arg === "--confirm") confirm = value;
+      else secretsOut = value;
     } else return undefined;
   }
-  return { file, confirm, dryRun };
+  return { file, confirm, secretsOut, dryRun };
 }
 
 type Reader = (path: string) => string;
@@ -82,19 +90,20 @@ const str = (o: Record<string, unknown> | undefined, k: string): string | undefi
 
 /**
  * Archivo JSON opcional: `{ "tenant": { "slug", "name" }, "admin": { "email", "displayName",
- * "password" | "passwordFile" } }`. Las variables de entorno, si están, tienen precedencia.
+ * "password" | "passwordFile" },
+ * "captchaSites": [ { "tenant", "name", "allowedHosts", "status", "config" } ] }`. Las variables de entorno, si están, tienen precedencia.
  */
 function loadFile(path: string | undefined, read: Reader, problems: string[]) {
-  if (path === undefined) return { tenant: undefined, admin: undefined };
+  if (path === undefined) return { tenant: undefined, admin: undefined, captchaSites: undefined };
   try {
     const doc: unknown = JSON.parse(read(path));
     if (!isRecord(doc)) throw new Error("no es un objeto");
     const tenant = isRecord(doc.tenant) ? doc.tenant : undefined;
     const admin = isRecord(doc.admin) ? doc.admin : undefined;
-    return { tenant, admin };
+    return { tenant, admin, captchaSites: doc.captchaSites };
   } catch {
     problems.push("GUARDIAN_SEED_FILE: archivo ilegible o no es JSON válido");
-    return { tenant: undefined, admin: undefined };
+    return { tenant: undefined, admin: undefined, captchaSites: undefined };
   }
 }
 
@@ -157,6 +166,9 @@ export function resolveSeedPlan(env: RawEnv, args: SeedArgs, read: Reader = read
     problems.push("GUARDIAN_SEED_ADMIN_PASSWORD: no puede ser la contraseña de ejemplo");
   }
 
+  const captchaSites = parseCaptchaSites(file.captchaSites, slug, problems);
+  const secretsOut = args.secretsOut ?? trimmed(env.GUARDIAN_SEED_SECRETS_OUT);
+
   if (production) {
     const confirm = args.confirm ?? trimmed(env.GUARDIAN_SEED_CONFIRM);
     if (confirm !== slug) {
@@ -168,5 +180,11 @@ export function resolveSeedPlan(env: RawEnv, args: SeedArgs, read: Reader = read
   if (problems.length > 0 || email === undefined || password === undefined) {
     throw new SeedConfigError(problems);
   }
-  return { tenant: { slug, name }, admin: { email, displayName, password }, production };
+  return {
+    tenant: { slug, name },
+    admin: { email, displayName, password },
+    production,
+    captchaSites,
+    secretsOut,
+  };
 }
