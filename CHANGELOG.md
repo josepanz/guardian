@@ -1,3 +1,10 @@
+## [1.3.0](https://github.com/josepanz/guardian/compare/v1.2.0...v1.3.0) (2026-12-13)
+
+### Features
+
+* **admin-console:** pantalla de configuración por sitio de captcha ([01261d1](https://github.com/josepanz/guardian/commit/01261d1d6019a6f9547ee2ce39fbb5de53fdb1b7))
+* **auth-server:** edición segura de la config del captcha (If-Match, reason, keepAnswers, dryRun) ([f9ad1fb](https://github.com/josepanz/guardian/commit/f9ad1fb8b1ffa5fc92d100ab6d51a91499ba44dc))
+
 ## [1.2.0](https://github.com/josepanz/guardian/compare/v1.1.0...v1.2.0) (2026-12-13)
 
 ### Features
