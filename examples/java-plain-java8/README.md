@@ -20,3 +20,10 @@ GUARDIAN_CLIENT_SECRET=<secreto> ./gradlew runClient
 ```
 
 Variables: `GUARDIAN_ISSUER`, `GUARDIAN_AUDIENCE`, `GUARDIAN_JWKS_URI`, `GUARDIAN_TOKEN_URL`, `GUARDIAN_CLIENT_ID`, `GUARDIAN_CLIENT_SECRET`, `TARGET_URL`. El secreto nunca va en el código.
+
+## Más ejemplos de la guía
+
+- `CoreOnlyMain` (`./gradlew runCore`): solo `guardian-core`, sin auth-server. Deriva claves GKD-1, firma y verifica un JWT ES256, emite y valida una API key GAK-1, firma y verifica un request GRS-1 y un JWS híbrido ES256 + ML-DSA-65.
+- `RemoteServerMain` (`./gradlew runRemote`, puerto 8083): verificación remota de credenciales (`api_key`, `basic`, `grs1`) con `RemoteCredentialClient` y `RevocationFeed`. Variables: `GUARDIAN_VALIDATOR_ID`, `GUARDIAN_VALIDATOR_SECRET` y, opcional, `GUARDIAN_VERIFY_URL`.
+- `M2mClientMain` (`./gradlew runM2m`): cliente M2M con `GUARDIAN_API_KEY` (GAK-1) o con firma GRS-1 (`GUARDIAN_GRS1_KID` y `GUARDIAN_GRS1_SEED_HEX`).
+- `OkHttpClientMain`: el interceptor `GuardianOkHttpInterceptor` de `guardian-client` sobre un `OkHttpClient` (OkHttp 3.14.9). Solo compila; apunta a `auth.example.com`.

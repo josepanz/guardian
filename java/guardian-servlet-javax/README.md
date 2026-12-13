@@ -40,7 +40,9 @@ GuardianFilter filter =
         .publicPath("/health")
         .require("/items/**", Arrays.asList("items:read"), Collections.<String>emptyList(), null, null)
         .build();
-// Registrarlo como Filter en el contenedor (web.xml, FilterHolder, FilterRegistrationBean...).
+// Registrarlo por código: FilterHolder (Jetty), FilterRegistrationBean (Spring Boot) o
+// ServletContext.addFilter("guardian", filter) desde un ServletContextListener. No sirve
+// <filter-class> en el web.xml: el filtro se crea con el builder y no tiene constructor sin argumentos.
 ```
 
 `GuardianAttributes.principal(request)` devuelve el `Principal` resuelto desde el controlador o servlet. `maxBodyBytes` acota el cuerpo que se lee para GRS-1. Ejemplo completo en [`examples/java-plain-java8`](../../examples/java-plain-java8/README.md).

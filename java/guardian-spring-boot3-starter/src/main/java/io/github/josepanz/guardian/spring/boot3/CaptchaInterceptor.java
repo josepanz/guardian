@@ -24,7 +24,8 @@ public final class CaptchaInterceptor implements HandlerInterceptor {
   /**
    * Crea el interceptor.
    *
-   * @param client cliente de siteverify
+   * @param client cliente de siteverify, o {@code null} si el captcha no está configurado (los
+   *     handlers con {@code @RequireCaptcha} responden 503)
    * @param header header con el token
    */
   public CaptchaInterceptor(CaptchaSiteverifyClient client, String header) {
@@ -47,6 +48,11 @@ public final class CaptchaInterceptor implements HandlerInterceptor {
     if (need == null) {
       return true;
     }
+    if (client == null) {
+      // Fallo cerrado: un handler con @RequireCaptcha sin captcha configurado nunca pasa.
+      reject(response, 503, "captcha_not_configured");
+      return false;
+    }
     int status = 403;
     String error = "captcha_required";
     String token = request.getHeader(header);
@@ -62,12 +68,17 @@ public final class CaptchaInterceptor implements HandlerInterceptor {
         error = status == 503 ? "service_unavailable" : "captcha_invalid";
       }
     }
+    reject(response, status, error);
+    return false;
+  }
+
+  private static void reject(HttpServletResponse response, int status, String error)
+      throws IOException {
     response.setStatus(status);
     response.setHeader("Cache-Control", "no-store");
     response.setContentType("application/json");
     response
         .getOutputStream()
         .write(("{\"error\":\"" + error + "\"}").getBytes(StandardCharsets.UTF_8));
-    return false;
   }
 }

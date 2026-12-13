@@ -1,0 +1,31 @@
+# Servicio de reportes: EXPONE una API protegida por guardian y CONSUME otra con M2M.
+guardian:
+  # Entrada 1: JWT del auth-server (client credentials de otros servicios o tokens de usuario).
+  issuer: ${GUARDIAN_ISSUER:http://localhost:3000}
+  audience: ${GUARDIAN_AUDIENCE:api://reports}
+  jwks:
+    uri: ${GUARDIAN_JWKS_URI:http://localhost:3000/.well-known/jwks.json}
+  # Entrada 2: API key GAK-1, Basic gcs1_ y firma GRS-1, verificadas por el auth-server (modo remoto).
+  credentials:
+    verify-url: ${GUARDIAN_VERIFY_URL:http://localhost:3000/v1/credentials/verify}
+    validator-client-id: ${GUARDIAN_VALIDATOR_ID}
+    validator-client-secret: ${GUARDIAN_VALIDATOR_SECRET}
+    feed:
+      enabled: true
+  allow-insecure-http: ${GUARDIAN_ALLOW_INSECURE_HTTP:false} # true solo en desarrollo local
+  security:
+    public-paths: /actuator/health
+
+# Salida: cómo este servicio se autentica ante el servicio de inventario.
+m2m:
+  inventory-url: ${INVENTORY_URL:http://localhost:8090}
+  token-url: ${GUARDIAN_TOKEN_URL:http://localhost:3000/oauth2/token}
+  client-id: ${M2M_CLIENT_ID:reports-service}
+  client-secret: ${M2M_CLIENT_SECRET:}
+  scope: inventory:read
+  # Alternativa: request firmado GRS-1 (Ed25519). Se activa con m2m.grs1.kid.
+  grs1:
+    kid: ${M2M_GRS1_KID:}
+    seed-hex: ${M2M_GRS1_SEED_HEX:}
+server:
+  port: 8085
