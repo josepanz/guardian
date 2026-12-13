@@ -14,6 +14,14 @@ export class PolicyViolationException extends HttpException {
   }
 }
 
+/** 412: `If-Match` no coincide con la versión vigente del recurso (otro cambio se coló antes). */
+export class PreconditionFailedException extends HttpException {
+  constructor(readonly code: string) {
+    super("Precondición fallida", 412);
+    this.name = "PreconditionFailedException";
+  }
+}
+
 /** 429 con `Retry-After` (bloqueo progresivo por IP). */
 export class RateLimitedException extends HttpException {
   constructor(readonly retryAfterSeconds: number) {

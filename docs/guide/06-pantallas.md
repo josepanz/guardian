@@ -298,6 +298,45 @@ Fuentes de identidad (`internal`, `oidc-federation`, `ldap`, `remote-verifier`, 
 
 Sitios de captcha: alta con hostnames, activar/inactivar, rotar secreta (se muestra una sola vez) y sitekey, restaurar y borrar. Permisos: `captcha:create|update|delete`. Endpoints bajo `/v1/admin/tenants/:tenantId/captcha-sites`.
 
+#### Configurar un sitio (`/captcha/:siteId/config`) — `admin-captcha`
+
+Pantalla por sitio (se llega con "Configurar" desde la lista; no aparece en el menú y hereda el `screenId` `admin-captcha`). Requiere `captcha:read` para verla y `captcha:update` para guardar (sin él queda en solo lectura, sin botones de edición).
+
+- **Precarga:** hace `GET` del sitio y rellena **todo** el formulario con la `config` devuelta; guarda `version` (el `ETag`).
+- **Secciones:** escalera (escalones `minScore` + tipo), bits de pow, slider, tiempos mínimos por tipo, puntos por fallo, acciones obligatorias, `bindIp`, idioma por defecto, gateway (provider, sitekey y failover; la secreta del proveedor no se muestra ni se edita acá, solo si existe) y banco de adivinanzas.
+- **Adivinanzas:** tabla de preguntas con textos en `es`, `en`, `pt` (los demás idiomas que traiga el servidor se preservan). Las respuestas son **de solo escritura**: cada pregunta existente lista "Respuesta N (oculta)" con un botón para quitarla y un campo para agregar nuevas (una por línea). Si no se toca nada de las respuestas, no se manda `answers` ni `keepAnswers` y se conservan; si se tocan, se manda `keepAnswers` con las referencias que quedan más `answers` con las nuevas. Una pregunta nueva exige respuestas.
+- **Guardar:** calcula qué secciones cambiaron; si ninguna, avisa "Sin cambios" y **no envía nada**. Si hay cambios, muestra el resumen (antes → después; en adivinanzas solo conteos, nunca respuestas), exige el **motivo** (`reason`, obligatorio, hasta 200) y envía solo las secciones cambiadas con `If-Match: "<version>"`. Si cambió algo de `riddles`, manda la lista completa.
+- **Errores:** 412 avisa que otro administrador cambió la configuración y ofrece recargar (se descartan los cambios sin guardar); 422 muestra la lista de problemas del servidor (`reasons`, traducidos) junto al formulario.
+- **Seguridad:** las respuestas nunca se guardan en el almacenamiento del navegador ni se registran, se limpian al guardar bien, y todo se renderiza como texto. La vista "JSON avanzada" es de solo lectura y muestra las secciones que se enviarían con las respuestas ocultas (`***`).
+- **Endpoints:** `GET` y `PATCH /v1/admin/tenants/:tenantId/captcha-sites/:siteId` ([4b §8.1](04b-api-administracion.md)).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor A as Administrador
+  participant P as admin-console
+  participant S as auth-server
+  A->>P: Configurar sitio
+  P->>S: GET captcha-sites/:siteId
+  S-->>P: 200 config + version (ETag "7")
+  A->>P: edita secciones y respuestas
+  A->>P: Revisar cambios
+  P->>P: calcula secciones cambiadas (sin cambios: no envía)
+  P-->>A: resumen y motivo obligatorio
+  A->>P: Confirmar y guardar
+  P->>S: PATCH solo secciones cambiadas + reason, If-Match "7"
+  alt versión vigente
+    S-->>P: 200 nuevo SiteView, ETag "8"
+    P-->>A: guardado (campos de respuesta limpios)
+  else otro admin cambió antes
+    S-->>P: 412 VERSION_CONFLICT
+    P-->>A: aviso y recargar
+  else config inválida
+    S-->>P: 422 CAPTCHA_CONFIG_INVALID reasons
+    P-->>A: lista de problemas
+  end
+```
+
 ### Política de login — `admin-login-policy`
 
 Dos formularios con los rangos del servidor: por tenant (`maxFailedAttempts`, `lockoutSeconds`, `lockoutMaxSeconds`) y, si tenés `platform-settings:read`, la política por IP de plataforma. Escritura: `login-policy:update` y `platform-settings:update`. Endpoints: `GET|PUT /v1/admin/tenants/:tenantId/login-policy` y `/v1/admin/platform/login-policy`.

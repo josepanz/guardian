@@ -1,3 +1,9 @@
+## [1.2.0](https://github.com/josepanz/guardian/compare/v1.1.0...v1.2.0) (2026-12-13)
+
+### Features
+
+* i18n del admin-console y portugués en todo el toolkit ([#44](https://github.com/josepanz/guardian/issues/44)) ([b75c6ab](https://github.com/josepanz/guardian/commit/b75c6abe4f7990afdcba618a644eb217a2e1d4a6))
+
 ## [1.1.0](https://github.com/josepanz/guardian/compare/v1.0.2...v1.1.0) (2026-12-13)
 
 ### Features

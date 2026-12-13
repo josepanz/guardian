@@ -1,6 +1,7 @@
 // Textos em português do Brasil. Tipado contra `Messages` (as chaves de `es.ts`): uma chave
 // faltante é erro de typecheck.
 import type { core, Messages } from "./es";
+import { captchaConfig } from "./groups/captcha-config";
 import { branding } from "./groups/branding";
 import { identity } from "./groups/identity";
 import { integrations } from "./groups/integrations";
@@ -90,4 +91,5 @@ export const pt: Messages = {
   ...identity.pt,
   ...integrations.pt,
   ...security.pt,
+  ...captchaConfig.pt,
 };
