@@ -17,7 +17,7 @@ export const PALETTE_KEYS = [
 export type PaletteKey = (typeof PALETTE_KEYS)[number];
 export type PaletteDraft = Readonly<Record<PaletteKey, string>>;
 
-export const LANGS = ["es", "en"] as const;
+export const LANGS = ["es", "en", "pt"] as const;
 export const TEXT_KEYS = ["loginTitle", "loginSubtitle", "consentTitle", "footer"] as const;
 export const NOTIFICATION_KEYS = [
   "emailSubject",
