@@ -178,14 +178,16 @@ Siempre en un paso aparte del arranque:
 2. Master key disponible (sección siguiente). Sin ella el server no arranca.
 3. Datos iniciales con **`guardian-seed`**, una CLI de la imagen del server (`node dist/cli/seed.js`, también `guardian-seed` si instalás el paquete). Crea el **tenant de plataforma** (por defecto `platform`), su fuente interna, el **primer administrador** (contraseña Argon2id, correo verificado), el rol `admin` con todo el catálogo de permisos (los de tenant y los de plataforma) y los clientes BFF de las UIs (`guardian-console` y `guardian-account`, con los orígenes de `ISSUER_URL`, `ADMIN_CONSOLE_URL` y `LOGIN_UI_URL`). Es **idempotente** y está pensada para correr como Job o servicio de una sola pasada:
 
-   | Variable                                                             | Obligatoria       | Efecto                                                                                                                                    |
-   | -------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-   | `GUARDIAN_SEED_ADMIN_EMAIL`                                          | sí                | Correo del primer administrador                                                                                                           |
-   | `GUARDIAN_SEED_ADMIN_PASSWORD` o `GUARDIAN_SEED_ADMIN_PASSWORD_FILE` | sí                | Contraseña (12 a 128 caracteres). **Sin valor por defecto, ni en desarrollo.** Preferí el archivo montado: no aparece en `env` ni en `ps` |
-   | `GUARDIAN_SEED_TENANT_SLUG`, `GUARDIAN_SEED_TENANT_NAME`             | no                | Tenant de plataforma (`platform` y `Platform` por defecto)                                                                                |
-   | `GUARDIAN_SEED_ADMIN_NAME`                                           | no                | Nombre visible (`Admin`)                                                                                                                  |
-   | `GUARDIAN_SEED_FILE` o `--file <seed.json>`                          | no                | JSON `{ "tenant": {...}, "admin": { "email", "displayName", "passwordFile" } }`; las variables tienen precedencia                         |
-   | `GUARDIAN_SEED_CONFIRM` o `--confirm <slug>`                         | **en producción** | Debe ser **exactamente** el slug del tenant: evita sembrar una base equivocada                                                            |
+   | Variable                                                             | Obligatoria       | Efecto                                                                                                                                                                                                            |
+   | -------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `GUARDIAN_SEED_ADMIN_EMAIL`                                          | sí                | Correo del primer administrador                                                                                                                                                                                   |
+   | `GUARDIAN_SEED_ADMIN_PASSWORD` o `GUARDIAN_SEED_ADMIN_PASSWORD_FILE` | sí                | Contraseña (12 a 128 caracteres). **Sin valor por defecto, ni en desarrollo.** Preferí el archivo montado: no aparece en `env` ni en `ps`                                                                         |
+   | `GUARDIAN_SEED_TENANT_SLUG`, `GUARDIAN_SEED_TENANT_NAME`             | no                | Tenant de plataforma (`platform` y `Platform` por defecto)                                                                                                                                                        |
+   | `GUARDIAN_SEED_ADMIN_NAME`                                           | no                | Nombre visible (`Admin`)                                                                                                                                                                                          |
+   | `GUARDIAN_SEED_FILE` o `--file <seed.json>`                          | no                | JSON `{ "tenant": {...}, "admin": { "email", "displayName", "passwordFile" }, "captchaSites": [...] }`; las variables tienen precedencia                                                                          |
+   | `GUARDIAN_SEED_FILE_OPTIONAL`                                        | no                | `true`: si el archivo de `GUARDIAN_SEED_FILE` no existe, se sigue solo con las variables (el Job de k8s lo usa porque la clave `seed.json` del Secret es opcional). Un archivo presente e inválido sigue fallando |
+   | `GUARDIAN_SEED_SECRETS_OUT` o `--secrets-out <archivo>`              | si hay altas      | Archivo (0600) donde van la sitekey y la secreta de los sitios de captcha **nuevos**; ver "Sitios de captcha declarativos"                                                                                        |
+   | `GUARDIAN_SEED_CONFIRM` o `--confirm <slug>`                         | **en producción** | Debe ser **exactamente** el slug del tenant: evita sembrar una base equivocada                                                                                                                                    |
 
    Además necesita la configuración normal del server (`GUARDIAN_DATABASE_URL`, la master key y las URL, que se validan igual). `--dry-run` muestra qué haría sin escribir. La contraseña no se acepta por argumento de línea de comandos.
 
@@ -205,9 +207,44 @@ Siempre en un paso aparte del arranque:
      docker compose --profile seed run --rm seed
    ```
 
-   En **Kubernetes** hay un componente opcional (`deploy/k8s/components/seed`) con el Job `guardian-seed` que monta la contraseña desde `Secret/guardian-seed` (clave `admin-password`, ejemplo en `secret.example.yaml`) y usa el mismo ConfigMap y Secret que el server. Se activa desde un overlay con `components: [../../components/seed]`; en producción deja `GUARDIAN_SEED_CONFIRM` igual al slug.
+   En **Kubernetes** hay un componente opcional (`deploy/k8s/components/seed`) con el Job `guardian-seed` que monta la contraseña y el `seed.json` desde `Secret/guardian-seed` (claves `admin-password` y `seed.json`, ejemplo en `secret.example.yaml`) y usa el mismo ConfigMap y Secret que el server. Se activa desde un overlay con `components: [../../components/seed]`; en producción deja `GUARDIAN_SEED_CONFIRM` igual al slug.
 
    Qué garantiza: no pisa lo que ya existe (ni la contraseña), **no resucita** un tenant o un administrador con borrado lógico (falla con un código claro), completa en el rol `admin` los permisos que falten (por eso reejecutarlo tras actualizar le da al administrador los permisos nuevos) y todo cambio queda en la auditoría de datos con el actor `system:guardian-seed`. Varios Jobs a la vez se serializan con un advisory lock. La salida es solo estados y conteos; nunca la contraseña ni su hash. Códigos de salida: 0 ok, 1 error de ejecución, 2 configuración o uso inválido. Después del primer ingreso, enrolá el segundo factor del administrador (la consola exige MFA para lo sensible).
+
+   **Sitios de captcha declarativos (`captchaSites`).** El `seed.json` puede declarar los sitios de captcha para GitOps; no hay tablas ni migraciones nuevas (la config sigue en `captcha_site.config`). La CLI exige la master key (la misma del server) porque sella con HMAC las respuestas de los riddles y la secreta.
+
+   ```json
+   {
+     "captchaSites": [
+       {
+         "tenant": "platform",
+         "name": "web",
+         "allowedHosts": ["app.example.com"],
+         "status": "active",
+         "config": {
+           "defaultLocale": "es",
+           "riddles": [
+             {
+               "id": "capital",
+               "prompts": { "es": "Capital de Francia?" },
+               "answers": ["<respuesta>"]
+             }
+           ]
+         }
+       }
+     ]
+   }
+   ```
+
+   - **Identidad:** `(tenant, name)`; `tenant` por defecto es el de plataforma del seed. Si no existe se **crea** (sitekey y secreta como el alta de administración); si existe se **actualiza** `allowedHosts`, `status` y `config` **solo si cambian** (comparación canónica de lo almacenado: sin cambios no se escribe y `aud_version` no se mueve). Un sitio con borrado lógico **no se resucita**: falla con `SITE_DELETED` (exit 1; se restaura a propósito desde la API).
+   - **`config`:** mismo esquema y misma semántica que el `PATCH` ([04b, 8.1](04b-api-administracion.md#81-editar-la-configuración-patch)): lo ausente se conserva; una pregunta existente **sin `answers` conserva sus respuestas**; `keepAnswers` usa las refs `r1..rN`. No se admite `gatewaySecret` (se carga por la API).
+   - **Validación:** todos los sitios se validan antes de escribir; un error en cualquiera termina con **exit 2 sin escribir nada** (todo corre en una única transacción). Los mensajes son posiciones y códigos estables, nunca valores: `captchaSites[1].config: riddles.newNeedsAnswers`.
+   - **Secretas:** las de un sitio **nuevo** nunca van a stdout ni al log: se escriben en el archivo de `GUARDIAN_SEED_SECRETS_OUT` / `--secrets-out` con la forma `{ "<tenant>/<name>": { "siteKey", "secret" } }`. El archivo se crea exclusivo con permisos `0600`; si ya existe se **mezcla** sin tocar las otras claves (si no es un objeto JSON, falla sin pisarlo). Si hay que crear un sitio y no hay destino, termina con **exit 2 antes de escribir nada** (no se pierde ninguna secreta). En sitios existentes no se rota nada. Se escribe dentro de la transacción: si falla, no se confirma ningún alta.
+   - **Auditoría:** actor `system:guardian-seed` y motivo `guardian-seed` en `changed_reason` y `data_audit_log`, más el evento `admin.captcha-sites.create|update` de la cadena de auditoría (registrado tras confirmar).
+   - **`--dry-run`:** lee la base y muestra `created` / `updated` / `unchanged` por sitio sin escribir ni emitir secretas. La salida son solo estados y conteos.
+   - **Seguridad del archivo:** los riddles llevan las respuestas **en claro** en el `seed.json`. Debe vivir en un **Secret** (Vault, ExternalSecrets, sops), nunca en un ConfigMap. Tras la primera carga puedes **omitir `answers`** de las preguntas existentes: se conservan, y así la copia versionada en Git puede no tener respuestas. Si se pierde una secreta, se rota desde la consola.
+
+   En compose, el servicio `seed` trae comentados el montaje del `seed.json` y del directorio de secretas; en Kubernetes el Job monta `seed.json` desde `Secret/guardian-seed` y escribe las secretas en el volumen `seed-out`. El flujo con Argo CD está en [12. Operación](12-operacion.md#gitops-con-argo-cd-seed-declarativo).
 
    El seed **demo** del repo (`pnpm --filter @josepanz/guardian-auth-server db:seed`, con `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD`) sigue existiendo solo para desarrollo: crea el tenant `demo`, un cliente SPA, uno M2M y los tres perfiles de ejemplo, y no va en la imagen.
 

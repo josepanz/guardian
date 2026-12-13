@@ -146,6 +146,42 @@ El secreto se muestra una sola vez. La revocación se propaga a los validadores 
 
 `POST /v1/admin/tenants/:tenantId/captcha-sites/:siteId/rotate-secret` y `.../rotate-sitekey`. Usá el período de gracia solo si no hay abuso activo.
 
+### GitOps con Argo CD (seed declarativo)
+
+Los sitios de captcha (y el resto del seed) se pueden gestionar desde Git con `guardian-seed` y `captchaSites` (ver [01-instalacion](01-instalacion.md), "Sitios de captcha declarativos"). El flujo:
+
+```mermaid
+flowchart LR
+    G[Git: manifiestos + referencia al Secret] --> A[Argo CD sync]
+    V[(Vault / ExternalSecrets / sops)] --> S[Secret guardian-seed: seed.json + admin-password]
+    A --> D[Deployment auth-server + migraciones]
+    D --> J[Job guardian-seed PostSync]
+    S --> J
+    J -->|transacción única, actor system:guardian-seed| DB[(PostgreSQL captcha_site)]
+    J -->|solo sitios nuevos, 0600| O[seed-out: sitekey y secreta]
+    O --> P[Publicación a Vault / entrega a la app]
+```
+
+1. El `seed.json` se guarda en un **Secret** (sops o ExternalSecrets): contiene respuestas de riddles en claro. En Git puede quedar sin `answers` tras la primera carga (se conservan).
+2. El Job corre **PostSync**: migraciones y server ya aplicados. Es idempotente: si nada cambió, no escribe (`aud_version` no se mueve) y el log dice `unchanged`.
+3. Un error de validación o falta de destino de secretas termina en **exit 2** sin escribir nada; el hook queda `Failed` y el sync lo muestra.
+4. Las secretas de sitios nuevos solo existen en `seed-out`. El emptyDir del componente muere con el pod: para conservarlas, reemplazalo por un PVC o publicá el archivo desde un segundo contenedor del mismo Job. Si se pierden, `rotate-secret` emite una nueva.
+
+Hook de ejemplo (`deploy/k8s/components/seed/argocd-hook.example.yaml`), aplicado como patch del overlay:
+
+```yaml
+patches:
+  - target: { kind: Job, name: guardian-seed }
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          argocd.argoproj.io/hook: PostSync
+          argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+```
+
+`BeforeHookCreation` recrea el Job en cada sync (un Job es inmutable); con `HookSucceeded` se limpia al terminar bien.
+
 ## 12.4 Auditoría y verificación de cadenas
 
 Hay dos registros append-only y encadenados:
