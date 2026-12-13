@@ -68,23 +68,23 @@ export function RegisterScreen(props: {
 
   if (tenant === undefined) {
     return (
-      <Layout title={t("error.title")}>
+      <Layout screen="login" title={t("error.title")}>
         <p>{t("error.body")}</p>
       </Layout>
     );
   }
   if (done) {
     return (
-      <Layout title={t("register.done.title")}>
+      <Layout screen="login" title={t("register.done.title")}>
         <p role="status">{t("register.done.body")}</p>
-        <nav className="links">
+        <nav className="gd-links">
           <a href={back}>{t("stub.back")}</a>
         </nav>
       </Layout>
     );
   }
   return (
-    <Layout title={t("register.title")}>
+    <Layout screen="login" title={t("register.title")}>
       <Alert message={errors.length === 0 ? undefined : errors.join(" ")} />
       <form onSubmit={(e) => void submit(e)} noValidate aria-busy={busy}>
         <Field label={t("login.email")} name="email" type="email" autoComplete="email" required />
@@ -98,7 +98,7 @@ export function RegisterScreen(props: {
           required
           aria-describedby="password-hint"
         />
-        <p id="password-hint" className="hint">
+        <p id="password-hint" className="gd-hint">
           {t("password.hint")}
         </p>
         <CaptchaSlot
@@ -108,11 +108,15 @@ export function RegisterScreen(props: {
           resetNonce={captchaNonce}
           onChange={setCaptcha}
         />
-        <button type="submit" disabled={busy || (captcha.required && captcha.token === undefined)}>
+        <button
+          className="gd-button"
+          type="submit"
+          disabled={busy || (captcha.required && captcha.token === undefined)}
+        >
           {busy ? t("register.submitting") : t("register.submit")}
         </button>
       </form>
-      <nav className="links">
+      <nav className="gd-links">
         <a href={back}>{t("stub.back")}</a>
       </nav>
     </Layout>

@@ -54,7 +54,7 @@ describe("ciclo de vida de API Clients (e2e, sin base)", () => {
       await w.admin.get(url).expect(404);
     });
 
-    it("CRUD de sources: la audiencia es única por tenant y borrar deja el source revocado", async () => {
+    it("CRUD de sources: la audiencia es única por tenant y borrar lo deja revocado y fuera del listado", async () => {
       const s = bodyOf(
         await w.admin
           .post(`${w.base}/sources`, { name: "ledger", audience: "https://ledger.example.com" })
@@ -66,10 +66,18 @@ describe("ciclo de vida de API Clients (e2e, sin base)", () => {
       const url = `${w.base}/sources/${String(s.id)}`;
       await w.admin.patch(url, { status: "suspended" }).expect(200);
       await w.admin.delete(url).expect(204);
-      expect(bodyOf(await w.admin.get(url).expect(200)).status).toBe("revoked");
-      await w.admin.patch(url, { status: "active" }).expect(409);
+      // Borrado lógico uniforme (14b): el source borrado ya no se ve ni se edita (404), sale del
+      // listado por defecto y `includeDeleted` lo muestra `revoked` con su `deletedAt`.
+      await w.admin.get(url).expect(404);
+      await w.admin.patch(url, { status: "active" }).expect(404);
       const list = bodyOf(await w.admin.get(`${w.base}/sources`).expect(200));
-      expect(Array.isArray(list.items)).toBe(true);
+      expect((list.items as { id: string }[]).map((x) => x.id)).not.toContain(s.id);
+      const all = bodyOf(await w.admin.get(`${w.base}/sources?includeDeleted=true`).expect(200));
+      expect(
+        (all.items as { id: string; status: string }[]).find((x) => x.id === s.id),
+      ).toMatchObject({
+        status: "revoked",
+      });
     });
 
     it("lo de otro tenant y lo inexistente responden igual: 404 (anti-BOLA)", async () => {

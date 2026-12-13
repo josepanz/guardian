@@ -14,3 +14,5 @@ export {
   NAMESPACE,
 } from "./protocol";
 export type { FrameMessage, ParentMessage } from "./protocol";
+export { parseThemeTokens, themeFromData, themeQuery } from "./theme";
+export type { ThemeMode, ThemeTokens } from "./theme";

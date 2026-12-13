@@ -12,3 +12,4 @@ spec/vectors/
 node/e2e/.state.json
 node/e2e/test-results
 node/e2e/playwright-report
+node/docs-examples/.snippets/

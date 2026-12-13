@@ -11,6 +11,8 @@ Toolkit de seguridad genérico y multi-lenguaje en un único monorepo: un servid
 
 > **Estado:** oleadas 0 a 12 integradas (auth-server, librerías Node y Java, admin-console, DevOps). Plan y avance en [`docs/WORKPLAN.md`](docs/WORKPLAN.md); diseño en [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+> **Documentación de uso:** [guía de implementación](docs/guide/00-indice.md) (instalación, configuración, API, flujos, pantallas, librerías, casos y operación) y su [versión en PDF](docs/guide/guardian-guia-de-implementacion.pdf).
+
 ## Qué incluye
 
 1. **auth-server** (Node / NestJS): servidor de autorización OAuth 2.1 / OIDC que emite tokens firmados para cualquier fuente de usuarios. Las fuentes pueden ser internas (la propia base de datos) o externas: un IdP OIDC, LDAP, un verificador remoto del integrador o tokens de terceros vía token exchange.
@@ -121,7 +123,8 @@ La criptografía post-cuántica (ML-KEM, ML-DSA y SLH-DSA, estandarizadas por NI
 
 ## Documentación
 
-- [Arquitectura](docs/ARCHITECTURE.md), [operación](docs/OPERATIONS.md), [modelo de seguridad](docs/SECURITY-MODEL.md), [mapeo ASVS](docs/ASVS-MAPPING.md) y [modelo de amenazas](docs/THREAT-MODEL.md)
+- [Guía de implementación](docs/guide/00-indice.md) ([PDF](docs/guide/guardian-guia-de-implementacion.pdf))
+- [Arquitectura](docs/ARCHITECTURE.md), [operación](docs/OPERATIONS.md), [theming y personalización de las UI](docs/THEMING.md), [modelo de seguridad](docs/SECURITY-MODEL.md), [mapeo ASVS](docs/ASVS-MAPPING.md) y [modelo de amenazas](docs/THREAT-MODEL.md)
 - Instalación: [librerías Node](docs/install-node.md) y [librerías Java](docs/install-java.md)
 - [Especificaciones y vectores](spec/README.md)
 - [Plan de trabajo por oleadas](docs/WORKPLAN.md)

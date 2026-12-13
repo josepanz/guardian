@@ -4,29 +4,53 @@
 // ledger (`NotificationLog`) con el destinatario SIEMPRE enmascarado. Ni el log ni el ledger
 // contienen el texto, los códigos ni el destinatario completo. `send` nunca lanza (no filtra
 // existencia de cuentas); `deliver` informa si alguien entregó.
-import { Inject, Injectable, Logger, type OnModuleDestroy } from "@nestjs/common";
+import {
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+  type OnModuleDestroy,
+} from "@nestjs/common";
+import type { Tenant } from "@prisma/client";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { currentTraceId } from "../../common/http/request-context";
 import { ConsoleNotificationAdapter } from "./console-notification.adapter";
 import { FailoverSender, type Attempt } from "./failover-sender";
 import { NotificationPort, type Notification } from "./notification.port";
-import { buildProviderChains } from "./provider-registry";
+import { DbProviderChains } from "./db-provider-chains.service";
+import {
+  NotificationConfigError,
+  buildProviderChains,
+  missingProviderMessage,
+} from "./provider-registry";
 import { maskRecipient, normalizePhone } from "./recipient";
-import { renderTemplate, resolveLocale } from "./templates";
+import {
+  projectBrandingDoc,
+  projectNotificationTexts,
+  resolveScreen,
+} from "../tenants/branding-schema";
+import { renderEmailHtml } from "./email-html";
+import { settingsSection } from "../tenants/tenant-settings";
+import { applyTenantTexts, renderTemplate, resolveLocale } from "./templates";
 
 @Injectable()
-export class NotificationService extends NotificationPort implements OnModuleDestroy {
+export class NotificationService
+  extends NotificationPort
+  implements OnModuleDestroy, OnApplicationBootstrap
+{
   private readonly logger = new Logger(NotificationService.name);
-  private readonly senders: Readonly<Record<"sms" | "email", FailoverSender>>;
+  /** Cadenas de entorno: valen si la base no define proveedores activos del canal. */
+  private readonly senders: Readonly<Partial<Record<"sms" | "email", FailoverSender>>>;
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly prisma: PrismaService,
     consoleProvider: ConsoleNotificationAdapter,
+    private readonly dbChains: DbProviderChains,
   ) {
     super();
-    const chains = buildProviderChains(config, consoleProvider);
+    const chains = buildProviderChains(config, consoleProvider, { allowEmptyInProduction: true });
     const n = config.notifications;
     const options = {
       timeoutMs: n.providerTimeoutMs,
@@ -35,32 +59,70 @@ export class NotificationService extends NotificationPort implements OnModuleDes
       resetTimeoutMs: n.breaker.resetTimeoutMs,
     };
     this.senders = {
-      sms: new FailoverSender(chains.sms, options),
-      email: new FailoverSender(chains.email, options),
+      ...(chains.sms.length === 0 ? {} : { sms: new FailoverSender(chains.sms, options) }),
+      ...(chains.email.length === 0 ? {} : { email: new FailoverSender(chains.email, options) }),
     };
     for (const w of chains.warnings) this.logger.warn(w);
     this.logger.log(
-      `sms=[${this.senders.sms.providerNames.join(",")}] email=[${this.senders.email.providerNames.join(",")}]`,
+      `entorno: sms=[${this.senders.sms?.providerNames.join(",") ?? ""}] email=[${this.senders.email?.providerNames.join(",") ?? ""}]`,
     );
   }
 
+  /** Fallo cerrado en producción: cada canal necesita proveedores de entorno o de la base. */
+  async onApplicationBootstrap(): Promise<void> {
+    if (!this.config.isProduction) return;
+    for (const channel of ["sms", "email"] as const) {
+      if (
+        this.senders[channel] === undefined &&
+        (await this.dbChains.senderFor(channel)) === undefined
+      ) {
+        throw new NotificationConfigError(missingProviderMessage(channel));
+      }
+    }
+  }
+
   onModuleDestroy(): void {
-    this.senders.sms.shutdown();
-    this.senders.email.shutdown();
+    this.senders.sms?.shutdown();
+    this.senders.email?.shutdown();
+  }
+
+  /** Cadena efectiva: la de la base si hay proveedores activos utilizables; si no, la de entorno. */
+  private async senderFor(channel: "sms" | "email"): Promise<{
+    readonly sender: FailoverSender | undefined;
+    readonly source: "database" | "environment";
+  }> {
+    const db = await this.dbChains.senderFor(channel);
+    return db === undefined
+      ? { sender: this.senders[channel], source: "environment" }
+      : { sender: db, source: "database" };
+  }
+
+  /** Cambio de proveedores en base: la próxima entrega relee la cadena. */
+  invalidateProviders(channel: "sms" | "email"): Promise<void> {
+    return this.dbChains.invalidate(channel);
   }
 
   /** Cadena de proveedores por canal con el estado de cada circuito (sin credenciales). */
-  providerStatus(): readonly {
-    readonly channel: "sms" | "email";
-    readonly providers: readonly { readonly name: string; readonly state: string }[];
-  }[] {
-    return (["sms", "email"] as const).map((channel) => ({
-      channel,
-      providers: this.senders[channel].providerNames.map((name) => ({
-        name,
-        state: this.senders[channel].stateOf(name),
-      })),
-    }));
+  async providerStatus(): Promise<
+    readonly {
+      readonly channel: "sms" | "email";
+      readonly source: "database" | "environment";
+      readonly providers: readonly { readonly name: string; readonly state: string }[];
+    }[]
+  > {
+    const out = [];
+    for (const channel of ["sms", "email"] as const) {
+      const { sender, source } = await this.senderFor(channel);
+      out.push({
+        channel,
+        source,
+        providers: (sender?.providerNames ?? []).map((name) => ({
+          name,
+          state: sender?.stateOf(name) ?? "unknown",
+        })),
+      });
+    }
+    return out;
   }
 
   async send(notification: Notification): Promise<void> {
@@ -74,22 +136,46 @@ export class NotificationService extends NotificationPort implements OnModuleDes
         ? normalizePhone(notification.to, this.config.notifications.defaultPhonePrefix)
         : notification.to;
     const locale = resolveLocale(notification.locale, this.config.notifications.defaultLocale);
+    const tenant = await this.findTenant(notification.tenantSlug);
     if (to === undefined) {
-      await this.ledger(notification, locale, masked, [
+      await this.ledger(notification, tenant, locale, masked, [
         { provider: "none", ok: false, errorCode: "PROVIDER_ERROR" },
       ]);
       this.logger.warn(`template=${notification.template} to=${masked} destino inválido`);
       return false;
     }
-    const { subject, text } = renderTemplate(notification.template, locale, notification.vars);
-    const result = await this.senders[notification.channel].send({
+    const base = renderTemplate(notification.template, locale, notification.vars);
+    const branding = settingsSection(tenant?.settings, "branding");
+    const tenantTexts = projectNotificationTexts(branding, locale);
+    const { subject, text } = applyTenantTexts(base, notification.channel, tenantTexts);
+    const html =
+      notification.channel === "email"
+        ? renderEmailHtml({
+            subject,
+            body: base.text,
+            header: tenantTexts?.emailHeader,
+            footer: tenantTexts?.emailFooter,
+            tokens: resolveScreen(projectBrandingDoc(branding, { fontOrigins: [] }), "email"),
+          })
+        : undefined;
+    const { sender } = await this.senderFor(notification.channel);
+    if (sender === undefined) {
+      // Producción sin proveedores (la base los desactivó después del arranque): fallo cerrado.
+      await this.ledger(notification, tenant, locale, masked, [
+        { provider: "none", ok: false, errorCode: "PROVIDER_ERROR" },
+      ]);
+      this.logger.error(`channel=${notification.channel} to=${masked} sin proveedores`);
+      return false;
+    }
+    const result = await sender.send({
       channel: notification.channel,
       to,
       subject,
       text,
+      ...(html === undefined ? {} : { html }),
       notification,
     });
-    await this.ledger(notification, locale, masked, result.attempts);
+    await this.ledger(notification, tenant, locale, masked, result.attempts);
     if (result.deliveredBy === undefined) {
       this.logger.error(
         `template=${notification.template} channel=${notification.channel} to=${masked} sin proveedor disponible`,
@@ -100,14 +186,22 @@ export class NotificationService extends NotificationPort implements OnModuleDes
   }
 
   /** Un asiento por intento; el ledger nunca rompe el envío. */
+  private async findTenant(slug: string): Promise<Tenant | null> {
+    try {
+      return await this.prisma.tenant.findFirst({ where: { slug } });
+    } catch {
+      return null; // los textos del tenant son opcionales: sin ellos se usa la plantilla base
+    }
+  }
+
   private async ledger(
     n: Notification,
+    tenant: Tenant | null,
     locale: string,
     masked: string,
     attempts: readonly Attempt[],
   ): Promise<void> {
     try {
-      const tenant = await this.prisma.tenant.findFirst({ where: { slug: n.tenantSlug } });
       if (tenant === null) return;
       const traceId = currentTraceId();
       let attempt = 0;

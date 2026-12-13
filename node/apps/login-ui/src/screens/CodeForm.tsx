@@ -39,8 +39,8 @@ export function CodeForm(props: {
         maxLength={32}
         required
       />
-      {props.hint !== undefined && <p className="hint">{props.hint}</p>}
-      <button type="submit" disabled={props.busy}>
+      {props.hint !== undefined && <p className="gd-hint">{props.hint}</p>}
+      <button className="gd-button" type="submit" disabled={props.busy}>
         {props.busy ? props.busyLabel : props.submitLabel}
       </button>
     </form>

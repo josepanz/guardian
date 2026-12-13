@@ -116,7 +116,7 @@ export function MfaScreen(props: {
   const title = props.stepUp ? t("mfa.stepup.title") : t("mfa.title");
   if (state === undefined) {
     return (
-      <Layout title={title}>
+      <Layout screen="mfa" title={title}>
         <Alert message={loadFailed ? t("mfa.error.expired") : undefined} />
         {!loadFailed && <p>{t("common.loading")}</p>}
       </Layout>
@@ -125,7 +125,7 @@ export function MfaScreen(props: {
   const back = (
     <button
       type="button"
-      className="secondary"
+      className="gd-button gd-button--secondary"
       onClick={() => {
         setChoice(undefined);
         setError(undefined);
@@ -136,17 +136,17 @@ export function MfaScreen(props: {
     </button>
   );
   return (
-    <Layout title={title}>
+    <Layout screen="mfa" title={title}>
       <p>{props.stepUp ? t("mfa.stepup.intro") : t("mfa.intro")}</p>
       <Alert message={error} />
       {choice === undefined && (
         <section aria-label={t("mfa.methods")}>
-          <ul className="methods">
+          <ul className="gd-methods">
             {state.methods.map((m) => (
               <li key={m.id}>
                 <button
                   type="button"
-                  className="secondary"
+                  className="gd-button gd-button--secondary"
                   onClick={() => {
                     setChoice(
                       m.type === "totp"
@@ -166,7 +166,7 @@ export function MfaScreen(props: {
               <li>
                 <button
                   type="button"
-                  className="secondary"
+                  className="gd-button gd-button--secondary"
                   onClick={() => {
                     setChoice({ kind: "recovery" });
                   }}
@@ -205,7 +205,7 @@ export function MfaScreen(props: {
           </p>
           <button
             type="button"
-            className="secondary"
+            className="gd-button gd-button--secondary"
             disabled={busy}
             onClick={() => {
               sendOtp(choice.method);
@@ -250,7 +250,12 @@ export function MfaScreen(props: {
           <p>
             {browserSupportsWebAuthn() ? t("mfa.webauthn.intro") : t("mfa.webauthn.unsupported")}
           </p>
-          <button type="button" disabled={busy || !browserSupportsWebAuthn()} onClick={useWebauthn}>
+          <button
+            className="gd-button"
+            type="button"
+            disabled={busy || !browserSupportsWebAuthn()}
+            onClick={useWebauthn}
+          >
             {t("mfa.webauthn.start")}
           </button>
           {back}

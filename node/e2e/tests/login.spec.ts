@@ -63,9 +63,9 @@ test("contrasena incorrecta muestra un error generico y no redirige", async ({ p
 
 test("la pagina de login declara una CSP estricta sin unsafe-inline", async ({ page }) => {
   await page.goto(authorizeUrl("st-csp"));
-  const csp = await page
-    .locator('meta[http-equiv="Content-Security-Policy"]')
-    .getAttribute("content");
+  // La CSP viaja como cabecera (en producción la arma nginx; `vite preview` emula lo mismo).
+  const response = await page.request.get(page.url());
+  const csp = response.headers()["content-security-policy"];
   expect(csp).toContain("script-src 'self'");
   expect(csp).not.toContain("unsafe-inline");
   expect(csp).not.toContain("unsafe-eval");

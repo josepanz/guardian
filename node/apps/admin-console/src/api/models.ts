@@ -1,8 +1,10 @@
 // Modelos de la API de administración y sus parsers. Cada modelo refleja la vista que devuelve el
 // auth-server (ids públicos, nunca internos; sin secretos ni material de clave).
 import {
+  arrayOf,
   bool,
   num,
+  numOrNull,
   obj,
   record,
   str,
@@ -20,7 +22,9 @@ export interface Tenant {
   readonly status: string;
   readonly createdAt: string;
   readonly passkeyLogin: boolean;
+  readonly tokenProfile: string;
   readonly mfa: Json | null;
+  readonly deletedAt: string | null;
 }
 export const tenant: Parser<Tenant> = obj<Tenant>({
   id: str,
@@ -29,7 +33,9 @@ export const tenant: Parser<Tenant> = obj<Tenant>({
   status: str,
   createdAt: str,
   passkeyLogin: withDefault(bool, false),
+  tokenProfile: withDefault(str, "classic"),
   mfa: (v) => record(v) ?? null,
+  deletedAt: withDefault(strOrNull, null),
 });
 
 export interface User {
@@ -39,6 +45,7 @@ export interface User {
   readonly status: string;
   readonly emailVerified: boolean;
   readonly lastLoginAt: string | null;
+  readonly deletedAt: string | null;
 }
 export const user: Parser<User> = obj<User>({
   id: str,
@@ -47,6 +54,7 @@ export const user: Parser<User> = obj<User>({
   status: str,
   emailVerified: bool,
   lastLoginAt: strOrNull,
+  deletedAt: withDefault(strOrNull, null),
 });
 
 export interface Role {
@@ -56,6 +64,8 @@ export interface Role {
   readonly system: boolean;
   readonly privileged: boolean;
   readonly permissions: readonly string[];
+  readonly status: string;
+  readonly deletedAt: string | null;
 }
 export const role: Parser<Role> = obj<Role>({
   id: str,
@@ -64,6 +74,8 @@ export const role: Parser<Role> = obj<Role>({
   system: bool,
   privileged: bool,
   permissions: strings,
+  status: withDefault(str, "active"),
+  deletedAt: withDefault(strOrNull, null),
 });
 
 export interface Permission {
@@ -77,12 +89,14 @@ export interface Consumer {
   readonly name: string;
   readonly description: string | null;
   readonly status: string;
+  readonly deletedAt: string | null;
 }
 export const consumer: Parser<Consumer> = obj<Consumer>({
   id: str,
   name: str,
   description: strOrNull,
   status: str,
+  deletedAt: withDefault(strOrNull, null),
 });
 
 export interface M2mSource {
@@ -90,19 +104,28 @@ export interface M2mSource {
   readonly name: string;
   readonly audience: string;
   readonly status: string;
+  readonly deletedAt: string | null;
 }
 export const m2mSource: Parser<M2mSource> = obj<M2mSource>({
   id: str,
   name: str,
   audience: str,
   status: str,
+  deletedAt: withDefault(strOrNull, null),
 });
 
 export interface ClientProfile {
   readonly id: string;
   readonly name: string;
+  readonly status: string;
+  readonly deletedAt: string | null;
 }
-export const clientProfile: Parser<ClientProfile> = obj<ClientProfile>({ id: str, name: str });
+export const clientProfile: Parser<ClientProfile> = obj<ClientProfile>({
+  id: str,
+  name: str,
+  status: withDefault(str, "active"),
+  deletedAt: withDefault(strOrNull, null),
+});
 
 export interface ApiClient {
   readonly id: string;
@@ -119,6 +142,7 @@ export interface ApiClient {
   readonly status: string;
   readonly statusReason: string | null;
   readonly lastUsedAt: string | null;
+  readonly deletedAt: string | null;
 }
 export const apiClient: Parser<ApiClient> = obj<ApiClient>({
   id: str,
@@ -135,6 +159,7 @@ export const apiClient: Parser<ApiClient> = obj<ApiClient>({
   status: str,
   statusReason: strOrNull,
   lastUsedAt: strOrNull,
+  deletedAt: withDefault(strOrNull, null),
 });
 
 export interface Credential {
@@ -178,6 +203,7 @@ export interface CaptchaSite {
   readonly status: string;
   readonly hasGatewaySecret: boolean;
   readonly secretGraceUntil: string | null;
+  readonly deletedAt: string | null;
 }
 export const captchaSite: Parser<CaptchaSite> = obj<CaptchaSite>({
   id: str,
@@ -187,6 +213,7 @@ export const captchaSite: Parser<CaptchaSite> = obj<CaptchaSite>({
   status: str,
   hasGatewaySecret: bool,
   secretGraceUntil: strOrNull,
+  deletedAt: withDefault(strOrNull, null),
 });
 
 export interface MasterKey {
@@ -242,6 +269,26 @@ export const ledgerEntry: Parser<LedgerEntry> = obj<LedgerEntry>({
   attempt: num,
 });
 
+/** Cambio de datos asociado a un evento por `traceId` (vista unificada; sin secretos). */
+export interface DataChange {
+  readonly seq: number;
+  readonly table: string;
+  readonly recordId: string | null;
+  readonly operation: string;
+  readonly version: number | null;
+  readonly changedColumns: readonly string[];
+  readonly actor: string;
+}
+export const dataChange: Parser<DataChange> = obj<DataChange>({
+  seq: num,
+  table: str,
+  recordId: strOrNull,
+  operation: str,
+  version: numOrNull,
+  changedColumns: withDefault(strings, []),
+  actor: str,
+});
+
 export interface AuditEvent {
   readonly seq: number;
   readonly at: string;
@@ -251,16 +298,160 @@ export interface AuditEvent {
   readonly outcome: string;
   readonly reason: string;
   readonly hash: string;
+  /** Código del catálogo y texto legible generado por el servidor (i18n). */
+  readonly code: string;
+  readonly name: string;
+  readonly description: string;
+  readonly traceId: string | null;
+  readonly dataChanges: readonly DataChange[];
 }
-export const auditEvent: Parser<AuditEvent> = obj<AuditEvent>({
+export const auditEvent: Parser<AuditEvent> = (v) => {
+  const base = obj<{
+    seq: number;
+    at: string;
+    actor: string;
+    action: string;
+    resource: string;
+    outcome: string;
+    reason: string;
+    hash: string;
+  }>({
+    seq: num,
+    at: str,
+    actor: str,
+    action: str,
+    resource: str,
+    outcome: str,
+    reason: str,
+    hash: str,
+  })(v);
+  if (base === undefined) return undefined;
+  const r = record(v);
+  const changes = Array.isArray(r?.dataChanges)
+    ? (r.dataChanges as unknown[]).flatMap((c) => {
+        const parsed = dataChange(c);
+        return parsed === undefined ? [] : [parsed];
+      })
+    : [];
+  return {
+    ...base,
+    code: str(r?.code) ?? "",
+    name: str(r?.name) ?? base.action,
+    description: str(r?.description) ?? "",
+    traceId: strOrNull(r?.traceId) ?? null,
+    dataChanges: changes,
+  };
+};
+
+/** Entrada del log de auditoría de datos, con el antes y el después (sin secretos: redactados). */
+export interface DataAuditEntry {
+  readonly seq: number;
+  readonly at: string;
+  readonly table: string;
+  readonly recordId: string;
+  readonly recordPublicId: string | null;
+  readonly operation: string;
+  readonly version: number | null;
+  readonly changedColumns: readonly string[];
+  readonly oldData: Json | null;
+  readonly newData: Json | null;
+  readonly actor: string;
+  readonly reason: string | null;
+  readonly traceId: string | null;
+}
+export const dataAuditEntry: Parser<DataAuditEntry> = obj<DataAuditEntry>({
   seq: num,
   at: str,
+  table: str,
+  recordId: str,
+  recordPublicId: withDefault(strOrNull, null),
+  operation: str,
+  version: withDefault(numOrNull, null),
+  changedColumns: withDefault(strings, []),
+  oldData: (v) => record(v) ?? null,
+  newData: (v) => record(v) ?? null,
   actor: str,
-  action: str,
-  resource: str,
-  outcome: str,
-  reason: str,
-  hash: str,
+  reason: withDefault(strOrNull, null),
+  traceId: withDefault(strOrNull, null),
+});
+
+export type DataAuditVerification =
+  | {
+      readonly ok: true;
+      readonly auditEvents: number;
+      readonly dataRows: number;
+      readonly anchorsChecked: number;
+    }
+  | { readonly ok: false; readonly code: string };
+export const dataAuditVerification: Parser<DataAuditVerification> = (v) => {
+  const r = record(v);
+  if (r?.ok === true && typeof r.auditEvents === "number" && typeof r.dataRows === "number") {
+    return {
+      ok: true,
+      auditEvents: r.auditEvents,
+      dataRows: r.dataRows,
+      anchorsChecked: typeof r.anchorsChecked === "number" ? r.anchorsChecked : 0,
+    };
+  }
+  if (r?.ok === false && typeof r.code === "string") return { ok: false, code: r.code };
+  return undefined;
+};
+
+/** Resultado de verificar las master keys: solo versión, estado, KCV y veredicto (nunca material). */
+export interface MasterKeyCheck {
+  readonly version: number;
+  readonly state: string;
+  readonly kcv: string;
+  readonly ok: boolean;
+}
+export const masterKeyCheck: Parser<MasterKeyCheck> = obj<MasterKeyCheck>({
+  version: num,
+  state: str,
+  kcv: str,
+  ok: bool,
+});
+
+/** Proveedor de notificación configurado en base. El secreto es de solo escritura. */
+export interface NotificationProvider {
+  readonly id: string;
+  readonly channel: "sms" | "email";
+  readonly type: string;
+  readonly name: string;
+  readonly priority: number;
+  readonly status: string;
+  readonly settings: Json;
+  readonly secretConfigured: boolean;
+  readonly deletedAt: string | null;
+}
+export const notificationProvider: Parser<NotificationProvider> = obj<NotificationProvider>({
+  id: str,
+  channel: (v) => (v === "sms" || v === "email" ? v : undefined),
+  type: str,
+  name: str,
+  priority: num,
+  status: str,
+  settings: (v) => record(v) ?? {},
+  secretConfigured: withDefault(bool, false),
+  deletedAt: withDefault(strOrNull, null),
+});
+
+/** Política de login: lo guardado, lo efectivo y los valores de entorno (el piso). */
+export interface PolicyView {
+  readonly configured: Readonly<Record<string, number>>;
+  readonly effective: Readonly<Record<string, number>>;
+  readonly defaults: Readonly<Record<string, number>>;
+}
+const numbers = (v: unknown): Readonly<Record<string, number>> | undefined => {
+  const r = record(v);
+  if (r === undefined) return undefined;
+  return Object.fromEntries(
+    Object.entries(r).filter((e): e is [string, number] => typeof e[1] === "number"),
+  );
+};
+export const policyView: Parser<PolicyView> = obj<PolicyView>({
+  configured: (v) => numbers(v) ?? {},
+  effective: numbers,
+  defaults: numbers,
 });
 
 export type AuditVerification =
@@ -301,6 +492,8 @@ export interface IdentitySource {
   readonly priority: number;
   readonly hasSecret: boolean;
   readonly federatedMfaPolicy: "trust_idp_amr" | "require_local_mfa";
+  readonly status: string;
+  readonly deletedAt: string | null;
 }
 export const identitySource: Parser<IdentitySource> = obj<IdentitySource>({
   id: str,
@@ -311,6 +504,8 @@ export const identitySource: Parser<IdentitySource> = obj<IdentitySource>({
   hasSecret: bool,
   federatedMfaPolicy: (v) =>
     v === "trust_idp_amr" || v === "require_local_mfa" ? v : "require_local_mfa",
+  status: withDefault(str, "active"),
+  deletedAt: withDefault(strOrNull, null),
 });
 
 export interface Me {
@@ -343,3 +538,198 @@ export const me: Parser<Me> = (v) => {
     acr: strOrNull(session?.acr) ?? null,
   };
 };
+
+// ---------------------------------------------------------------- administración restante (14f)
+
+export interface OAuthSecret {
+  readonly generation: number;
+  readonly hint: string;
+  readonly status: string;
+  readonly graceUntil: string | null;
+}
+const oauthSecret: Parser<OAuthSecret> = obj<OAuthSecret>({
+  generation: num,
+  hint: str,
+  status: str,
+  graceUntil: withDefault(strOrNull, null),
+});
+
+export interface OAuthJwk {
+  readonly kid: string;
+  readonly alg: string;
+  readonly status: string;
+  readonly expiresAt: string | null;
+}
+const oauthJwk: Parser<OAuthJwk> = obj<OAuthJwk>({
+  kid: str,
+  alg: str,
+  status: str,
+  expiresAt: withDefault(strOrNull, null),
+});
+
+export interface OAuthClient {
+  readonly id: string;
+  readonly clientId: string;
+  readonly name: string;
+  readonly type: string;
+  readonly status: string;
+  readonly deletedAt: string | null;
+  readonly redirectUris: readonly string[];
+  readonly allowedOrigins: readonly string[];
+  readonly grantTypes: readonly string[];
+  readonly scopes: readonly string[];
+  readonly audiences: readonly string[];
+  readonly tokenEndpointAuthMethod: string;
+  /** Perfil de firma de tokens propio; `null` hereda el del tenant. */
+  readonly tokenProfile: string | null;
+  readonly secrets: readonly OAuthSecret[];
+  readonly jwks: readonly OAuthJwk[];
+}
+export const oauthClient: Parser<OAuthClient> = obj<OAuthClient>({
+  id: str,
+  clientId: str,
+  name: str,
+  type: str,
+  status: str,
+  deletedAt: withDefault(strOrNull, null),
+  redirectUris: withDefault(strings, []),
+  allowedOrigins: withDefault(strings, []),
+  grantTypes: withDefault(strings, []),
+  scopes: withDefault(strings, []),
+  audiences: withDefault(strings, []),
+  tokenEndpointAuthMethod: str,
+  tokenProfile: withDefault(strOrNull, null),
+  secrets: withDefault(arrayOf(oauthSecret), []),
+  jwks: withDefault(arrayOf(oauthJwk), []),
+});
+
+export interface TrustedIssuer {
+  readonly id: string;
+  readonly issuer: string;
+  readonly status: string;
+  readonly deletedAt: string | null;
+  readonly allowedAlgs: readonly string[];
+  readonly allowedAudiences: readonly string[];
+  readonly allowedClientIds: readonly string[];
+  readonly subjectClaim: string;
+  readonly identitySourceId: string | null;
+  readonly keyCount: number;
+}
+export const trustedIssuer: Parser<TrustedIssuer> = (v) => {
+  const r = record(v);
+  const base = obj<Omit<TrustedIssuer, "keyCount">>({
+    id: str,
+    issuer: str,
+    status: str,
+    deletedAt: withDefault(strOrNull, null),
+    allowedAlgs: withDefault(strings, []),
+    allowedAudiences: withDefault(strings, []),
+    allowedClientIds: withDefault(strings, []),
+    subjectClaim: withDefault(str, "sub"),
+    identitySourceId: withDefault(strOrNull, null),
+  })(v);
+  if (base === undefined) return undefined;
+  const keys = record(r?.jwks)?.keys;
+  return { ...base, keyCount: Array.isArray(keys) ? keys.length : 0 };
+};
+
+export interface Webhook {
+  readonly id: string;
+  readonly name: string;
+  readonly url: string;
+  readonly events: readonly string[];
+  readonly status: string;
+  readonly deletedAt: string | null;
+  readonly secretGeneration: number;
+  readonly lastStatus: number | null;
+  readonly lastDeliveryAt: string | null;
+}
+export const webhook: Parser<Webhook> = obj<Webhook>({
+  id: str,
+  name: str,
+  url: str,
+  events: withDefault(strings, []),
+  status: str,
+  deletedAt: withDefault(strOrNull, null),
+  secretGeneration: withDefault(num, 1),
+  lastStatus: withDefault(numOrNull, null),
+  lastDeliveryAt: withDefault(strOrNull, null),
+});
+
+/** Clave de firma que el servidor devuelve UNA vez (alta, rotación o restore de un webhook). */
+export interface SigningKeyOnce {
+  readonly kid: string;
+  readonly key: string;
+}
+export const signingKeyOnce: Parser<SigningKeyOnce> = obj<SigningKeyOnce>({ kid: str, key: str });
+
+export interface SigningKey {
+  readonly kid: string;
+  readonly alg: string;
+  readonly state: string;
+  readonly activatedAt: string;
+  readonly retiredAt: string | null;
+  readonly verifyUntil: string | null;
+  readonly published: boolean;
+}
+export const signingKey: Parser<SigningKey> = obj<SigningKey>({
+  kid: str,
+  alg: str,
+  state: str,
+  activatedAt: str,
+  retiredAt: withDefault(strOrNull, null),
+  verifyUntil: withDefault(strOrNull, null),
+  published: withDefault(bool, false),
+});
+
+export interface PurgeOutcome {
+  readonly purged: boolean;
+  readonly counts: Readonly<Record<string, number>>;
+}
+export const purgeOutcome: Parser<PurgeOutcome> = (v) => {
+  const r = record(v);
+  if (typeof r?.purged !== "boolean") return undefined;
+  return { purged: r.purged, counts: numbers(r.counts) ?? {} };
+};
+
+export interface MakerPolicy {
+  readonly enabled: boolean;
+  readonly source: string;
+  readonly actions: readonly string[];
+  readonly available: readonly string[];
+  readonly mandatory: readonly string[];
+}
+export const makerPolicy: Parser<MakerPolicy> = obj<MakerPolicy>({
+  enabled: bool,
+  source: withDefault(str, "environment"),
+  actions: withDefault(strings, []),
+  available: withDefault(strings, []),
+  mandatory: withDefault(strings, []),
+});
+
+export interface MapRule {
+  readonly id: string;
+  readonly attribute: string;
+  readonly operator: string;
+  readonly pattern: string;
+  readonly action: string;
+  readonly target: string;
+  readonly claimValue: string | null;
+  readonly priority: number;
+  readonly enabled: boolean;
+  readonly status: string;
+  readonly deletedAt: string | null;
+}
+export const mapRule: Parser<MapRule> = obj<MapRule>({
+  id: str,
+  attribute: str,
+  operator: str,
+  pattern: str,
+  action: str,
+  target: str,
+  claimValue: withDefault(strOrNull, null),
+  priority: withDefault(num, 100),
+  enabled: bool,
+  status: withDefault(str, "active"),
+  deletedAt: withDefault(strOrNull, null),
+});

@@ -165,6 +165,8 @@ export {
 } from "./audit-chain.js";
 export type {
   AuditChainEvent,
+  AuditChainV2,
+  AuditDetailValue,
   AuditOutcome,
   SealedAuditEvent,
   VerifyChainOptions,
@@ -226,6 +228,13 @@ export type {
   VerifyAccessTokenOptions,
 } from "./jwt.js";
 
+export { createRemoteProfileVerifier, jwksVerifyKeys, verifyTokenProfile } from "./jwt-profile.js";
+export type {
+  ProfileJwk,
+  RemoteProfileOptions,
+  VerifiedProfileToken,
+  VerifyProfileTokenOptions,
+} from "./jwt-profile.js";
 export { detectNativePq } from "./pq-backend.js";
 export type { NativePqSupport } from "./pq-backend.js";
 export {

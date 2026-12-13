@@ -40,7 +40,10 @@ describe("discovery y JWKS (e2e, sin base)", () => {
     expect(body.jwks_uri).toBe("https://auth.example.com/.well-known/jwks.json");
     expect(body.token_endpoint).toBe("https://auth.example.com/oauth2/token");
     expect(body.code_challenge_methods_supported).toEqual(["S256"]);
-    expect(res.body).not.toHaveProperty("device_authorization_endpoint");
+    expect(body.device_authorization_endpoint).toBe(
+      "https://auth.example.com/oauth2/device_authorization",
+    );
+    expect(body.grant_types_supported).toContain("urn:ietf:params:oauth:grant-type:device_code");
   });
 
   it("GET /.well-known/jwks.json publica la clave activa y nada privado", async () => {

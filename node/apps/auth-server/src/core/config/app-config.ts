@@ -5,7 +5,7 @@ export const APP_CONFIG = Symbol("APP_CONFIG");
 
 export type NodeEnv = "development" | "test" | "production";
 export type SigningAlgorithm = "ES256" | "RS256";
-export type MasterKeyProviderName = "env" | "file" | "pkcs11";
+export type MasterKeyProviderName = "env" | "file" | "pkcs11" | "db";
 
 export interface AppConfig {
   readonly nodeEnv: NodeEnv;
@@ -16,6 +16,8 @@ export interface AppConfig {
   readonly databaseUrl: string;
   /** Sin URL, Redis es opcional: rate limit en memoria por pod (con warning al arrancar). */
   readonly redisUrl: string | undefined;
+  /** Variables legadas (`DATABASE_URL`, `REDIS_URL`) usadas como fallback; se avisa al arrancar. */
+  readonly deprecatedEnvVars: readonly string[];
   readonly http: {
     readonly host: string;
     readonly port: number;
@@ -39,6 +41,17 @@ export interface AppConfig {
     /** Ruta del archivo de cada versión (provider `file`). */
     readonly files: Readonly<Record<number, string>>;
     readonly states: string | undefined;
+    /** Provider `db`: de dónde sale la KEK (nunca de la base). */
+    readonly kek: {
+      /** Solo las variables `GUARDIAN_KEK_V<n>` (hex de 32 bytes). */
+      readonly env: Readonly<Record<string, string | undefined>>;
+      /** Ruta del archivo de cada versión de KEK (`GUARDIAN_KEK_FILES`). */
+      readonly files: Readonly<Record<number, string>>;
+    };
+    /** `GUARDIAN_MASTER_KEY_BOOTSTRAP`: permite crear la v1 si la base no tiene ninguna versión. */
+    readonly bootstrap: boolean;
+    /** Cada cuántos segundos un pod con provider `db` relee los estados (rotación y retiro). */
+    readonly reloadSeconds: number;
   };
   readonly signing: {
     readonly alg: SigningAlgorithm;
@@ -57,6 +70,10 @@ export interface AppConfig {
     readonly adminConsoleUrl: string | undefined;
     readonly interactionTtlSeconds: number;
     readonly authCodeTtlSeconds: number;
+    /** Device grant (RFC 8628): vida del `device_code` y del `user_code`. */
+    readonly deviceCodeTtlSeconds: number;
+    /** Device grant: intervalo mínimo de polling (sube 5 s por cada `slow_down`). */
+    readonly devicePollIntervalSeconds: number;
     readonly parTtlSeconds: number;
     /** Ventana de antigüedad de `iat` de una prueba DPoP. */
     readonly dpopMaxAgeSeconds: number;
@@ -95,6 +112,16 @@ export interface AppConfig {
     readonly intervalSeconds: number;
     /** Cuánto se conservan los refresh tokens vencidos (detección de reuso tardío). */
     readonly refreshRetentionSeconds: number;
+  };
+  /** Branding (oleada 14b): orígenes https desde los que se admite la hoja de estilos de la fuente. */
+  readonly branding: { readonly fontOrigins: readonly string[] };
+  /** Reglas `map` de las fuentes de identidad: qué nombres de claim se pueden agregar. */
+  readonly mapping: { readonly allowedClaims: readonly string[] };
+  /** Auditoría de datos (oleada 14a): retención del log y anclaje periódico en `audit_event`. */
+  readonly dataAudit: {
+    readonly retentionDays: number;
+    readonly anchorEnabled: boolean;
+    readonly anchorIntervalSeconds: number;
   };
   /** Salida a la red hacia IdP, LDAP y verificadores remotos (anti-SSRF). */
   readonly outbound: {

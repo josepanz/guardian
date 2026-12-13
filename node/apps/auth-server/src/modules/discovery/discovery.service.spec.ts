@@ -24,10 +24,13 @@ describe("DiscoveryService", () => {
       authorization_response_iss_parameter_supported: true,
     });
     const grants = oidc.grant_types_supported;
-    expect(grants).toHaveLength(5);
+    expect(grants).toHaveLength(6);
     expect(grants).not.toContain("implicit");
     expect(grants).not.toContain("password");
-    expect(Object.keys(oidc)).not.toContain("device_authorization_endpoint");
+    expect(oidc.device_authorization_endpoint).toBe(
+      "https://auth.example.com/oauth2/device_authorization",
+    );
+    expect(grants).toContain("urn:ietf:params:oauth:grant-type:device_code");
     expect(oidc.token_endpoint_auth_methods_supported).not.toContain("tls_client_auth");
     expect(d.oauthAuthorizationServer().issuer).toBe("https://auth.example.com");
     expect(Object.keys(d.oauthAuthorizationServer())).not.toContain("subject_types_supported");

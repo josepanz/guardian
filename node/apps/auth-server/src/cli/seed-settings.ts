@@ -1,0 +1,172 @@
+// Parámetros de la CLI `guardian-seed`. Patrón: resolución pura entorno/archivo -> plan validado, sin
+// acceso a la base (se prueba sin conexión). Reglas:
+//  - no hay contraseña por defecto, ni en desarrollo: sin contraseña explícita la CLI falla cerrado;
+//  - la contraseña viene de una variable o, mejor, de un archivo montado (`..._FILE`); nunca de un
+//    argumento de línea de comandos (se vería en `ps` y en el historial);
+//  - en producción exige confirmación explícita: `GUARDIAN_SEED_CONFIRM` (o `--confirm`) debe ser
+//    EXACTAMENTE el slug del tenant de plataforma, para que un Job apuntado a la base equivocada no
+//    siembre nada por accidente;
+//  - los problemas se informan como nombres de variable, nunca con sus valores.
+import { readFileSync } from "node:fs";
+import type { RawEnv } from "../core/config";
+
+export const DEV_DEFAULT_ADMIN_PASSWORD = "ChangeMe-dev-only-0001";
+export const MIN_PASSWORD_LENGTH = 12;
+export const MAX_PASSWORD_LENGTH = 128;
+const SLUG = /^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$/;
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
+const MAX_FILE_BYTES = 64 * 1024;
+
+export interface SeedPlan {
+  readonly tenant: { readonly slug: string; readonly name: string };
+  readonly admin: {
+    readonly email: string;
+    readonly displayName: string;
+    readonly password: string;
+  };
+  readonly production: boolean;
+}
+
+export class SeedConfigError extends Error {
+  constructor(readonly problems: readonly string[]) {
+    super(`Configuración del seed inválida: ${problems.join("; ")}`);
+    this.name = "SeedConfigError";
+  }
+}
+
+export interface SeedArgs {
+  readonly file?: string | undefined;
+  readonly confirm?: string | undefined;
+  readonly dryRun: boolean;
+}
+
+/** `--file <ruta>`, `--confirm <slug>` y `--dry-run`; cualquier otra cosa es un error de uso. */
+export function parseSeedArgs(argv: readonly string[]): SeedArgs | undefined {
+  let file: string | undefined;
+  let confirm: string | undefined;
+  let dryRun = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--dry-run") dryRun = true;
+    else if (arg === "--file" || arg === "--confirm") {
+      const value = argv[++i];
+      if (value === undefined || value === "" || value.startsWith("--")) return undefined;
+      if (arg === "--file") file = value;
+      else confirm = value;
+    } else return undefined;
+  }
+  return { file, confirm, dryRun };
+}
+
+type Reader = (path: string) => string;
+
+const readText: Reader = (path) => {
+  const text = readFileSync(path, "utf8");
+  if (Buffer.byteLength(text) > MAX_FILE_BYTES) throw new Error("demasiado grande");
+  return text;
+};
+
+const trimmed = (v: string | undefined): string | undefined => {
+  const t = v?.trim();
+  return t === undefined || t === "" ? undefined : t;
+};
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+const str = (o: Record<string, unknown> | undefined, k: string): string | undefined => {
+  const v = o?.[k];
+  return typeof v === "string" ? trimmed(v) : undefined;
+};
+
+/**
+ * Archivo JSON opcional: `{ "tenant": { "slug", "name" }, "admin": { "email", "displayName",
+ * "password" | "passwordFile" } }`. Las variables de entorno, si están, tienen precedencia.
+ */
+function loadFile(path: string | undefined, read: Reader, problems: string[]) {
+  if (path === undefined) return { tenant: undefined, admin: undefined };
+  try {
+    const doc: unknown = JSON.parse(read(path));
+    if (!isRecord(doc)) throw new Error("no es un objeto");
+    const tenant = isRecord(doc.tenant) ? doc.tenant : undefined;
+    const admin = isRecord(doc.admin) ? doc.admin : undefined;
+    return { tenant, admin };
+  } catch {
+    problems.push("GUARDIAN_SEED_FILE: archivo ilegible o no es JSON válido");
+    return { tenant: undefined, admin: undefined };
+  }
+}
+
+function secretFrom(
+  inline: string | undefined,
+  file: string | undefined,
+  read: Reader,
+  name: string,
+  problems: string[],
+): string | undefined {
+  if (inline !== undefined && file !== undefined) {
+    problems.push(`${name}: usar la variable o el archivo, no los dos`);
+    return undefined;
+  }
+  if (file === undefined) return inline;
+  try {
+    // El archivo de un Secret suele terminar en salto de línea: solo se quita ese fin de línea.
+    return read(file).replace(/\r?\n$/, "");
+  } catch {
+    problems.push(`${name}_FILE: archivo ilegible`);
+    return undefined;
+  }
+}
+
+export function resolveSeedPlan(env: RawEnv, args: SeedArgs, read: Reader = readText): SeedPlan {
+  const problems: string[] = [];
+  const production = env.NODE_ENV === "production";
+  const filePath = args.file ?? trimmed(env.GUARDIAN_SEED_FILE);
+  const file = loadFile(filePath, read, problems);
+
+  const slug = trimmed(env.GUARDIAN_SEED_TENANT_SLUG) ?? str(file.tenant, "slug") ?? "platform";
+  const name = trimmed(env.GUARDIAN_SEED_TENANT_NAME) ?? str(file.tenant, "name") ?? "Platform";
+  if (!SLUG.test(slug)) problems.push("GUARDIAN_SEED_TENANT_SLUG: slug inválido");
+  if (name.length > 120) problems.push("GUARDIAN_SEED_TENANT_NAME: demasiado largo");
+
+  const email = (trimmed(env.GUARDIAN_SEED_ADMIN_EMAIL) ?? str(file.admin, "email"))?.toLowerCase();
+  if (email === undefined) problems.push("GUARDIAN_SEED_ADMIN_EMAIL: obligatoria");
+  else if (!EMAIL.test(email)) problems.push("GUARDIAN_SEED_ADMIN_EMAIL: email inválido");
+  const displayName =
+    trimmed(env.GUARDIAN_SEED_ADMIN_NAME) ?? str(file.admin, "displayName") ?? "Admin";
+
+  const fileSecret = str(file.admin, "password");
+  const fileSecretPath = str(file.admin, "passwordFile");
+  const password =
+    secretFrom(
+      env.GUARDIAN_SEED_ADMIN_PASSWORD,
+      trimmed(env.GUARDIAN_SEED_ADMIN_PASSWORD_FILE),
+      read,
+      "GUARDIAN_SEED_ADMIN_PASSWORD",
+      problems,
+    ) ?? secretFrom(fileSecret, fileSecretPath, read, "admin.password", problems);
+  const passwordProblem = problems.some((p) => /password|PASSWORD/.test(p));
+  if (password === undefined || password === "") {
+    if (!passwordProblem) {
+      problems.push("GUARDIAN_SEED_ADMIN_PASSWORD (o _FILE): obligatoria, sin valor por defecto");
+    }
+  } else if (password.length < MIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
+    problems.push("GUARDIAN_SEED_ADMIN_PASSWORD: debe tener entre 12 y 128 caracteres");
+  } else if (password === DEV_DEFAULT_ADMIN_PASSWORD) {
+    problems.push("GUARDIAN_SEED_ADMIN_PASSWORD: no puede ser la contraseña de ejemplo");
+  }
+
+  if (production) {
+    const confirm = args.confirm ?? trimmed(env.GUARDIAN_SEED_CONFIRM);
+    if (confirm !== slug) {
+      problems.push(
+        "confirmación: en producción GUARDIAN_SEED_CONFIRM (o --confirm) debe ser el slug del tenant de plataforma",
+      );
+    }
+  }
+  if (problems.length > 0 || email === undefined || password === undefined) {
+    throw new SeedConfigError(problems);
+  }
+  return { tenant: { slug, name }, admin: { email, displayName, password }, production };
+}

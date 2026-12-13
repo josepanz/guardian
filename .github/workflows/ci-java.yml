@@ -93,6 +93,8 @@ jobs:
           - { example: java-maven-boot2, tool: maven, jdk: 17 }
           - { example: java-gradle-boot3, tool: gradle, jdk: 17 }
           - { example: java-maven-boot3, tool: maven, jdk: 21 }
+          - { example: java-plain-jakarta, tool: gradle, jdk: 11 }
+          - { example: java-m2m-boot3, tool: gradle, jdk: 17 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -13,6 +13,7 @@ import type { IdentitySource as IdentitySourceRow } from "@prisma/client";
 import { Client, EqualityFilter, type Entry } from "ldapts";
 import { APP_CONFIG, type AppConfig } from "../../../core/config";
 import { ExternalUserResolver } from "../../jit/external-user-resolver.service";
+import { IdentityMappingService } from "../../jit/identity-mapping.service";
 import { OutboundError, OutboundService } from "../../outbound/outbound.service";
 import type { IdentitySource, PasswordCredentials, SourceAuthResult } from "../identity-source";
 import { MAX_PASSWORD_LENGTH } from "../internal-identity.source";
@@ -37,6 +38,7 @@ export class LdapIdentitySource implements IdentitySource {
     private readonly outbound: OutboundService,
     private readonly secrets: SourceSecretService,
     private readonly resolver: ExternalUserResolver,
+    private readonly mapping: IdentityMappingService,
   ) {}
 
   async authenticate(c: PasswordCredentials, source: IdentitySourceRow): Promise<SourceAuthResult> {
@@ -67,6 +69,19 @@ export class LdapIdentitySource implements IdentitySource {
     }
   }
 
+  /** Valores de los atributos pedidos para el mapeo (los binarios se descartan). */
+  private attributesOf(entry: Entry, names: readonly string[]): Record<string, string[]> {
+    const out: Record<string, string[]> = {};
+    for (const name of names) {
+      const key = Object.keys(entry).find((k) => k.toLowerCase() === name.toLowerCase());
+      const raw: unknown = key === undefined ? undefined : entry[key];
+      const list = Array.isArray(raw) ? (raw as unknown[]) : [raw];
+      const values = list.filter((v): v is string => typeof v === "string");
+      if (values.length > 0) out[name] = values;
+    }
+    return out;
+  }
+
   private newClient(url: string, startTls: boolean): { client: Client; startTls: boolean } {
     const timeout = this.config.outbound.timeoutMs;
     return { client: new Client({ url, timeout, connectTimeout: timeout }), startTls };
@@ -86,6 +101,8 @@ export class LdapIdentitySource implements IdentitySource {
     const nameAttribute = cfgString(cfg, "nameAttribute") ?? "cn";
     const bindDn = cfgString(cfg, "bindDn");
     const email = c.email.trim().toLowerCase();
+    // Además de los básicos, se piden los atributos que usan las reglas `map` de la fuente.
+    const mapAttributes = await this.mapping.attributeNames(source);
 
     const search = this.newClient(url, startTls).client;
     let entry: Entry;
@@ -99,7 +116,9 @@ export class LdapIdentitySource implements IdentitySource {
       const { searchEntries } = await search.search(baseDn, {
         scope: "sub",
         filter: new EqualityFilter({ attribute: loginAttribute, value: email }),
-        attributes: [subjectAttribute, emailAttribute, nameAttribute],
+        attributes: [
+          ...new Set([subjectAttribute, emailAttribute, nameAttribute, ...mapAttributes]),
+        ],
         sizeLimit: 2,
       });
       const [only] = searchEntries;
@@ -124,6 +143,7 @@ export class LdapIdentitySource implements IdentitySource {
       email: first(entry[emailAttribute]) ?? email,
       emailVerified: true,
       displayName: first(entry[nameAttribute]),
+      attributes: this.attributesOf(entry, mapAttributes),
     });
     return user === null ? FAIL : { ok: true, user, amr: ["pwd"] };
   }

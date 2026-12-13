@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { PrismaClient } from "@prisma/client";
 
 const url = process.env.TEST_DATABASE_URL;
+const schemaOf = (u: string): string => new URL(u).searchParams.get("schema") ?? "public";
 
 describe.skipIf(url === undefined)("migraciones sobre PostgreSQL real", () => {
   const prisma = new PrismaClient({ datasources: { db: { url: url ?? "" } } });
@@ -28,7 +29,7 @@ describe.skipIf(url === undefined)("migraciones sobre PostgreSQL real", () => {
 
   it("las tablas clave existen con sus nombres snake_case", async () => {
     const rows = await prisma.$queryRaw<{ tablename: string }[]>`
-      SELECT tablename FROM pg_tables WHERE schemaname = 'public'`;
+      SELECT tablename FROM pg_tables WHERE schemaname = ${schemaOf(url ?? "")}`;
     const names = new Set(rows.map((r) => r.tablename));
     for (const t of ["tenant", "audit_event", "signing_key", "credential_event", "api_client"]) {
       expect(names.has(t)).toBe(true);

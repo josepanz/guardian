@@ -24,6 +24,8 @@ export interface FrameInput {
   readonly parentOrigin: string;
   readonly action: string;
   readonly locale: string;
+  /** Tokens de tema ya validados por el DTO (`primary` sin `#`). */
+  readonly theme?: { readonly theme?: string; readonly primary?: string; readonly radius?: string };
 }
 
 /** CSP del iframe: `frame-ancestors` sale de los hostnames del sitio, nunca `*`. */
@@ -45,13 +47,22 @@ export function frameCsp(allowedHosts: readonly string[], config: SiteConfig): s
   ].join("; ");
 }
 
+function themeAttrs(i: FrameInput): string {
+  const t = i.theme ?? {};
+  return (
+    (t.theme === undefined ? "" : ` data-theme="${escapeHtml(t.theme)}"`) +
+    (t.primary === undefined ? "" : ` data-primary="${escapeHtml(t.primary)}"`) +
+    (t.radius === undefined ? "" : ` data-radius="${escapeHtml(t.radius)}"`)
+  );
+}
+
 export function frameHtml(i: FrameInput): string {
   const a = (name: string, value: string): string => `data-${name}="${escapeHtml(value)}"`;
   return `<!doctype html>
 <html lang="${escapeHtml(i.locale)}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>captcha</title></head>
 <body><div id="gdn-root"></div>
-<script src="/captcha/v1/api.js?frame=1" data-gdn-frame="1" ${a("sitekey", i.siteKey)} ${a("parent-origin", i.parentOrigin)} ${a("action", i.action)} ${a("locale", i.locale)}></script>
+<script src="/captcha/v1/api.js?frame=1" data-gdn-frame="1" ${a("sitekey", i.siteKey)} ${a("parent-origin", i.parentOrigin)} ${a("action", i.action)} ${a("locale", i.locale)}${themeAttrs(i)}></script>
 </body>
 </html>
 `;

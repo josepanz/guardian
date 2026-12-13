@@ -6,12 +6,16 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   type OnModuleInit,
 } from "@nestjs/common";
 import type { Prisma, Tenant } from "@prisma/client";
 import type { AdminPrincipal } from "../../common/auth/principal";
+import { PolicyViolationException } from "../../common/http/problem.exceptions";
+import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import { SigningKeysService } from "../signing-keys/signing-keys.service";
 import { AuditService } from "../audit/audit.service";
 import { ADMIN_PERMISSIONS, ADMIN_ROLE_NAME } from "../authz/permission-catalog";
 import {
@@ -20,6 +24,7 @@ import {
   notFound,
   pageLimit,
   toPage,
+  type ListOptions,
   type Page,
 } from "./admin-support";
 import { validateMfaPolicyDocument } from "../mfa/mfa-policy";
@@ -35,10 +40,13 @@ export interface TenantView {
   readonly name: string;
   readonly status: string;
   readonly createdAt: string;
+  readonly deletedAt: string | null;
   /** Política MFA vigente (documento de `settings.mfa`) o `null` si usa los defaults. */
   readonly mfa: Record<string, unknown> | null;
   /** Login sin contraseña con passkey habilitado para el tenant. */
   readonly passkeyLogin: boolean;
+  /** Perfil de firma de tokens del tenant (los clientes lo pueden pisar). */
+  readonly tokenProfile: "classic" | "hybrid" | "pq";
 }
 
 const viewMfa = (settings: unknown): Record<string, unknown> | null =>
@@ -50,8 +58,10 @@ const view = (t: Tenant): TenantView => ({
   name: t.name,
   status: t.status,
   createdAt: t.createdAt.toISOString(),
+  deletedAt: t.deletedAt?.toISOString() ?? null,
   mfa: viewMfa(t.settings),
   passkeyLogin: parseAuthSettings(t.settings).passkeyLogin,
+  tokenProfile: t.tokenProfile,
 });
 
 export type CreateTenantResult =
@@ -64,6 +74,8 @@ export class AdminTenantsService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly makerChecker: MakerCheckerService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly signing: SigningKeysService,
   ) {}
 
   onModuleInit(): void {
@@ -72,10 +84,7 @@ export class AdminTenantsService implements OnModuleInit {
     );
   }
 
-  async list(
-    caller: AdminPrincipal,
-    opts: { limit?: number | undefined; cursor?: string | undefined },
-  ): Promise<Page<TenantView>> {
+  async list(caller: AdminPrincipal, opts: ListOptions): Promise<Page<TenantView>> {
     const limit = pageLimit(opts.limit);
     const after = decodeCursor(opts.cursor);
     const memberships = await this.prisma.tenantMembership.findMany({
@@ -84,8 +93,7 @@ export class AdminTenantsService implements OnModuleInit {
     const rows = await this.prisma.tenant.findMany({
       where: {
         id: { in: memberships.map((m) => m.tenantId) },
-        status: { not: "deleted" },
-        deletedAt: null,
+        ...(opts.includeDeleted === true ? {} : { status: { not: "deleted" }, deletedAt: null }),
         ...(after === undefined ? {} : { AND: [{ id: { gt: after } }] }),
       },
       orderBy: { id: "asc" },
@@ -104,7 +112,7 @@ export class AdminTenantsService implements OnModuleInit {
     input: { slug: string; name: string },
   ): Promise<CreateTenantResult> {
     const home = await this.prisma.tenant.findFirst({ where: { id: caller.homeTenantId } });
-    if (this.makerChecker.isEnabled(home)) {
+    if (this.makerChecker.requires(home, "tenant.create")) {
       const { id } = await this.makerChecker.submit(caller.homeTenantId, caller, "tenant.create", {
         slug: input.slug,
         name: input.name,
@@ -136,7 +144,7 @@ export class AdminTenantsService implements OnModuleInit {
         });
         for (const key of ADMIN_PERMISSIONS) {
           const permission =
-            (await tx.permission.findFirst({ where: { key } })) ??
+            (await tx.permission.findFirst({ where: { key, deletedAt: null } })) ??
             (await tx.permission.create({ data: { key } }));
           await tx.rolePermission.create({
             data: { roleId: role.id, permissionId: permission.id },
@@ -168,9 +176,17 @@ export class AdminTenantsService implements OnModuleInit {
       status?: "active" | "suspended" | undefined;
       mfa?: Record<string, unknown> | undefined;
       passkeyLogin?: boolean | undefined;
+      tokenProfile?: "classic" | "hybrid" | "pq" | undefined;
     },
   ): Promise<TenantView> {
     await this.get(caller.tenantId);
+    if (input.tokenProfile === "hybrid" && this.config.signing.alg !== "ES256") {
+      // `hybrid` firma ES256 con la clave clásica: con RS256 no se puede cumplir (fallo cerrado).
+      throw new PolicyViolationException("TENANT_INVALID", ["tokenProfile.hybrid"]);
+    }
+    if (input.tokenProfile === "hybrid" || input.tokenProfile === "pq") {
+      await this.signing.ensurePqKey(`user:${caller.userPublicId}`);
+    }
     if (input.mfa !== undefined && validateMfaPolicyDocument(input.mfa).length > 0) {
       throw new BadRequestException();
     }
@@ -201,6 +217,7 @@ export class AdminTenantsService implements OnModuleInit {
       data: {
         ...(input.name === undefined ? {} : { name: input.name }),
         ...(input.status === undefined ? {} : { status: input.status }),
+        ...(input.tokenProfile === undefined ? {} : { tokenProfile: input.tokenProfile }),
         ...(settings === undefined ? {} : { settings }),
       },
     });
@@ -209,13 +226,48 @@ export class AdminTenantsService implements OnModuleInit {
       tenantId: caller.tenantId,
       actor: `user:${caller.userPublicId}`,
       action:
-        input.mfa === undefined && input.passkeyLogin === undefined
-          ? "admin.tenants.update"
-          : "admin.tenants.update-mfa-policy",
+        input.tokenProfile !== undefined
+          ? "admin.tenants.update-token-profile"
+          : input.mfa === undefined && input.passkeyLogin === undefined
+            ? "admin.tenants.update"
+            : "admin.tenants.update-mfa-policy",
       resource: `tenant:${updated.publicId}`,
       outcome: "success",
     });
     return view(updated);
+  }
+
+  /**
+   * Restaura un tenant borrado (vuelve `active`). Lo pide un miembro del tenant borrado desde otro
+   * tenant de origen: el guard no deja operar sobre un tenant borrado, así que la ruta no lleva
+   * `:tenantId` y el tenant a restaurar se indica por su id público. Lo ajeno y lo inexistente son
+   * 404; si no estaba borrado, 409.
+   */
+  async restore(caller: AdminPrincipal, publicId: string): Promise<TenantView> {
+    const tenant = await this.prisma.tenant.findFirst({
+      where: { publicId: publicId.slice(0, 64) },
+    });
+    const member =
+      tenant === null
+        ? null
+        : await this.prisma.tenantMembership.findFirst({
+            where: { tenantId: tenant.id, userId: caller.userId },
+          });
+    if (tenant === null || member === null) return notFound();
+    if (tenant.deletedAt === null) throw new ConflictException();
+    const restored = await this.prisma.tenant.update({
+      where: { id: tenant.id },
+      data: { status: "active", deletedAt: null },
+    });
+    await this.audit.recordSafe({
+      scope: `tenant:${caller.tenantPublicId}`,
+      tenantId: caller.tenantId,
+      actor: `user:${caller.userPublicId}`,
+      action: "admin.tenants.restore",
+      resource: `tenant:${restored.publicId}`,
+      outcome: "success",
+    });
+    return view(restored);
   }
 
   async remove(caller: AdminPrincipal): Promise<void> {

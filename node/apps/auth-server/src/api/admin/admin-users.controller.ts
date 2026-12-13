@@ -22,6 +22,7 @@ import {
   type ChangeResult,
   type RoleView,
 } from "../../modules/admin/admin-roles.service";
+import { AdminVisibilityService } from "../../modules/admin/admin-visibility.service";
 import type { Page } from "../../modules/admin/admin-support";
 import { AdminUsersService, type UserView } from "../../modules/admin/admin-users.service";
 import {
@@ -29,7 +30,7 @@ import {
   CreateRoleDto,
   CreateUserDto,
   GrantPermissionDto,
-  PageQuery,
+  IncludeDeletedQuery,
   SetRolePermissionsDto,
   UpdateRoleDto,
   UpdateUserDto,
@@ -40,12 +41,16 @@ export class AdminUsersController {
   constructor(
     private readonly users: AdminUsersService,
     private readonly roles: AdminRolesService,
+    private readonly visibility: AdminVisibilityService,
   ) {}
 
   @Get()
   @RequirePermissions("users:read")
-  list(@CurrentAdmin() admin: AdminPrincipal, @Query() q: PageQuery): Promise<Page<UserView>> {
-    return this.users.list(admin.tenantId, q);
+  async list(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Query() q: IncludeDeletedQuery,
+  ): Promise<Page<UserView>> {
+    return this.users.list(admin.tenantId, await this.visibility.options(admin, q));
   }
 
   @Post()
@@ -80,6 +85,17 @@ export class AdminUsersController {
   @RequirePermissions("users:delete")
   remove(@CurrentAdmin() admin: AdminPrincipal, @Param("userId") userId: string): Promise<void> {
     return this.users.remove(admin, userId);
+  }
+
+  /** Restaura un usuario borrado (vuelve `disabled`). */
+  @Post(":userId/restore")
+  @HttpCode(200)
+  @RequirePermissions("users:update")
+  restore(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("userId") userId: string,
+  ): Promise<UserView> {
+    return this.users.restore(admin, userId);
   }
 
   /** Asigna un rol (con vencimiento opcional). Rol privilegiado + maker-checker: 202 pendiente. */
@@ -135,12 +151,18 @@ export class AdminUsersController {
 
 @Controller("v1/admin/tenants/:tenantId/roles")
 export class AdminRolesController {
-  constructor(private readonly roles: AdminRolesService) {}
+  constructor(
+    private readonly roles: AdminRolesService,
+    private readonly visibility: AdminVisibilityService,
+  ) {}
 
   @Get()
   @RequirePermissions("roles:read")
-  list(@CurrentAdmin() admin: AdminPrincipal, @Query() q: PageQuery): Promise<Page<RoleView>> {
-    return this.roles.listRoles(admin.tenantId, q);
+  async list(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Query() q: IncludeDeletedQuery,
+  ): Promise<Page<RoleView>> {
+    return this.roles.listRoles(admin.tenantId, await this.visibility.options(admin, q));
   }
 
   @Post()
@@ -178,6 +200,17 @@ export class AdminRolesController {
     @Body() dto: SetRolePermissionsDto,
   ): Promise<RoleView> {
     return this.roles.setRolePermissions(admin, roleId, dto.permissions);
+  }
+
+  /** Restaura un rol borrado (sin sus asignaciones ni permisos anteriores). */
+  @Post(":roleId/restore")
+  @HttpCode(200)
+  @RequirePermissions("roles:update")
+  restore(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("roleId") roleId: string,
+  ): Promise<RoleView> {
+    return this.roles.restoreRole(admin, roleId);
   }
 
   @Delete(":roleId")

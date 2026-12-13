@@ -1,5 +1,5 @@
 // Composición raíz. Capas: api -> modules -> core, más common. Throttling global como APP_GUARD
-// (el almacén es Redis si hay REDIS_URL; si no, memoria por pod con warning al arrancar).
+// (el almacén es Redis si hay GUARDIAN_REDIS_URL; si no, memoria por pod con warning al arrancar).
 import { Module } from "@nestjs/common";
 import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
@@ -11,10 +11,13 @@ import { PrismaModule } from "./core/prisma/prisma.module";
 import { GuardianThrottlerStorage } from "./core/redis/redis-throttler.storage";
 import { RedisModule } from "./core/redis/redis.module";
 import { AuditModule } from "./modules/audit/audit.module";
+import { DataAuditModule } from "./modules/data-audit/data-audit.module";
 import { AuthzModule } from "./modules/authz/authz.module";
+import { LoginPolicyModule } from "./modules/login-policy/login-policy.module";
 import { MaintenanceModule } from "./modules/maintenance/maintenance.module";
 import { MasterKeysModule } from "./modules/master-keys/master-keys.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
+import { PlatformSettingsModule } from "./modules/platform-settings/platform-settings.module";
 
 @Module({
   imports: [
@@ -30,9 +33,12 @@ import { NotificationsModule } from "./modules/notifications/notifications.modul
       }),
     }),
     AuditModule,
+    PlatformSettingsModule,
+    LoginPolicyModule,
     NotificationsModule,
     MasterKeysModule,
     MaintenanceModule,
+    DataAuditModule,
     AuthzModule,
     ApiModule,
   ],

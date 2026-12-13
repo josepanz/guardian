@@ -19,3 +19,20 @@ export {
   type LockManagerLike,
   type RefreshCoordinatorOptions,
 } from "./refresh.js";
+export * from "./headless/index.js";
+export {
+  THEME_API_VERSION,
+  applyBranding,
+  effectiveScheme,
+  fontOriginAllowed,
+  loadThemeConfig,
+  parseBrandingTokens,
+  resolveScreenTokens,
+  safeHttpsUrl,
+  type ApplyBrandingOptions,
+  type BrandingTokens,
+  type ColorScheme,
+  type Palette,
+  type ScreenTokens,
+  type TextsByLang,
+} from "./branding.js";

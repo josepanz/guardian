@@ -1,0 +1,1021 @@
+# 4b. API de administración
+
+Referencia de **todos** los endpoints de administración del auth-server (`/v1/admin/...`), leídos de los controllers reales en `node/apps/auth-server/src/api/admin`. Los endpoints públicos (OAuth, OIDC, credenciales, captcha, cuenta propia) están en [4a. API pública](04a-api-publica.md); los flujos completos, en [5. Flujos](05-flujos.md); las pantallas que consumen esta API, en [6. Pantallas](06-pantallas.md); las variables de entorno mencionadas, en [3. Configuración](03-configuracion.md).
+
+## 1. Convenciones comunes
+
+| Tema              | Regla                                                                                                                                                                                                                                                                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Autenticación     | `Authorization: Bearer <access_token>` de un **usuario** (no de un cliente M2M) emitido para la audiencia de administración: `ADMIN_API_AUDIENCE`, por defecto `<ISSUER_URL>/v1/admin`. Alternativa: cookie de sesión BFF, con `X-CSRF-Token` y `Origin` válidos en métodos que no son GET/HEAD/OPTIONS.                                 |
+| Tenant en la ruta | `:tenantId` es el **id público** del tenant (campo `id` de `TenantView`), no el slug. Quien llama debe ser miembro de ese tenant; si no lo es (o no existe) la respuesta es **404**, nunca 403 (anti-BOLA).                                                                                                                              |
+| Permisos          | Cada ruta declara `@RequirePermissions`. Se evalúan en el tenant de la ruta. Las rutas **de plataforma** (`/v1/admin/master-keys`, `/v1/admin/notification-providers`, `/v1/admin/platform/...`) no llevan `:tenantId`: se evalúan en el **tenant de origen** de quien llama. Un test e2e falla si una ruta queda sin permiso declarado. |
+| Ids               | Todos los ids expuestos son públicos y opacos; los ids internos no salen nunca.                                                                                                                                                                                                                                                          |
+| Paginación        | `?limit=` (1 a 100, default 50) y `?cursor=` (opaco, máx. 128 caracteres). Respuesta `{ "items": [...], "nextCursor": "..." \| null }`. Auditoría usa `before`/`nextBefore` (ver sección 10).                                                                                                                                            |
+| Borrado lógico    | `DELETE` marca `deletedAt` y `status`. Los listados lo excluyen; `?includeDeleted=true` lo incluye y exige además el permiso `audit:read` en el tenant (si falta: 403, no se degrada en silencio). `POST .../restore` revierte.                                                                                                          |
+| Validación        | `whitelist` + `forbidNonWhitelisted`: un campo no declarado es **400** y el valor recibido nunca se refleja.                                                                                                                                                                                                                             |
+| Secretos          | Se muestran **una sola vez** (alta o regeneración). Ninguna respuesta de lectura devuelve secretos; solo indicadores (`hasSecret`, `secretConfigured`, `hint`).                                                                                                                                                                          |
+
+### 1.1 Formato de error
+
+Los errores son `application/problem+json` (RFC 9457) con cuerpo mínimo; nunca hay stack, mensaje interno ni eco del dato recibido.
+
+```json
+{
+  "type": "about:blank",
+  "title": "Entidad no procesable",
+  "status": 422,
+  "code": "CLIENT_SETTINGS_INVALID",
+  "reasons": ["IP_REQUIRED"],
+  "traceId": "7d3c5b1e9a2f4c60"
+}
+```
+
+| Estado | Cuándo                                                                                                                                                                                                                                                    |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | Campo desconocido, tipo o rango inválido (class-validator), cursor mal formado, parámetro de ruta no numérico (`:version`).                                                                                                                               |
+| 401    | Token ausente, inválido, vencido, de otra audiencia, sesión revocada, o **step-up** requerido. Siempre con `WWW-Authenticate`.                                                                                                                            |
+| 403    | Falta el permiso (`PERMISSION_DENIED` en la auditoría) o se pidió `includeDeleted` sin `audit:read`.                                                                                                                                                      |
+| 404    | No existe, está borrado o pertenece a otro tenant.                                                                                                                                                                                                        |
+| 409    | Conflicto de estado: nombre duplicado, auto-operación (desactivarse o borrarse a uno mismo), recurso en uso, rol `system` protegido, pedido de maker-checker ya decidido o vencido, transición inválida (por ejemplo restaurar algo que no está borrado). |
+| 422    | Regla de negocio corregible. Lleva `code` y `reasons` de un conjunto cerrado.                                                                                                                                                                             |
+| 429    | Límite de frecuencia (`Retry-After`), por ejemplo el envío de prueba de un proveedor.                                                                                                                                                                     |
+
+### 1.2 Step-up (RFC 9470)
+
+Algunas rutas exigen `acr` de MFA y una autenticación de hace como máximo **900 s**. Si el token no alcanza:
+
+```http
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Bearer error="insufficient_user_authentication", error_description="A different authentication level or a more recent authentication is required", acr_values="mfa", max_age="900"
+```
+
+El cliente debe repetir el flujo de autorización con esos parámetros (ver [5. Flujos](05-flujos.md), step-up). En la tabla de abajo, **SU** marca las rutas con step-up y **MC** las que pueden terminar en un pedido de maker-checker (**202**).
+
+### 1.3 Variables usadas en los ejemplos
+
+```bash
+export ISSUER="https://auth.example.com"
+export TOKEN="eyJ...token-de-administrador..."   # access token de usuario, audiencia <ISSUER>/v1/admin
+export T="V1StGXR8_Z5jdHi6B-myT"                    # id público del tenant
+```
+
+## 2. Tabla resumen
+
+### 2.1 Por tenant (`/v1/admin/tenants/:tenantId/...`)
+
+| Método    | Ruta                                                       | Permiso                                           | Notas                                     |
+| --------- | ---------------------------------------------------------- | ------------------------------------------------- | ----------------------------------------- |
+| GET       | `/v1/admin/tenants`                                        | `tenants:read`                                    | `includeDeleted`                          |
+| POST      | `/v1/admin/tenants`                                        | `tenants:create`                                  | SU, MC (201 o 202)                        |
+| POST      | `/v1/admin/tenants/:deletedTenant/restore`                 | `tenants:update`                                  | SU                                        |
+| GET       | `/v1/admin/tenants/:tenantId`                              | `tenants:read`                                    |                                           |
+| PATCH     | `/v1/admin/tenants/:tenantId`                              | `tenants:update`                                  | SU                                        |
+| DELETE    | `/v1/admin/tenants/:tenantId`                              | `tenants:delete`                                  | 204, lógico                               |
+| GET       | `.../memberships`                                          | `memberships:read`                                |                                           |
+| PUT       | `.../memberships/:userId`                                  | `memberships:create`                              | 204                                       |
+| DELETE    | `.../memberships/:userId`                                  | `memberships:delete`                              | 204                                       |
+| GET       | `.../users`                                                | `users:read`                                      | `includeDeleted`                          |
+| POST      | `.../users`                                                | `users:create`                                    | 201                                       |
+| GET       | `.../users/:userId`                                        | `users:read`                                      |                                           |
+| PATCH     | `.../users/:userId`                                        | `users:update`                                    |                                           |
+| DELETE    | `.../users/:userId`                                        | `users:delete`                                    | 204, lógico                               |
+| POST      | `.../users/:userId/restore`                                | `users:update`                                    | vuelve `disabled`                         |
+| PUT       | `.../users/:userId/roles/:roleId`                          | `roles:assign`                                    | MC (200 o 202)                            |
+| DELETE    | `.../users/:userId/roles/:roleId`                          | `roles:assign`                                    | 204                                       |
+| POST      | `.../users/:userId/permissions`                            | `permissions:assign`                              | MC (201 o 202)                            |
+| DELETE    | `.../users/:userId/permissions/:permissionId`              | `permissions:assign`                              | 204                                       |
+| GET       | `.../roles`                                                | `roles:read`                                      | `includeDeleted`                          |
+| POST      | `.../roles`                                                | `roles:create`                                    | 201                                       |
+| GET       | `.../roles/:roleId`                                        | `roles:read`                                      |                                           |
+| PATCH     | `.../roles/:roleId`                                        | `roles:update`                                    |                                           |
+| PUT       | `.../roles/:roleId/permissions`                            | `roles:update`                                    | reemplaza el conjunto                     |
+| POST      | `.../roles/:roleId/restore`                                | `roles:update`                                    |                                           |
+| DELETE    | `.../roles/:roleId`                                        | `roles:delete`                                    | 204                                       |
+| GET       | `.../identity-sources`                                     | `identity-sources:read`                           | `includeDeleted`                          |
+| POST      | `.../identity-sources`                                     | `identity-sources:create`                         | SU, 201                                   |
+| GET       | `.../identity-sources/:sourceId`                           | `identity-sources:read`                           |                                           |
+| PATCH     | `.../identity-sources/:sourceId`                           | `identity-sources:update`                         | SU                                        |
+| DELETE    | `.../identity-sources/:sourceId`                           | `identity-sources:delete`                         | 204                                       |
+| GET       | `.../identity-sources/:sourceId/rules`                     | `identity-sources:read`                           | `includeDeleted`                          |
+| POST      | `.../identity-sources/:sourceId/rules`                     | `identity-sources:update`                         | 201                                       |
+| PATCH     | `.../identity-sources/:sourceId/rules/:ruleId`             | `identity-sources:update`                         |                                           |
+| DELETE    | `.../identity-sources/:sourceId/rules/:ruleId`             | `identity-sources:update`                         | 204                                       |
+| GET       | `.../identity-sources/:sourceId/map-rules`                 | `identity-sources:read`                           | `includeDeleted`                          |
+| POST      | `.../identity-sources/:sourceId/map-rules`                 | `identity-sources:update`                         | SU, 201                                   |
+| PATCH     | `.../identity-sources/:sourceId/map-rules/:ruleId`         | `identity-sources:update`                         | SU                                        |
+| DELETE    | `.../identity-sources/:sourceId/map-rules/:ruleId`         | `identity-sources:update`                         | 204                                       |
+| POST      | `.../identity-sources/:sourceId/map-rules/:ruleId/restore` | `identity-sources:update`                         | vuelve inhabilitada                       |
+| GET       | `.../clients`                                              | `clients:read`                                    | `includeDeleted`                          |
+| POST      | `.../clients`                                              | `clients:create`                                  | SU, 201, secreto una vez                  |
+| GET       | `.../clients/:clientId`                                    | `clients:read`                                    |                                           |
+| PATCH     | `.../clients/:clientId`                                    | `clients:update`                                  | SU                                        |
+| PATCH     | `.../clients/:clientId/status`                             | `clients:update`                                  | `active` o `suspended`                    |
+| DELETE    | `.../clients/:clientId`                                    | `clients:delete`                                  | 204, lógico, revoca credenciales          |
+| POST      | `.../clients/:clientId/restore`                            | `clients:update`                                  | vuelve `suspended` y sin credenciales     |
+| POST      | `.../clients/:clientId/secret`                             | `clients:update`                                  | SU, rota, `graceSeconds`, secreto una vez |
+| POST      | `.../clients/:clientId/jwks`                               | `clients:update`                                  | SU, 201, agrega una clave pública         |
+| POST      | `.../clients/:clientId/jwks/:kid/retire`                   | `clients:update`                                  | `graceSeconds`                            |
+| GET       | `.../trusted-issuers`                                      | `trusted-issuers:read`                            | `includeDeleted`                          |
+| POST      | `.../trusted-issuers`                                      | `trusted-issuers:create`                          | SU, 201                                   |
+| GET       | `.../trusted-issuers/:issuerId`                            | `trusted-issuers:read`                            |                                           |
+| PATCH     | `.../trusted-issuers/:issuerId`                            | `trusted-issuers:update`                          | SU, reemplaza la JWKS si se envía         |
+| PATCH     | `.../trusted-issuers/:issuerId/status`                     | `trusted-issuers:update`                          | `active` o `suspended`                    |
+| DELETE    | `.../trusted-issuers/:issuerId`                            | `trusted-issuers:delete`                          | 204, lógico                               |
+| POST      | `.../trusted-issuers/:issuerId/restore`                    | `trusted-issuers:update`                          | vuelve `suspended`                        |
+| GET       | `.../webhooks`                                             | `webhooks:read`                                   | `includeDeleted`                          |
+| POST      | `.../webhooks`                                             | `webhooks:create`                                 | SU, 201, clave de firma una vez           |
+| GET       | `.../webhooks/:webhookId`                                  | `webhooks:read`                                   |                                           |
+| PATCH     | `.../webhooks/:webhookId`                                  | `webhooks:update`                                 |                                           |
+| PATCH     | `.../webhooks/:webhookId/status`                           | `webhooks:update`                                 | `active`, `paused` o `disabled`           |
+| POST      | `.../webhooks/:webhookId/rotate-secret`                    | `webhooks:update`                                 | SU, clave nueva una vez                   |
+| DELETE    | `.../webhooks/:webhookId`                                  | `webhooks:delete`                                 | 204, lógico                               |
+| POST      | `.../webhooks/:webhookId/restore`                          | `webhooks:update`                                 | SU, vuelve `disabled` y rota la clave     |
+| GET       | `.../consumers`                                            | `consumers:read`                                  | `includeDeleted`                          |
+| POST      | `.../consumers`                                            | `consumers:create`                                | 201                                       |
+| GET/PATCH | `.../consumers/:consumerId`                                | `consumers:read` / `consumers:update`             |                                           |
+| DELETE    | `.../consumers/:consumerId`                                | `consumers:delete`                                | 204                                       |
+| POST      | `.../consumers/:consumerId/restore`                        | `consumers:update`                                |                                           |
+| GET       | `.../sources`                                              | `sources:read`                                    | `includeDeleted`                          |
+| POST      | `.../sources`                                              | `sources:create`                                  | 201                                       |
+| GET/PATCH | `.../sources/:sourceId`                                    | `sources:read` / `sources:update`                 |                                           |
+| DELETE    | `.../sources/:sourceId`                                    | `sources:delete`                                  | 204                                       |
+| POST      | `.../sources/:sourceId/restore`                            | `sources:update`                                  |                                           |
+| GET       | `.../client-profiles`                                      | `client-profiles:read`                            | `includeDeleted`                          |
+| POST      | `.../client-profiles`                                      | `client-profiles:create`                          | 201                                       |
+| GET/PATCH | `.../client-profiles/:profileId`                           | `client-profiles:read` / `client-profiles:update` |                                           |
+| DELETE    | `.../client-profiles/:profileId`                           | `client-profiles:delete`                          | 204                                       |
+| GET       | `.../api-clients`                                          | `api-clients:read`                                | `status`, `consumerId`, `includeDeleted`  |
+| POST      | `.../api-clients`                                          | `api-clients:create`                              | 201, devuelve credenciales                |
+| GET       | `.../api-clients/:clientId`                                | `api-clients:read`                                |                                           |
+| PATCH     | `.../api-clients/:clientId`                                | `api-clients:update`                              |                                           |
+| DELETE    | `.../api-clients/:clientId`                                | `api-clients:delete`                              | 204                                       |
+| POST      | `.../api-clients/:clientId/restore`                        | `api-clients:update`                              |                                           |
+| POST      | `.../api-clients/:clientId/status`                         | `api-clients:update`                              | activar, suspender, revocar               |
+| POST      | `.../api-clients/:clientId/secret/regenerate`              | `api-clients:update`                              | `graceSeconds`                            |
+| GET       | `.../api-clients/:clientId/credentials`                    | `api-clients:read`                                |                                           |
+| POST      | `.../api-clients/:clientId/credentials`                    | `api-clients:update`                              | 201                                       |
+| POST      | `.../api-clients/:clientId/credentials/:kid/rotate`        | `api-clients:update`                              |                                           |
+| POST      | `.../api-clients/:clientId/credentials/:kid/revoke`        | `api-clients:update`                              | 204                                       |
+| GET       | `.../captcha-sites`                                        | `captcha:read`                                    | `includeDeleted`                          |
+| POST      | `.../captcha-sites`                                        | `captcha:create`                                  | 201, devuelve `secret`                    |
+| GET/PATCH | `.../captcha-sites/:siteId`                                | `captcha:read` / `captcha:update`                 |                                           |
+| DELETE    | `.../captcha-sites/:siteId`                                | `captcha:delete`                                  | 204                                       |
+| POST      | `.../captcha-sites/:siteId/restore`                        | `captcha:update`                                  |                                           |
+| POST      | `.../captcha-sites/:siteId/rotate-secret`                  | `captcha:update`                                  |                                           |
+| POST      | `.../captcha-sites/:siteId/rotate-sitekey`                 | `captcha:update`                                  |                                           |
+| GET       | `.../captcha-sites/:siteId/metrics`                        | `captcha:read`                                    | `hours` 1 a 720                           |
+| GET       | `.../login-policy`                                         | `login-policy:read`                               |                                           |
+| PUT       | `.../login-policy`                                         | `login-policy:update`                             | SU                                        |
+| GET       | `.../branding`                                             | `branding:read`                                   |                                           |
+| PUT       | `.../branding`                                             | `branding:update`                                 |                                           |
+| GET       | `.../maker-checker`                                        | `maker-checker:read`                              | `status`                                  |
+| GET       | `.../maker-checker/policy`                                 | `maker-checker:read`                              | política del tenant                       |
+| PUT       | `.../maker-checker/policy`                                 | `maker-checker:configure`                         | SU, reemplaza la política                 |
+| POST      | `.../maker-checker/:requestId/approve`                     | `maker-checker:approve`                           | el checker no puede ser el maker          |
+| POST      | `.../maker-checker/:requestId/reject`                      | `maker-checker:approve`                           |                                           |
+| GET       | `.../notifications`                                        | `notifications:read`                              | ledger de envíos                          |
+| GET       | `.../audit`                                                | `audit:read`                                      | `includeData` exige `data-audit:read`     |
+| POST      | `.../audit/verify`                                         | `audit:verify`                                    |                                           |
+| GET       | `.../data-audit`                                           | `data-audit:read`                                 |                                           |
+
+### 2.2 Globales y de plataforma
+
+| Método | Ruta                                           | Permiso                         | Notas                                        |
+| ------ | ---------------------------------------------- | ------------------------------- | -------------------------------------------- |
+| GET    | `/v1/admin/permissions`                        | `permissions:read`              | catálogo global                              |
+| POST   | `/v1/admin/permissions`                        | `permissions:create`            |                                              |
+| PATCH  | `/v1/admin/permissions/:permissionId`          | `permissions:update`            |                                              |
+| DELETE | `/v1/admin/permissions/:permissionId`          | `permissions:delete`            | 409 si está asignado                         |
+| GET    | `/v1/admin/master-keys`                        | `master-keys:read`              |                                              |
+| POST   | `/v1/admin/master-keys`                        | `master-keys:rotate`            | SU, MC, 202, solo `db`                       |
+| POST   | `/v1/admin/master-keys/verify`                 | `master-keys:verify`            | SU                                           |
+| POST   | `/v1/admin/master-keys/:version/retire`        | `master-keys:retire`            | SU, MC, 202, solo `db`                       |
+| GET    | `/v1/admin/notification-providers`             | `notification-providers:read`   | incluye cadena efectiva                      |
+| POST   | `/v1/admin/notification-providers`             | `notification-providers:create` | SU, MC (201 o 202)                           |
+| GET    | `/v1/admin/notification-providers/:providerId` | `notification-providers:read`   |                                              |
+| PATCH  | `/v1/admin/notification-providers/:providerId` | `notification-providers:update` | SU, MC (200 o 202)                           |
+| PATCH  | `.../:providerId/status`                       | `notification-providers:update` |                                              |
+| DELETE | `.../:providerId`                              | `notification-providers:delete` | 204                                          |
+| POST   | `.../:providerId/test`                         | `notification-providers:test`   | 3 por minuto y proveedor                     |
+| GET    | `/v1/admin/platform/login-policy`              | `platform-settings:read`        |                                              |
+| PUT    | `/v1/admin/platform/login-policy`              | `platform-settings:update`      | SU                                           |
+| GET    | `/v1/admin/platform/branding`                  | `platform-settings:read`        | documento guardado                           |
+| PUT    | `/v1/admin/platform/branding`                  | `platform-settings:update`      | lectura pública: `GET /v1/platform/branding` |
+| GET    | `/v1/admin/signing-keys`                       | `signing-keys:read`             | sin material privado                         |
+| POST   | `/v1/admin/signing-keys/rotate`                | `signing-keys:rotate`           | SU, 202, pre-publica; `family` classic o pq  |
+| POST   | `/v1/admin/signing-keys/:kid/retire`           | `signing-keys:retire`           | SU, 204                                      |
+| POST   | `/v1/admin/maintenance/purge`                  | `maintenance:purge`             | SU, conteos                                  |
+| POST   | `/v1/admin/platform/data-audit/verify`         | `data-audit:verify`             |                                              |
+
+### 2.3 Tareas que siguen siendo CLI
+
+Lo que antes se resolvía por seed o por SQL (clientes OAuth, emisores de confianza, webhooks, claves de firma y purga) ya tiene API y pantalla: secciones 17 a 20. Lo que sigue siendo una tarea de una sola pasada se corre como CLI (CronJobs de Kubernetes) o con los planificadores internos:
+
+- Purga, ancla de auditoría de datos, sincronización y re-cifrado de master keys: `node dist/cli/maintenance.js <purge|data-audit-anchor|master-keys-sync|master-keys-reencrypt>` (o `PURGE_ENABLED`, `GUARDIAN_DATA_AUDIT_ANCHOR_ENABLED`). La purga también se dispara por API (sección 20).
+- Rotación de la KEK del provider `db`: `guardian-kek-rewrap`.
+- Alta inicial del tenant de plataforma y del primer administrador: `guardian-seed` (capítulo de [Instalación](01-instalacion.md)).
+
+```mermaid
+flowchart LR
+  subgraph API[API de administración]
+    T[tenants] --> U[users]
+    T --> R[roles]
+    T --> IS[identity-sources]
+    IS --> RU[reglas JIT]
+    T --> CO[consumers]
+    T --> SO[sources M2M]
+    T --> CP[client-profiles]
+    CO --> AC[api-clients]
+    CP --> AC
+    AC --> CR[credenciales]
+    T --> CS[captcha-sites]
+    T --> MC[maker-checker y su política]
+    IS --> MR[reglas map]
+    T --> OC[clientes OAuth]
+    T --> TI[trusted-issuers]
+    T --> WH[webhooks]
+  end
+  P[plataforma] --> MK[master-keys]
+  P --> SK[signing-keys]
+  P --> MT[purga]
+  P --> NP[notification-providers]
+  P --> PS[login-policy y branding de plataforma]
+  U -- roles y permisos --> R
+```
+
+## 3. Permisos y roles semilla
+
+El catálogo vive en `src/modules/authz/permission-catalog.ts`. Formato `recurso:acción`; el comodín `recurso:*` cubre todas las acciones del recurso.
+
+**`ADMIN_PERMISSIONS`**: lo recibe el rol `admin` de **todo** tenant nuevo (y del tenant demo del seed):
+
+`tenants:*`, `users:*`, `roles:*`, `clients:*`, `api-clients:*`, `client-profiles:*`, `identity-sources:*`, `captcha:*`, `audit:read`, `audit:verify`, `data-audit:read`, `notifications:read`, `sessions:*`, `consumers:*`, `sources:*`, `memberships:*`, `permissions:*`, `maker-checker:*`, `login-policy:*`, `branding:*`, `trusted-issuers:*`, `webhooks:*`.
+
+**`PLATFORM_PERMISSIONS`**: solo el admin del tenant demo del seed; los tenants creados por API **no** los reciben (no deben ver claves ni proveedores globales):
+
+`master-keys:read|rotate|retire|verify`, `notification-providers:read|create|update|delete|test`, `data-audit:verify`, `platform-settings:read|update`, `signing-keys:read|rotate|retire` y `maintenance:purge`.
+
+**Roles semilla.** Un solo rol de sistema: `admin` ("Administración total del tenant"), `system: true`, `privileged: true`. Los roles `system` no se pueden editar ni borrar (409). Además el seed crea perfiles de cliente (`bff`, `backoffice`, `integrator`, sección 8) y datos demo (`demo-spa`, `demo-m2m`, `demo-integrator`, usuario `admin@example.com`).
+
+> `signing-keys:*` ya no está en el catálogo de tenant: las claves de firma son globales y sus permisos son de plataforma. La migración `20261223000000_admin_gaps` da de baja el comodín viejo para que ningún administrador de tenant herede el control de las claves de todos. La migración `20261224000200_admin_permissions_grants` reparte a los roles `admin` de sistema que ya existen los permisos de tenant nuevos (`trusted-issuers:*`, `webhooks:*`, `maker-checker:*`, `clients:*`) y, solo a los que ya operan la plataforma (tienen `platform-settings:read` o `master-keys:read`), los de plataforma (`signing-keys:read|rotate|retire`, `maintenance:purge`): una actualización 1.0 a 1.1 no necesita re-seed. Los tenants nuevos los reciben del catálogo. `sessions:*` sigue siendo un permiso reservado sin rutas de administración.
+
+**ABAC liviano.** Un permiso directo (`POST .../users/:userId/permissions`) admite `conditions` con `tenantId`, `ownerId` e `ipRange`, evaluadas por el `PolicyEvaluator`.
+
+## 4. Tenants, membresías y permisos globales
+
+### 4.1 Tenants
+
+`TenantView`:
+
+```json
+{
+  "id": "V1StGXR8_Z5jdHi6B-myT",
+  "slug": "demo",
+  "name": "Demo",
+  "status": "active",
+  "createdAt": "2026-12-12T10:00:00.000Z",
+  "deletedAt": null,
+  "mfa": null,
+  "passkeyLogin": false,
+  "tokenProfile": "classic"
+}
+```
+
+| Operación | Cuerpo                                                                                                                                                                                                                                                                                                   |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Crear     | `slug` (obligatorio, `^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$`), `name` (1 a 120).                                                                                                                                                                                                                          |
+| Modificar | `name` (1 a 120), `status` (`active` \| `suspended`), `mfa` (objeto: política MFA del tenant y de sus roles, se valida en el servicio), `passkeyLogin` (boolean: login sin contraseña con passkey), `tokenProfile` (`classic` \| `hybrid` \| `pq`: perfil de firma de los tokens del tenant, ver abajo). |
+
+```bash
+curl -sS -X POST "$ISSUER/v1/admin/tenants" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"slug":"acme-demo","name":"Acme Demo"}'
+```
+
+- **201** con el `TenantView` si el maker-checker no está activo. Al crear, el servidor arma en una transacción: fuente `internal`, rol `admin` (con `ADMIN_PERMISSIONS`) y a quien llama como primer miembro.
+- **202** `{ "status": "pending", "requestId": "Mq5xC9bR3tY7nVd2KfLhS" }` si el maker-checker está activo (`MAKER_CHECKER_ENABLED` o `settings.makerChecker.enabled` en el tenant de origen). Otra persona debe aprobar (sección 14).
+- Errores: 409 (slug duplicado), 401 (step-up).
+
+`DELETE /v1/admin/tenants/:tenantId` es lógico (`status: deleted`). El guard no resuelve tenants borrados, por eso la restauración usa un parámetro distinto, `POST /v1/admin/tenants/:deletedTenant/restore` (permiso evaluado en el tenant de origen de quien llama, que además debe ser miembro del borrado): 200 con el tenant `active`, 404 si es ajeno o inexistente, 409 si no estaba borrado.
+
+**Perfil de firma de tokens del tenant.** `tokenProfile` decide cómo firma el servidor los access e ID tokens de los clientes del tenant que no definen el suyo (`spec/PQ-PROFILES.md`): `classic` (ES256, por defecto), `hybrid` (ES256 + ML-DSA-65 en el header `pqs`) o `pq` (ML-DSA-65). Pasar a `hybrid` o `pq` **crea la clave ML-DSA-65 activa** si todavía no existe (una sola, idempotente, auditada) y la JWKS la publica como `AKP`. `hybrid` con `SIGNING_ALG=RS256` da **422** `TENANT_INVALID` (`tokenProfile.hybrid`): firma ES256 con la clave clásica. Es una escritura de política: exige step-up, queda auditada (`TOKEN_PROFILE_CHANGED`) e **invalida los access tokens vigentes del tenant** (incluido el de quien lo cambia: hay que volver a iniciar sesión). Los clientes `cookieSession` quedan en `classic`.
+
+`GET /v1/admin/tenants` lista los tenants visibles para quien llama (`limit`, `cursor`, `includeDeleted`).
+
+### 4.2 Membresías
+
+`GET .../memberships` devuelve `{ items: [{ userId, email, displayName, home }], nextCursor }`; `home: true` si el usuario pertenece de origen a ese tenant. `PUT .../memberships/:userId` (204) suma a una persona de otro tenant: quien llama debe pertenecer también al tenant de origen de esa persona (si no, 404, para no enumerar usuarios ajenos). `DELETE .../memberships/:userId` (204) la quita y limpia sus roles y permisos en ese tenant; no se puede quitar a uno mismo (409).
+
+### 4.3 Catálogo de permisos (global)
+
+`GET /v1/admin/permissions` (`includeDeleted`) devuelve `PermissionView`: `{ id, key, description, status, deletedAt }`.
+
+| Operación | Cuerpo                                                                       |
+| --------- | ---------------------------------------------------------------------------- |
+| POST      | `key` (`^[a-z][a-z0-9-]*:([a-z][a-z0-9-]*\|\*)$`), `description` (máx. 200). |
+| PATCH     | `description` (máx. 200), `status` (`active` \| `disabled`).                 |
+| DELETE    | Lógico. **409** si el permiso está asignado a un rol o a un usuario.         |
+
+## 5. Usuarios, roles y asignaciones
+
+`UserView`: `{ id, email, displayName, status, deletedAt, emailVerified, createdAt, lastLoginAt }`. Nunca hashes ni campos internos.
+
+| Operación | Cuerpo                                                                                                                                                                        |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST      | `email` (obligatorio, hasta 254, `local@dominio` sin espacios), `displayName` (máx. 100), `password` (máx. 512, opcional: si viene se valida con la política de contraseñas). |
+| PATCH     | `displayName`, `status` (`active` \| `disabled`).                                                                                                                             |
+
+```bash
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/users" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"email":"ana@example.com","displayName":"Ana","password":"una-clave-larga-de-ejemplo-9"}'
+```
+
+Errores: **409** (email duplicado; desactivarse o borrarse a uno mismo), **422** `PASSWORD_POLICY` con `reasons` (largo, contraseña filtrada si `HIBP_ENABLED`, etc.). Crear el usuario genera credencial y membresía en una transacción. Desactivar o borrar revoca sus sesiones. `restore` lo devuelve `disabled`.
+
+### 5.1 Roles
+
+`RoleView`: `{ id, name, description, system, privileged, status, deletedAt, permissions: string[] }`.
+
+| Operación                           | Cuerpo                                                                                                                |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| POST                                | `name` (1 a 64), `description` (máx. 200), `privileged` (boolean), `permissions` (hasta 200 claves `recurso:acción`). |
+| PATCH                               | `name`, `description`, `privileged`, `status` (`active` \| `disabled`).                                               |
+| PUT `.../roles/:roleId/permissions` | `{ "permissions": ["users:read", "roles:*"] }`: **reemplaza** el conjunto (hasta 200).                                |
+
+Un rol `system` no se modifica ni se borra (409). Borrar un rol con asignaciones vigentes también da 409. `restore` lo devuelve sin sus asignaciones ni permisos anteriores.
+
+### 5.2 Asignar roles y permisos directos
+
+```bash
+# Rol con vencimiento opcional
+curl -sS -X PUT "$ISSUER/v1/admin/tenants/$T/users/$USER_ID/roles/$ROLE_ID" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"expiresAt":"2027-06-30T00:00:00Z"}'
+# 200 {"status":"applied"}   |   202 {"status":"pending","requestId":"Mq5xC9bR3tY7nVd2KfLhS"}
+
+# Permiso directo con condiciones
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/users/$USER_ID/permissions" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"permission":"users:read","conditions":{"ipRange":"203.0.113.0/24"},"expiresAt":"2027-01-31T00:00:00Z"}'
+# 201 {"status":"applied"}   |   202 {"status":"pending","requestId":"Mq5xC9bR3tY7nVd2KfLhS"}
+```
+
+- Asignar un rol `privileged` pasa por **maker-checker** si está activo en el tenant (202). Conceder un permiso directo también.
+- `expiresAt` es ISO 8601. `permission` debe respetar `recurso:acción`.
+- `DELETE .../roles/:roleId` y `DELETE .../permissions/:permissionId` (204) desasignan.
+- Al aprobar se revalida: si el rol o el usuario cambiaron, la ejecución falla con 409.
+
+## 6. Fuentes de identidad y reglas JIT
+
+`SourceView`: `{ id, kind, name, enabled, status, deletedAt, priority, config, hasSecret, federatedMfaPolicy, createdAt }`. `status` es `active`, `disabled` o `deleted`.
+
+| Campo                | Reglas                                                                                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `kind`               | `internal`, `oidc_federation`, `ldap`, `remote_verifier`, `trusted_issuer` (solo al crear).                                                                  |
+| `name`               | 1 a 64.                                                                                                                                                      |
+| `enabled`            | boolean. En PATCH, `status` (`active` \| `disabled`) equivale; si vienen los dos, manda `status`.                                                            |
+| `priority`           | entero 0 a 10000.                                                                                                                                            |
+| `config`             | objeto **no secreto**, hasta 8192 bytes serializado. Una clave que parezca secreto (`secret`, `password`, `credential`, `private`, `api_key`...) se rechaza. |
+| `secret`             | 1 a 512. Se cifra con GEE-1; nunca se devuelve (`hasSecret`).                                                                                                |
+| `rotateSecret`       | PATCH, solo `remote_verifier`: genera una clave compartida nueva y la devuelve **una vez**.                                                                  |
+| `federatedMfaPolicy` | `trust_idp_amr` \| `require_local_mfa` (solo significativa en `oidc_federation`).                                                                            |
+
+Claves de `config` por tipo (las que lee el código):
+
+| Tipo                         | Obligatorias                                                                         | Opcionales                                                                                                    |
+| ---------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `ldap`                       | `url` (`ldap:` o `ldaps:`), `baseDn`; `secret` si hay `bindDn`                       | `bindDn`, `startTls`, `loginAttribute`, `emailAttribute`, `nameAttribute`, `subjectAttribute`, `claimMapping` |
+| `oidc_federation`            | `authorizationEndpoint`, `tokenEndpoint`, `issuer`, `clientId`, y `jwksUri` o `jwks` | `scope`, `tokenAuthMethod`, `emailClaim`, `nameClaim`, `allowedAlgs`, `trustUnverifiedEmail`, `claimMapping`  |
+| `remote_verifier`            | `url` (https)                                                                        | `trustEmail`, `claimMapping`; el `secret` es la clave GRS-1 compartida (se genera si no se envía)             |
+| `internal`, `trusted_issuer` | sin validación de `config`                                                           |                                                                                                               |
+
+En producción las URLs deben ser `https:` (`ldap:` solo con `startTls: true`) y el host de cada URL (salvo `authorizationEndpoint`) debe estar en `OUTBOUND_ALLOWED_HOSTS`. Error: **422** `SOURCE_CONFIG` con `reasons` como `config.url`, `config.baseDn`, `secret`, `config.size`.
+
+```bash
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/identity-sources" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "kind":"oidc_federation","name":"idp-corporativo","priority":20,
+    "federatedMfaPolicy":"require_local_mfa",
+    "config":{"issuer":"https://idp.example.org","clientId":"guardian",
+      "authorizationEndpoint":"https://idp.example.org/authorize",
+      "tokenEndpoint":"https://idp.example.org/token",
+      "jwksUri":"https://idp.example.org/jwks.json","scope":"openid email profile"},
+    "secret":"secreto-del-cliente-de-ejemplo"
+  }'
+```
+
+Crear y modificar requieren **step-up** (definen cómo se confía en un IdP externo). En la respuesta de `remote_verifier` sin `secret` explícito, aparece `"secret": "<valor>"` una única vez. Flujo completo: [5. Flujos](05-flujos.md), federación.
+
+### 6.1 Reglas de aprovisionamiento JIT
+
+`RuleView`: `{ id, effect, field, operator, pattern, priority, enabled, status, deletedAt }`.
+
+| Campo      | Valores                                                              |
+| ---------- | -------------------------------------------------------------------- |
+| `effect`   | `allow` \| `deny`                                                    |
+| `field`    | `email` \| `domain`                                                  |
+| `operator` | `equals` \| `suffix` \| `glob` \| `regex` (las regex corren con RE2) |
+| `pattern`  | 1 a 256                                                              |
+| `priority` | 0 a 10000                                                            |
+| `enabled`  | boolean (en PATCH también `status`)                                  |
+
+```bash
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/identity-sources/$SRC/rules" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"effect":"allow","field":"domain","operator":"equals","pattern":"example.org","priority":10}'
+```
+
+### 6.2 Reglas de mapeo de atributos a roles y claims
+
+Las reglas `map` traducen **atributos del usuario externo** (grupos de LDAP, claims de un IdP, `claims` de un verificador remoto o del JWT de un emisor de confianza) a un **rol del tenant** o a un **claim** del token. Se evalúan en el aprovisionamiento JIT y en **cada login**: el resultado se resincroniza, así que si el IdP deja de afirmar el grupo, se quita el rol y el claim. No aplican a la fuente `internal` (no tiene atributos externos).
+
+`MapRuleView`: `{ id, attribute, operator, pattern, action, target, claimValue, priority, enabled, status, deletedAt }`.
+
+| Campo        | Reglas                                                                                                                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `attribute`  | Nombre del atributo (`groups`, `memberOf`, `department`...), `^[A-Za-z][A-Za-z0-9_.:-]{0,63}$`; no distingue mayúsculas. En LDAP se piden al buscar.                                   |
+| `operator`   | `equals`, `suffix`, `glob` (no distinguen mayúsculas) o `regex` (RE2, valor completo; para ignorar mayúsculas `(?i)`). Un atributo con varios valores coincide si **alguno** coincide. |
+| `pattern`    | 1 a 256. Una regex que RE2 no compila da 422 y, si llegara a la base, no coincide (fallo cerrado).                                                                                     |
+| `action`     | `assign_role` o `add_claim`. Todas las reglas que coinciden se aplican (unión), por orden de `priority`.                                                                               |
+| `target`     | `assign_role`: id público de un rol del tenant, que **no** puede ser `system` ni `privileged` (esos siguen yendo por maker-checker). `add_claim`: nombre del claim.                    |
+| `claimValue` | Solo `add_claim`: texto de 1 a 256 sin caracteres de control. Varios valores del mismo claim quedan como lista.                                                                        |
+
+Reglas de seguridad:
+
+- Los claims agregados salen de una **allowlist** de nombres (`GUARDIAN_MAPPED_CLAIMS_ALLOWED`, vacía por defecto: sin ella `add_claim` da 422 `target.notAllowed`).
+- **Nunca** se puede agregar ni sobrescribir un claim reservado: `sub`, `iss`, `aud`, `exp`, `iat`, `nbf`, `jti`, `scope`, `cnf`, `tenant` y los propios del token (`tid`, `client_id`, `sid`, `amr`, `acr`, `auth_time`, `act`, `azp`, `nonce`, `at_hash`, `c_hash`, `email`, `email_verified`, `name`, `pqs`, `typ`, `kid`, `alg`). 422 `target.reserved`; además, al emitir el token se revalida contra la allowlist **actual**.
+- Solo se tocan los `user_role` que creó este mecanismo (`assigned_by = map:<fuente>`): lo asignado a mano ni se quita ni se pisa. Los claims van en el access token y en el `id_token` del usuario.
+- Cada cambio de regla queda auditado (`admin.identity-sources.map-rules.*`) y cada resincronización que cambia algo deja un evento `IDENTITY_MAPPING_SYNCED` con conteos (sin valores).
+
+```bash
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/identity-sources/$SRC/map-rules" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"attribute":"groups","operator":"equals","pattern":"lectores","action":"assign_role","target":"'$ROLE'"}'
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/identity-sources/$SRC/map-rules" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"attribute":"groups","operator":"suffix","pattern":"-ops","action":"add_claim","target":"dept","claimValue":"operaciones"}'
+```
+
+Crear y cambiar exige **step-up** (decide qué privilegios obtiene un usuario externo). Errores: **422** `MAP_RULE_INVALID` con `reasons` (`attribute`, `pattern`, `target.reserved`, `target.notAllowed`, `target.role`, `claimValue`, `source.kind`); **404** si la fuente o la regla no existen o son de otro tenant; el `restore` deja la regla inhabilitada.
+
+## 7. Consumers, sources M2M, perfiles y API clients
+
+Modelo: un **Source** es un sistema que expone APIs (con su `audience`); un **Consumer** es un sistema que las llama; un **ApiClient** es la credencial de un consumer, heredando un **ClientProfile** (política con nombre que el cliente puede endurecer pero no relajar).
+
+```mermaid
+stateDiagram-v2
+  [*] --> active: alta
+  active --> suspended: status=suspended (motivo)
+  suspended --> active: status=active
+  active --> revoked: status=revoked (motivo)
+  suspended --> revoked: status=revoked (motivo)
+  revoked --> [*]: terminal
+  active --> deleted: DELETE (lógico)
+  deleted --> suspended: restore
+```
+
+### 7.1 Consumers y sources
+
+| Recurso  | Crear                            | Modificar                                                 | Vista                                                     |
+| -------- | -------------------------------- | --------------------------------------------------------- | --------------------------------------------------------- |
+| Consumer | `name`, `description` (máx. 500) | `name`, `description`, `status` (`active` \| `suspended`) | `{ id, name, description, status, createdAt, deletedAt }` |
+| Source   | `name`, `audience` (1 a 512)     | `name`, `audience`, `status` (`active` \| `suspended`)    | `{ id, name, audience, status, createdAt, deletedAt }`    |
+
+`name` cumple `^[A-Za-z0-9][A-Za-z0-9 ._-]{0,118}[A-Za-z0-9]$` (o un solo carácter alfanumérico). Borrar un consumer con API clients vivos da 409. `restore` devuelve el recurso `suspended`. Un source "se borra" revocándolo.
+
+### 7.2 Perfiles de cliente
+
+`ProfileView`: `{ id, name, description, allowedAuthModes, allowedTokenAuthMethods, defaultScopes, requireIp, rateLimitPerMinute, burst, requireExpiry, maxExpiryDays, enabled, status, deletedAt, createdAt }`.
+
+| Campo                                   | Rango                                                                                |
+| --------------------------------------- | ------------------------------------------------------------------------------------ |
+| `allowedAuthModes`                      | hasta 4 de `basic`, `api_key`, `client_credentials`, `signed` (obligatorio al crear) |
+| `allowedTokenAuthMethods`               | hasta 3 de `client_secret_basic`, `client_secret_post`, `private_key_jwt`            |
+| `defaultScopes`                         | hasta 50, formato `dominio:acción` o `dominio:*`                                     |
+| `requireIp`, `requireExpiry`, `enabled` | boolean                                                                              |
+| `rateLimitPerMinute`                    | 1 a 100000                                                                           |
+| `burst`                                 | 0 a 100000                                                                           |
+| `maxExpiryDays`                         | 1 a 3650                                                                             |
+
+El perfil no se renombra (`name` solo al crear). Modificar un perfil revalida a todos sus clientes: si alguno quedaría fuera de política, **422** `PROFILE_WOULD_BE_VIOLATED` (`CLIENTS_OUT_OF_POLICY`). Borrar un perfil con clientes vivos da 409. Perfiles semilla: `bff` (`basic`/`client_credentials`, scope `portal:*`), `backoffice` (IP obligatoria, `signed`/`client_credentials` con `private_key_jwt`, 60 rpm, burst 10), `integrator` (`api_key`/`signed`, vencimiento obligatorio de hasta 365 días, 120 rpm, burst 20).
+
+### 7.3 API clients
+
+`ApiClientView`:
+
+```json
+{
+  "id": "pAx3kQ9mL2vTn8Wc4YhRe",
+  "clientId": "ac_3Kx9Qm2PzT7vW1aB4",
+  "name": "facturacion",
+  "consumerId": "Zk4mP8qR2sT6vXb1NcJdA",
+  "profile": "integrator",
+  "allowedAuthModes": ["api_key", "signed"],
+  "scopes": ["reports:read"],
+  "allowedIps": ["203.0.113.0/24"],
+  "rateLimitPerMinute": 60,
+  "burst": 10,
+  "expiresAt": "2027-12-01T00:00:00.000Z",
+  "status": "active",
+  "statusReason": null,
+  "statusChangedBy": null,
+  "statusChangedAt": null,
+  "lastUsedAt": null,
+  "deletedAt": null,
+  "createdAt": "2026-12-13T09:00:00.000Z"
+}
+```
+
+| Campo                | Reglas                                                                             |
+| -------------------- | ---------------------------------------------------------------------------------- |
+| `name`               | patrón de nombre de la sección 7.1 (obligatorio al crear)                          |
+| `consumerId`         | obligatorio al crear, máx. 64; consumer inexistente = 404                          |
+| `profileId`          | opcional, máx. 64                                                                  |
+| `allowedAuthModes`   | hasta 4 de `basic`, `api_key`, `client_credentials`, `signed`                      |
+| `scopes`             | hasta 50, `dominio:acción` o `dominio:*`                                           |
+| `allowedIps`         | hasta 50 CIDR/IP, 64 caracteres cada uno                                           |
+| `rateLimitPerMinute` | 1 a 100000; `burst` 0 a 100000                                                     |
+| `tokenAuthMethod`    | `client_secret_basic` \| `client_secret_post` \| `private_key_jwt`                 |
+| `audiences`          | hasta 20, 512 caracteres                                                           |
+| `publicJwk`          | objeto: clave pública para `signed` (GAK-1A) o `private_key_jwt`                   |
+| `expiresAt`          | ISO 8601 estricto; en PATCH también `null` para quitarlo (si el perfil lo permite) |
+
+Listado: `?status=active|suspended|revoked`, `?consumerId=`, `?includeDeleted=true`, `limit`, `cursor`.
+
+**Alta.** Qué credencial se emite depende de los modos:
+
+| Modo habilitado                                       | Credencial devuelta                                  |
+| ----------------------------------------------------- | ---------------------------------------------------- |
+| `basic`, o `client_credentials` sin `private_key_jwt` | `secret` (`gcs1_...`)                                |
+| `api_key`, o `signed` sin `publicJwk`                 | `apiKey` (GAK-1: `key`, `kid`, `hint`, `generation`) |
+| `publicJwk` presente                                  | `publicKey` (`kid`, `alg`)                           |
+| `client_credentials`                                  | además se crea el cliente OAuth espejo               |
+
+```bash
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/api-clients" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"facturacion","consumerId":"'"$CONSUMER"'","profileId":"'"$PROFILE"'",
+       "allowedAuthModes":["api_key"],"scopes":["reports:read"],
+       "allowedIps":["203.0.113.0/24"],"rateLimitPerMinute":60,"burst":10,
+       "expiresAt":"2027-12-01T00:00:00Z"}'
+```
+
+```json
+{
+  "client": {
+    "id": "pAx3kQ9mL2vTn8Wc4YhRe",
+    "clientId": "ac_3Kx9Qm2PzT7vW1aB4",
+    "status": "active",
+    "...": "..."
+  },
+  "credentials": {
+    "apiKey": {
+      "key": "gdn_live_EJEMPLO-NO-REAL",
+      "kid": "k1",
+      "hint": "...EMPLO",
+      "generation": 1
+    }
+  }
+}
+```
+
+La `key` y el `secret` **no se pueden volver a leer**. `PATCH` responde igual (`client` + `credentials`); `credentials` solo trae algo si el cambio emitió una credencial nueva.
+
+**422 `CLIENT_SETTINGS_INVALID`**, `reasons` posibles: `PROFILE_DISABLED`, `MODE_NOT_IN_PROFILE`, `NO_AUTH_MODES`, `SCOPE_EXCEEDS_PROFILE`, `TOKEN_AUTH_METHOD_NOT_IN_PROFILE`, `IP_REQUIRED`, `RATE_INVALID`, `RATE_EXCEEDS_PROFILE`, `BURST_EXCEEDS_PROFILE`, `EXPIRY_REQUIRED`, `EXPIRY_EXCEEDS_PROFILE`, `EXPIRY_IN_PAST`.
+
+**Estado.** `POST .../status` con `{ "status": "active" | "suspended" | "revoked", "reason": "..." }`; `reason` (1 a 200) es obligatorio para suspender o revocar (`422 REASON_REQUIRED`) y queda en `statusReason`, `statusChangedBy` y la auditoría. Revocar es terminal: cualquier cambio posterior da 409. `DELETE` es lógico; `restore` lo deja `suspended` con sus credenciales revocadas.
+
+**Regenerar el secreto** (`basic`, `client_credentials`):
+
+```bash
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/api-clients/$CLIENT/secret/regenerate" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"graceSeconds":3600}'
+```
+
+```json
+{
+  "secret": "gcs1_EJEMPLO-NO-REAL",
+  "generation": 2,
+  "hint": "...EMPLO",
+  "graceUntil": "2026-12-13T10:00:00.000Z"
+}
+```
+
+`graceSeconds` es 0 a 2592000 (30 días, default 0): el secreto anterior sigue válido hasta `graceUntil`. 409 si el cliente está revocado o no usa `basic` ni `client_credentials`.
+
+**Credenciales.**
+
+- `GET .../credentials` devuelve `[{ id, type, generation, hint, status, graceUntil, expiresAt, createdAt }]`; `id` es el `kid` (o `secret-g<n>` para secretos), `type` es `api_key`, `public_key` o `secret`.
+- `POST .../credentials` con `{ "type": "api_key" | "public_key", "publicJwk": {...} }` agrega una credencial (201, devuelve `IssuedCredentials`).
+- `POST .../credentials/:kid/rotate` con `{ "graceSeconds": 0..2592000, "publicJwk": {...} }`: una `api_key` se rota solo con el `kid`; una `public_key` exige `publicJwk` nuevo. Cualquier otro caso da **422** `ROTATION_UNSUPPORTED`.
+- `POST .../credentials/:kid/revoke` con `{ "reason": "..." }` (máx. 200) responde 204.
+
+Los cambios publican eventos en el feed de revocaciones (SSE) que invalidan cachés de los adapters; ver la guía de operación.
+
+## 8. Sitios de captcha
+
+`SiteView`: `{ id, name, siteKey, allowedHosts, status, config, hasGatewaySecret, secretGraceUntil, siteKeyGraceUntil, createdAt, deletedAt }`. `siteKey` empieza con `gck_`; la secreta con `gcs`.
+
+| Campo           | Reglas                                                                               |
+| --------------- | ------------------------------------------------------------------------------------ |
+| `name`          | 1 a 100                                                                              |
+| `allowedHosts`  | 1 a 50 patrones de host (253 caracteres); arman también `frame-ancestors`, nunca `*` |
+| `config`        | objeto (abajo); se valida y se completa con defaults                                 |
+| `gatewaySecret` | 1 a 512; secreta del proveedor externo, cifrada, nunca devuelta (`hasGatewaySecret`) |
+| `status`        | PATCH: `active` \| `suspended`                                                       |
+
+`config`:
+
+| Clave             | Valores                                                                                                                            |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `ladder`          | 1 a 8 escalones `{ minScore: 0..100, kind: pow\|arithmetic\|riddle\|slider\|gateway }`; el primero en `minScore: 0`, sin repetidos |
+| `powBits`         | `{ min, max }` entre 1 y 24, `max >= min`                                                                                          |
+| `riddles`         | banco de adivinanzas con prompts por idioma; las respuestas se guardan con HMAC                                                    |
+| `enforcedActions` | acciones `^[a-z][a-z0-9_-]{0,31}$` que exigen captcha                                                                              |
+| `bindIp`          | boolean                                                                                                                            |
+| `slider`          | `{ tolerancePx: 1..50, trackWidth: 120..600 }`                                                                                     |
+| `minSolveMs`      | por tipo (`pow`, `arithmetic`, `riddle`, `slider`): 0 a 60000                                                                      |
+| `scoring`         | `{ perFailure: 1..100 }`                                                                                                           |
+| `defaultLocale`   | dos letras minúsculas                                                                                                              |
+| `gateway`         | `{ provider: turnstile\|hcaptcha\|recaptcha, siteKey, failover: boolean }`; el escalón `gateway` lo exige                          |
+
+```bash
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/captcha-sites" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"formulario-contacto","allowedHosts":["www.example.com"],
+       "config":{"enforcedActions":["contact"],"ladder":[{"minScore":0,"kind":"pow"},{"minScore":50,"kind":"slider"}]}}'
+```
+
+La respuesta (201) es el `SiteView` más `"secret": "gcs..."` (una sola vez). `POST .../rotate-secret` (200) devuelve lo mismo con secreta nueva y deja la anterior válida durante `secretGraceUntil`; `POST .../rotate-sitekey` (200) devuelve el `SiteView` con la nueva `siteKey` y la anterior vigente hasta `siteKeyGraceUntil`. `GET .../metrics?hours=24` (1 a 720) devuelve buckets por hora `[{ bucket, issued, solved, failed, redeemed }]`. Config inválida: **422** con la lista de problemas (`ladder: escalones inválidos (el primero en 0)`, etc.). Uso desde el cliente: [4a. API pública](04a-api-publica.md) y [5. Flujos](05-flujos.md), captcha.
+
+## 9. Política de login
+
+Valores efectivos = base de datos y, para el campo que falta, la variable de entorno equivalente. El `PUT` **reemplaza** el documento: un campo ausente vuelve al valor de entorno.
+
+| Ámbito     | Ruta                                       | Campos                                                           | Rango                          |
+| ---------- | ------------------------------------------ | ---------------------------------------------------------------- | ------------------------------ |
+| Tenant     | `/v1/admin/tenants/:tenantId/login-policy` | `maxFailedAttempts`, `lockoutSeconds`, `lockoutMaxSeconds`       | 3 a 50, 5 a 3600, 30 a 86400   |
+| Plataforma | `/v1/admin/platform/login-policy`          | `ipMaxFailedAttempts`, `ipLockoutSeconds`, `ipLockoutMaxSeconds` | 3 a 1000, 5 a 3600, 30 a 86400 |
+
+Equivalentes de entorno: `LOGIN_MAX_FAILED_ATTEMPTS`, `LOGIN_LOCKOUT_SECONDS`, `LOGIN_LOCKOUT_MAX_SECONDS`, `LOGIN_IP_MAX_FAILED_ATTEMPTS`, `LOGIN_IP_LOCKOUT_SECONDS`, `LOGIN_IP_LOCKOUT_MAX_SECONDS` (ver [3. Configuración](03-configuracion.md)). El `PUT` exige **step-up** porque puede debilitar la protección contra fuerza bruta.
+
+```bash
+curl -sS -X PUT "$ISSUER/v1/admin/tenants/$T/login-policy" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"maxFailedAttempts":5,"lockoutSeconds":60,"lockoutMaxSeconds":3600}'
+```
+
+```json
+{
+  "configured": { "maxFailedAttempts": 5, "lockoutSeconds": 60, "lockoutMaxSeconds": 3600 },
+  "effective": { "maxFailedAttempts": 5, "lockoutSeconds": 60, "lockoutMaxSeconds": 3600 },
+  "defaults": { "maxFailedAttempts": 5, "lockoutSeconds": 30, "lockoutMaxSeconds": 3600 }
+}
+```
+
+Errores: **422** `LOGIN_POLICY_INVALID` con `reasons`: `UNKNOWN_FIELD:<campo>`, `OUT_OF_RANGE:<campo>`, `MAX_BELOW_BASE:<campo>` (el máximo no puede ser menor que la base). Los campos deben ser enteros (400 si no).
+
+## 10. Proveedores de notificación (plataforma)
+
+Cadena por canal: los proveedores `active` de la base, ordenados por `priority`; si no hay ninguno, la configuración `NOTIFY_*` de entorno. Cada proveedor tiene circuit breaker y failover.
+
+`ProviderView`: `{ id, channel, type, name, priority, status, settings, secretConfigured, createdAt, updatedAt, deletedAt }`. `GET /v1/admin/notification-providers` devuelve además `channels`: `[{ channel, source: "database"|"environment", providers: [{ name, state }] }]` con el estado del circuito.
+
+| Campo      | Reglas                                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------ |
+| `channel`  | `sms` \| `email`                                                                                       |
+| `type`     | sms: `twilio`, `infobip`, `aws-sns`; email: `smtp`, `ses`, `sendgrid` (debe corresponder al canal)     |
+| `name`     | 1 a 64, `^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$`                                                       |
+| `priority` | 0 a 10000                                                                                              |
+| `status`   | `active` \| `disabled`                                                                                 |
+| `settings` | objeto **no secreto**, claves cerradas por tipo (abajo)                                                |
+| `secret`   | objeto **solo escritura**, hasta 900 bytes de JSON, valores de hasta 512; se guarda en un bloque GKB-1 |
+
+| Tipo       | `settings` (obligatorias en negrita)             | `secret`              |
+| ---------- | ------------------------------------------------ | --------------------- |
+| `twilio`   | **`accountSid`**, **`from`**                     | **`authToken`**       |
+| `infobip`  | **`baseUrl`** (https), `from`                    | **`apiKey`**          |
+| `aws-sns`  | **`region`**, `senderId`                         | (sin secreto)         |
+| `smtp`     | **`host`**, **`from`**, `port`, `secure`, `user` | `password` (opcional) |
+| `ses`      | **`region`**, **`from`**                         | (sin secreto)         |
+| `sendgrid` | **`from`**                                       | **`apiKey`**          |
+
+```bash
+curl -sS -X POST "$ISSUER/v1/admin/notification-providers" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"channel":"email","type":"smtp","name":"smtp-principal","priority":10,
+       "settings":{"host":"smtp.example.com","port":587,"from":"no-reply@example.com","user":"mailer"},
+       "secret":{"password":"clave-de-ejemplo"}}'
+```
+
+Respuesta **201** con el `ProviderView` (`"secretConfigured": true`, nunca el valor) o **202** `{ "status": "pending", "requestId": "..." }` si el tenant de origen tiene maker-checker activo (crear y cambiar proveedores lo exigen; acción `notification-provider.create`/`update`). `POST` y `PATCH` requieren **step-up**. `PATCH :providerId` acepta `name`, `priority`, `settings`, `secret`. `PATCH :providerId/status` acepta `{ "status": "active" | "disabled" }` (sin maker-checker). `DELETE` es lógico y descarta el secreto.
+
+Errores: **422** `NOTIFICATION_PROVIDER_INVALID` con `reasons` como `SETTING_REQUIRED:<campo>`, `SETTING_INVALID:<campo>`; **409** (nombre duplicado, tipo que no corresponde al canal, proveedor en estado incompatible).
+
+**Prueba de envío.**
+
+```bash
+curl -sS -X POST "$ISSUER/v1/admin/notification-providers/$PROVIDER/test" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"to":"ops@example.com"}'
+# 200 {"delivered":true}   |   200 {"delivered":false,"errorCode":"TIMEOUT"}   (o "PROVIDER_ERROR")
+```
+
+`to` tiene de 3 a 254 caracteres. Límite: **3 por minuto y proveedor** (429 con `Retry-After: 60`). Queda en el ledger y en la auditoría.
+
+El ledger de envíos de un tenant está en `GET /v1/admin/tenants/:tenantId/notifications?limit=` (`notifications:read`): `{ items: [{ id, at, channel, provider, recipient (enmascarado), template, status, attempt, errorCode }] }`.
+
+## 11. Branding
+
+Lectura y escritura del documento de branding. El `PUT` reemplaza el documento completo; un campo ausente usa el default. Los tokens, su semántica y los overrides por pantalla se describen en [THEMING](../THEMING.md).
+
+| Ámbito     | Escritura                                  | Lectura                                                                                           | Permiso                                               |
+| ---------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Tenant     | `PUT /v1/admin/tenants/:tenantId/branding` | `GET /v1/admin/tenants/:tenantId/branding` (documento) y pública `GET /v1/tenants/:slug/branding` | `branding:update` / `branding:read`                   |
+| Plataforma | `PUT /v1/admin/platform/branding`          | `GET /v1/admin/platform/branding` (documento guardado) y pública `GET /v1/platform/branding`      | `platform-settings:update` / `platform-settings:read` |
+
+Las lecturas públicas aceptan `?screen=<screenId>` (catálogo cerrado `SCREEN_IDS`) y devuelven además los tokens de esa pantalla mezclados sobre el global; llevan `Cache-Control: public, max-age=60`.
+
+Campos del documento (todos opcionales): `logoUrl`, `faviconUrl`, `primaryColor`, `accentColor` (compatibilidad), `palette` (`light`/`dark`, cada una con `primary`, `accent`, `bg`, `surface`, `text`, `muted`, `danger` en `#RRGGBB`), `colorScheme` (`light`, `dark`, `auto`), `radius` (0 a 24), `fontFamily`, `fontCssUrl` (https y con origen en `GUARDIAN_BRANDING_FONT_ORIGINS`), `spacing` (0.75 a 1.5), `shadow` (`none`, `sm`, `md`), `buttonStyle` (`solid`, `outline`), `logoPosition` (`top`, `left`), `texts` (`loginTitle`, `loginSubtitle`, `consentTitle`, `footer`, por idioma), `screens.<screenId>` y `notificationTexts.<lang>` (`emailSubject` 120, `emailHeader` 200, `emailFooter` 300, `smsPrefix` 30 caracteres).
+
+`screenId` válidos: login-ui `login`, `mfa`, `passkey`, `recovery`, `consent`, `account`, `error`, `logout`; admin-console `admin-home`, `admin-tenants`, `admin-users`, `admin-roles`, `admin-sources`, `admin-consumers`, `admin-clients`, `admin-captcha`, `admin-approvals`, `admin-audit`, `admin-master-keys`, `admin-providers`, `admin-login-policy`, `admin-branding`, `admin-data-audit`; y `captcha-widget`, `email`, `sms`.
+
+```bash
+curl -sS -X PUT "$ISSUER/v1/admin/tenants/$T/branding" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"logoUrl":"https://cdn.example.com/logo.svg","colorScheme":"auto","radius":8,
+       "palette":{"light":{"primary":"#0B5FFF","accent":"#00A88F","bg":"#FFFFFF","surface":"#F4F6FA","text":"#101828","muted":"#475467","danger":"#B42318"}},
+       "notificationTexts":{"es":{"emailSubject":"Tu código de acceso"}}}'
+```
+
+Errores: **422** `BRANDING_INVALID` con `reasons`: `UNKNOWN_FIELD:<campo>`, `URL_INVALID:<campo>`, `FONT_ORIGIN_NOT_ALLOWED`, `COLOR_INVALID:<ruta>`, `PALETTE_INCOMPLETE:<ruta>`, `CONTRAST:text-on-bg:<ruta>` y `CONTRAST:text-on-surface:<ruta>` (AA 4.5:1), `OUT_OF_RANGE:<campo>`, `INVALID_VALUE:<campo>`, `TEXTS_INVALID`, `TEXT_INVALID`, `TOO_MANY_LANGS`, `SCREENS_INVALID`, `SCREEN_INVALID:<id>`, `UNKNOWN_SCREEN:<id>`. El valor recibido nunca se refleja. Nunca hay CSS, HTML ni `style=""` del tenant.
+
+## 12. Master keys (plataforma)
+
+Solo con `MASTER_KEY_PROVIDER=db` se puede rotar y retirar desde la API (otro proveedor: **422** `MASTER_KEY_PROVIDER_UNSUPPORTED`, `PROVIDER_NOT_DB`). Ninguna respuesta incluye material de clave. Jerarquía KEK, ROOT y claves derivadas: [SECURITY-MODEL](../SECURITY-MODEL.md); procedimiento paso a paso: la guía de operación.
+
+| Operación                                    | Respuesta                                                                                                                                                                                                                                                                                                                           |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/admin/master-keys`                  | `{ items: [{ version, state, kcv, provider, activatedAt, retiredAt }] }`. Estados: `pending`, `active`, `verify_only`, `retired`.                                                                                                                                                                                                   |
+| `POST /v1/admin/master-keys`                 | **202** `{ "status":"pending", "requestId":"Mq5xC9bR3tY7nVd2KfLhS", "version": 2, "kcv":"a1b2c3" }`. Crea la versión `pending` (ROOT de 32 bytes por CSPRNG, cifrada con la KEK) y un pedido de maker-checker. Nada se activa hasta que otra persona aprueba (con step-up). Si ya hay una rotación esperando: 409.                  |
+| `POST /v1/admin/master-keys/verify`          | Cuerpo opcional `{ "version": 2 }`. **200** `{ items: [{ version, state, kcv, ok }] }` sobre las versiones `active` y `verify_only`. No cambia nada.                                                                                                                                                                                |
+| `POST /v1/admin/master-keys/:version/retire` | **202** igual que rotar. Solo versiones `verify_only` (si no, 409; inexistente, 404). Si quedan datos cifrados con esa versión: **422** `MASTER_KEY_IN_USE` con `reasons` `<almacén>:<conteo>`. Al aprobarse re-cifra, deposita en custodia solo la clave de auditoría derivada (la ROOT no se toca) y pasa la versión a `retired`. |
+
+Todas exigen **step-up**; aprobar `master-key.rotate` o `master-key.retire` exige además step-up reciente en quien aprueba.
+
+```mermaid
+sequenceDiagram
+  participant A as Admin (maker)
+  participant S as auth-server
+  participant B as Otro admin (checker)
+  A->>S: POST /v1/admin/master-keys (step-up)
+  S-->>A: 202 pending, requestId, version, kcv
+  B->>S: GET .../maker-checker?status=pending
+  B->>S: POST .../maker-checker/{id}/approve (step-up)
+  S->>S: version nueva active, la anterior verify_only
+  A->>S: POST /v1/admin/master-keys/1/retire
+  S-->>A: 202 pending
+  B->>S: approve
+  S->>S: re-cifra, custodia clave de auditoría, retired
+```
+
+## 13. Auditoría
+
+### 13.1 Eventos de seguridad
+
+`GET /v1/admin/tenants/:tenantId/audit` (`audit:read`). Query:
+
+| Parámetro     | Tipo / rango                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------ |
+| `before`      | entero >= 1: `seq` desde el cual traer eventos más antiguos                                      |
+| `limit`       | 1 a 100                                                                                          |
+| `action`      | texto, máx. 60                                                                                   |
+| `outcome`     | `success` \| `failure` \| `denied`                                                               |
+| `code`        | código del catálogo `AUDIT_CODES`, `^[A-Z][A-Z0-9_]{0,63}$`                                      |
+| `actor`       | texto, máx. 200 (por ejemplo `user:<id>`)                                                        |
+| `from`, `to`  | fechas ISO 8601                                                                                  |
+| `traceId`     | 8 a 64 caracteres `[A-Za-z0-9-]`                                                                 |
+| `lang`        | `es` \| `en` (idioma de `name` y `description`)                                                  |
+| `includeData` | `true`: agrega los cambios de datos de cada traza; exige además `data-audit:read` (403 si falta) |
+
+```bash
+curl -sS "$ISSUER/v1/admin/tenants/$T/audit?limit=2&outcome=denied&lang=es" -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+{
+  "items": [
+    {
+      "seq": 412,
+      "at": "2026-12-13T09:12:44.000Z",
+      "actor": "user:Uq7rT2yK9mWc4HbLxN5pE",
+      "action": "admin.access",
+      "resource": "GET /v1/admin/tenants/:tenantId/users",
+      "outcome": "denied",
+      "reason": "PERMISSION_DENIED",
+      "traceId": "7d3c5b1e9a2f4c60",
+      "hash": "...",
+      "code": "ADMIN_ACCESS_DENIED",
+      "canonVersion": 2,
+      "name": "Acceso de administración denegado",
+      "description": "...",
+      "detail": null
+    }
+  ],
+  "nextBefore": 410
+}
+```
+
+`canonVersion` es 2 si código, trace id y detalle están dentro del MAC de la cadena y 1 en eventos anteriores (ambos verifican). `name` y `description` los genera el servidor desde el código, nunca texto libre.
+
+`POST .../audit/verify` (`audit:verify`, 200) recorre la cadena `audit-chain` del tenant: `{ "ok": true, "length": 412, "head": "..." }` o `{ "ok": false, "code": "AUDIT_CHAIN_<motivo>" }`.
+
+### 13.2 Auditoría de datos
+
+`GET /v1/admin/tenants/:tenantId/data-audit` (`data-audit:read`). Query: `table` (`^[a-z_]{1,63}$`), `recordId` (máx. 100), `actor` (máx. 200), `from`, `to`, `before` (entero >= 1), `limit` (1 a 100). Respuesta `{ items, nextBefore }` con entradas:
+
+```json
+{
+  "seq": 5120,
+  "at": "2026-12-13T09:00:00.000Z",
+  "table": "role",
+  "recordId": "...",
+  "recordPublicId": "Rl3nB8vQ2xZ6cKd9TmWpA",
+  "operation": "update",
+  "version": 3,
+  "changedColumns": ["description"],
+  "oldData": { "description": "anterior" },
+  "newData": { "description": "nueva" },
+  "actor": "user:Uq7rT2yK9mWc4HbLxN5pE",
+  "reason": null,
+  "traceId": "7d3c5b1e9a2f4c60",
+  "ip": "203.0.113.10"
+}
+```
+
+`old_data` y `new_data` nunca incluyen secretos (tabla de redacción y convención `_hash`, `_block`, `_encrypted`, `secret*`). `operation` es `insert`, `update` o `delete`.
+
+`POST /v1/admin/platform/data-audit/verify` (`data-audit:verify`, plataforma, 200) recorre la cadena global, las cadenas por registro y los anclajes en `audit_event`:
+
+```json
+{ "ok": true, "auditEvents": 412, "dataRows": 5120, "headSeq": 5120, "anchorsChecked": 17 }
+```
+
+o `{ "ok": false, "code": "DATA_CHAIN_BROKEN" | "RECORD_CHAIN_BROKEN" | "ANCHOR_MALFORMED" | "ANCHOR_HEAD_MISSING" | "ANCHOR_MISMATCH" | "AUDIT_CHAIN_<motivo>", "seq": 5101 }`. Retención de `data_audit_log`: `GUARDIAN_DATA_AUDIT_RETENTION_DAYS` (default 365).
+
+## 14. Maker-checker
+
+Doble control para: crear tenants, asignar roles `privileged`, conceder permisos directos, crear o cambiar proveedores de notificación, rotar y retirar master keys. Se activa con `MAKER_CHECKER_ENABLED` (global) o con la política del tenant (`settings.makerChecker`, que tiene precedencia y se edita por API, sección 14.1). Rotar y retirar master keys **siempre** pasan por aquí. Los pedidos vencen a los `MAKER_CHECKER_TTL_SECONDS` (default 86400).
+
+`MakerCheckerView`: `{ id, action, status, requestedBy, decidedBy, expiresAt, createdAt }`. `action` es una de `tenant.create`, `role.assign`, `permission.grant`, `notification-provider.create`, `notification-provider.update`, `master-key.rotate`, `master-key.retire`.
+
+```bash
+curl -sS "$ISSUER/v1/admin/tenants/$T/maker-checker?status=pending" -H "Authorization: Bearer $TOKEN"
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/maker-checker/$REQ/approve" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"reason":"verificado con el titular"}'
+```
+
+- `status` del listado: `pending`, `approved`, `rejected`, `expired`.
+- `approve` y `reject` (permiso `maker-checker:approve`, cuerpo opcional `{ "reason": "..." }` hasta 200) responden **200** con el pedido decidido. Aprobar **ejecuta** la acción revalidando el estado actual.
+- **409**: el pedido ya no está pendiente, venció, o quien decide es quien lo pidió (el maker no se aprueba a sí mismo), o la revalidación falló.
+- **401** con step-up si se aprueba `master-key.rotate` o `master-key.retire` sin MFA reciente.
+- Un pedido de otro tenant: 404.
+
+```mermaid
+sequenceDiagram
+  participant M as Maker
+  participant S as auth-server
+  participant C as Checker
+  M->>S: acción sensible
+  S-->>M: 202 pending, requestId
+  C->>S: GET maker-checker?status=pending
+  C->>S: POST approve (o reject)
+  S->>S: decisión atómica, solo un checker gana
+  S->>S: ejecuta el comando registrado
+  S-->>C: 200 pedido approved
+```
+
+### 14.1 Política de doble control por tenant
+
+`GET .../maker-checker/policy` (`maker-checker:read`) devuelve `{ enabled, source, actions, available, mandatory, ttlSeconds }`: `source` es `tenant` si el tenant fijó el valor o `environment` si rige `MAKER_CHECKER_ENABLED`; `actions` son las acciones que exigen aprobación **cuando está activo**; `available` es el catálogo elegible (`tenant.create`, `role.assign`, `permission.grant`, `notification-provider.create`, `notification-provider.update`) y `mandatory` lo que ninguna política apaga (`master-key.rotate`, `master-key.retire`).
+
+`PUT .../maker-checker/policy` (`maker-checker:configure`, **step-up**) **reemplaza** el documento: `{ "enabled": true, "actions": ["role.assign", "permission.grant"] }`. `enabled` ausente vuelve al valor de entorno y `actions` ausente significa todas. Una acción fuera del catálogo, repetida, o una de las obligatorias da **422** `MAKER_CHECKER_POLICY_INVALID`. Los pedidos de `tenant.create` y de proveedores de notificación se evalúan con la política del tenant **de origen** del operador. El cambio queda auditado (`MAKER_CHECKER_POLICY_CHANGED`).
+
+## 15. Borrado lógico, activar y restaurar
+
+| Entidad                      | Borrar (`DELETE`)                                | Activar / inactivar                               | Restaurar                                                |
+| ---------------------------- | ------------------------------------------------ | ------------------------------------------------- | -------------------------------------------------------- |
+| Tenant                       | lógico                                           | `PATCH status` (`active`/`suspended`)             | `POST /tenants/:deletedTenant/restore`                   |
+| Usuario                      | lógico, revoca sesiones                          | `PATCH status` (`active`/`disabled`)              | `POST .../restore` (queda `disabled`)                    |
+| Rol                          | lógico                                           | `PATCH status` (`active`/`disabled`)              | `POST .../restore` (sin asignaciones)                    |
+| Permiso                      | lógico, 409 si asignado                          | `PATCH status` (`active`/`disabled`)              | no                                                       |
+| Fuente de identidad y reglas | lógico                                           | `enabled` o `status` (`active`/`disabled`)        | no                                                       |
+| Perfil de cliente            | lógico                                           | `enabled` o `status`                              | no                                                       |
+| Consumer, source M2M         | lógico                                           | `PATCH status` (`active`/`suspended`)             | `POST .../restore` (queda `suspended`)                   |
+| API client                   | lógico                                           | `POST .../status`                                 | `POST .../restore` (queda `suspended`)                   |
+| Sitio de captcha             | lógico                                           | `PATCH status` (`active`/`suspended`)             | `POST .../restore` (queda `suspended`)                   |
+| Proveedor de notificación    | lógico, descarta secreto                         | `PATCH .../status`                                | no                                                       |
+| Cliente OAuth                | lógico, revoca secretos, claves y refresh tokens | `PATCH .../status` (`active`/`suspended`)         | `POST .../restore` (queda `suspended`, sin credenciales) |
+| Emisor de confianza          | lógico                                           | `PATCH .../status` (`active`/`suspended`)         | `POST .../restore` (queda `suspended`)                   |
+| Webhook                      | lógico                                           | `PATCH .../status` (`active`/`paused`/`disabled`) | `POST .../restore` (queda `disabled`, clave nueva)       |
+| Regla `map`                  | lógico                                           | `PATCH` `enabled` o `status`                      | `POST .../restore` (queda inhabilitada)                  |
+
+Los índices únicos son parciales (`WHERE deleted_at IS NULL`), así que un nombre borrado se puede reutilizar. Las tablas de vínculo (`role_permission`, `user_role`, membresías) se borran físicamente, pero el trigger de auditoría de datos lo registra (sección 13.2).
+
+## 16. Administración restante (oleada 14f)
+
+Las secciones 17 a 20 documentan los recursos que antes se gestionaban por seed o por SQL. Todos tienen permisos propios, columnas estándar y auditoría de datos por trigger, borrado lógico con restore, step-up en lo sensible y 404 uniforme para lo inexistente y lo ajeno (anti-BOLA). Ningún secreto sale en una lectura, en un log ni en `data_audit_log`.
+
+## 17. Clientes OAuth (por tenant)
+
+`OAuthClientView`: `{ id, clientId, name, type, status, deletedAt, redirectUris, postLogoutRedirectUris, allowedOrigins, grantTypes, scopes, audiences, tokenEndpointAuthMethod, tokenMode, requireConsent, dpopRequired, cookieSession, tokenProfile, accessTokenTtlSeconds, refreshAbsoluteTtlSeconds, refreshIdleTtlSeconds, secrets, jwks, createdAt }`. `secrets` lista `{ generation, hint, status, graceUntil }` (la pista son los últimos 4 caracteres) y `jwks` lista `{ kid, alg, status, expiresAt }`: nunca el valor ni material privado. `status` es `active`, `suspended`, `revoked` o `deleted`. El `clientId` lo genera el servidor (`cl_...`).
+
+| Campo                                                          | Reglas                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`                                                         | `public` o `confidential`. **No cambia** (se crea otro cliente).                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `tokenEndpointAuthMethod`                                      | Público: `none`. Confidencial: `client_secret_basic` (default), `client_secret_post` o `private_key_jwt`. **No cambia.** `gak1_api_key` solo lo crea el API Client unificado.                                                                                                                                                                                                                                                                                                                        |
+| `grantTypes`                                                   | Allowlist: `authorization_code`, `refresh_token`, `client_credentials`, `urn:ietf:params:oauth:grant-type:token-exchange`, `urn:ietf:params:oauth:grant-type:jwt-bearer`, `urn:ietf:params:oauth:grant-type:device_code` (device grant, RFC 8628: así se habilita por cliente; público o confidencial, sin redirect URIs). **`implicit` y `password` no existen.** Un público no usa `client_credentials`, token exchange ni jwt-bearer; `refresh_token` exige `authorization_code` o `device_code`. |
+| `redirectUris`                                                 | Hasta 20, **coincidencia exacta**: sin comodines (`*`), absolutas, sin fragmento ni credenciales, `https` (fuera de producción, `http` solo a `localhost`, `127.0.0.1` y `[::1]`). Obligatorias con `authorization_code` y sobrantes sin él.                                                                                                                                                                                                                                                         |
+| `postLogoutRedirectUris`                                       | Mismas reglas.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `allowedOrigins`                                               | Orígenes exactos `esquema://host[:puerto]` (CORS), sin path ni comodines.                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `scopes`, `audiences`                                          | Hasta 50 scopes (RFC 6749) y 20 audiencias, sin repetidos; las audiencias sin comodines.                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `tokenMode`, `dpopRequired`, `cookieSession`, `requireConsent` | Perfil del token: `embedded` o `reference`, DPoP obligatorio, sesión BFF (solo públicos) y consentimiento.                                                                                                                                                                                                                                                                                                                                                                                           |
+| `tokenProfile`                                                 | Perfil de **firma** de los tokens del cliente: `classic`, `hybrid` o `pq`; `null` (o ausente) hereda el del tenant. Un perfil no clásico crea la clave ML-DSA-65 si falta y es **422** con `cookieSession` (`tokenProfile.cookieSession`: el token PQ no entra en la cookie de 4 KB) y con `hybrid` si `SIGNING_ALG` no es ES256 (`tokenProfile.hybrid`). Cambiarlo invalida los access tokens vigentes del cliente y queda auditado (`TOKEN_PROFILE_CHANGED`).                                      |
+| TTL                                                            | `accessTokenTtlSeconds` de 300 a `min(900, ACCESS_TOKEN_MAX_TTL_SECONDS)`; `refreshIdleTtlSeconds` de 300 a `refreshAbsoluteTtlSeconds` (máximo 31536000).                                                                                                                                                                                                                                                                                                                                           |
+| `publicJwk` (alta)                                             | Solo `private_key_jwt`: JWK **pública** ES256 o EdDSA validada por el core; una parte privada da 422 sin eco del valor.                                                                                                                                                                                                                                                                                                                                                                              |
+
+```bash
+# Cliente público (SPA) y cliente confidencial; el secreto del segundo sale UNA vez en el 201
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/clients" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"SPA","type":"public","grantTypes":["authorization_code","refresh_token"],
+       "redirectUris":["https://app.example.com/callback"],"allowedOrigins":["https://app.example.com"],"scopes":["openid"]}'
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/clients" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"Servicio","type":"confidential","grantTypes":["client_credentials"],"scopes":["reports:read"],"audiences":["https://api.example.com"]}'
+# 201 {"id":"...","clientId":"cl_...","secret":"gcs1_...", ...}
+```
+
+- **Secreto**: 32 bytes de CSPRNG (`gcs1_<b64u>`); en la base solo queda el `HMAC-SHA256` con clave derivada de la master key. `POST .../secret` (`{ "graceSeconds": 0 a 2592000 }`, **step-up**) emite una generación nueva y devuelve el secreto UNA vez; la anterior vale hasta la gracia (0 = revocada ya). Dos rotaciones a la vez: gana una y la otra recibe **409** (restricción única `(client_id, generation)`).
+- **JWKS**: `POST .../jwks` agrega una clave pública (hasta 5 activas); `POST .../jwks/:kid/retire` la revoca o, con `graceSeconds`, le fija un vencimiento para rotar sin corte.
+- **Borrar** (`DELETE`) deja al cliente inexistente para el protocolo y revoca sus secretos, claves y refresh tokens. **Restaurar** lo deja `suspended` y **sin credenciales**: hay que reactivarlo y emitir un secreto nuevo.
+- Los clientes que pertenecen a un API Client (sección 7.3) se administran allí: acá responden 404.
+- Errores: **422** `OAUTH_CLIENT_INVALID` con `reasons` (`redirectUris`, `grantTypes`, `grantTypes.public`, `grantTypes.refresh`, `redirectUris.required`, `redirectUris.unused`, `tokenEndpointAuthMethod`, `scopes`, `audiences`, `accessTokenTtlSeconds`...); **422** `BAD_PUBLIC_KEY`; **409** (rotar un cliente sin secreto, JWKS en un cliente con secreto, restaurar lo que no está borrado); **400** (campo inmutable o no declarado).
+
+## 18. Emisores de confianza (por tenant)
+
+Registran a un tercero cuyos JWT guardian acepta en token exchange y jwt-bearer. `TrustedIssuerView`: `{ id, issuer, status, deletedAt, jwks, allowedAlgs, allowedAudiences, allowedClientIds, subjectClaim, requiredClaims, claimMapping, identitySourceId, createdAt }`.
+
+| Campo                                            | Reglas                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `issuer`                                         | URL `https` sin query ni fragmento; es el `iss` de sus tokens y **no cambia**. Único entre los vivos del tenant (409; borrar libera el nombre).                                                                                                                                                                  |
+| `jwks`                                           | `{ "keys": [...] }` con 1 a 10 claves **públicas** ES256 (P-256), EdDSA (Ed25519) o RS256 (RSA de al menos 2048 bits), con `kid` único. Se guarda la JWKS registrada: guardian no descarga nada del emisor (sin SSRF). Una parte privada o una clave simétrica da 422. Rotarla es reemplazar el juego (`PATCH`). |
+| `allowedAlgs`                                    | Subconjunto de `ES256`, `EdDSA`, `RS256`; cada uno necesita una clave compatible (`none` y HS\* no existen).                                                                                                                                                                                                     |
+| `allowedAudiences`                               | De 1 a 20; sin audiencias el emisor no serviría (fallo cerrado).                                                                                                                                                                                                                                                 |
+| `allowedClientIds`                               | `client_id` **vivos del mismo tenant**; uno ajeno o inexistente da 422.                                                                                                                                                                                                                                          |
+| `subjectClaim`, `requiredClaims`, `claimMapping` | Nombres de claim de un alfabeto seguro; `claimMapping` solo admite `email`, `name` y `emailVerified`.                                                                                                                                                                                                            |
+| `identitySourceId`                               | Id público de una fuente `trusted_issuer` viva del mismo tenant: decide el JIT y sus reglas `map` (sección 6.2).                                                                                                                                                                                                 |
+
+```bash
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/trusted-issuers" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"issuer":"https://idp.example.com","jwks":{"keys":[{"kty":"EC","crv":"P-256","x":"...","y":"...","kid":"k1","alg":"ES256"}]},
+       "allowedAlgs":["ES256"],"allowedAudiences":["https://auth.example.com"],"allowedClientIds":["cl_..."]}'
+```
+
+Crear y cambiar exige **step-up**. Un emisor suspendido o borrado deja de aceptarse al instante; restaurar lo deja `suspended`. Error: **422** `TRUSTED_ISSUER_INVALID` con `reasons` (`issuer`, `jwks`, `allowedAlgs`, `allowedAudiences`, `allowedClientIds`, `subjectClaim`, `requiredClaims`, `claimMapping`, `identitySourceId`).
+
+## 19. Webhooks (por tenant)
+
+`WebhookView`: `{ id, name, url, events, status, deletedAt, maxRetries, backoffBaseMs, backoffMaxMs, secretGeneration, lastStatus, lastDeliveryAt, createdAt }`; `status` es `active`, `paused`, `disabled` o `deleted`.
+
+- **URL**: `https`, sin query, y el host debe estar en `OUTBOUND_ALLOWED_HOSTS` (anti-SSRF: la entrega nunca sale a un host no permitido). **Eventos**: de 1 a 50, con forma `recurso.acción`. **Reintentos**: `maxRetries` 0 a 10, `backoffBaseMs` 100 a 60000, `backoffMaxMs` hasta 300000.
+- **Clave de firma (GRS-1)**: se **deriva** de la master key (`webhookSigningKey`), no se guarda. El `POST` (201) responde `signingKey: { kid, key, generation }` UNA vez; ninguna lectura la devuelve. El receptor verifica con esa clave y `verifyRequest`.
+- **Rotar** (`POST .../rotate-secret`, **step-up**): sube `secretGeneration` (atómico, 409 al que pierde la carrera) y las entregas siguientes se firman con la clave nueva (`endpointId.g<n>`); no hay gracia del lado emisor, así que el receptor debe aceptar las dos claves mientras migra.
+- **Restaurar** deja el webhook `disabled` y **rota la clave** (devuelve la nueva una vez): la anterior pudo haberse expuesto.
+
+```bash
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/webhooks" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"Eventos","url":"https://hooks.example.com/in","events":["client.updated","user.created"]}'
+# 201 {"id":"...","signingKey":{"kid":"v1.wh_...","key":"<base64url>","generation":1}, ...}
+```
+
+Error: **422** `WEBHOOK_INVALID` con `reasons` (`name`, `url`, `events`, `maxRetries`, `backoffBaseMs`, `backoffMaxMs`).
+
+## 20. Claves de firma, purga y branding de plataforma
+
+**Claves de firma** (recurso global; permisos de plataforma, un administrador de tenant da 403). `SigningKeyView`: `{ kid, alg, state, masterKeyVersion, activatedAt, publishedAt, retiredAt, verifyUntil, published }`, **sin** el bloque privado (GKB-1, `exportability: none`).
+
+- `GET /v1/admin/signing-keys`: las últimas 100, con su estado (`active`, `pending`, `retired`) y si la JWKS las publica.
+- `POST /v1/admin/signing-keys/rotate` (**202**, step-up): cuerpo opcional `{ "family": "classic" | "pq" }` (por defecto `classic`). **Pre-publica** la clave siguiente (`pending`) de esa familia en la JWKS; el job de rotación la activa cuando pasaron `2 x JWKS_CACHE_SECONDS`, para que los verificadores con la JWKS en caché ya la conozcan. Una sola pendiente **por familia** (**409** si ya hay una o la rotación está tomada por otro pod); la clásica y la PQ rotan por separado. La familia `pq` (claves ML-DSA-65, JWK `AKP`) existe solo cuando algún tenant o cliente usa `hybrid` o `pq`: desde que existe, el job de rotación la rota con la misma regla (`SIGNING_KEY_ROTATION_DAYS`, pre-publicación en dos tiempos). Si todavía no hay clave PQ, rotar la familia `pq` crea la primera ya activa. La clave PQ se guarda como bloque GKB-1 (`usage sign`, `exportability none`, la semilla de 32 bytes). Cada rotación queda auditada (`SIGNING_KEY_ROTATED`).
+- `POST /v1/admin/signing-keys/:kid/retire` (**204**, step-up): cancela una pendiente o **corta ya** la publicación de una retirada (clave comprometida). La `active` no se retira (**409**: primero se rota); una ya retirada, 409; una inexistente, 404.
+
+**Purga bajo demanda**: `POST /v1/admin/maintenance/purge` (`maintenance:purge`, step-up) dispara la **misma** tarea del job periódico y del CronJob (idempotente, bajo advisory lock). Responde `{ "purged": true, "counts": { "jtiRecord": 3, ... } }` o `{ "purged": false }` si otro pod ya purga. Solo conteos; queda auditada (`PURGE_REQUESTED`).
+
+**Branding de plataforma**: `GET /v1/admin/platform/branding` (`platform-settings:read`) devuelve el documento guardado; la lectura pública y sin permisos sigue siendo `GET /v1/platform/branding`.
+
+## 21. Discrepancias respecto del plan
+
+- El device authorization grant (RFC 8628) se habilita por cliente con el grant `urn:ietf:params:oauth:grant-type:device_code` en `grantTypes`; no tiene permisos propios (lo administra `clients:*`).
+- El catálogo de permisos incluye `sessions:*` sin rutas que lo exijan.
+- Los permisos nuevos de la 14f llegan a los roles `admin` ya existentes por la migración `20261224000200_admin_permissions_grants` (sin re-seed): los de tenant (`trusted-issuers:*`, `webhooks:*`, `maker-checker:*`, `clients:*`) a todos; los de plataforma (`signing-keys:*`, `maintenance:purge`) solo a los `admin` de sistema que ya tienen un permiso de plataforma (`platform-settings:read` o `master-keys:read`). Ver la sección 3 y el [capítulo 13](13-migracion-1.0-a-1.1.md).

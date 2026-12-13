@@ -6,7 +6,7 @@ export function HomePage() {
   return (
     <>
       <Section title="Tu sesión">
-        <dl className="profile">
+        <dl className="gd-profile">
           <dt>Cuenta</dt>
           <dd>{me.email}</dd>
           <dt>Tenant de origen</dt>
@@ -20,10 +20,10 @@ export function HomePage() {
         </dl>
       </Section>
       <Section title="Permisos">
-        <p className="hint">
+        <p className="gd-hint">
           Los permisos solo guían qué ves: cada operación la autoriza el servidor.
         </p>
-        <ul className="chips" aria-label="Permisos concedidos">
+        <ul className="gd-chips" aria-label="Permisos concedidos">
           {me.permissions.map((p) => (
             <li key={p}>
               <code>{p}</code>

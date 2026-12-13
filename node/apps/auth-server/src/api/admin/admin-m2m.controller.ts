@@ -26,7 +26,8 @@ import {
   type SourceView,
 } from "../../modules/admin/admin-consumers.service";
 import type { Page } from "../../modules/admin/admin-support";
-import { PageQuery } from "./admin-dto";
+import { AdminVisibilityService } from "../../modules/admin/admin-visibility.service";
+import { IncludeDeletedQuery } from "./admin-dto";
 import {
   CreateConsumerDto,
   CreateM2mSourceDto,
@@ -38,12 +39,29 @@ import {
 
 @Controller("v1/admin/tenants/:tenantId/consumers")
 export class AdminConsumersController {
-  constructor(private readonly consumers: AdminConsumersService) {}
+  constructor(
+    private readonly consumers: AdminConsumersService,
+    private readonly visibility: AdminVisibilityService,
+  ) {}
 
   @Get()
   @RequirePermissions("consumers:read")
-  list(@CurrentAdmin() admin: AdminPrincipal, @Query() q: PageQuery): Promise<Page<ConsumerView>> {
-    return this.consumers.list(admin.tenantId, q);
+  async list(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Query() q: IncludeDeletedQuery,
+  ): Promise<Page<ConsumerView>> {
+    return this.consumers.list(admin.tenantId, await this.visibility.options(admin, q));
+  }
+
+  /** Restaura un consumer borrado (vuelve `suspended`). */
+  @Post(":consumerId/restore")
+  @HttpCode(200)
+  @RequirePermissions("consumers:update")
+  restore(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("consumerId") consumerId: string,
+  ): Promise<ConsumerView> {
+    return this.consumers.restore(admin, consumerId);
   }
 
   @Post()
@@ -89,12 +107,29 @@ export class AdminConsumersController {
 
 @Controller("v1/admin/tenants/:tenantId/sources")
 export class AdminM2mSourcesController {
-  constructor(private readonly sources: AdminM2mSourcesService) {}
+  constructor(
+    private readonly sources: AdminM2mSourcesService,
+    private readonly visibility: AdminVisibilityService,
+  ) {}
 
   @Get()
   @RequirePermissions("sources:read")
-  list(@CurrentAdmin() admin: AdminPrincipal, @Query() q: PageQuery): Promise<Page<SourceView>> {
-    return this.sources.list(admin.tenantId, q);
+  async list(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Query() q: IncludeDeletedQuery,
+  ): Promise<Page<SourceView>> {
+    return this.sources.list(admin.tenantId, await this.visibility.options(admin, q));
+  }
+
+  /** Restaura un source borrado (vuelve `suspended`). */
+  @Post(":sourceId/restore")
+  @HttpCode(200)
+  @RequirePermissions("sources:update")
+  restore(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("sourceId") sourceId: string,
+  ): Promise<SourceView> {
+    return this.sources.restore(admin, sourceId);
   }
 
   @Post()
@@ -140,12 +175,18 @@ export class AdminM2mSourcesController {
 
 @Controller("v1/admin/tenants/:tenantId/client-profiles")
 export class AdminClientProfilesController {
-  constructor(private readonly profiles: AdminClientProfilesService) {}
+  constructor(
+    private readonly profiles: AdminClientProfilesService,
+    private readonly visibility: AdminVisibilityService,
+  ) {}
 
   @Get()
   @RequirePermissions("client-profiles:read")
-  list(@CurrentAdmin() admin: AdminPrincipal, @Query() q: PageQuery): Promise<Page<ProfileView>> {
-    return this.profiles.list(admin.tenantId, q);
+  async list(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Query() q: IncludeDeletedQuery,
+  ): Promise<Page<ProfileView>> {
+    return this.profiles.list(admin.tenantId, await this.visibility.options(admin, q));
   }
 
   @Post()

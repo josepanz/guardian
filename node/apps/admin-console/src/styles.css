@@ -1,20 +1,46 @@
-/* Estilos de admin-console. Sin estilos en línea (CSP `style-src 'self'`). Contraste AA con los
-   colores por defecto; el foco visible nunca se oculta. */
+/* Estilos de admin-console. API pública de theming (ver docs/THEMING.md, THEME_API_VERSION 1):
+   variables --gd-* y clases gd-* estables; la raíz de cada pantalla es .gd-shell[data-gd-screen]
+   (admin-<pantalla>). Sin estilos en línea (CSP `style-src 'self'`): el branding de plataforma
+   cambia solo las variables vía CSSOM y /theme/custom.css (montado) se carga después de este
+   archivo. Contraste AA con los colores por defecto; el foco visible nunca se oculta. */
 :root {
   --gd-primary: #1d4ed8;
+  --gd-on-primary: #ffffff;
   --gd-accent: #0f766e;
   --gd-bg: #f4f6fa;
   --gd-surface: #ffffff;
   --gd-text: #111827;
   --gd-muted: #4b5563;
   --gd-danger: #b91c1c;
-  color-scheme: light;
-  font-family:
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
+  --gd-radius: 8px;
+  --gd-spacing: 1;
+  --gd-shadow: none;
+  --gd-font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: light dark;
+}
+
+:root[data-gd-scheme="dark"] {
+  --gd-primary: #93b4ff;
+  --gd-on-primary: #111111;
+  --gd-accent: #5eead4;
+  --gd-bg: #0f172a;
+  --gd-surface: #1e293b;
+  --gd-text: #f1f5f9;
+  --gd-muted: #cbd5e1;
+  --gd-danger: #fca5a5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-gd-scheme]) {
+    --gd-primary: #93b4ff;
+    --gd-on-primary: #111111;
+    --gd-accent: #5eead4;
+    --gd-bg: #0f172a;
+    --gd-surface: #1e293b;
+    --gd-text: #f1f5f9;
+    --gd-muted: #cbd5e1;
+    --gd-danger: #fca5a5;
+  }
 }
 
 * {
@@ -23,42 +49,46 @@
 
 body {
   margin: 0;
+  font-family: var(--gd-font-family);
   background: var(--gd-bg);
   color: var(--gd-text);
 }
 
-.shell {
+.gd-shell {
   display: grid;
   grid-template-columns: 13rem 1fr;
   grid-template-areas:
     "top top"
     "nav main";
   min-height: 100vh;
+  background: var(--gd-bg);
+  color: var(--gd-text);
+  font-family: var(--gd-font-family);
 }
 
-.topbar {
+.gd-topbar {
   grid-area: top;
   display: flex;
   gap: 1rem;
   align-items: center;
   justify-content: space-between;
-  padding: 0.6rem 1rem;
+  padding: calc(0.6rem * var(--gd-spacing)) 1rem;
   background: var(--gd-surface);
   border-bottom: 1px solid var(--gd-muted);
 }
 
-.who {
+.gd-who {
   color: var(--gd-muted);
   margin-left: auto;
 }
 
-nav {
+.gd-nav {
   grid-area: nav;
   background: var(--gd-surface);
   padding: 1rem;
 }
 
-nav ul {
+.gd-nav ul {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -66,52 +96,66 @@ nav ul {
   gap: 0.25rem;
 }
 
-nav a {
+.gd-nav a {
   display: block;
   padding: 0.4rem 0.6rem;
-  border-radius: 0.375rem;
+  border-radius: calc(var(--gd-radius) / 2);
   color: var(--gd-primary);
   text-decoration: none;
 }
 
-nav a[aria-current="page"] {
+.gd-nav a[aria-current="page"] {
   background: var(--gd-primary);
-  color: #ffffff;
+  color: var(--gd-on-primary);
 }
 
-main {
+.gd-main {
   grid-area: main;
-  padding: 1.5rem;
+  padding: calc(1.5rem * var(--gd-spacing));
   max-width: 80rem;
 }
 
-.card {
+.gd-card {
   max-width: 26rem;
   margin: 4rem auto;
   padding: 2rem;
   background: var(--gd-surface);
-  border-radius: 0.75rem;
+  border-radius: calc(var(--gd-radius) + 4px);
+  box-shadow: var(--gd-shadow);
 }
 
-.skip-link {
+.gd-skip-link {
   position: absolute;
   left: -999px;
   top: 0;
   background: var(--gd-surface);
+  color: var(--gd-text);
   padding: 0.5rem 1rem;
 }
 
-.skip-link:focus {
+.gd-skip-link:focus {
   left: 0.5rem;
   top: 0.5rem;
   z-index: 10;
 }
 
-h1 {
+.gd-logo {
+  display: block;
+  max-height: 3rem;
+  max-width: 12rem;
+  margin: 0 auto 1rem;
+}
+
+[data-gd-logo="left"] .gd-logo {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+.gd-title {
   margin: 0 0 1rem;
 }
 
-h1:focus {
+.gd-title:focus {
   outline: none;
 }
 
@@ -126,10 +170,10 @@ h3 {
 }
 
 section {
-  margin-bottom: 1.5rem;
+  margin-bottom: calc(1.5rem * var(--gd-spacing));
 }
 
-table {
+.gd-table {
   width: 100%;
   border-collapse: collapse;
   background: var(--gd-surface);
@@ -145,36 +189,36 @@ th,
 td {
   text-align: left;
   padding: 0.45rem 0.6rem;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--gd-muted);
   vertical-align: top;
 }
 
-.field {
+.gd-field {
   display: grid;
   gap: 0.25rem;
   margin: 0 0 0.75rem;
   max-width: 28rem;
 }
 
-.check {
+.gd-check {
   display: flex;
   gap: 0.5rem;
   align-items: center;
   margin: 0 0 0.5rem;
 }
 
-input,
-select,
-textarea {
+.gd-input,
+.gd-select {
   font: inherit;
   padding: 0.5rem 0.6rem;
   border: 1px solid var(--gd-muted);
-  border-radius: 0.375rem;
-  background: #ffffff;
+  border-radius: calc(var(--gd-radius) / 2);
+  background: var(--gd-surface);
   color: var(--gd-text);
 }
 
-input[type="checkbox"] {
+input[type="checkbox"],
+input[type="color"] {
   padding: 0;
 }
 
@@ -183,78 +227,83 @@ input[type="checkbox"] {
   outline-offset: 2px;
 }
 
-button {
+.gd-button {
   font: inherit;
   font-weight: 600;
   padding: 0.5rem 1rem;
   border: 2px solid var(--gd-primary);
-  border-radius: 0.5rem;
+  border-radius: var(--gd-radius);
   background: var(--gd-primary);
-  color: #ffffff;
+  color: var(--gd-on-primary);
   cursor: pointer;
 }
 
-button.secondary {
+.gd-button--secondary {
   background: transparent;
   color: var(--gd-primary);
 }
 
-button.danger {
+[data-gd-button="outline"] .gd-button {
+  background: transparent;
+  color: var(--gd-primary);
+}
+
+.gd-button--danger {
   border-color: var(--gd-danger);
-  color: #ffffff;
+  color: var(--gd-bg);
   background: var(--gd-danger);
 }
 
-button.secondary.danger {
+.gd-button--secondary.gd-button--danger {
   background: transparent;
   color: var(--gd-danger);
 }
 
-button:disabled {
+.gd-button:disabled {
   opacity: 0.6;
   cursor: progress;
 }
 
-.actions,
-.row-actions,
-.confirm {
+.gd-actions,
+.gd-row-actions,
+.gd-confirm {
   display: flex;
   gap: 0.5rem;
   flex-wrap: wrap;
 }
 
-.alert {
+.gd-alert {
   margin: 0 0 1rem;
   padding: 0.6rem 0.75rem;
   border-left: 4px solid var(--gd-danger);
-  background: #fef2f2;
+  background: var(--gd-bg);
   color: var(--gd-danger);
-  border-radius: 0.25rem;
+  border-radius: calc(var(--gd-radius) / 2);
 }
 
-.notice {
+.gd-notice {
   margin: 0 0 1rem;
   padding: 0.6rem 0.75rem;
   border-left: 4px solid var(--gd-primary);
-  background: #eff6ff;
-  border-radius: 0.25rem;
+  background: var(--gd-bg);
+  border-radius: calc(var(--gd-radius) / 2);
 }
 
-.alert-inline {
+.gd-alert-inline {
   color: var(--gd-danger);
   font-weight: 600;
 }
 
-.stepup,
-.secret {
+.gd-stepup,
+.gd-secret {
   margin: 0 0 1rem;
   padding: 0.75rem 1rem;
   border: 2px solid var(--gd-accent);
-  border-radius: 0.5rem;
+  border-radius: var(--gd-radius);
   background: var(--gd-surface);
 }
 
-.secret-row {
+.gd-secret-row {
   display: flex;
   gap: 0.75rem;
   align-items: center;
@@ -262,29 +311,29 @@ button:disabled {
   margin: 0.5rem 0;
 }
 
-.secret-row code {
+.gd-secret-row code {
   word-break: break-all;
-  background: #f3f4f6;
+  background: var(--gd-bg);
   padding: 0.25rem 0.5rem;
-  border-radius: 0.25rem;
+  border-radius: calc(var(--gd-radius) / 2);
 }
 
-.hint {
+.gd-hint {
   color: var(--gd-muted);
   font-size: 0.875rem;
 }
 
-.profile {
+.gd-profile {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 0.25rem 1rem;
 }
 
-.profile dd {
+.gd-profile dd {
   margin: 0;
 }
 
-.chips {
+.gd-chips {
   display: flex;
   gap: 0.4rem;
   flex-wrap: wrap;
@@ -292,7 +341,7 @@ button:disabled {
   list-style: none;
 }
 
-.filters {
+.gd-filters {
   display: flex;
   gap: 1rem;
   align-items: end;
@@ -302,5 +351,30 @@ button:disabled {
 fieldset {
   margin: 0 0 0.75rem;
   border: 1px solid var(--gd-muted);
-  border-radius: 0.375rem;
+  border-radius: calc(var(--gd-radius) / 2);
+}
+
+.gd-branding {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.gd-preview {
+  position: sticky;
+  top: 1rem;
+  padding: 1rem;
+  border: 1px dashed var(--gd-muted);
+  border-radius: var(--gd-radius);
+  background: var(--gd-bg);
+  color: var(--gd-text);
+}
+
+.gd-preview .gd-card {
+  margin: 0 auto;
+}
+
+.gd-diff code {
+  word-break: break-all;
 }

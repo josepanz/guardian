@@ -4,8 +4,18 @@
 import { useState, type SyntheticEvent } from "react";
 import { page } from "../api/parse";
 import { role, type Role } from "../api/models";
-import { tenantPath } from "../api/http";
-import { ActionStatus, Check, ConfirmButton, DataTable, Field, Section } from "../components/ui";
+import { query, tenantPath } from "../api/http";
+import {
+  ActionStatus,
+  Check,
+  ConfirmButton,
+  DataTable,
+  Field,
+  IncludeDeletedToggle,
+  LifecycleActions,
+  Section,
+  stateLabel,
+} from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useSession } from "../state/session";
@@ -18,13 +28,14 @@ const splitKeys = (raw: string): string[] =>
 
 export function RolesPage() {
   const { api, can, tenantId } = useSession();
+  const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
     (c) =>
       api.get(
-        tenantPath(tenantId, `/roles${c === undefined ? "" : `?cursor=${encodeURIComponent(c)}`}`),
+        tenantPath(tenantId, `/roles${query({ cursor: c, includeDeleted: withDeleted })}`),
         page(role),
       ),
-    `roles:${tenantId}`,
+    `roles:${tenantId}:${String(withDeleted)}`,
   );
   const [editing, setEditing] = useState<Role | undefined>(undefined);
   const create = useAction();
@@ -75,6 +86,7 @@ export function RolesPage() {
   return (
     <>
       <Section title="Roles">
+        <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
           caption={`Roles de ${tenantId}`}
           list={list}
@@ -88,14 +100,45 @@ export function RolesPage() {
                 `${r.system ? "sistema" : "común"}${r.privileged ? ", privilegiado" : ""}`,
             },
             { header: "Permisos", cell: (r) => r.permissions.length },
+            { header: "Estado", cell: (r) => stateLabel(r.status, r.deletedAt) },
             {
               header: "Acciones",
               cell: (r) => (
-                <span className="row-actions">
-                  {can("roles:update") && (
+                <span className="gd-row-actions">
+                  <LifecycleActions
+                    name={r.name}
+                    status={r.status}
+                    deletedAt={r.deletedAt}
+                    inactive="disabled"
+                    canUpdate={can("roles:update") && !r.system}
+                    busy={edit.busy}
+                    onStatus={(status) => {
+                      void edit
+                        .run(
+                          async () => {
+                            await api.patch(
+                              tenantPath(tenantId, `/roles/${encodeURIComponent(r.id)}`),
+                              { status },
+                            );
+                          },
+                          status === "active" ? "Rol activado." : "Rol inactivado.",
+                        )
+                        .then(list.reload);
+                    }}
+                    onRestore={() => {
+                      void edit
+                        .run(async () => {
+                          await api.post(
+                            tenantPath(tenantId, `/roles/${encodeURIComponent(r.id)}/restore`),
+                          );
+                        }, "Rol restaurado.")
+                        .then(list.reload);
+                    }}
+                  />
+                  {r.deletedAt === null && can("roles:update") && (
                     <button
                       type="button"
-                      className="secondary"
+                      className="gd-button gd-button--secondary"
                       onClick={() => {
                         setEditing(r);
                         edit.reset();
@@ -104,7 +147,7 @@ export function RolesPage() {
                       Permisos de {r.name}
                     </button>
                   )}
-                  {can("roles:delete") && !r.system && (
+                  {r.deletedAt === null && can("roles:delete") && !r.system && (
                     <ConfirmButton
                       label={`Eliminar ${r.name}`}
                       onConfirm={() => {
@@ -133,11 +176,12 @@ export function RolesPage() {
             }}
             noValidate
           >
-            <div className="field">
+            <div className="gd-field">
               <label htmlFor="role-permissions">
                 Permisos (uno por línea o separados por coma)
               </label>
               <textarea
+                className="gd-input"
                 id="role-permissions"
                 name="permissions"
                 rows={6}
@@ -145,7 +189,7 @@ export function RolesPage() {
               />
             </div>
             <ActionStatus action={edit} />
-            <button type="submit" disabled={edit.busy}>
+            <button className="gd-button" type="submit" disabled={edit.busy}>
               Guardar permisos
             </button>
           </form>
@@ -165,9 +209,10 @@ export function RolesPage() {
               label="Privilegiado (asignarlo requiere aprobación si maker-checker está activo)"
               name="privileged"
             />
-            <div className="field">
+            <div className="gd-field">
               <label htmlFor="new-role-permissions">Permisos iniciales</label>
               <textarea
+                className="gd-input"
                 id="new-role-permissions"
                 name="permissions"
                 rows={4}
@@ -175,7 +220,7 @@ export function RolesPage() {
               />
             </div>
             <ActionStatus action={create} />
-            <button type="submit" disabled={create.busy}>
+            <button className="gd-button" type="submit" disabled={create.busy}>
               Crear rol
             </button>
           </form>

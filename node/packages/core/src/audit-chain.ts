@@ -11,9 +11,24 @@ export const AUDIT_OUTCOMES = ["success", "failure", "denied"] as const;
 export type AuditOutcome = (typeof AUDIT_OUTCOMES)[number];
 
 const MAX_FIELD_BYTES = 1024;
+const MAX_DETAIL_ENTRIES = 16;
+const MAX_DETAIL_VALUE_BYTES = 128;
+const CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+const DETAIL_KEY = /^[a-z][A-Za-z0-9]{0,31}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 
-/** Campos que entran al MAC (§2). */
+/** Valor del detalle tipado de `ac2`: cadena, entero seguro o booleano. */
+export type AuditDetailValue = string | number | boolean;
+
+/** Campos de `ac2` (§2.1): código del catálogo, trace id y detalle tipado. */
+export interface AuditChainV2 {
+  readonly code: string;
+  /** `""` si el evento no tiene traza. */
+  readonly traceId: string;
+  readonly detail: Readonly<Record<string, AuditDetailValue>>;
+}
+
+/** Campos que entran al MAC (§2). Sin `v2` el evento es `ac1` (los eventos viejos no cambian). */
 export interface AuditChainEvent {
   readonly seq: number;
   /** Segundos Unix. */
@@ -24,6 +39,7 @@ export interface AuditChainEvent {
   readonly resource: string;
   readonly outcome: AuditOutcome;
   readonly reason: string;
+  readonly v2?: AuditChainV2 | undefined;
 }
 
 /** Evento ya sellado: lleva su hash y la versión de master key con la que se calculó. */
@@ -68,11 +84,42 @@ function isOutcome(x: unknown): x is AuditOutcome {
   return typeof x === "string" && (AUDIT_OUTCOMES as readonly string[]).includes(x);
 }
 
+/** Detalle tipado: entradas ordenadas por clave (bytes), cada una `LP(clave) ‖ LP(tag) ‖ LP(valor)`. */
+function detailBytes(detail: unknown): Buffer {
+  if (typeof detail !== "object" || detail === null || Array.isArray(detail))
+    return fail("BAD_FORMAT");
+  const keys = Object.keys(detail);
+  if (keys.length > MAX_DETAIL_ENTRIES) return fail("BAD_FORMAT");
+  keys.sort((a, b) => Buffer.compare(utf8(a), utf8(b)));
+  const parts: Buffer[] = [];
+  for (const key of keys) {
+    if (!DETAIL_KEY.test(key)) return fail("BAD_FORMAT");
+    const v = (detail as Record<string, unknown>)[key];
+    let tag: string;
+    let val: string;
+    if (typeof v === "boolean") {
+      tag = "b";
+      val = v ? "true" : "false";
+    } else if (typeof v === "number") {
+      if (!Number.isSafeInteger(v)) return fail("BAD_FORMAT");
+      tag = "i";
+      val = String(v);
+    } else if (typeof v === "string") {
+      if (hasControl(v) || utf8(v).length > MAX_DETAIL_VALUE_BYTES) return fail("BAD_FORMAT");
+      tag = "s";
+      val = v;
+    } else {
+      return fail("BAD_FORMAT");
+    }
+    parts.push(lp(key), lp(tag), lp(val));
+  }
+  return concat(...parts);
+}
+
 function canon(e: AuditChainEvent): Buffer {
   hex64(e.prevHex);
   if (!isOutcome(e.outcome)) fail("BAD_FORMAT");
-  return concat(
-    utf8("AC1"),
+  const base = [
     lp(e.prevHex),
     lp(String(int(e.seq, 1))),
     lp(String(int(e.at, 0))),
@@ -81,6 +128,15 @@ function canon(e: AuditChainEvent): Buffer {
     lp(text(e.resource, false)),
     lp(e.outcome),
     lp(text(e.reason, false)),
+  ];
+  if (e.v2 === undefined) return concat(utf8("AC1"), ...base);
+  if (typeof e.v2.code !== "string" || !CODE.test(e.v2.code)) fail("BAD_FORMAT");
+  return concat(
+    utf8("AC2"),
+    ...base,
+    lp(e.v2.code),
+    lp(text(e.v2.traceId, false)),
+    lp(detailBytes(e.v2.detail)),
   );
 }
 

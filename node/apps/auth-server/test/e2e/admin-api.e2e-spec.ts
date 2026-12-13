@@ -546,7 +546,7 @@ describe("API de administración (e2e, sin base)", () => {
       expect(JSON.stringify(oidc.body)).not.toContain("idp-secret");
     });
 
-    it("rulesets: regex con RE2 validada al guardar, operadores, aislamiento por fuente y borrado en cascada", async () => {
+    it("rulesets: regex con RE2 validada al guardar, operadores, aislamiento por fuente y borrado lógico en cascada", async () => {
       const source = bodyOf(
         await asAdmin().post(sources(), { kind: "internal", name: "con-reglas" }).expect(201),
       );
@@ -602,7 +602,12 @@ describe("API de administración (e2e, sin base)", () => {
         (r) => r.identitySourceId === sourceRow?.id,
       );
       expect(sourceRow).toBeDefined();
-      expect(orphans).toHaveLength(0);
+      // borrado lógico en cascada: las reglas quedan inhabilitadas y con deletedAt
+      expect(orphans).toHaveLength(3);
+      expect(orphans.every((r) => r.deletedAt instanceof Date && r.enabled === false)).toBe(true);
+      expect(t.prisma.identitySource.rows.find((r) => r.id === sourceRow?.id)).toMatchObject({
+        enabled: false,
+      });
       await asAdmin()
         .get(`${sources()}/${String(source.id)}`)
         .expect(404);

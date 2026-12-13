@@ -22,6 +22,14 @@ import {
 
 const ENDPOINT_ID = /^[A-Za-z0-9._~-]{1,48}$/;
 
+/**
+ * Segmento de derivación de la clave de un endpoint: `endpointId` en la generación 1 (compatible con
+ * lo anterior) y `endpointId.g<n>` desde la primera rotación del secreto de firma.
+ */
+export function webhookSigningId(endpointId: string, generation = 1): string {
+  return generation <= 1 ? endpointId : `${endpointId}.g${String(generation)}`;
+}
+
 export interface WebhookTarget {
   /** `Tenant.publicId`. */
   readonly tenant: string;
@@ -171,7 +179,7 @@ export class WebhookSignerService {
     endpoint: Pick<
       WebhookEndpoint,
       "endpointId" | "url" | "events" | "status" | "maxRetries" | "backoffBaseMs" | "backoffMaxMs"
-    >,
+    > & { readonly secretGeneration?: number },
     tenant: string,
     event: string,
     payload: unknown,
@@ -184,7 +192,11 @@ export class WebhookSignerService {
       return Promise.resolve({ ok: false, attempts: 0, status: 0, skipped: "not-subscribed" });
     }
     return this.deliverWithRetry(
-      { tenant, endpointId: endpoint.endpointId, url: endpoint.url },
+      {
+        tenant,
+        endpointId: webhookSigningId(endpoint.endpointId, endpoint.secretGeneration),
+        url: endpoint.url,
+      },
       { event, data: payload },
       endpoint,
       hooks,

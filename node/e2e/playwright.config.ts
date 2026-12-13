@@ -1,6 +1,6 @@
 // Playwright contra la pila REAL: auth-server compilado (PostgreSQL y Redis reales, migraciones y seed
 // ya aplicados por el pipeline) y login-ui servido con `vite preview` (el proxy same-origin es el del
-// propio vite.config.ts) y admin-console en :5175 (misma tecnica). Variables: DATABASE_URL, REDIS_URL y GUARDIAN_ROOT_V1 (en CI las pone el job).
+// propio vite.config.ts) y admin-console en :5175 (misma tecnica). Variables: GUARDIAN_DATABASE_URL, GUARDIAN_REDIS_URL y GUARDIAN_ROOT_V1 (en CI las pone el job).
 import { defineConfig, devices } from "@playwright/test";
 
 const env = {

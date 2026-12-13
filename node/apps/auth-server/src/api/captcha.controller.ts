@@ -136,6 +136,11 @@ export class CaptchaController {
           parentOrigin: q.origin,
           action: q.action ?? DEFAULT_ACTION,
           locale: q.locale ?? config.defaultLocale,
+          theme: {
+            ...(q.theme === undefined ? {} : { theme: q.theme }),
+            ...(q.primary === undefined ? {} : { primary: q.primary.toLowerCase() }),
+            ...(q.radius === undefined ? {} : { radius: q.radius }),
+          },
         }),
       );
   }

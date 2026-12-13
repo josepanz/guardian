@@ -7,6 +7,8 @@
 import { GuardianCaptcha } from "@josepanz/guardian-captcha-widget/react";
 import { useEffect, useState } from "react";
 import type { GuardianApi } from "../api/client";
+import { useBranding } from "../branding/BrandingProvider";
+import { ScreenScope } from "./ScreenScope";
 import { useI18n } from "../i18n/I18nProvider";
 
 export type CaptchaAction = "login" | "register" | "reset";
@@ -31,6 +33,7 @@ export function CaptchaSlot(props: {
 }) {
   const { api, tenant, action, enabled = true, resetNonce = 0, onChange } = props;
   const { lang } = useI18n();
+  const { captchaTheme } = useBranding();
   const [resolved, setResolved] = useState<{ tenant: string; siteKey: string | undefined }>();
   const active = tenant !== undefined && enabled;
   const siteKey = active && resolved?.tenant === tenant ? resolved.siteKey : undefined;
@@ -53,7 +56,12 @@ export function CaptchaSlot(props: {
   }, [api, tenant, action, enabled, onChange]);
 
   return (
-    <div data-captcha-slot={action} hidden={siteKey === undefined}>
+    <ScreenScope
+      screen="captcha-widget"
+      className="gd-captcha"
+      dataCaptchaSlot={action}
+      hidden={siteKey === undefined}
+    >
       {siteKey !== undefined && (
         <GuardianCaptcha
           key={resetNonce}
@@ -61,6 +69,7 @@ export function CaptchaSlot(props: {
           baseUrl={window.location.origin}
           action={action}
           locale={lang}
+          {...captchaTheme}
           onToken={(token) => {
             onChange({ required: true, token });
           }}
@@ -69,6 +78,6 @@ export function CaptchaSlot(props: {
           }}
         />
       )}
-    </div>
+    </ScreenScope>
   );
 }

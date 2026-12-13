@@ -14,16 +14,19 @@ import {
   type Credential,
   type IssuedSecrets,
 } from "../api/models";
-import { tenantPath } from "../api/http";
+import { query, tenantPath } from "../api/http";
 import {
   ActionStatus,
   Check,
   ConfirmButton,
   DataTable,
   Field,
+  IncludeDeletedToggle,
+  LifecycleActions,
   SecretOnce,
   Section,
   Select,
+  stateLabel,
   when,
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
@@ -47,16 +50,14 @@ function secretsList(issued: IssuedSecrets): { label: string; value: string }[] 
 
 export function ClientsPage() {
   const { api, can, tenantId } = useSession();
+  const [withDeleted, setWithDeleted] = useState(false);
   const clients = useList(
     (c) =>
       api.get(
-        tenantPath(
-          tenantId,
-          `/api-clients${c === undefined ? "" : `?cursor=${encodeURIComponent(c)}`}`,
-        ),
+        tenantPath(tenantId, `/api-clients${query({ cursor: c, includeDeleted: withDeleted })}`),
         page(apiClient),
       ),
-    `clients:${tenantId}`,
+    `clients:${tenantId}:${String(withDeleted)}`,
   );
   const consumers = useList(
     (c) =>
@@ -74,12 +75,13 @@ export function ClientsPage() {
       api.get(
         tenantPath(
           tenantId,
-          `/client-profiles${c === undefined ? "" : `?cursor=${encodeURIComponent(c)}`}`,
+          `/client-profiles${query({ cursor: c, includeDeleted: withDeleted })}`,
         ),
         page(clientProfile),
       ),
-    `profiles:${tenantId}`,
+    `profiles:${tenantId}:${String(withDeleted)}`,
   );
+  const lifecycle = useAction();
   const [selected, setSelected] = useState<ApiClient | undefined>(undefined);
   const [secrets, setSecrets] = useState<
     { title: string; list: { label: string; value: string }[] } | undefined
@@ -131,6 +133,8 @@ export function ClientsPage() {
         />
       )}
       <Section title="Clients">
+        <ActionStatus action={lifecycle} />
+        <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
           caption={`Clients de ${tenantId}`}
           list={clients}
@@ -139,21 +143,81 @@ export function ClientsPage() {
             { header: "Nombre", cell: (c) => c.name },
             { header: "client_id", cell: (c) => <code>{c.clientId}</code> },
             { header: "Modos", cell: (c) => c.allowedAuthModes.join(", ") },
-            { header: "Estado", cell: (c) => c.status },
+            { header: "Estado", cell: (c) => stateLabel(c.status, c.deletedAt) },
             { header: "Vence", cell: (c) => when(c.expiresAt) },
             { header: "Último uso", cell: (c) => when(c.lastUsedAt) },
             {
               header: "Acciones",
-              cell: (c) => (
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => {
-                    setSelected(c);
+              cell: (c) =>
+                c.deletedAt === null ? (
+                  <button
+                    type="button"
+                    className="gd-button gd-button--secondary"
+                    onClick={() => {
+                      setSelected(c);
+                    }}
+                  >
+                    Credenciales de {c.name}
+                  </button>
+                ) : (
+                  <LifecycleActions
+                    name={c.name}
+                    status={c.status}
+                    deletedAt={c.deletedAt}
+                    inactive="suspended"
+                    canUpdate={can("api-clients:update")}
+                    busy={lifecycle.busy}
+                    onStatus={() => undefined}
+                    onRestore={() => {
+                      void lifecycle
+                        .run(async () => {
+                          await api.post(
+                            tenantPath(
+                              tenantId,
+                              `/api-clients/${encodeURIComponent(c.id)}/restore`,
+                            ),
+                          );
+                        }, "Client restaurado.")
+                        .then(clients.reload);
+                    }}
+                  />
+                ),
+            },
+          ]}
+        />
+      </Section>
+      <Section title="Perfiles de client">
+        <DataTable
+          caption={`Perfiles de ${tenantId}`}
+          list={profiles}
+          rowKey={(p) => p.id}
+          columns={[
+            { header: "Nombre", cell: (p) => p.name },
+            { header: "Estado", cell: (p) => stateLabel(p.status, p.deletedAt) },
+            {
+              header: "Acciones",
+              cell: (p) => (
+                <LifecycleActions
+                  name={`perfil ${p.name}`}
+                  status={p.status}
+                  deletedAt={p.deletedAt}
+                  inactive="disabled"
+                  canUpdate={can("client-profiles:update")}
+                  busy={lifecycle.busy}
+                  onStatus={(status) => {
+                    void lifecycle
+                      .run(
+                        async () => {
+                          await api.patch(
+                            tenantPath(tenantId, `/client-profiles/${encodeURIComponent(p.id)}`),
+                            { status },
+                          );
+                        },
+                        status === "active" ? "Perfil activado." : "Perfil inactivado.",
+                      )
+                      .then(profiles.reload);
                   }}
-                >
-                  Credenciales de {c.name}
-                </button>
+                />
               ),
             },
           ]}
@@ -198,7 +262,9 @@ export function ClientsPage() {
               name="profile"
               options={[
                 { value: "", label: "Sin perfil" },
-                ...profiles.items.map((p) => ({ value: p.id, label: p.name })),
+                ...profiles.items
+                  .filter((p) => p.deletedAt === null)
+                  .map((p) => ({ value: p.id, label: p.name })),
               ]}
             />
             <fieldset>
@@ -215,7 +281,7 @@ export function ClientsPage() {
               hint="Obligatorio si el perfil lo exige."
             />
             <ActionStatus action={create} />
-            <button type="submit" disabled={create.busy}>
+            <button className="gd-button" type="submit" disabled={create.busy}>
               Crear client
             </button>
           </form>
@@ -277,7 +343,7 @@ function ClientDetail(props: {
   return (
     <Section title={`Credenciales de ${client.name}`}>
       <ActionStatus action={action} />
-      <p className="hint">
+      <p className="gd-hint">
         Estado: {client.status}
         {client.statusReason !== null && ` (${client.statusReason})`} · Scopes:{" "}
         {client.scopes.join(", ") || "ninguno"}
@@ -296,10 +362,10 @@ function ClientDetail(props: {
             header: "Acciones",
             cell: (c) =>
               can("api-clients:update") && c.status === "active" && c.type !== "public_key" ? (
-                <span className="row-actions">
+                <span className="gd-row-actions">
                   <button
                     type="button"
-                    className="secondary"
+                    className="gd-button gd-button--secondary"
                     disabled={action.busy}
                     onClick={() => {
                       void rotate(c, 0);
@@ -328,9 +394,10 @@ function ClientDetail(props: {
         ]}
       />
       {can("api-clients:update") && (
-        <div className="actions">
+        <div className="gd-actions">
           {client.status !== "active" && (
             <button
+              className="gd-button"
               type="button"
               disabled={action.busy}
               onClick={() => {
@@ -343,7 +410,7 @@ function ClientDetail(props: {
           {client.status === "active" && (
             <button
               type="button"
-              className="secondary"
+              className="gd-button gd-button--secondary"
               disabled={action.busy}
               onClick={() => {
                 void setStatus("suspended");
@@ -354,7 +421,7 @@ function ClientDetail(props: {
           )}
           <button
             type="button"
-            className="secondary"
+            className="gd-button gd-button--secondary"
             disabled={action.busy}
             onClick={() => {
               void action

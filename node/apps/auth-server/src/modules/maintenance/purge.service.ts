@@ -14,12 +14,15 @@ import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { ADVISORY_LOCKS } from "../../core/prisma/advisory-locks";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import { LoginPolicyService } from "../login-policy/login-policy.service";
 
 export type PurgeResult =
   | { readonly purged: false }
   | { readonly purged: true; readonly counts: Readonly<Record<string, number>> };
 
 const TX_TIMEOUT_MS = 60_000;
+/** Un `device_code` vencido se conserva una hora para contestar `expired_token` y no `invalid_grant`. */
+const DEVICE_RETENTION_MS = 3_600_000;
 
 @Injectable()
 export class PurgeService {
@@ -29,7 +32,27 @@ export class PurgeService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly prisma: PrismaService,
     private readonly clock: ClockService,
+    private readonly loginPolicy: LoginPolicyService,
   ) {}
+
+  /**
+   * Retención de `data_audit_log`: borra el PREFIJO más viejo (hasta el último `seq` fuera de la
+   * ventana) para que la cadena global conserve un tramo contiguo. Es la única escritura permitida
+   * sobre el log y exige el rol de sesión `guardian.purge` dentro de esta transacción.
+   */
+  private async purgeDataAudit(tx: Prisma.TransactionClient, now: Date): Promise<number> {
+    const cutoff = new Date(now.getTime() - this.config.dataAudit.retentionDays * 86_400_000);
+    const boundary = await tx.dataAuditLog.findFirst({
+      where: { occurredAt: { lt: cutoff } },
+      orderBy: { seq: "desc" },
+      select: { seq: true },
+    });
+    if (boundary === null) return 0;
+    await tx.$queryRaw`SELECT set_config('guardian.purge', 'on', true)`;
+    const { count } = await tx.dataAuditLog.deleteMany({ where: { seq: { lte: boundary.seq } } });
+    await tx.$queryRaw`SELECT set_config('guardian.purge', 'off', true)`;
+    return count;
+  }
 
   async run(): Promise<PurgeResult> {
     const now = this.clock.nowDate();
@@ -39,10 +62,13 @@ export class PurgeService {
     const eventCutoff = new Date(
       now.getTime() - this.config.clientApi.eventRetentionSeconds * 1000,
     );
+    // La política por IP vigente (base sobre entorno): un tope de bloqueo subido por la API no debe
+    // dejar purgar bloqueos todavía activos.
+    const ipPolicy = await this.loginPolicy.effectiveIp();
     const ipCutoff = new Date(
-      now.getTime() -
-        Math.max(this.config.login.ipWindowSeconds, this.config.login.ipLockoutMaxSeconds) * 1000,
+      now.getTime() - Math.max(ipPolicy.ipWindowSeconds, ipPolicy.ipLockoutMaxSeconds) * 1000,
     );
+    const deviceCutoff = new Date(now.getTime() - DEVICE_RETENTION_MS);
     const failureCutoff = new Date(now.getTime() - this.config.captcha.failureWindowSeconds * 1000);
     const metricCutoff = new Date(
       now.getTime() - this.config.captcha.metricsRetentionDays * 86_400_000,
@@ -59,6 +85,10 @@ export class PurgeService {
           parRequest: (await tx.parRequest.deleteMany({ where: expired })).count,
           oauthInteraction: (await tx.oAuthInteraction.deleteMany({ where: expired })).count,
           authorizationCode: (await tx.authorizationCode.deleteMany({ where: expired })).count,
+          // el `expired_token` se sigue contestando un rato después de vencer; luego la fila se va
+          deviceAuthorization: (
+            await tx.deviceAuthorization.deleteMany({ where: { expiresAt: { lt: deviceCutoff } } })
+          ).count,
           userToken: (await tx.userToken.deleteMany({ where: expired })).count,
           federationTransaction: (await tx.federationTransaction.deleteMany({ where: expired }))
             .count,
@@ -80,6 +110,7 @@ export class PurgeService {
           loginIpLock: (await tx.loginIpLock.deleteMany({ where: { updatedAt: { lt: ipCutoff } } }))
             .count,
         };
+        counts.dataAuditLog = await this.purgeDataAudit(tx, now);
         counts.makerCheckerExpired = (
           await tx.makerCheckerRequest.updateMany({
             where: { status: "pending", expiresAt: { lt: now } },

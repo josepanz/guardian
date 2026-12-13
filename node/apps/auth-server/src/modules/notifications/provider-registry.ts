@@ -32,9 +32,21 @@ const DEFAULT_ORDER = {
   email: ["smtp", "ses", "sendgrid"],
 } as const;
 
+export const missingProviderMessage = (channel: "sms" | "email"): string =>
+  `Sin proveedor de ${channel} configurado: en producción se requiere al menos uno (${DEFAULT_ORDER[channel].join(", ")}) por entorno o en la base. El proveedor console no se permite.`;
+
+export interface ChainOptions {
+  /**
+   * En producción, una cadena de entorno vacía no es un error acá: los proveedores de la base
+   * pueden cubrirla. Quien lo pide verifica después que el canal tenga alguna fuente.
+   */
+  readonly allowEmptyInProduction?: boolean;
+}
+
 export function buildProviderChains(
   config: AppConfig,
   consoleProvider: ConsoleNotificationAdapter,
+  options: ChainOptions = {},
 ): ProviderChains {
   const n = config.notifications;
   const p = n.providers;
@@ -77,9 +89,8 @@ export function buildProviderChains(
     }
     if (chain.length > 0) return chain;
     if (config.isProduction) {
-      throw new NotificationConfigError(
-        `Sin proveedor de ${channel} configurado: en producción se requiere al menos uno (${DEFAULT_ORDER[channel].join(", ")}). El proveedor console no se permite.`,
-      );
+      if (options.allowEmptyInProduction === true) return [];
+      throw new NotificationConfigError(missingProviderMessage(channel));
     }
     warnings.push(`Sin proveedor de ${channel} configurado: se usa console (solo desarrollo)`);
     return [consoleProvider];

@@ -18,7 +18,7 @@ import {
   Min,
   MinLength,
 } from "class-validator";
-import { PageQuery } from "./admin-dto";
+import { IncludeDeletedQuery } from "./admin-dto";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,118}[A-Za-z0-9]$|^[A-Za-z0-9]$/;
 const SCOPE = /^[a-z][a-z0-9-]*:([a-z][a-z0-9-]*|\*)$/;
@@ -191,6 +191,11 @@ export class UpdateProfileDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
+
+  /** Activar o inactivar (equivale a `enabled`); si vienen los dos, manda `status`. */
+  @IsOptional()
+  @IsIn(["active", "disabled"])
+  status?: "active" | "disabled";
 }
 
 abstract class ApiClientSettingsDto {
@@ -275,7 +280,7 @@ export class UpdateApiClientDto extends ApiClientSettingsDto {
   expiresAt?: string | null;
 }
 
-export class ApiClientListQuery extends PageQuery {
+export class ApiClientListQuery extends IncludeDeletedQuery {
   @IsOptional()
   @IsIn(["active", "suspended", "revoked"])
   status?: "active" | "suspended" | "revoked";

@@ -43,7 +43,7 @@ GHE-1 y los perfiles post-cuánticos (`spec/vectors/pq/`) son de la oleada 3b. *
 | `tokens.json`            | TOKENS (refresh, CSRF, cookies, CORS, JWT de acceso)                                          | 58       | 37        |
 | `remote-verifier.json`   | REMOTE-VERIFIER (claves por dirección, firma y verificación de pedido y respuesta)            | 36       | 21        |
 | `credential-verify.json` | CREDENTIAL-VERIFY (validación del pedido, canonical, GRS-1 por insumos, TTL y clave de caché) | 70       | 43        |
-| `audit-chain.json`       | AUDIT-CHAIN (hash encadenado; solo Node por ahora)                                            | 34       | 24        |
+| `audit-chain.json`       | AUDIT-CHAIN (hash encadenado, ac1 y ac2; solo Node por ahora)                                 | 58       | 40        |
 
 Los vectores post-cuánticos viven en `spec/vectors/pq/` (procedencia en `pq/SOURCES.md`):
 

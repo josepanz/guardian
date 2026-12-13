@@ -37,6 +37,8 @@ JWT firmado (RFC 7519, serialización compacta JWS de RFC 7515), con `typ: "at+j
 
 Una implementación MUST validar `aud` siempre y MUST NOT aceptar un token cuyo `iss` no esté configurado.
 
+**Perfiles de firma.** Con un perfil `hybrid` o `pq` (PQ-PROFILES §6.1) los pasos 1 a 6 se reemplazan por la verificación de firmas de PQ-PROFILES §6 (el `typ` `at+jwt` se sigue exigiendo, `BAD_TYP`) y los pasos 7 y 8 se aplican igual sobre el payload. Un verificador `classic` valida un token `hybrid` solo por su ES256.
+
 ### 1.2 `acr` y `amr` (RFC 8176, RFC 9470)
 
 El `acr` NUNCA lo elige el cliente: el servidor lo deriva de los métodos (`amr`) realmente cumplidos en la autenticación y lo guarda en la sesión, de modo que también lo llevan los tokens renovados y la sesión SSO reutilizada.

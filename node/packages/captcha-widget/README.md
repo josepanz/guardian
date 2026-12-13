@@ -25,7 +25,7 @@ defineGuardianCaptcha();
 // <guardian-captcha sitekey="SITEKEY" base-url="https://auth.example.com"></guardian-captcha>
 ```
 
-El elemento agrega un `<input type="hidden" name="guardian-captcha-response">` y emite `gdn-captcha-token`, `gdn-captcha-error` y `gdn-captcha-expired`. Atributos: `sitekey`, `base-url`, `action`, `locale`, `theme`.
+El elemento agrega un `<input type="hidden" name="guardian-captcha-response">` y emite `gdn-captcha-token`, `gdn-captcha-error` y `gdn-captcha-expired`. Atributos: `sitekey`, `base-url`, `action`, `locale` y los tokens de tema `theme`, `primary` y `radius` (ver más abajo).
 
 React:
 
@@ -45,11 +45,48 @@ El token se verifica en el servidor contra `POST /captcha/v1/siteverify` (ver [`
 
 - `.`: `CaptchaWidget`, `defineGuardianCaptcha`, `GuardianCaptchaElement`, `createApi`, `solvePow`, helpers del protocolo del iframe.
 - `./react`: `GuardianCaptcha`.
+- `./headless`: solo la lógica, sin iframe ni DOM propio (`runHeadlessCaptcha`, `CaptchaApi`, `solvePow`, `parseThemeTokens`, protocolo). Ver "Modo headless".
 - `./iife`: bundle `guardian-captcha.iife.js`.
 
 ## Configuración
 
-Opciones del widget (`WidgetOptions`): `sitekey`, `baseUrl`, `action`, `locale`, `theme` (`light`, `dark`, `auto`), `refreshBeforeSeconds`, `callback`, `onError`, `onExpired`.
+Opciones del widget (`WidgetOptions`): `sitekey`, `baseUrl`, `action`, `locale`, `theme` (`light`, `dark`, `auto`), `primary`, `radius`, `refreshBeforeSeconds`, `callback`, `onError`, `onExpired`.
+
+## Tema del widget
+
+El widget acepta los mismos tokens que el branding (ver [`docs/THEMING.md`](../../../docs/THEMING.md)), por atributo del web component, prop de React u opción de `WidgetOptions`:
+
+| Atributo  | Valores                 | Efecto                                                |
+| --------- | ----------------------- | ----------------------------------------------------- |
+| `theme`   | `light`, `dark`, `auto` | Modo del iframe (`auto` sigue `prefers-color-scheme`) |
+| `primary` | `#RRGGBB`               | Color del handle del slider y del botón               |
+| `radius`  | entero 0 a 24 (px)      | Radio de borde de los controles                       |
+
+```html
+<guardian-captcha sitekey="gck_..." theme="dark" primary="#2563eb" radius="8"></guardian-captcha>
+```
+
+Los valores se validan tres veces (el widget, el DTO del servidor y el iframe) y se aplican solo por CSSOM: un valor fuera de forma se descarta, nunca se interpola en CSS ni en una URL. El `screenId` del widget en el catálogo de branding es `captcha-widget`.
+
+## Modo headless
+
+`@josepanz/guardian-captcha-widget/headless` expone solo la lógica, para UIs propias:
+
+```ts
+import { runHeadlessCaptcha } from "@josepanz/guardian-captcha-widget/headless";
+
+const result = await runHeadlessCaptcha({
+  sitekey: "gck_...",
+  baseUrl: "https://auth.example.com",
+  host: "app.example.com",
+  action: "login",
+  // El PoW se resuelve solo; esto se llama para aritmética, acertijo, slider o gateway.
+  answer: (challenge) => askTheUser(challenge),
+});
+// result?.token se envía en la cabecera X-Captcha-Token (GCT-1: un solo uso)
+```
+
+Debe correr en el origen del servidor de captcha o con CORS habilitado por la política del sitio. El servidor verifica todo; el modo headless no relaja ninguna validación.
 
 ## Más información
 

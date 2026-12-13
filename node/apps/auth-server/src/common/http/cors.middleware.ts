@@ -5,7 +5,7 @@ import { corsHeaders } from "@josepanz/guardian-core";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 
 const PREFLIGHT_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
-const PREFLIGHT_HEADERS = "Authorization, Content-Type, X-CSRF-Token, DPoP";
+const PREFLIGHT_HEADERS = "Authorization, Content-Type, X-CSRF-Token, X-Change-Reason, DPoP";
 
 export function createCorsMiddleware(allowedOrigins: readonly string[]): RequestHandler {
   return (req: Request, res: Response, next: NextFunction): void => {

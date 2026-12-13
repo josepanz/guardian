@@ -13,9 +13,10 @@ export function Field(
   const id = useId();
   const errorId = `${id}-error`;
   return (
-    <div className="field">
+    <div className="gd-field">
       <label htmlFor={id}>{label}</label>
       <input
+        className="gd-input"
         id={id}
         ref={inputRef}
         aria-invalid={error === undefined ? undefined : true}
@@ -23,7 +24,7 @@ export function Field(
         {...input}
       />
       {error !== undefined && (
-        <span id={errorId} className="field-error">
+        <span id={errorId} className="gd-field-error">
           {error}
         </span>
       )}

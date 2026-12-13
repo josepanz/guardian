@@ -15,6 +15,7 @@ export interface DiscoveryDocument {
   readonly introspection_endpoint: string;
   readonly revocation_endpoint: string;
   readonly pushed_authorization_request_endpoint: string;
+  readonly device_authorization_endpoint: string;
   readonly userinfo_endpoint: string;
   readonly end_session_endpoint: string;
   readonly response_types_supported: readonly string[];
@@ -58,6 +59,8 @@ export class DiscoveryService {
       introspection_endpoint: `${iss}/oauth2/introspect`,
       revocation_endpoint: `${iss}/oauth2/revoke`,
       pushed_authorization_request_endpoint: `${iss}/oauth2/par`,
+      // Device grant (RFC 8628): lo habilita cada cliente con el grant en `grantTypes`.
+      device_authorization_endpoint: `${iss}/oauth2/device_authorization`,
       userinfo_endpoint: `${iss}/userinfo`,
       end_session_endpoint: `${iss}/oauth2/logout`,
       // `implicit` y `password` están prohibidos: ni `token`/`id_token` ni esos grants.
@@ -69,6 +72,7 @@ export class DiscoveryService {
         "refresh_token",
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        "urn:ietf:params:oauth:grant-type:device_code",
       ],
       token_endpoint_auth_methods_supported: ["none", ...CLIENT_AUTH],
       token_endpoint_auth_signing_alg_values_supported: ["ES256", "EdDSA", "RS256"],

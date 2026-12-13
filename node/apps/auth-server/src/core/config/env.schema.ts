@@ -5,8 +5,12 @@ import { isIP } from "node:net";
 import { assertOriginAllowlist } from "@josepanz/guardian-core";
 import Joi from "joi";
 import { buildCaptchaConfig, captchaKeys } from "./captcha.schema";
+import { LOGIN_LIMITS, type Range } from "./login-limits";
 import { buildMfaConfig, buildNotificationsConfig, mfaNotifyKeys } from "./mfa-notify.schema";
+import { CLAIM_NAME, isReservedClaim } from "../../common/reserved-claims";
 import type { AppConfig, MasterKeyProviderName, NodeEnv, SigningAlgorithm } from "./app-config";
+
+const range = (r: Range): Joi.NumberSchema => Joi.number().integer().min(r.min).max(r.max);
 
 export type RawEnv = Readonly<Record<string, string | undefined>>;
 
@@ -20,6 +24,10 @@ export class ConfigError extends Error {
 
 const ROOT_VAR = /^GUARDIAN_ROOT_V[1-9][0-9]{0,9}$/;
 const ROOT_VAR_PREFIX = "GUARDIAN_ROOT_V";
+const KEK_VAR = /^GUARDIAN_KEK_V[1-9][0-9]{0,9}$/;
+
+const isMappableClaimName = (name: string): boolean =>
+  CLAIM_NAME.test(name) && !isReservedClaim(name);
 
 const csv = (value: string): string[] =>
   value
@@ -45,22 +53,28 @@ const schema = Joi.object<Record<string, unknown>>({
   HOST: Joi.string().default("0.0.0.0"),
   PORT: Joi.number().port().default(3000),
   ISSUER_URL: Joi.string().uri({ scheme: ["http", "https"] }),
-  DATABASE_URL: Joi.string()
+  GUARDIAN_DATABASE_URL: Joi.string()
     .uri({ scheme: ["postgres", "postgresql"] })
     .required(),
-  REDIS_URL: Joi.string()
+  GUARDIAN_REDIS_URL: Joi.string()
     .uri({ scheme: ["redis", "rediss"] })
     .allow(""),
   BODY_LIMIT_BYTES: Joi.number().integer().min(1024).max(10_485_760).default(102_400),
   TRUSTED_PROXIES: Joi.string().allow("").default(""),
   CORS_ALLOWED_ORIGINS: Joi.string().allow("").default(""),
+  GUARDIAN_BRANDING_FONT_ORIGINS: Joi.string().allow("").default(""),
+  // Nombres de claim que las reglas `map` de una fuente de identidad pueden agregar (vacío = ninguno).
+  GUARDIAN_MAPPED_CLAIMS_ALLOWED: Joi.string().allow("").default(""),
   THROTTLE_TTL_SECONDS: Joi.number().integer().min(1).max(3600).default(60),
   THROTTLE_LIMIT: Joi.number().integer().min(1).max(100_000).default(120),
   FORM_THROTTLE_LIMIT: Joi.number().integer().min(1).max(10_000).default(10),
-  MASTER_KEY_PROVIDER: Joi.string().valid("env", "file", "pkcs11").default("env"),
+  MASTER_KEY_PROVIDER: Joi.string().valid("env", "file", "pkcs11", "db").default("env"),
   MASTER_KEY_ALLOW_ENV_IN_PRODUCTION: Joi.boolean().default(false),
   MASTER_KEY_FILES: Joi.string().allow("").default(""),
   GUARDIAN_ROOT_STATES: Joi.string().allow(""),
+  GUARDIAN_KEK_FILES: Joi.string().allow("").default(""),
+  GUARDIAN_MASTER_KEY_BOOTSTRAP: Joi.boolean().default(false),
+  MASTER_KEY_RELOAD_SECONDS: Joi.number().integer().min(5).max(3600).default(30),
   SIGNING_ALG: Joi.string().valid("ES256", "RS256").default("ES256"),
   SIGNING_ROTATION_ENABLED: Joi.boolean().default(true),
   SIGNING_KEY_ROTATION_DAYS: Joi.number().integer().min(1).max(365).default(30),
@@ -75,16 +89,20 @@ const schema = Joi.object<Record<string, unknown>>({
     .allow(""),
   INTERACTION_TTL_SECONDS: Joi.number().integer().min(60).max(3600).default(600),
   AUTH_CODE_TTL_SECONDS: Joi.number().integer().min(10).max(300).default(60),
+  // Device authorization grant (RFC 8628): vida del device_code/user_code (§3.2: corta) y intervalo
+  // mínimo de polling (§3.5); el servidor lo sube 5 s en cada `slow_down`.
+  DEVICE_CODE_TTL_SECONDS: Joi.number().integer().min(60).max(1800).default(900),
+  DEVICE_POLL_INTERVAL_SECONDS: Joi.number().integer().min(1).max(60).default(5),
   PAR_TTL_SECONDS: Joi.number().integer().min(10).max(600).default(90),
   DPOP_MAX_AGE_SECONDS: Joi.number().integer().min(10).max(300).default(60),
   CLIENT_ASSERTION_MAX_SECONDS: Joi.number().integer().min(30).max(600).default(300),
   COOKIE_SAME_SITE: Joi.string().valid("Strict", "Lax").default("Strict"),
-  LOGIN_MAX_FAILED_ATTEMPTS: Joi.number().integer().min(3).max(50).default(5),
-  LOGIN_LOCKOUT_SECONDS: Joi.number().integer().min(5).max(3600).default(30),
-  LOGIN_LOCKOUT_MAX_SECONDS: Joi.number().integer().min(30).max(86_400).default(3600),
-  LOGIN_IP_MAX_FAILED_ATTEMPTS: Joi.number().integer().min(3).max(1000).default(20),
-  LOGIN_IP_LOCKOUT_SECONDS: Joi.number().integer().min(5).max(3600).default(60),
-  LOGIN_IP_LOCKOUT_MAX_SECONDS: Joi.number().integer().min(30).max(86_400).default(3600),
+  LOGIN_MAX_FAILED_ATTEMPTS: range(LOGIN_LIMITS.maxFailedAttempts).default(5),
+  LOGIN_LOCKOUT_SECONDS: range(LOGIN_LIMITS.lockoutSeconds).default(30),
+  LOGIN_LOCKOUT_MAX_SECONDS: range(LOGIN_LIMITS.lockoutMaxSeconds).default(3600),
+  LOGIN_IP_MAX_FAILED_ATTEMPTS: range(LOGIN_LIMITS.ipMaxFailedAttempts).default(20),
+  LOGIN_IP_LOCKOUT_SECONDS: range(LOGIN_LIMITS.ipLockoutSeconds).default(60),
+  LOGIN_IP_LOCKOUT_MAX_SECONDS: range(LOGIN_LIMITS.ipLockoutMaxSeconds).default(3600),
   LOGIN_IP_WINDOW_SECONDS: Joi.number().integer().min(60).max(86_400).default(900),
   PASSWORD_MAX_AGE_DAYS: Joi.number().integer().min(0).max(3650).default(0),
   HIBP_ENABLED: Joi.boolean().default(false),
@@ -98,6 +116,13 @@ const schema = Joi.object<Record<string, unknown>>({
   PURGE_ENABLED: Joi.boolean().default(true),
   PURGE_INTERVAL_SECONDS: Joi.number().integer().min(60).max(86_400).default(3600),
   PURGE_REFRESH_RETENTION_SECONDS: Joi.number().integer().min(0).max(2_592_000).default(604_800),
+  GUARDIAN_DATA_AUDIT_RETENTION_DAYS: Joi.number().integer().min(1).max(36_500).default(365),
+  GUARDIAN_DATA_AUDIT_ANCHOR_ENABLED: Joi.boolean().default(true),
+  GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS: Joi.number()
+    .integer()
+    .min(60)
+    .max(86_400)
+    .default(300),
   OUTBOUND_ALLOWED_HOSTS: Joi.string().allow("").default(""),
   OUTBOUND_TIMEOUT_MS: Joi.number().integer().min(500).max(30_000).default(5000),
   OUTBOUND_MAX_RESPONSE_BYTES: Joi.number().integer().min(1024).max(5_242_880).default(262_144),
@@ -131,6 +156,7 @@ const schema = Joi.object<Record<string, unknown>>({
     .allow(""),
 })
   .pattern(ROOT_VAR, rootsPattern)
+  .pattern(KEK_VAR, Joi.string().pattern(/^[0-9a-fA-F]{64}$/))
   .unknown(true);
 
 /** Variables que la validación conoce (sin las `GUARDIAN_ROOT_V<n>`, que son un patrón). */
@@ -143,14 +169,18 @@ function describedKeys(): string[] {
   return typeof keys === "object" && keys !== null ? Object.keys(keys) : [];
 }
 
-function parseFiles(raw: string, problems: string[]): Record<number, string> {
+function parseFiles(
+  raw: string,
+  problems: string[],
+  name = "MASTER_KEY_FILES",
+): Record<number, string> {
   const files: Record<number, string> = {};
   for (const pair of csv(raw)) {
     const sep = pair.indexOf(":");
     const version = Number(pair.slice(0, sep));
     const path = pair.slice(sep + 1);
     if (sep < 1 || !Number.isInteger(version) || version < 1 || path === "") {
-      problems.push("MASTER_KEY_FILES: formato esperado `1:/ruta,2:/ruta`");
+      problems.push(`${name}: formato esperado \`1:/ruta,2:/ruta\``);
       return {};
     }
     files[version] = path;
@@ -200,8 +230,41 @@ function normalizeAdminConsoleUrl(
   return url;
 }
 
+/** Variables legadas aceptadas como fallback de las propias (con warning de deprecación). */
+const LEGACY_FALLBACKS: readonly (readonly [string, string])[] = [
+  ["DATABASE_URL", "GUARDIAN_DATABASE_URL"],
+  ["REDIS_URL", "GUARDIAN_REDIS_URL"],
+];
+
+/**
+ * Aplica el fallback `DATABASE_URL` -> `GUARDIAN_DATABASE_URL` (y Redis). La variable propia, si
+ * está definida y no vacía, siempre gana; la legada solo se usa si falta. Devuelve el entorno
+ * normalizado (sin las legadas) y los nombres legados que se usaron.
+ */
+export function applyLegacyEnv(raw: RawEnv): { env: RawEnv; deprecated: string[] } {
+  const legacyNames = new Set(LEGACY_FALLBACKS.map(([legacy]) => legacy));
+  const env: Record<string, string | undefined> = Object.fromEntries(
+    Object.entries(raw).filter(([name]) => !legacyNames.has(name)),
+  );
+  const deprecated: string[] = [];
+  for (const [legacy, own] of LEGACY_FALLBACKS) {
+    const legacyValue = raw[legacy];
+    const ownValue = env[own];
+    if (
+      legacyValue !== undefined &&
+      legacyValue !== "" &&
+      (ownValue === undefined || ownValue === "")
+    ) {
+      env[own] = legacyValue;
+      deprecated.push(legacy);
+    }
+  }
+  return { env, deprecated };
+}
+
 /** Valida y tipa el entorno. Lanza `ConfigError` con las variables inválidas (sin valores). */
-export function parseEnv(raw: RawEnv): AppConfig {
+export function parseEnv(input: RawEnv): AppConfig {
+  const { env: raw, deprecated } = applyLegacyEnv(input);
   const result = schema.validate(raw, { abortEarly: false, convert: true });
   if (result.error !== undefined) {
     throw new ConfigError(result.error.details.map((d) => `${d.path.join(".")} (${d.type})`));
@@ -216,6 +279,7 @@ export function parseEnv(raw: RawEnv): AppConfig {
   const nodeEnv = env.NODE_ENV as NodeEnv;
   const isProduction = nodeEnv === "production";
   const provider = env.MASTER_KEY_PROVIDER as MasterKeyProviderName;
+  const allowEnvInProduction = env.MASTER_KEY_ALLOW_ENV_IN_PRODUCTION === true;
 
   const trustedProxies = csv(str("TRUSTED_PROXIES") ?? "");
   if (!trustedProxies.every(validCidrOrIp)) problems.push("TRUSTED_PROXIES: IP o CIDR inválido");
@@ -227,6 +291,29 @@ export function parseEnv(raw: RawEnv): AppConfig {
     problems.push("CORS_ALLOWED_ORIGINS: origen inválido (esquema://host[:puerto], sin path)");
   }
 
+  const fontOrigins = csv(str("GUARDIAN_BRANDING_FONT_ORIGINS") ?? "").map((o) => {
+    try {
+      const u = new URL(o);
+      if (u.protocol === "https:" && u.origin === o.replace(/\/$/, "")) return u.origin;
+    } catch {
+      // cae al problema de abajo
+    }
+    problems.push(
+      "GUARDIAN_BRANDING_FONT_ORIGINS: origen https inválido (https://host[:puerto], sin path)",
+    );
+    return o;
+  });
+
+  const mappedClaims = csv(str("GUARDIAN_MAPPED_CLAIMS_ALLOWED") ?? "");
+  for (const name of mappedClaims) {
+    if (!isMappableClaimName(name)) {
+      problems.push(
+        "GUARDIAN_MAPPED_CLAIMS_ALLOWED: nombre de claim inválido o reservado (sub, iss, aud, exp, iat, nbf, jti, scope, cnf, tenant...)",
+      );
+      break;
+    }
+  }
+
   const rootEnv: Record<string, string | undefined> = {};
   for (const [name, v] of Object.entries(env)) {
     if (ROOT_VAR.test(name) && typeof v === "string") rootEnv[name] = v;
@@ -234,7 +321,17 @@ export function parseEnv(raw: RawEnv): AppConfig {
   const rootStates = str("GUARDIAN_ROOT_STATES");
   if (rootStates !== undefined) rootEnv.GUARDIAN_ROOT_STATES = rootStates;
 
+  const kekEnv: Record<string, string | undefined> = {};
+  for (const [name, v] of Object.entries(env)) {
+    if (KEK_VAR.test(name) && typeof v === "string") kekEnv[name] = v;
+  }
+  const kekFiles = parseFiles(str("GUARDIAN_KEK_FILES") ?? "", problems, "GUARDIAN_KEK_FILES");
   const files = parseFiles(str("MASTER_KEY_FILES") ?? "", problems);
+  if (provider === "pkcs11") {
+    problems.push(
+      "MASTER_KEY_PROVIDER=pkcs11 no está implementado todavía (HSM en el roadmap): usar env (solo desarrollo), file o db",
+    );
+  }
   if (provider === "env" && Object.keys(rootEnv).every((k) => !k.startsWith(ROOT_VAR_PREFIX))) {
     problems.push("MASTER_KEY_PROVIDER=env requiere al menos una GUARDIAN_ROOT_V<n>");
   }
@@ -243,6 +340,14 @@ export function parseEnv(raw: RawEnv): AppConfig {
   }
   if (provider === "env" && isProduction && env.MASTER_KEY_ALLOW_ENV_IN_PRODUCTION !== true) {
     problems.push("MASTER_KEY_PROVIDER=env no se permite en producción");
+  }
+  if (provider === "db") {
+    if (Object.keys(kekEnv).length === 0 && Object.keys(kekFiles).length === 0) {
+      problems.push("MASTER_KEY_PROVIDER=db requiere GUARDIAN_KEK_FILES o GUARDIAN_KEK_V<n>");
+    }
+    if (isProduction && Object.keys(kekEnv).length > 0 && !allowEnvInProduction) {
+      problems.push("GUARDIAN_KEK_V<n> no se permite en producción: usar GUARDIAN_KEK_FILES");
+    }
   }
 
   const outboundHosts = csv(str("OUTBOUND_ALLOWED_HOSTS") ?? "").map((h) => h.toLowerCase());
@@ -273,8 +378,9 @@ export function parseEnv(raw: RawEnv): AppConfig {
     isProduction,
     logLevel: env.LOG_LEVEL as AppConfig["logLevel"],
     issuer,
-    databaseUrl: env.DATABASE_URL as string,
-    redisUrl: str("REDIS_URL"),
+    databaseUrl: env.GUARDIAN_DATABASE_URL as string,
+    redisUrl: str("GUARDIAN_REDIS_URL"),
+    deprecatedEnvVars: deprecated,
     http: {
       host: env.HOST as string,
       port: env.PORT as number,
@@ -288,7 +394,15 @@ export function parseEnv(raw: RawEnv): AppConfig {
       limit: env.THROTTLE_LIMIT as number,
       formLimit: env.FORM_THROTTLE_LIMIT as number,
     },
-    masterKey: { provider, env: rootEnv, files, states: rootStates },
+    masterKey: {
+      provider,
+      env: rootEnv,
+      files,
+      states: rootStates,
+      kek: { env: kekEnv, files: kekFiles },
+      bootstrap: env.GUARDIAN_MASTER_KEY_BOOTSTRAP as boolean,
+      reloadSeconds: env.MASTER_KEY_RELOAD_SECONDS as number,
+    },
     signing: {
       alg: env.SIGNING_ALG as SigningAlgorithm,
       rotationEnabled: env.SIGNING_ROTATION_ENABLED as boolean,
@@ -303,6 +417,8 @@ export function parseEnv(raw: RawEnv): AppConfig {
       adminConsoleUrl,
       interactionTtlSeconds: env.INTERACTION_TTL_SECONDS as number,
       authCodeTtlSeconds: env.AUTH_CODE_TTL_SECONDS as number,
+      deviceCodeTtlSeconds: env.DEVICE_CODE_TTL_SECONDS as number,
+      devicePollIntervalSeconds: env.DEVICE_POLL_INTERVAL_SECONDS as number,
       parTtlSeconds: env.PAR_TTL_SECONDS as number,
       dpopMaxAgeSeconds: env.DPOP_MAX_AGE_SECONDS as number,
       clientAssertionMaxSeconds: env.CLIENT_ASSERTION_MAX_SECONDS as number,
@@ -332,6 +448,11 @@ export function parseEnv(raw: RawEnv): AppConfig {
       intervalSeconds: env.PURGE_INTERVAL_SECONDS as number,
       refreshRetentionSeconds: env.PURGE_REFRESH_RETENTION_SECONDS as number,
     },
+    dataAudit: {
+      retentionDays: env.GUARDIAN_DATA_AUDIT_RETENTION_DAYS as number,
+      anchorEnabled: env.GUARDIAN_DATA_AUDIT_ANCHOR_ENABLED as boolean,
+      anchorIntervalSeconds: env.GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS as number,
+    },
     outbound: {
       allowedHosts: outboundHosts,
       timeoutMs: env.OUTBOUND_TIMEOUT_MS as number,
@@ -350,6 +471,8 @@ export function parseEnv(raw: RawEnv): AppConfig {
       sseHeartbeatSeconds: env.SSE_HEARTBEAT_SECONDS as number,
       eventRetentionSeconds: env.CREDENTIAL_EVENT_RETENTION_SECONDS as number,
     },
+    branding: { fontOrigins },
+    mapping: { allowedClaims: mappedClaims },
     mfa,
     captcha: buildCaptchaConfig(env),
     notifications,

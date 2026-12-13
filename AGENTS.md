@@ -45,7 +45,7 @@ Dependencia permitida: adapters -> core -> (nada propio). Nunca al revés. `spec
 pnpm install
 pnpm -r lint && pnpm -r build && pnpm -r test
 pnpm format:check
-# prisma validate y generate no necesitan .env: el wrapper inyecta una DATABASE_URL de placeholder
+# prisma validate y generate no necesitan .env: el wrapper inyecta una GUARDIAN_DATABASE_URL de placeholder
 # (una real del entorno tiene precedencia)
 pnpm --filter @josepanz/guardian-auth-server prisma:validate
 

@@ -218,17 +218,18 @@ export function AccountScreen(props: {
 
   if (phase === "loading") {
     return (
-      <Layout title={t("account.title")}>
+      <Layout screen="account" title={t("account.title")}>
         <p>{t("common.loading")}</p>
       </Layout>
     );
   }
   if (phase === "anonymous" || phase === "failed" || me === undefined) {
     return (
-      <Layout title={t("account.title")}>
+      <Layout screen="account" title={t("account.title")}>
         <Alert message={loginFailed || phase === "failed" ? t("account.error.login") : undefined} />
         {phase === "anonymous" && (
           <button
+            className="gd-button"
             type="button"
             onClick={() => {
               go(bffLoginUrl(clientId, "/account"));
@@ -245,7 +246,7 @@ export function AccountScreen(props: {
   const back = (
     <button
       type="button"
-      className="secondary"
+      className="gd-button gd-button--secondary"
       onClick={() => {
         setWizard({ kind: "none" });
         setError(undefined);
@@ -256,17 +257,18 @@ export function AccountScreen(props: {
   );
 
   return (
-    <Layout title={t("account.title")} wide>
+    <Layout screen="account" title={t("account.title")} wide>
       <Alert message={error} />
       {notice !== undefined && (
-        <p role="status" className="notice">
+        <p role="status" className="gd-notice">
           {notice}
         </p>
       )}
       {stepUp !== undefined && (
-        <section aria-label={t("account.stepup.title")} className="stepup">
+        <section aria-label={t("account.stepup.title")} className="gd-stepup">
           <p>{t("account.stepup.body")}</p>
           <button
+            className="gd-button"
             type="button"
             onClick={() => {
               go(bffLoginUrl(clientId, "/account", stepUp));
@@ -280,7 +282,7 @@ export function AccountScreen(props: {
         <section aria-label={t("recovery.title")}>
           <h2>{t("recovery.title")}</h2>
           <p>{t("recovery.body")}</p>
-          <ul className="recovery-codes" aria-label={t("recovery.list")}>
+          <ul className="gd-recovery-codes" aria-label={t("recovery.list")}>
             {codes.map((code) => (
               <li key={code}>
                 <code>{code}</code>
@@ -288,6 +290,7 @@ export function AccountScreen(props: {
             ))}
           </ul>
           <button
+            className="gd-button"
             type="button"
             onClick={() => {
               setCodes(undefined);
@@ -300,7 +303,7 @@ export function AccountScreen(props: {
 
       <section aria-labelledby="account-profile">
         <h2 id="account-profile">{t("account.profile")}</h2>
-        <dl className="profile">
+        <dl className="gd-profile">
           <dt>{t("login.email")}</dt>
           <dd>{me.email}</dd>
           {me.displayName !== null && (
@@ -316,12 +319,12 @@ export function AccountScreen(props: {
 
       <section aria-labelledby="account-security">
         <h2 id="account-security">{t("account.security")}</h2>
-        <p className="hint">{t(`account.mfa.mode.${me.mfa.mode}`)}</p>
-        {me.mfa.passkeyLogin && <p className="hint">{t("account.passkeyLogin")}</p>}
+        <p className="gd-hint">{t(`account.mfa.mode.${me.mfa.mode}`)}</p>
+        {me.mfa.passkeyLogin && <p className="gd-hint">{t("account.passkeyLogin")}</p>}
         {me.mfa.factors.length === 0 ? (
           <p>{t("account.factors.none")}</p>
         ) : (
-          <ul className="items" aria-label={t("account.factors")}>
+          <ul className="gd-list" aria-label={t("account.factors")}>
             {me.mfa.factors.map((f) => (
               <li key={f.id}>
                 <span>
@@ -331,7 +334,7 @@ export function AccountScreen(props: {
                 </span>
                 <button
                   type="button"
-                  className="secondary"
+                  className="gd-button gd-button--secondary"
                   disabled={busy}
                   onClick={() => {
                     void run(async () => {
@@ -351,12 +354,12 @@ export function AccountScreen(props: {
         {wizard.kind === "none" && me.mfa.mode !== "off" && (
           <>
             <h3>{t("account.factor.add")}</h3>
-            <ul className="methods" aria-label={t("enroll.choose")}>
+            <ul className="gd-methods" aria-label={t("enroll.choose")}>
               {me.mfa.allowedFactors.map((type) => (
                 <li key={type}>
                   <button
                     type="button"
-                    className="secondary"
+                    className="gd-button gd-button--secondary"
                     disabled={busy}
                     onClick={() => {
                       beginAdd(type);
@@ -373,7 +376,7 @@ export function AccountScreen(props: {
           <div>
             <p>{t("enroll.totp.scan")}</p>
             <QrCode value={wizard.setup.otpauthUri} label={t("enroll.totp.qr")} />
-            <p className="hint">
+            <p className="gd-hint">
               {t("enroll.totp.manual")} <code>{wizard.setup.secret}</code>
             </p>
             <p>{t("enroll.totp.confirm")}</p>
@@ -410,7 +413,7 @@ export function AccountScreen(props: {
                 required
               />
             )}
-            <button type="submit" disabled={busy}>
+            <button className="gd-button" type="submit" disabled={busy}>
               {t("enroll.otp.send")}
             </button>
             {back}
@@ -445,7 +448,11 @@ export function AccountScreen(props: {
                 : t("mfa.webauthn.unsupported")}
             </p>
             <Field label={t("enroll.webauthn.label")} name="label" type="text" maxLength={50} />
-            <button type="submit" disabled={busy || !browserSupportsWebAuthn()}>
+            <button
+              className="gd-button"
+              type="submit"
+              disabled={busy || !browserSupportsWebAuthn()}
+            >
               {t("enroll.webauthn.start")}
             </button>
             {back}
@@ -458,7 +465,7 @@ export function AccountScreen(props: {
         <p>{t("account.recovery.remaining", { count: String(me.mfa.recoveryRemaining) })}</p>
         <button
           type="button"
-          className="secondary"
+          className="gd-button gd-button--secondary"
           disabled={busy || usable.length === 0}
           onClick={() => {
             void run(async () => {
@@ -474,7 +481,7 @@ export function AccountScreen(props: {
 
       <section aria-labelledby="account-sessions">
         <h2 id="account-sessions">{t("account.sessions")}</h2>
-        <ul className="items" aria-label={t("account.sessions")}>
+        <ul className="gd-list" aria-label={t("account.sessions")}>
           {sessions.map((s) => (
             <li key={s.id}>
               <span>
@@ -484,7 +491,7 @@ export function AccountScreen(props: {
               </span>
               <button
                 type="button"
-                className="secondary"
+                className="gd-button gd-button--secondary"
                 disabled={busy}
                 onClick={() => {
                   void run(async () => {
@@ -506,7 +513,7 @@ export function AccountScreen(props: {
         {sessions.length > 1 && (
           <button
             type="button"
-            className="secondary"
+            className="gd-button gd-button--secondary"
             disabled={busy}
             onClick={() => {
               void run(async () => {
@@ -540,8 +547,8 @@ export function AccountScreen(props: {
               required
               error={passwordErrors.length > 0 ? passwordErrors.join(" ") : undefined}
             />
-            <p className="hint">{t("password.hint")}</p>
-            <button type="submit" disabled={busy}>
+            <p className="gd-hint">{t("password.hint")}</p>
+            <button className="gd-button" type="submit" disabled={busy}>
               {t("reset.new.submit")}
             </button>
           </form>
@@ -550,7 +557,7 @@ export function AccountScreen(props: {
 
       <button
         type="button"
-        className="secondary"
+        className="gd-button gd-button--secondary"
         disabled={busy}
         onClick={() => {
           void run(async () => {

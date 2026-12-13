@@ -30,11 +30,20 @@ export const ALL_PERMISSIONS = [
   "captcha:*",
   "audit:*",
   "notifications:read",
-  "notification-providers:read",
-  "master-keys:read",
+  "notification-providers:*",
+  "master-keys:*",
+  "login-policy:*",
+  "platform-settings:*",
+  "branding:*",
+  "data-audit:*",
   "maker-checker:*",
   "client-profiles:*",
   "memberships:*",
+  "clients:*",
+  "trusted-issuers:*",
+  "webhooks:*",
+  "signing-keys:*",
+  "maintenance:purge",
 ];
 
 export function meBody(permissions: readonly string[] = ALL_PERMISSIONS): unknown {

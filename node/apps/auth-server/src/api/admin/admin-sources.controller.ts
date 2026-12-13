@@ -10,6 +10,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Res,
 } from "@nestjs/common";
@@ -24,16 +25,19 @@ import {
   type SourceView,
 } from "../../modules/admin/admin-sources.service";
 import type { Page } from "../../modules/admin/admin-support";
+import { AdminVisibilityService } from "../../modules/admin/admin-visibility.service";
 import {
   MakerCheckerService,
+  type MakerCheckerPolicyView,
   type MakerCheckerView,
 } from "../../modules/admin/maker-checker.service";
+import { MakerCheckerPolicyDto } from "./admin-gaps-dto";
 import {
   CreateRuleDto,
   CreateSourceDto,
   DecisionDto,
   MakerCheckerQuery,
-  PageQuery,
+  IncludeDeletedQuery,
   UpdateRuleDto,
   UpdateSourceDto,
 } from "./admin-dto";
@@ -43,12 +47,18 @@ const STEP_UP_MAX_AGE_SECONDS = 900;
 
 @Controller("v1/admin/tenants/:tenantId/identity-sources")
 export class AdminSourcesController {
-  constructor(private readonly sources: AdminSourcesService) {}
+  constructor(
+    private readonly sources: AdminSourcesService,
+    private readonly visibility: AdminVisibilityService,
+  ) {}
 
   @Get()
   @RequirePermissions("identity-sources:read")
-  list(@CurrentAdmin() admin: AdminPrincipal, @Query() q: PageQuery): Promise<Page<SourceView>> {
-    return this.sources.list(admin.tenantId, q);
+  async list(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Query() q: IncludeDeletedQuery,
+  ): Promise<Page<SourceView>> {
+    return this.sources.list(admin.tenantId, await this.visibility.options(admin, q));
   }
 
   @Post()
@@ -97,12 +107,16 @@ export class AdminSourcesController {
 
   @Get(":sourceId/rules")
   @RequirePermissions("identity-sources:read")
-  listRules(
+  async listRules(
     @CurrentAdmin() admin: AdminPrincipal,
     @Param("sourceId") sourceId: string,
-    @Query() q: PageQuery,
+    @Query() q: IncludeDeletedQuery,
   ): Promise<Page<RuleView>> {
-    return this.sources.listRules(admin.tenantId, sourceId, q);
+    return this.sources.listRules(
+      admin.tenantId,
+      sourceId,
+      await this.visibility.options(admin, q),
+    );
   }
 
   @Post(":sourceId/rules")
@@ -151,6 +165,25 @@ export class AdminMakerCheckerController {
     @Query() q: MakerCheckerQuery,
   ): Promise<Page<MakerCheckerView>> {
     return this.makerChecker.list(admin.tenantId, q);
+  }
+
+  /** Política de doble control del tenant: si está activo y para qué acciones. */
+  @Get("policy")
+  @RequirePermissions("maker-checker:read")
+  policy(@CurrentAdmin() admin: AdminPrincipal): Promise<MakerCheckerPolicyView> {
+    return this.makerChecker.getPolicy(admin.tenantId);
+  }
+
+  /** Reemplaza la política (lo ausente vuelve al valor de entorno / todas las acciones). */
+  @Put("policy")
+  @HttpCode(200)
+  @RequirePermissions("maker-checker:configure")
+  @StepUp({ acr: ACR_MFA, maxAge: STEP_UP_MAX_AGE_SECONDS })
+  putPolicy(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Body() dto: MakerCheckerPolicyDto,
+  ): Promise<MakerCheckerPolicyView> {
+    return this.makerChecker.putPolicy(admin, dto);
   }
 
   @Post(":requestId/approve")

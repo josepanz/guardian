@@ -27,6 +27,7 @@ import io.github.josepanz.guardian.core.pipeline.Extractors;
 import io.github.josepanz.guardian.core.pipeline.Grs1CredentialVerifier;
 import io.github.josepanz.guardian.core.pipeline.Grs1KeyRegistry;
 import io.github.josepanz.guardian.core.pipeline.PrincipalResolver;
+import io.github.josepanz.guardian.core.pq.PqProfile;
 import io.github.josepanz.guardian.core.status.CredentialStatusClient;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -256,6 +257,11 @@ public class GuardianAutoConfiguration {
             "guardian.confirmation.dpop: store de jti en memoria; no apto para varios nodos");
         store = new MemoryNonceStore();
       }
+      if (store == null) {
+        LOG.warning(
+            "guardian.confirmation.dpop.enabled=true pero no hay un bean NonceStore ni"
+                + " dpop.memory-store=true: los tokens con cnf (DPoP) se rechazan (fallo cerrado)");
+      }
       if (store != null) {
         final String base = c.getDpop().getPublicBaseUrl();
         dpop =
@@ -297,7 +303,8 @@ public class GuardianAutoConfiguration {
         p.getAudience(),
         p.getLeewaySeconds(),
         introspection.getIfAvailable(),
-        confirmation(p, nonces, mtls));
+        confirmation(p, nonces, mtls),
+        PqProfile.parse(p.getProfile()));
   }
 
   @Bean

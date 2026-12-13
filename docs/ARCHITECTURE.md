@@ -21,6 +21,7 @@ flowchart LR
   RD[("Redis (opcional)")]
   EXT["IdP OIDC, LDAP, verificador remoto"]
   NOTIF["Email y SMS (SMTP, SES, SendGrid, Twilio, Infobip, SNS)"]
+  SEC["Secretos montados: KEK y ROOT (provider file)"]
 
   SPA -->|cookies HttpOnly| AS
   LUI --> AS
@@ -34,10 +35,13 @@ flowchart LR
   AS -.-> RD
   AS --> EXT
   AS --> NOTIF
+  SEC -.->|archivo montado| AS
+  CRON["CronJobs: purga, anclaje de auditoria, master-keys-sync"] --> PG
 ```
 
 - El **auth-server** ([`node/apps/auth-server`](../node/apps/auth-server/README.md)) es el único emisor de tokens y guarda el estado en PostgreSQL. Redis es opcional: sin él, el rate limit es por pod.
 - Las **UIs** ([`login-ui`](../node/apps/login-ui/README.md) y [`admin-console`](../node/apps/admin-console/README.md)) se sirven bajo el mismo dominio que el auth-server (patrón BFF).
+- La configuración operativa (política de login, proveedores de notificación, branding, clientes OAuth, emisores de confianza, webhooks, claves de firma, master keys) vive en la base y se administra por API y consola; rige **base de datos → entorno → default**, con caché de 30 s y variables de entorno `GUARDIAN_*` para lo que solo se define al desplegar ([guía, 3.2 y 3.14](guide/03-configuracion.md)).
 - Las **librerías** verifican credenciales localmente (JWT contra el JWKS) o preguntan al auth-server (API keys GAK-1, verificación remota). Node y Java producen los mismos bytes, validados con los vectores de `spec/`.
 
 ## 2. Pipeline de adapters
@@ -122,10 +126,12 @@ sequenceDiagram
 
 ## 6. Jerarquía de claves GKD-1
 
-Toda clave simétrica sale de una master key versionada; cada clave sirve a un único propósito, tenant y versión ([`spec/GKD-1.md`](../spec/GKD-1.md)).
+Toda clave simétrica sale de una master key versionada; cada clave sirve a un único propósito, tenant y versión ([`spec/GKD-1.md`](../spec/GKD-1.md)). Con el provider `db` las ROOT viven en la base cifradas con una **KEK** que llega por otro canal (archivo montado, `GUARDIAN_KEK_FILES`); con `env` y `file` la ROOT se carga directamente.
 
 ```mermaid
 flowchart TD
+  KEK["KEK v (archivo montado, nunca en la base)"] -->|"AES-256-GCM, AAD guardian:root:v n, KCV"| WR[("master_key_version: ROOT envuelta")]
+  WR -->|"descifra al arrancar; si falla el KCV, el arranque falla"| ROOT
   ROOT["ROOT v (master key, 32 bytes o mas)"] -->|HKDF-Extract con salt de dominio| PRK["PRK v"]
   PRK -->|"Expand: purpose"| K["K(purpose, v)"]
   K --> P1["kek (GEE-1)"]
@@ -137,9 +143,90 @@ flowchart TD
   CL -->|"child: generation:..."| G["SK por generacion"]
 ```
 
-La ROOT nunca se usa directamente. Los estados por versión (`active`, `verify-only`, `retired`) gobiernan la rotación; la ceremonia con SSS-1 está en [`OPERATIONS.md`](OPERATIONS.md).
+La ROOT nunca se usa directamente. Los estados por versión (`pending`, `active`, `verify-only`, `retired`) gobiernan la rotación. Con `db` se rota y retira por API con maker-checker y step-up (re-cifrado de lo atado a la versión antes de `retired`), y la KEK se rota con `guardian-kek-rewrap` en una sola transacción. Al retirar una versión se deposita en `master_key_audit_escrow` solo `K("audit-chain", v)`, envuelta con la KEK, para que la auditoría siga verificándose sin conservar la ROOT:
 
-## 7. Despliegue
+```mermaid
+flowchart LR
+  RET["retiro de la version v (aprobado)"] --> RE["job de re-cifrado: secretos de fuentes, MFA, captcha, claves de firma, proveedores"]
+  RE --> ESC[("master_key_audit_escrow: K audit-chain v envuelta con la KEK")]
+  ESC --> VER["verificador de auditoria: usa el anillo si la version vive, el escrow si no"]
+  KEK2["KEK nueva"] -->|"kek-rewrap, todo o nada"| ESC
+```
+
+Con `env` y `file` no hay escrow: una versión `retired` deja de verificar lo que selló. La ceremonia con SSS-1 y la rotación están en [`OPERATIONS.md`](OPERATIONS.md) y en [`MIGRATION-MASTER-KEY-DB.md`](MIGRATION-MASTER-KEY-DB.md).
+
+## 7. Auditoría de eventos y de datos
+
+Dos registros append-only complementarios; el detalle normativo de la cadena está en [`spec/AUDIT-CHAIN.md`](../spec/AUDIT-CHAIN.md).
+
+```mermaid
+sequenceDiagram
+  participant OP as Operacion
+  participant AS as auth-server
+  participant DB as PostgreSQL
+  participant J as Job de anclaje
+  OP->>AS: accion de seguridad o cambio de configuracion
+  AS->>DB: audit_event: code de AUDIT_CODES, detalle tipado y trace_id, MAC encadenado por ambito (canon ac2)
+  AS->>DB: transaccion con set_config guardian.actor, motivo y trace
+  DB->>DB: trigger fn_guardian_data_audit escribe data_audit_log con diff sin secretos y cadena propia
+  J->>DB: cada GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS escribe la cabeza como data_audit.anchor en la cadena de eventos
+  OP->>AS: POST /v1/admin/platform/data-audit/verify
+  AS-->>OP: ok y cabeza, o el primer punto de ruptura
+```
+
+- `audit_event` usa un catálogo cerrado (`AUDIT_CODES`) y la canonicalización `ac2`; los eventos `ac1` previos verifican igual. Un trigger impide `UPDATE` y `DELETE`.
+- `data_audit_log` lo escribe un trigger de base en toda tabla con `change_signature`, así que cubre también lo que no pasa por la API. La cadena por registro se verifica sin clave; el **anclaje** en `audit_event` (sellado con una clave derivada de la master key) impide rehacerla entera con solo acceso de escritura a la base.
+- Solo la purga (rol de sesión `guardian.purge`) borra un prefijo contiguo, pasados `GUARDIAN_DATA_AUDIT_RETENTION_DAYS`.
+- El borrado de entidades es **lógico** (`deleted_at`, índices únicos parciales), con `PATCH status` y `restore` donde corresponde; el trigger registra también los borrados físicos de tablas de vínculo.
+
+## 8. Device authorization grant (RFC 8628)
+
+```mermaid
+sequenceDiagram
+  participant D as Dispositivo
+  participant AS as auth-server
+  actor U as Persona
+  participant UI as login-ui (/device)
+  D->>AS: POST /oauth2/device_authorization
+  AS-->>D: device_code, user_code, verification_uri, interval (solo HMAC guardados)
+  loop cada interval
+    D->>AS: POST /oauth2/token (device_code)
+    AS-->>D: authorization_pending o slow_down
+  end
+  U->>UI: ingresa el user_code
+  UI->>AS: POST /v1/device/verify (limite por IP, un solo consumo)
+  AS-->>UI: interaccion de login, MFA y consentimiento obligatorio
+  AS->>AS: aprueba o deniega con la sesion de la persona
+  D->>AS: POST /oauth2/token (canje atomico, un solo uso)
+  AS-->>D: access token segun el perfil de firma del cliente
+```
+
+El grant se habilita por cliente. Los perfiles de firma `classic`, `hybrid` y `pq` se fijan por tenant y por cliente (el cliente gana); las claves ML-DSA-65 forman una segunda familia de claves de firma con rotación en dos tiempos, publicada en la JWKS como `AKP` ([`spec/PQ-PROFILES.md`](../spec/PQ-PROFILES.md)).
+
+## 9. Identidad externa: mapeo a roles y claims
+
+```mermaid
+flowchart LR
+  SRC["OIDC, LDAP, verificador remoto o emisor de confianza"] --> RES["resolvedor de usuarios (vinculo o JIT)"]
+  RES --> MAP["reglas map (RE2) sobre los atributos del login"]
+  MAP -->|"user_role con assigned_by map:fuente, sin roles privilegiados"| DB[("PostgreSQL")]
+  MAP -->|"user.mapped_claims"| ALW["allowlist GUARDIAN_MAPPED_CLAIMS_ALLOWED"]
+  ALW --> TOK["claims en el token (reservados rechazados)"]
+```
+
+## 10. Branding, CSP y `custom.css`
+
+```mermaid
+flowchart TD
+  API["Branding por API: tokens, screens.pantalla y textos (validados)"] --> UI["login-ui y admin-console aplican por CSSOM"]
+  CSS["/theme/custom.css montado (CSS del operador)"] --> UI
+  CSP["CSP armada al arrancar el contenedor desde GUARDIAN_CSP_*"] -. limita .-> UI
+  FO["GUARDIAN_BRANDING_FONT_ORIGINS en el auth-server"] -. valida fontCssUrl .-> API
+```
+
+El branding por API se valida (contraste AA, https, allowlist de orígenes) y puede llevar overrides por pantalla; el `custom.css` no se valida y queda acotado por la CSP, que ninguna capa puede relajar con `unsafe-inline`. Un `GUARDIAN_CSP_*` inválido hace fallar el arranque de la imagen. Ver [`THEMING.md`](THEMING.md).
+
+## 11. Despliegue
 
 ```mermaid
 flowchart TB
@@ -166,6 +253,7 @@ flowchart TB
   end
 ```
 
+- El Job opcional `components/seed` ejecuta `guardian-seed` (tenant de plataforma y primer administrador, con `GUARDIAN_SEED_CONFIRM` obligatorio en producción).
 - El perfil `core` levanta postgres, redis, mailpit, `migrate` y el auth-server; `full` suma las UIs.
 - Las migraciones corren como job (`prisma migrate deploy`) y nunca en el arranque del server. Los CronJobs ejecutan `purge` y `master-keys-sync`.
 - Los overlays `dev`, `qa` y `prod` fijan namespace (`guardian-<env>`), réplicas, recursos y los tags de imagen, que escribe el workflow `deploy.yml`. Los secretos vienen de un gestor externo; los `*.example.yaml` de `base/` son plantillas.

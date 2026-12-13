@@ -146,6 +146,7 @@ export class RemoteVerifierSource implements IdentitySource {
       emailVerified:
         cfgBool(cfg, "trustEmail") === true || pick("emailVerified", "email_verified") === true,
       displayName: typeof name === "string" ? name : undefined,
+      attributes: claims,
     };
   }
 }

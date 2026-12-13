@@ -1,5 +1,12 @@
 import type { GuardianError } from "@josepanz/guardian-core";
-import { verifyAccessTokenStrict, signAccessToken, unwrapKey } from "@josepanz/guardian-core";
+import {
+  signAccessToken,
+  signJwsCompact,
+  signJwsCompactPqs,
+  unwrapKey,
+  verifyAccessTokenStrict,
+  verifyTokenProfile,
+} from "@josepanz/guardian-core";
 import { buildHarness } from "../../../test/support/harness";
 
 // JWKS_CACHE_SECONDS por defecto = 300; la pre-publicación exige 2 x 300 s.
@@ -272,6 +279,115 @@ describe("SigningKeysService", () => {
       const out = await Promise.all([h.signing.rotateIfDue(), h.signing.rotateIfDue()]);
       expect(out.sort()).toEqual(["locked", "pre-published"]);
       expect(h.prisma.signingKey.rows.filter((r) => r.state === "pending")).toHaveLength(1);
+    });
+  });
+
+  describe("familia PQ (ML-DSA-65)", () => {
+    const DAY = 86_400;
+    const claims = (h: Awaited<ReturnType<typeof buildHarness>>, now: number): Buffer =>
+      Buffer.from(
+        JSON.stringify({
+          iss: h.config.issuer,
+          sub: "u1",
+          aud: "api",
+          iat: now,
+          nbf: now,
+          exp: now + 600,
+          jti: "j1",
+          tid: "t1",
+          client_id: "c1",
+        }),
+      );
+
+    it("un despliegue classic nunca publica claves AKP ni crea la PQ al rotar", async () => {
+      const h = await buildHarness();
+      await h.signing.rotateIfDue();
+      h.clock.advanceSeconds(30 * DAY);
+      await h.signing.rotateIfDue();
+      expect((await h.signing.getJwks()).keys.every((k) => k.kty !== "AKP")).toBe(true);
+    });
+
+    it("ensurePqKey crea una clave activa AKP (GKB-1, semilla) y es idempotente", async () => {
+      const h = await buildHarness();
+      await h.signing.rotateIfDue();
+      expect(await h.signing.ensurePqKey("test")).toBe(true);
+      expect(await h.signing.ensurePqKey("test")).toBe(false);
+      const akp = (await h.signing.getJwks()).keys.filter((k) => k.kty === "AKP");
+      expect(akp).toHaveLength(1);
+      expect(akp[0]).toMatchObject({ alg: "ML-DSA-65", use: "sig" });
+      expect(JSON.stringify(akp)).not.toContain("priv");
+      const row = h.prisma.signingKey.rows.find((r) => r.alg === "ML_DSA_65");
+      const wrapped = unwrapKey(h.keys.ring, String(row?.privateKeyBlock));
+      expect(wrapped.header).toMatchObject({ usage: "sign", exportability: "none", alg: "raw" });
+    });
+
+    it("firma híbrido y pq que se verifican según el perfil, y el ES256 pelado no pasa hybrid", async () => {
+      const h = await buildHarness();
+      await h.signing.rotateIfDue();
+      const now = h.clock.nowSeconds();
+      const payload = claims(h, now);
+      const hybrid = await h.signing.withActiveKey((es) =>
+        h.signing.withActivePqKey((pq) =>
+          signJwsCompactPqs(
+            payload,
+            "at+jwt",
+            { kid: es.kid, privateKey: es.privateKey },
+            { kid: pq.kid, seed: pq.seed },
+          ),
+        ),
+      );
+      const pqOnly = await h.signing.withActivePqKey((pq) =>
+        signJwsCompact("ML-DSA-65", payload, "at+jwt", { pq: { kid: pq.kid, seed: pq.seed } }),
+      );
+      const classic = await h.signing.withActiveKey((es) =>
+        signJwsCompact("ES256", payload, "at+jwt", {
+          es: { kid: es.kid, privateKey: es.privateKey },
+        }),
+      );
+      const { keys } = await h.signing.getJwks();
+      const opts = { jwks: keys, issuer: h.config.issuer, audience: "api", now: now + 1 };
+      expect(verifyTokenProfile({ ...opts, token: hybrid, profile: "hybrid" }).algorithms).toEqual([
+        "ES256",
+        "ML-DSA-65",
+      ]);
+      expect(verifyTokenProfile({ ...opts, token: pqOnly, profile: "pq" }).algorithms).toEqual([
+        "ML-DSA-65",
+      ]);
+      expect(() => verifyTokenProfile({ ...opts, token: classic, profile: "hybrid" })).toThrow(
+        expect.objectContaining({ code: "PQ_SIGNATURE_MISSING" }) as GuardianError,
+      );
+      expect(() => verifyTokenProfile({ ...opts, token: classic, profile: "pq" })).toThrow(
+        expect.objectContaining({ code: "PQ_SIGNATURE_MISSING" }) as GuardianError,
+      );
+    });
+
+    it("rota la PQ con la misma regla de dos tiempos, sin tocar la clásica fuera de plazo", async () => {
+      const h = await buildHarness();
+      await h.signing.rotateIfDue();
+      await h.signing.ensurePqKey("test");
+      const pqKids = (): string[] =>
+        h.prisma.signingKey.rows.filter((r) => r.alg === "ML_DSA_65").map((r) => String(r.kid));
+      const old = pqKids()[0];
+      const request = await h.signing.requestRotation("admin", "pq");
+      expect(request.outcome).toBe("pre-published");
+      expect((await h.signing.requestRotation("admin", "pq")).outcome).toBe("pending-exists");
+      // la clásica no quedó pendiente por eso
+      expect(h.prisma.signingKey.rows.filter((r) => r.alg !== "ML_DSA_65")).toHaveLength(1);
+      h.clock.advanceSeconds(LEAD_SECONDS);
+      expect(await h.signing.rotateIfDue()).toBe("rotated");
+      const active = h.prisma.signingKey.rows.filter(
+        (r) => r.alg === "ML_DSA_65" && r.state === "active",
+      );
+      expect(active).toHaveLength(1);
+      expect(active[0]?.kid).not.toBe(old);
+      expect((await h.signing.getJwks()).keys.filter((k) => k.kty === "AKP")).toHaveLength(2);
+    });
+
+    it("withActivePqKey crea la clave si falta (autocura)", async () => {
+      const h = await buildHarness();
+      await h.signing.rotateIfDue();
+      const kid = await h.signing.withActivePqKey((k) => k.kid);
+      expect(kid).toHaveLength(43);
     });
   });
 });
