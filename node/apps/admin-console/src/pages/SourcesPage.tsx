@@ -5,15 +5,18 @@
 import { useState, type SyntheticEvent } from "react";
 import { page } from "../api/parse";
 import { identitySource, type IdentitySource } from "../api/models";
-import { tenantPath } from "../api/http";
+import { query, tenantPath } from "../api/http";
 import {
   ActionStatus,
   Check,
   ConfirmButton,
   DataTable,
   Field,
+  IncludeDeletedToggle,
+  LifecycleActions,
   Section,
   Select,
+  stateLabel,
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
@@ -27,16 +30,17 @@ const POLICIES = [
 
 export function SourcesPage() {
   const { api, can, tenantId } = useSession();
+  const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
     (c) =>
       api.get(
         tenantPath(
           tenantId,
-          `/identity-sources${c === undefined ? "" : `?cursor=${encodeURIComponent(c)}`}`,
+          `/identity-sources${query({ cursor: c, includeDeleted: withDeleted })}`,
         ),
         page(identitySource),
       ),
-    `sources:${tenantId}`,
+    `sources:${tenantId}:${String(withDeleted)}`,
   );
   const [editing, setEditing] = useState<IdentitySource | undefined>(undefined);
   const create = useAction();
@@ -100,6 +104,7 @@ export function SourcesPage() {
     <>
       <ActionStatus action={edit} />
       <Section title="Fuentes de identidad">
+        <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
           caption={`Fuentes de ${tenantId}`}
           list={list}
@@ -108,6 +113,7 @@ export function SourcesPage() {
             { header: "Nombre", cell: (s) => s.name },
             { header: "Tipo", cell: (s) => s.kind },
             { header: "Habilitada", cell: (s) => (s.enabled ? "sí" : "no") },
+            { header: "Estado", cell: (s) => stateLabel(s.status, s.deletedAt) },
             { header: "Prioridad", cell: (s) => s.priority },
             {
               header: "MFA federado",
@@ -116,11 +122,32 @@ export function SourcesPage() {
             {
               header: "Acciones",
               cell: (s) => (
-                <span className="row-actions">
-                  {can("identity-sources:update") && (
+                <span className="gd-row-actions">
+                  <LifecycleActions
+                    name={s.name}
+                    status={s.status}
+                    deletedAt={s.deletedAt}
+                    inactive="disabled"
+                    canUpdate={can("identity-sources:update")}
+                    busy={edit.busy}
+                    onStatus={(status) => {
+                      void edit
+                        .run(
+                          async () => {
+                            await api.patch(
+                              tenantPath(tenantId, `/identity-sources/${encodeURIComponent(s.id)}`),
+                              { status },
+                            );
+                          },
+                          status === "active" ? "Fuente activada." : "Fuente inactivada.",
+                        )
+                        .then(list.reload);
+                    }}
+                  />
+                  {s.deletedAt === null && can("identity-sources:update") && (
                     <button
                       type="button"
-                      className="secondary"
+                      className="gd-button gd-button--secondary"
                       onClick={() => {
                         setEditing(s);
                         edit.reset();
@@ -129,7 +156,7 @@ export function SourcesPage() {
                       Editar {s.name}
                     </button>
                   )}
-                  {can("identity-sources:delete") && (
+                  {s.deletedAt === null && can("identity-sources:delete") && (
                     <ConfirmButton
                       label={`Eliminar ${s.name}`}
                       onConfirm={() => {
@@ -167,7 +194,7 @@ export function SourcesPage() {
                 defaultValue={editing.federatedMfaPolicy}
               />
             )}
-            <button type="submit" disabled={edit.busy}>
+            <button className="gd-button" type="submit" disabled={edit.busy}>
               Guardar fuente
             </button>
           </form>
@@ -193,12 +220,12 @@ export function SourcesPage() {
               options={POLICIES}
               defaultValue="require_local_mfa"
             />
-            <div className="field">
+            <div className="gd-field">
               <label htmlFor="source-config">Configuración (JSON, sin secretos)</label>
-              <textarea id="source-config" name="config" rows={5} />
+              <textarea className="gd-input" id="source-config" name="config" rows={5} />
             </div>
             <ActionStatus action={create} />
-            <button type="submit" disabled={create.busy}>
+            <button className="gd-button" type="submit" disabled={create.busy}>
               Crear fuente
             </button>
           </form>

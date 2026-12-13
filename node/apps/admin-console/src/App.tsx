@@ -5,13 +5,17 @@
 import { GuardianHttp } from "@josepanz/guardian-react";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { ConsoleApi } from "./api/http";
+import { BrandingBoundary } from "./branding/BrandingBoundary";
 import { Layout } from "./components/Layout";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { AuditPage } from "./pages/AuditPage";
+import { BrandingPage } from "./pages/BrandingPage";
 import { CaptchaPage } from "./pages/CaptchaPage";
 import { ClientsPage } from "./pages/ClientsPage";
 import { ConsumersPage } from "./pages/ConsumersPage";
+import { DataAuditPage } from "./pages/DataAuditPage";
 import { HomePage } from "./pages/HomePage";
+import { LoginPolicyPage } from "./pages/LoginPolicyPage";
 import { MasterKeysPage } from "./pages/MasterKeysPage";
 import { ProvidersPage } from "./pages/ProvidersPage";
 import { RolesPage } from "./pages/RolesPage";
@@ -46,7 +50,8 @@ export function App(props: {
   );
   const navigate = useCallback((path: string) => {
     window.history.pushState(null, "", path);
-    setLocation({ pathname: path.split("?")[0] ?? path, search: "" });
+    const [pathname = path, search = ""] = path.split("?");
+    setLocation({ pathname, search: search === "" ? "" : `?${search}` });
   }, []);
   const { go: injectedGo } = props;
   const go = useCallback(
@@ -57,14 +62,16 @@ export function App(props: {
     [injectedGo],
   );
   return (
-    <SessionProvider
-      api={api}
-      clientId={CONSOLE_CLIENT}
-      go={go}
-      loginFailed={new URLSearchParams(location.search).get("login") === "failed"}
-    >
-      <Routes location={location} navigate={navigate} />
-    </SessionProvider>
+    <BrandingBoundary api={api}>
+      <SessionProvider
+        api={api}
+        clientId={CONSOLE_CLIENT}
+        go={go}
+        loginFailed={new URLSearchParams(location.search).get("login") === "failed"}
+      >
+        <Routes location={location} navigate={navigate} />
+      </SessionProvider>
+    </BrandingBoundary>
   );
 }
 
@@ -76,7 +83,7 @@ function Routes(props: { readonly location: Location; readonly navigate: (path: 
   return (
     <Layout route={route} title={def?.title ?? "No encontrado"} navigate={props.navigate}>
       {allowed ? (
-        <Screen route={route} />
+        <Screen route={route} search={props.location.search} navigate={props.navigate} />
       ) : (
         <p>
           {def === undefined
@@ -88,7 +95,11 @@ function Routes(props: { readonly location: Location; readonly navigate: (path: 
   );
 }
 
-function Screen(props: { readonly route: RouteName }): ReactNode {
+function Screen(props: {
+  readonly route: RouteName;
+  readonly search: string;
+  readonly navigate: (path: string) => void;
+}): ReactNode {
   switch (props.route) {
     case "home":
       return <HomePage />;
@@ -111,7 +122,13 @@ function Screen(props: { readonly route: RouteName }): ReactNode {
     case "master-keys":
       return <MasterKeysPage />;
     case "audit":
-      return <AuditPage />;
+      return <AuditPage navigate={props.navigate} />;
+    case "data-audit":
+      return <DataAuditPage search={props.search} />;
+    case "login-policy":
+      return <LoginPolicyPage />;
+    case "branding":
+      return <BrandingPage />;
     case "approvals":
       return <ApprovalsPage />;
     case "not-found":

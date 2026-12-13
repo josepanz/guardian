@@ -4,14 +4,17 @@
 import { useState, type SyntheticEvent } from "react";
 import { page } from "../api/parse";
 import { role, user, type User } from "../api/models";
-import { tenantPath } from "../api/http";
+import { query, tenantPath } from "../api/http";
 import {
   ActionStatus,
   ConfirmButton,
   DataTable,
   Field,
+  IncludeDeletedToggle,
+  LifecycleActions,
   Section,
   Select,
+  stateLabel,
   when,
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
@@ -19,14 +22,18 @@ import { useList } from "../hooks/useList";
 import { useSession } from "../state/session";
 import { PENDING } from "./TenantsPage";
 
-const q = (cursor: string | undefined): string =>
-  cursor === undefined ? "" : `?cursor=${encodeURIComponent(cursor)}`;
+const q = (cursor: string | undefined): string => query({ cursor });
 
 export function UsersPage() {
   const { api, can, tenantId } = useSession();
+  const [withDeleted, setWithDeleted] = useState(false);
   const users = useList(
-    (c) => api.get(tenantPath(tenantId, `/users${q(c)}`), page(user)),
-    `users:${tenantId}`,
+    (c) =>
+      api.get(
+        tenantPath(tenantId, `/users${query({ cursor: c, includeDeleted: withDeleted })}`),
+        page(user),
+      ),
+    `users:${tenantId}:${String(withDeleted)}`,
   );
   const roles = useList(
     (c) => api.get(tenantPath(tenantId, `/roles${q(c)}`), page(role)),
@@ -79,6 +86,8 @@ export function UsersPage() {
   return (
     <>
       <Section title="Usuarios">
+        {selected === undefined && <ActionStatus action={manage} />}
+        <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
           caption={`Usuarios de ${tenantId}`}
           list={users}
@@ -86,22 +95,54 @@ export function UsersPage() {
           columns={[
             { header: "Correo", cell: (u) => u.email },
             { header: "Nombre", cell: (u) => u.displayName ?? "—" },
-            { header: "Estado", cell: (u) => u.status },
+            { header: "Estado", cell: (u) => stateLabel(u.status, u.deletedAt) },
             { header: "Último ingreso", cell: (u) => when(u.lastLoginAt) },
             {
               header: "Acciones",
               cell: (u) => (
-                <span className="row-actions">
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => {
-                      setSelected(u);
-                      manage.reset();
+                <span className="gd-row-actions">
+                  <LifecycleActions
+                    name={u.email}
+                    status={u.status}
+                    deletedAt={u.deletedAt}
+                    inactive="disabled"
+                    canUpdate={can("users:update")}
+                    busy={manage.busy}
+                    onStatus={(status) => {
+                      void manage
+                        .run(
+                          async () => {
+                            await api.patch(
+                              tenantPath(tenantId, `/users/${encodeURIComponent(u.id)}`),
+                              { status },
+                            );
+                          },
+                          status === "active" ? "Usuario activado." : "Usuario inactivado.",
+                        )
+                        .then(users.reload);
                     }}
-                  >
-                    Gestionar {u.email}
-                  </button>
+                    onRestore={() => {
+                      void manage
+                        .run(async () => {
+                          await api.post(
+                            tenantPath(tenantId, `/users/${encodeURIComponent(u.id)}/restore`),
+                          );
+                        }, "Usuario restaurado.")
+                        .then(users.reload);
+                    }}
+                  />
+                  {u.deletedAt === null && (
+                    <button
+                      type="button"
+                      className="gd-button gd-button--secondary"
+                      onClick={() => {
+                        setSelected(u);
+                        manage.reset();
+                      }}
+                    >
+                      Gestionar {u.email}
+                    </button>
+                  )}
                 </span>
               ),
             },
@@ -114,7 +155,7 @@ export function UsersPage() {
           {can("users:update") && (
             <button
               type="button"
-              className="secondary"
+              className="gd-button gd-button--secondary"
               disabled={manage.busy}
               onClick={() => {
                 const status = selected.status === "active" ? "disabled" : "active";
@@ -151,13 +192,13 @@ export function UsersPage() {
                   ...roles.items.map((r) => ({ value: r.id, label: r.name })),
                 ]}
               />
-              <div className="actions">
-                <button type="submit" disabled={manage.busy}>
+              <div className="gd-actions">
+                <button className="gd-button" type="submit" disabled={manage.busy}>
                   Asignar rol
                 </button>
                 <button
                   type="button"
-                  className="secondary"
+                  className="gd-button gd-button--secondary"
                   disabled={manage.busy}
                   onClick={(e) => {
                     const form = e.currentTarget.form;
@@ -204,7 +245,7 @@ export function UsersPage() {
               hint="Sin contraseña el usuario la define por el enlace de recuperación."
             />
             <ActionStatus action={create} />
-            <button type="submit" disabled={create.busy}>
+            <button className="gd-button" type="submit" disabled={create.busy}>
               Crear usuario
             </button>
           </form>

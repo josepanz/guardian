@@ -49,6 +49,8 @@ export function useSession(): SessionValue {
 export function messageFor(e: unknown): string {
   const status = e instanceof ApiError ? e.status : 0;
   const trace = e instanceof ApiError && e.traceId !== undefined ? ` (traza ${e.traceId})` : "";
+  if (status === 422 && e instanceof ApiError && e.reasons.length > 0)
+    return `Los datos no son válidos (${e.reasons.join(", ")}).${trace}`;
   if (status === 400 || status === 422) return `Los datos no son válidos.${trace}`;
   if (status === 403) return `No tenés permiso para esta operación.${trace}`;
   if (status === 404) return `No existe o no es de este tenant.${trace}`;
@@ -135,16 +137,17 @@ export function SessionProvider(props: {
   if (phase === "ready" && value !== undefined)
     return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
   return (
-    <main className="card">
+    <main className="gd-card">
       <h1>Consola de administración</h1>
       {phase === "loading" && <p>Cargando…</p>}
       {(loginFailed || phase === "failed") && (
-        <p role="alert" className="alert">
+        <p role="alert" className="gd-alert">
           No pudimos iniciar tu sesión. Intentá de nuevo.
         </p>
       )}
       {phase === "anonymous" && (
         <button
+          className="gd-button"
           type="button"
           onClick={() => {
             go(bffLoginUrl(clientId, returnTo));

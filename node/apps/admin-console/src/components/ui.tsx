@@ -8,12 +8,13 @@ import {
 } from "react";
 import type { Action } from "../hooks/useAction";
 import type { ListState } from "../hooks/useList";
+import { useSession } from "../state/session";
 
 export function Alert(props: { readonly message: string | undefined }) {
   return (
-    <div aria-live="assertive" aria-atomic="true" className="alert-region">
+    <div aria-live="assertive" aria-atomic="true" className="gd-alert-region">
       {props.message !== undefined && (
-        <p role="alert" className="alert">
+        <p role="alert" className="gd-alert">
           {props.message}
         </p>
       )}
@@ -23,9 +24,9 @@ export function Alert(props: { readonly message: string | undefined }) {
 
 export function Notice(props: { readonly message: string | undefined }) {
   return (
-    <div aria-live="polite" aria-atomic="true" className="alert-region">
+    <div aria-live="polite" aria-atomic="true" className="gd-alert-region">
       {props.message !== undefined && (
-        <p role="status" className="notice">
+        <p role="status" className="gd-notice">
           {props.message}
         </p>
       )}
@@ -52,11 +53,16 @@ export function Field(
   const { label, hint, ...input } = props;
   const id = useId();
   return (
-    <div className="field">
+    <div className="gd-field">
       <label htmlFor={id}>{label}</label>
-      <input id={id} aria-describedby={hint === undefined ? undefined : `${id}-hint`} {...input} />
+      <input
+        className="gd-input"
+        id={id}
+        aria-describedby={hint === undefined ? undefined : `${id}-hint`}
+        {...input}
+      />
       {hint !== undefined && (
-        <span id={`${id}-hint`} className="hint">
+        <span id={`${id}-hint`} className="gd-hint">
           {hint}
         </span>
       )}
@@ -73,9 +79,9 @@ export function Select(
   const { label, options, ...select } = props;
   const id = useId();
   return (
-    <div className="field">
+    <div className="gd-field">
       <label htmlFor={id}>{label}</label>
-      <select id={id} {...select}>
+      <select className="gd-select" id={id} {...select}>
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
@@ -95,8 +101,8 @@ export function Check(
   const { label, ...input } = props;
   const id = useId();
   return (
-    <div className="check">
-      <input id={id} type="checkbox" {...input} />
+    <div className="gd-check">
+      <input className="gd-input" id={id} type="checkbox" {...input} />
       <label htmlFor={id}>{label}</label>
     </div>
   );
@@ -119,7 +125,7 @@ export function DataTable<T>(props: {
   return (
     <>
       <Alert message={list.error} />
-      <table>
+      <table className="gd-table">
         <caption>{props.caption}</caption>
         <thead>
           <tr>
@@ -142,10 +148,10 @@ export function DataTable<T>(props: {
       </table>
       {list.loading && <p>Cargando…</p>}
       {!list.loading && list.items.length === 0 && list.error === undefined && (
-        <p className="hint">{props.empty ?? "No hay registros."}</p>
+        <p className="gd-hint">{props.empty ?? "No hay registros."}</p>
       )}
       {list.hasMore && !list.loading && (
-        <button type="button" className="secondary" onClick={list.more}>
+        <button type="button" className="gd-button gd-button--secondary" onClick={list.more}>
           Cargar más
         </button>
       )}
@@ -165,7 +171,7 @@ export function ConfirmButton(props: {
     return (
       <button
         type="button"
-        className="secondary danger"
+        className="gd-button gd-button--secondary gd-button--danger"
         disabled={props.disabled}
         onClick={() => {
           setAsking(true);
@@ -176,10 +182,10 @@ export function ConfirmButton(props: {
     );
   }
   return (
-    <span className="confirm" role="group" aria-label={`Confirmar: ${props.label}`}>
+    <span className="gd-confirm" role="group" aria-label={`Confirmar: ${props.label}`}>
       <button
         type="button"
-        className="danger"
+        className="gd-button gd-button--danger"
         onClick={() => {
           setAsking(false);
           props.onConfirm();
@@ -189,7 +195,7 @@ export function ConfirmButton(props: {
       </button>
       <button
         type="button"
-        className="secondary"
+        className="gd-button gd-button--secondary"
         onClick={() => {
           setAsking(false);
         }}
@@ -212,16 +218,16 @@ export function SecretOnce(props: {
 }) {
   const [copied, setCopied] = useState<string | undefined>(undefined);
   return (
-    <section className="secret" aria-label={props.title}>
+    <section className="gd-secret" aria-label={props.title}>
       <h3>{props.title}</h3>
-      <p className="alert-inline">Copialo ahora: no se vuelve a mostrar.</p>
+      <p className="gd-alert-inline">Copialo ahora: no se vuelve a mostrar.</p>
       {props.secrets.map((s) => (
-        <div key={s.label} className="secret-row">
+        <div key={s.label} className="gd-secret-row">
           <span>{s.label}</span>
           <code data-testid="secret-value">{s.value}</code>
           <button
             type="button"
-            className="secondary"
+            className="gd-button gd-button--secondary"
             onClick={() => {
               void navigator.clipboard.writeText(s.value).then(() => {
                 setCopied(s.label);
@@ -232,10 +238,80 @@ export function SecretOnce(props: {
           </button>
         </div>
       ))}
-      <button type="button" onClick={props.onDismiss}>
+      <button className="gd-button" type="button" onClick={props.onDismiss}>
         Ya lo guardé
       </button>
     </section>
+  );
+}
+
+/** Estado visible: lo borrado lógicamente se muestra como "eliminado". */
+export const stateLabel = (status: string, deletedAt: string | null): string =>
+  deletedAt === null ? status : "eliminado";
+
+/**
+ * Filtro "incluir eliminados" de los listados. Solo se muestra a quien tiene `audit:read` (el
+ * servidor responde 403 si se pide sin ese permiso: no se degrada en silencio).
+ */
+export function IncludeDeletedToggle(props: {
+  readonly checked: boolean;
+  readonly onChange: (value: boolean) => void;
+}) {
+  const { can } = useSession();
+  if (!can("audit:read")) return null;
+  return (
+    <Check
+      label="Incluir eliminados"
+      checked={props.checked}
+      onChange={(e) => {
+        props.onChange(e.target.checked);
+      }}
+    />
+  );
+}
+
+/**
+ * Acciones de ciclo de vida de una fila: activar o inactivar (PATCH status) y, si el recurso está
+ * borrado y el API lo soporta, restaurar. Sin permiso de actualización no muestra nada.
+ */
+export function LifecycleActions(props: {
+  /** Nombre del recurso para el rótulo accesible. */
+  readonly name: string;
+  readonly status: string;
+  readonly deletedAt: string | null;
+  /** Valor de `status` que significa inactivo (`disabled` o `suspended`). */
+  readonly inactive: string;
+  readonly canUpdate: boolean;
+  readonly busy?: boolean;
+  readonly onStatus: (next: string) => void;
+  /** Ausente si el API no ofrece restaurar este recurso. */
+  readonly onRestore?: () => void;
+}) {
+  if (!props.canUpdate) return null;
+  if (props.deletedAt !== null) {
+    return props.onRestore === undefined ? null : (
+      <button
+        type="button"
+        className="gd-button gd-button--secondary"
+        disabled={props.busy === true}
+        onClick={props.onRestore}
+      >
+        Restaurar {props.name}
+      </button>
+    );
+  }
+  const active = props.status === "active";
+  return (
+    <button
+      type="button"
+      className="gd-button gd-button--secondary"
+      disabled={props.busy === true}
+      onClick={() => {
+        props.onStatus(active ? props.inactive : "active");
+      }}
+    >
+      {active ? "Inactivar" : "Activar"} {props.name}
+    </button>
   );
 }
 
