@@ -238,4 +238,38 @@ describe(".env.template", () => {
       ).toThrow(/ADMIN_CONSOLE_URL/);
     });
   });
+
+  describe("GUARDIAN_BRANDING_FONT_ORIGINS y rangos de la política de login", () => {
+    it("por defecto no admite ninguna fuente externa; acepta orígenes https normalizados", () => {
+      expect(parseEnv(BASE).branding.fontOrigins).toEqual([]);
+      expect(
+        parseEnv({
+          ...BASE,
+          GUARDIAN_BRANDING_FONT_ORIGINS:
+            "https://fonts.example.com, https://static.example.org:8443/",
+        }).branding.fontOrigins,
+      ).toEqual(["https://fonts.example.com", "https://static.example.org:8443"]);
+    });
+
+    it("rechaza http, paths y valores que no son origen", () => {
+      for (const bad of [
+        "http://fonts.example.com",
+        "https://fonts.example.com/css",
+        "fonts",
+        "*",
+      ]) {
+        expect(() => parseEnv({ ...BASE, GUARDIAN_BRANDING_FONT_ORIGINS: bad })).toThrow(
+          /GUARDIAN_BRANDING_FONT_ORIGINS/,
+        );
+      }
+    });
+
+    it("los rangos de LOGIN_* salen de la misma fuente que la validación de la API", () => {
+      expect(() => parseEnv({ ...BASE, LOGIN_MAX_FAILED_ATTEMPTS: "2" })).toThrow();
+      expect(() => parseEnv({ ...BASE, LOGIN_MAX_FAILED_ATTEMPTS: "51" })).toThrow();
+      expect(parseEnv({ ...BASE, LOGIN_MAX_FAILED_ATTEMPTS: "50" }).login.maxFailedAttempts).toBe(
+        50,
+      );
+    });
+  });
 });

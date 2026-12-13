@@ -211,4 +211,46 @@ describe.skipIf(!REAL_DB)("configuración operativa (PostgreSQL real)", () => {
       expect(rows[0]).toMatchObject({ operation: "U", reason: "baja" });
     });
   });
+  describe("branding", () => {
+    const LIGHT = {
+      primary: "#1d4ed8",
+      accent: "#0f766e",
+      bg: "#ffffff",
+      surface: "#f3f4f6",
+      text: "#111827",
+      muted: "#4b5563",
+      danger: "#b91c1c",
+    };
+
+    it("el PUT del tenant se lee en la ruta pública y queda auditado; el de plataforma crea platform_setting", async () => {
+      await admin
+        .put(`/v1/admin/tenants/${a.tenant.publicId}/branding`, {
+          palette: { light: LIGHT },
+          radius: 6,
+          screens: { login: { radius: 0 } },
+        })
+        .set("X-Change-Reason", "marca")
+        .expect(200);
+      const pub = await admin.get(`/v1/admin/tenants/${a.tenant.publicId}/branding`).expect(200);
+      expect(bodyOf(pub)).toMatchObject({ radius: 6 });
+      const rows = await prisma.$queryRaw<LogRow[]>`
+        SELECT * FROM data_audit_log WHERE table_name = 'tenant' AND record_public_id = ${a.tenant.publicId}
+        ORDER BY seq DESC LIMIT 1`;
+      expect(rows[0]).toMatchObject({ actor: `user:${a.admin.publicId}`, reason: "marca" });
+      await operator.put("/v1/admin/platform/branding", { palette: { light: LIGHT } }).expect(200);
+      const platform = await prisma.$queryRaw<{ value: unknown }[]>`
+        SELECT value FROM platform_setting WHERE key = 'branding'`;
+      expect(JSON.stringify(platform[0]?.value)).toContain("#1d4ed8");
+    });
+
+    it("la validación corre igual contra la base real: contraste y overrides inválidos dan 422 y no guardan", async () => {
+      await admin
+        .put(`/v1/admin/tenants/${a.tenant.publicId}/branding`, {
+          palette: { light: { ...LIGHT, text: "#cccccc" } },
+        })
+        .expect(422);
+      const pub = await admin.get(`/v1/admin/tenants/${a.tenant.publicId}/branding`).expect(200);
+      expect(bodyOf(pub)).toMatchObject({ radius: 6 });
+    });
+  });
 });

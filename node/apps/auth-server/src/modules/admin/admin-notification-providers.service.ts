@@ -43,11 +43,7 @@ import {
   pageLimit,
   toPage,
 } from "./admin-support";
-import {
-  type ExecutionActor,
-  MakerCheckerService,
-  type MakerPayload,
-} from "./maker-checker.service";
+import { MakerCheckerService, type MakerPayload } from "./maker-checker.service";
 
 export interface ProviderView {
   readonly id: string;
@@ -132,9 +128,7 @@ export class AdminNotificationProvidersService implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    this.makerChecker.register("notification-provider.create", (p, maker) =>
-      this.applyCreate(p, maker),
-    );
+    this.makerChecker.register("notification-provider.create", (p) => this.applyCreate(p));
     this.makerChecker.register("notification-provider.update", (p) => this.applyUpdate(p));
   }
 
@@ -227,7 +221,7 @@ export class AdminNotificationProvidersService implements OnModuleInit {
   }
 
   /** Ejecutor del maker-checker: revalida (el pedido vive un rato) y da de alta. */
-  private async applyCreate(p: MakerPayload, _maker: ExecutionActor): Promise<void> {
+  private async applyCreate(p: MakerPayload): Promise<void> {
     const type = p.type;
     if (!isProviderType(type) || channelOf(type) !== p.channel) throw new ConflictException();
     const settings: unknown = JSON.parse(p.settings ?? "null");
@@ -432,11 +426,12 @@ export class AdminNotificationProvidersService implements OnModuleInit {
   private withTimeout(work: Promise<void>): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error("TIMEOUT")),
-        this.config.notifications.providerTimeoutMs,
-      );
+      timer = setTimeout(() => {
+        reject(new Error("TIMEOUT"));
+      }, this.config.notifications.providerTimeoutMs);
     });
-    return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+    return Promise.race([work, timeout]).finally(() => {
+      clearTimeout(timer);
+    });
   }
 }

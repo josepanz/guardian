@@ -53,7 +53,11 @@ import { MfaInteractionController } from "./mfa-interaction.controller";
 import { JwksController } from "./jwks.controller";
 import { OAuthController } from "./oauth.controller";
 import { SessionController } from "./session.controller";
-import { TenantBrandingController } from "./tenant-branding.controller";
+import { PlatformBrandingController, TenantBrandingController } from "./tenant-branding.controller";
+import {
+  AdminPlatformBrandingController,
+  AdminTenantBrandingController,
+} from "./admin/admin-branding.controller";
 import { UserinfoController } from "./userinfo.controller";
 
 @Module({
@@ -77,6 +81,9 @@ import { UserinfoController } from "./userinfo.controller";
     InteractionController,
     MfaInteractionController,
     TenantBrandingController,
+    PlatformBrandingController,
+    AdminTenantBrandingController,
+    AdminPlatformBrandingController,
     SessionController,
     BffController,
     MeController,

@@ -250,12 +250,18 @@ describe("proveedores de notificación en base (e2e, sin base)", () => {
       .expect(422);
   });
 
+  const tenantRow = (): Record<string, unknown> => {
+    const row = t.prisma.tenant.rows.find((r) => r.id === a.tenant.id);
+    if (row === undefined) throw new Error("tenant");
+    return row;
+  };
+
   describe("maker-checker", () => {
-    beforeAll(async () => {
-      a.tenant.settings = { makerChecker: { enabled: true } };
+    beforeAll(() => {
+      tenantRow().settings = { makerChecker: { enabled: true } };
     });
     afterAll(() => {
-      a.tenant.settings = null;
+      tenantRow().settings = null;
     });
 
     it("el alta con secreto queda pendiente (202), sin secreto en claro en el pedido; al aprobar se crea", async () => {

@@ -11,6 +11,7 @@ import {
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from "@nestjs/common";
+import type { Tenant } from "@prisma/client";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { currentTraceId } from "../../common/http/request-context";
@@ -24,7 +25,9 @@ import {
   missingProviderMessage,
 } from "./provider-registry";
 import { maskRecipient, normalizePhone } from "./recipient";
-import { renderTemplate, resolveLocale } from "./templates";
+import { projectNotificationTexts } from "../tenants/branding-schema";
+import { settingsSection } from "../tenants/tenant-settings";
+import { applyTenantTexts, renderTemplate, resolveLocale } from "./templates";
 
 @Injectable()
 export class NotificationService
@@ -128,18 +131,23 @@ export class NotificationService
         ? normalizePhone(notification.to, this.config.notifications.defaultPhonePrefix)
         : notification.to;
     const locale = resolveLocale(notification.locale, this.config.notifications.defaultLocale);
+    const tenant = await this.findTenant(notification.tenantSlug);
     if (to === undefined) {
-      await this.ledger(notification, locale, masked, [
+      await this.ledger(notification, tenant, locale, masked, [
         { provider: "none", ok: false, errorCode: "PROVIDER_ERROR" },
       ]);
       this.logger.warn(`template=${notification.template} to=${masked} destino inválido`);
       return false;
     }
-    const { subject, text } = renderTemplate(notification.template, locale, notification.vars);
+    const { subject, text } = applyTenantTexts(
+      renderTemplate(notification.template, locale, notification.vars),
+      notification.channel,
+      projectNotificationTexts(settingsSection(tenant?.settings, "branding"), locale),
+    );
     const { sender } = await this.senderFor(notification.channel);
     if (sender === undefined) {
       // Producción sin proveedores (la base los desactivó después del arranque): fallo cerrado.
-      await this.ledger(notification, locale, masked, [
+      await this.ledger(notification, tenant, locale, masked, [
         { provider: "none", ok: false, errorCode: "PROVIDER_ERROR" },
       ]);
       this.logger.error(`channel=${notification.channel} to=${masked} sin proveedores`);
@@ -152,7 +160,7 @@ export class NotificationService
       text,
       notification,
     });
-    await this.ledger(notification, locale, masked, result.attempts);
+    await this.ledger(notification, tenant, locale, masked, result.attempts);
     if (result.deliveredBy === undefined) {
       this.logger.error(
         `template=${notification.template} channel=${notification.channel} to=${masked} sin proveedor disponible`,
@@ -163,14 +171,22 @@ export class NotificationService
   }
 
   /** Un asiento por intento; el ledger nunca rompe el envío. */
+  private async findTenant(slug: string): Promise<Tenant | null> {
+    try {
+      return await this.prisma.tenant.findFirst({ where: { slug } });
+    } catch {
+      return null; // los textos del tenant son opcionales: sin ellos se usa la plantilla base
+    }
+  }
+
   private async ledger(
     n: Notification,
+    tenant: Tenant | null,
     locale: string,
     masked: string,
     attempts: readonly Attempt[],
   ): Promise<void> {
     try {
-      const tenant = await this.prisma.tenant.findFirst({ where: { slug: n.tenantSlug } });
       if (tenant === null) return;
       const traceId = currentTraceId();
       let attempt = 0;

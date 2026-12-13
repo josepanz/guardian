@@ -154,7 +154,7 @@ describe("secretos de proveedores (GKB-1)", () => {
     expect(
       svc.open(
         "prov1",
-        `${parts[0]}.${parts[1]}.${parts[2]}.${"A".repeat((parts[3] ?? "").length)}`,
+        [parts[0], parts[1], parts[2], "A".repeat((parts[3] ?? "").length)].join("."),
       ),
     ).toBeUndefined();
     expect(svc.open("prov1", "no-es-un-bloque")).toBeUndefined();

@@ -1,6 +1,7 @@
 // Plantillas i18n (es/en) de las notificaciones. Patrón: tabla cerrada plantilla x idioma con
 // sustitución `{{var}}`; sin motor de plantillas (nada que evaluar, nada que inyectar). Un idioma
 // desconocido cae al por defecto de la config. Las variables faltantes se rinden vacías.
+import { escapeTenantText } from "../tenants/branding-schema";
 import type { NotificationTemplate } from "./notification.port";
 
 export type Locale = "es" | "en";
@@ -99,4 +100,40 @@ export function renderTemplate(
 ): { readonly subject: string; readonly text: string } {
   const entry = TEMPLATES[template][locale];
   return { subject: fill(entry.subject, vars), text: fill(entry.body, vars) };
+}
+
+/** Textos de notificación del tenant (ya validados al guardarse; se vuelven a limpiar al usarse). */
+export interface TenantNotificationTexts {
+  readonly emailSubject?: string;
+  readonly emailHeader?: string;
+  readonly emailFooter?: string;
+  readonly smsPrefix?: string;
+}
+
+/**
+ * Aplica los textos del tenant sobre la plantilla ya rendida. Los textos del tenant se ESCAPAN
+ * (`escapeTenantText`) y se agregan DESPUÉS de sustituir las variables: no pasan por `{{var}}`, así
+ * que un tenant no puede pedir `{{code}}` ni `{{link}}`; los códigos y enlaces los arma el servidor.
+ */
+export function applyTenantTexts(
+  rendered: { readonly subject: string; readonly text: string },
+  channel: "email" | "sms",
+  texts: TenantNotificationTexts | undefined,
+): { readonly subject: string; readonly text: string } {
+  if (texts === undefined) return rendered;
+  if (channel === "sms") {
+    const prefix = texts.smsPrefix === undefined ? "" : escapeTenantText(texts.smsPrefix);
+    return {
+      subject: rendered.subject,
+      text: prefix === "" ? rendered.text : `${prefix} ${rendered.text}`,
+    };
+  }
+  const subject =
+    texts.emailSubject === undefined ? rendered.subject : escapeTenantText(texts.emailSubject);
+  const parts = [
+    texts.emailHeader === undefined ? undefined : escapeTenantText(texts.emailHeader),
+    rendered.text,
+    texts.emailFooter === undefined ? undefined : escapeTenantText(texts.emailFooter),
+  ].filter((p): p is string => p !== undefined && p !== "");
+  return { subject, text: parts.join("\n\n") };
 }
