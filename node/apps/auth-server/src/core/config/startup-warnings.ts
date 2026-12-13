@@ -4,9 +4,12 @@ import type { AppConfig } from "./app-config";
 
 export function collectStartupWarnings(config: AppConfig): string[] {
   const warnings: string[] = [];
+  for (const legacy of config.deprecatedEnvVars) {
+    warnings.push(`${legacy} está deprecada: usar GUARDIAN_${legacy} (el fallback se retirará)`);
+  }
   if (config.redisUrl === undefined) {
     warnings.push(
-      "REDIS_URL ausente: rate limit en memoria por pod; sin estado compartido entre réplicas",
+      "GUARDIAN_REDIS_URL ausente: rate limit en memoria por pod; sin estado compartido entre réplicas",
     );
   }
   if (config.masterKey.provider === "env") {

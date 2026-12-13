@@ -96,7 +96,7 @@ jobs:
         options: >-
           --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 20
     env:
-      DATABASE_URL: postgresql://guardian:ci-only-placeholder@localhost:5432/guardian
+      GUARDIAN_DATABASE_URL: postgresql://guardian:ci-only-placeholder@localhost:5432/guardian
       TEST_DATABASE_URL: postgresql://guardian:ci-only-placeholder@localhost:5432/guardian
       TEST_REDIS_URL: redis://localhost:6379
     defaults:
@@ -152,8 +152,8 @@ jobs:
         options: >-
           --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 20
     env:
-      DATABASE_URL: postgresql://guardian:ci-only-placeholder@localhost:5432/guardian
-      REDIS_URL: redis://localhost:6379
+      GUARDIAN_DATABASE_URL: postgresql://guardian:ci-only-placeholder@localhost:5432/guardian
+      GUARDIAN_REDIS_URL: redis://localhost:6379
       # Placeholder de CI (32 bytes hex); no es una clave real.
       GUARDIAN_ROOT_V1: a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
       CI: "true"

@@ -13,6 +13,7 @@ export const ADMIN_PERMISSIONS: readonly string[] = [
   "captcha:*",
   "audit:read",
   "audit:verify",
+  "data-audit:read",
   "notifications:read",
   "sessions:*",
   "consumers:*",
@@ -31,4 +32,5 @@ export const ADMIN_ROLE_NAME = "admin";
 export const PLATFORM_PERMISSIONS: readonly string[] = [
   "master-keys:read",
   "notification-providers:read",
+  "data-audit:verify",
 ];

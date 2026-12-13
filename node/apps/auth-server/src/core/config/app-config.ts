@@ -16,6 +16,8 @@ export interface AppConfig {
   readonly databaseUrl: string;
   /** Sin URL, Redis es opcional: rate limit en memoria por pod (con warning al arrancar). */
   readonly redisUrl: string | undefined;
+  /** Variables legadas (`DATABASE_URL`, `REDIS_URL`) usadas como fallback; se avisa al arrancar. */
+  readonly deprecatedEnvVars: readonly string[];
   readonly http: {
     readonly host: string;
     readonly port: number;
@@ -95,6 +97,12 @@ export interface AppConfig {
     readonly intervalSeconds: number;
     /** Cuánto se conservan los refresh tokens vencidos (detección de reuso tardío). */
     readonly refreshRetentionSeconds: number;
+  };
+  /** Auditoría de datos (oleada 14a): retención del log y anclaje periódico en `audit_event`. */
+  readonly dataAudit: {
+    readonly retentionDays: number;
+    readonly anchorEnabled: boolean;
+    readonly anchorIntervalSeconds: number;
   };
   /** Salida a la red hacia IdP, LDAP y verificadores remotos (anti-SSRF). */
   readonly outbound: {

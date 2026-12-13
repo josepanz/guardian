@@ -45,10 +45,10 @@ const schema = Joi.object<Record<string, unknown>>({
   HOST: Joi.string().default("0.0.0.0"),
   PORT: Joi.number().port().default(3000),
   ISSUER_URL: Joi.string().uri({ scheme: ["http", "https"] }),
-  DATABASE_URL: Joi.string()
+  GUARDIAN_DATABASE_URL: Joi.string()
     .uri({ scheme: ["postgres", "postgresql"] })
     .required(),
-  REDIS_URL: Joi.string()
+  GUARDIAN_REDIS_URL: Joi.string()
     .uri({ scheme: ["redis", "rediss"] })
     .allow(""),
   BODY_LIMIT_BYTES: Joi.number().integer().min(1024).max(10_485_760).default(102_400),
@@ -98,6 +98,13 @@ const schema = Joi.object<Record<string, unknown>>({
   PURGE_ENABLED: Joi.boolean().default(true),
   PURGE_INTERVAL_SECONDS: Joi.number().integer().min(60).max(86_400).default(3600),
   PURGE_REFRESH_RETENTION_SECONDS: Joi.number().integer().min(0).max(2_592_000).default(604_800),
+  GUARDIAN_DATA_AUDIT_RETENTION_DAYS: Joi.number().integer().min(1).max(36_500).default(365),
+  GUARDIAN_DATA_AUDIT_ANCHOR_ENABLED: Joi.boolean().default(true),
+  GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS: Joi.number()
+    .integer()
+    .min(60)
+    .max(86_400)
+    .default(300),
   OUTBOUND_ALLOWED_HOSTS: Joi.string().allow("").default(""),
   OUTBOUND_TIMEOUT_MS: Joi.number().integer().min(500).max(30_000).default(5000),
   OUTBOUND_MAX_RESPONSE_BYTES: Joi.number().integer().min(1024).max(5_242_880).default(262_144),
@@ -200,8 +207,41 @@ function normalizeAdminConsoleUrl(
   return url;
 }
 
+/** Variables legadas aceptadas como fallback de las propias (con warning de deprecación). */
+const LEGACY_FALLBACKS: readonly (readonly [string, string])[] = [
+  ["DATABASE_URL", "GUARDIAN_DATABASE_URL"],
+  ["REDIS_URL", "GUARDIAN_REDIS_URL"],
+];
+
+/**
+ * Aplica el fallback `DATABASE_URL` -> `GUARDIAN_DATABASE_URL` (y Redis). La variable propia, si
+ * está definida y no vacía, siempre gana; la legada solo se usa si falta. Devuelve el entorno
+ * normalizado (sin las legadas) y los nombres legados que se usaron.
+ */
+export function applyLegacyEnv(raw: RawEnv): { env: RawEnv; deprecated: string[] } {
+  const legacyNames = new Set(LEGACY_FALLBACKS.map(([legacy]) => legacy));
+  const env: Record<string, string | undefined> = Object.fromEntries(
+    Object.entries(raw).filter(([name]) => !legacyNames.has(name)),
+  );
+  const deprecated: string[] = [];
+  for (const [legacy, own] of LEGACY_FALLBACKS) {
+    const legacyValue = raw[legacy];
+    const ownValue = env[own];
+    if (
+      legacyValue !== undefined &&
+      legacyValue !== "" &&
+      (ownValue === undefined || ownValue === "")
+    ) {
+      env[own] = legacyValue;
+      deprecated.push(legacy);
+    }
+  }
+  return { env, deprecated };
+}
+
 /** Valida y tipa el entorno. Lanza `ConfigError` con las variables inválidas (sin valores). */
-export function parseEnv(raw: RawEnv): AppConfig {
+export function parseEnv(input: RawEnv): AppConfig {
+  const { env: raw, deprecated } = applyLegacyEnv(input);
   const result = schema.validate(raw, { abortEarly: false, convert: true });
   if (result.error !== undefined) {
     throw new ConfigError(result.error.details.map((d) => `${d.path.join(".")} (${d.type})`));
@@ -273,8 +313,9 @@ export function parseEnv(raw: RawEnv): AppConfig {
     isProduction,
     logLevel: env.LOG_LEVEL as AppConfig["logLevel"],
     issuer,
-    databaseUrl: env.DATABASE_URL as string,
-    redisUrl: str("REDIS_URL"),
+    databaseUrl: env.GUARDIAN_DATABASE_URL as string,
+    redisUrl: str("GUARDIAN_REDIS_URL"),
+    deprecatedEnvVars: deprecated,
     http: {
       host: env.HOST as string,
       port: env.PORT as number,
@@ -331,6 +372,11 @@ export function parseEnv(raw: RawEnv): AppConfig {
       enabled: env.PURGE_ENABLED as boolean,
       intervalSeconds: env.PURGE_INTERVAL_SECONDS as number,
       refreshRetentionSeconds: env.PURGE_REFRESH_RETENTION_SECONDS as number,
+    },
+    dataAudit: {
+      retentionDays: env.GUARDIAN_DATA_AUDIT_RETENTION_DAYS as number,
+      anchorEnabled: env.GUARDIAN_DATA_AUDIT_ANCHOR_ENABLED as boolean,
+      anchorIntervalSeconds: env.GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS as number,
     },
     outbound: {
       allowedHosts: outboundHosts,

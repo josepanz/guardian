@@ -11,7 +11,7 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
+  url      = env("GUARDIAN_DATABASE_URL")
 }
 
 // ------------------------------------------------------------------ enums
@@ -50,6 +50,16 @@ enum FederatedMfaPolicy {
   require_local_mfa
 
   @@map("federated_mfa_policy")
+}
+
+// Estado de las entidades de configuración sin interruptor propio (role, permission). `deleted` va
+// junto con `deleted_at`.
+enum ConfigStatus {
+  active
+  disabled
+  deleted
+
+  @@map("config_status")
 }
 
 enum RuleEffect {
@@ -209,15 +219,24 @@ enum MakerCheckerStatus {
 // ------------------------------------------------------------------ tenancy e identidad
 
 model Tenant {
-  id        String       @id @default(uuid(7)) @db.Uuid
-  publicId  String       @unique @default(nanoid()) @map("public_id")
-  slug      String       @unique
-  name      String
-  status    TenantStatus @default(active)
-  settings  Json?
-  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt DateTime?    @map("deleted_at") @db.Timestamptz(3)
+  id              String       @id @default(uuid(7)) @db.Uuid
+  publicId        String       @unique @default(nanoid()) @map("public_id")
+  slug            String       @unique
+  name            String
+  status          TenantStatus @default(active)
+  settings        Json?
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt       DateTime?    @map("deleted_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
+  // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
+  createdBy       String?      @map("created_by")
+  lastChangedAt   DateTime?    @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?      @map("last_changed_by")
+  changedReason   String?      @map("changed_reason")
+  audVersion      Int          @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?      @map("change_signature")
 
   users            User[]
   memberships      TenantMembership[]
@@ -253,6 +272,15 @@ model User {
   createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt        DateTime?  @map("deleted_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
+  // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
+  createdBy        String?    @map("created_by")
+  lastChangedAt    DateTime?  @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy    String?    @map("last_changed_by")
+  changedReason    String?    @map("changed_reason")
+  audVersion       Int        @default(1) @map("aud_version")
+  checksum         String?
+  changeSignature  String?    @map("change_signature")
 
   tenant         Tenant             @relation(fields: [tenantId], references: [id])
   identitySource IdentitySource?    @relation(fields: [identitySourceId], references: [id])
@@ -303,15 +331,25 @@ model IdentitySource {
   secretCiphertext   String?            @map("secret_ciphertext")
   // Solo aplica a `oidc_federation`: qué hacer con el MFA tras un login federado.
   federatedMfaPolicy FederatedMfaPolicy @default(require_local_mfa) @map("federated_mfa_policy")
+  deletedAt          DateTime?          @map("deleted_at") @db.Timestamptz(3)
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
+  // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
+  createdBy          String?            @map("created_by")
+  lastChangedAt      DateTime?          @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy      String?            @map("last_changed_by")
+  changedReason      String?            @map("changed_reason")
+  audVersion         Int                @default(1) @map("aud_version")
+  checksum           String?
+  changeSignature    String?            @map("change_signature")
 
   tenant                 Tenant                  @relation(fields: [tenantId], references: [id])
   rules                  IdentitySourceRule[]
   users                  User[]
   federationTransactions FederationTransaction[]
 
-  @@unique([tenantId, name])
+  // Único parcial (WHERE deleted_at IS NULL) solo en SQL: ver migración 20261220000100.
   @@index([tenantId])
   @@map("identity_source")
 }
@@ -328,8 +366,18 @@ model IdentitySourceRule {
   pattern          String
   priority         Int          @default(100)
   enabled          Boolean      @default(true)
+  deletedAt        DateTime?    @map("deleted_at") @db.Timestamptz(3)
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
+  // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
+  createdBy        String?      @map("created_by")
+  lastChangedAt    DateTime?    @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy    String?      @map("last_changed_by")
+  changedReason    String?      @map("changed_reason")
+  audVersion       Int          @default(1) @map("aud_version")
+  checksum         String?
+  changeSignature  String?      @map("change_signature")
 
   tenant         Tenant         @relation(fields: [tenantId], references: [id])
   identitySource IdentitySource @relation(fields: [identitySourceId], references: [id], onDelete: Cascade)
@@ -369,6 +417,15 @@ model Client {
   createdAt                 DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt                 DateTime?        @map("deleted_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
+  // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
+  createdBy                 String?          @map("created_by")
+  lastChangedAt             DateTime?        @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy             String?          @map("last_changed_by")
+  changedReason             String?          @map("changed_reason")
+  audVersion                Int              @default(1) @map("aud_version")
+  checksum                  String?
+  changeSignature           String?          @map("change_signature")
 
   tenant        Tenant              @relation(fields: [tenantId], references: [id])
   secrets       ClientSecret[]
@@ -430,14 +487,23 @@ model ClientJwk {
 
 // Sistema que expone APIs (resource server).
 model Source {
-  id        String           @id @default(uuid(7)) @db.Uuid
-  publicId  String           @unique @default(nanoid()) @map("public_id")
-  tenantId  String           @map("tenant_id") @db.Uuid
-  name      String
-  audience  String
-  status    CredentialStatus @default(active)
-  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id              String           @id @default(uuid(7)) @db.Uuid
+  publicId        String           @unique @default(nanoid()) @map("public_id")
+  tenantId        String           @map("tenant_id") @db.Uuid
+  name            String
+  audience        String
+  status          CredentialStatus @default(active)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
+  // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
+  createdBy       String?          @map("created_by")
+  lastChangedAt   DateTime?        @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?          @map("last_changed_by")
+  changedReason   String?          @map("changed_reason")
+  audVersion      Int              @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?          @map("change_signature")
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
 
@@ -449,20 +515,29 @@ model Source {
 
 // Sistema que llama a las APIs.
 model Consumer {
-  id          String           @id @default(uuid(7)) @db.Uuid
-  publicId    String           @unique @default(nanoid()) @map("public_id")
-  tenantId    String           @map("tenant_id") @db.Uuid
-  name        String
-  description String?
-  status      CredentialStatus @default(active)
-  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt   DateTime?        @map("deleted_at") @db.Timestamptz(3)
+  id              String           @id @default(uuid(7)) @db.Uuid
+  publicId        String           @unique @default(nanoid()) @map("public_id")
+  tenantId        String           @map("tenant_id") @db.Uuid
+  name            String
+  description     String?
+  status          CredentialStatus @default(active)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt       DateTime?        @map("deleted_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
+  // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
+  createdBy       String?          @map("created_by")
+  lastChangedAt   DateTime?        @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?          @map("last_changed_by")
+  changedReason   String?          @map("changed_reason")
+  audVersion      Int              @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?          @map("change_signature")
 
   tenant     Tenant      @relation(fields: [tenantId], references: [id])
   apiClients ApiClient[]
 
-  @@unique([tenantId, name])
+  // Único parcial (WHERE deleted_at IS NULL) solo en SQL: ver migración 20261220000100.
   @@index([tenantId])
   @@map("consumer")
 }
@@ -484,13 +559,23 @@ model ClientProfile {
   requireExpiry           Boolean    @default(false) @map("require_expiry")
   maxExpiryDays           Int?       @map("max_expiry_days")
   enabled                 Boolean    @default(true)
+  deletedAt               DateTime?  @map("deleted_at") @db.Timestamptz(3)
   createdAt               DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt               DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
+  // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
+  createdBy               String?    @map("created_by")
+  lastChangedAt           DateTime?  @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy           String?    @map("last_changed_by")
+  changedReason           String?    @map("changed_reason")
+  audVersion              Int        @default(1) @map("aud_version")
+  checksum                String?
+  changeSignature         String?    @map("change_signature")
 
   tenant     Tenant      @relation(fields: [tenantId], references: [id])
   apiClients ApiClient[]
 
-  @@unique([tenantId, name])
+  // Único parcial (WHERE deleted_at IS NULL) solo en SQL: ver migración 20261220000100.
   @@index([tenantId])
   @@map("client_profile")
 }
@@ -526,6 +611,15 @@ model ApiClient {
   createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt          DateTime?        @map("deleted_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
+  // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
+  createdBy          String?          @map("created_by")
+  lastChangedAt      DateTime?        @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy      String?          @map("last_changed_by")
+  changedReason      String?          @map("changed_reason")
+  audVersion         Int              @default(1) @map("aud_version")
+  checksum           String?
+  changeSignature    String?          @map("change_signature")
 
   tenant      Tenant          @relation(fields: [tenantId], references: [id])
   consumer    Consumer        @relation(fields: [consumerId], references: [id])
@@ -559,6 +653,15 @@ model ApiCredential {
   expiresAt        DateTime?         @map("expires_at") @db.Timestamptz(3)
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
+  // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
+  createdBy        String?           @map("created_by")
+  lastChangedAt    DateTime?         @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy    String?           @map("last_changed_by")
+  changedReason    String?           @map("changed_reason")
+  audVersion       Int               @default(1) @map("aud_version")
+  checksum         String?
+  changeSignature  String?           @map("change_signature")
 
   apiClient ApiClient @relation(fields: [apiClientId], references: [id], onDelete: Cascade)
 
@@ -738,34 +841,56 @@ model ConsentGrant {
 // ------------------------------------------------------------------ autorización (RBAC)
 
 model Role {
-  id          String   @id @default(uuid(7)) @db.Uuid
-  publicId    String   @unique @default(nanoid()) @map("public_id")
-  tenantId    String   @map("tenant_id") @db.Uuid
-  name        String
-  description String?
+  id              String       @id @default(uuid(7)) @db.Uuid
+  publicId        String       @unique @default(nanoid()) @map("public_id")
+  tenantId        String       @map("tenant_id") @db.Uuid
+  name            String
+  description     String?
   // Los roles de sistema no se editan ni se borran por API.
-  system      Boolean  @default(false)
+  system          Boolean      @default(false)
   // Rol de administración: asignarlo exige maker-checker cuando está activo.
-  privileged  Boolean  @default(false)
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  privileged      Boolean      @default(false)
+  status          ConfigStatus @default(active)
+  deletedAt       DateTime?    @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
+  // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
+  createdBy       String?      @map("created_by")
+  lastChangedAt   DateTime?    @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?      @map("last_changed_by")
+  changedReason   String?      @map("changed_reason")
+  audVersion      Int          @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?      @map("change_signature")
 
   tenant      Tenant           @relation(fields: [tenantId], references: [id])
   permissions RolePermission[]
   users       UserRole[]
 
-  @@unique([tenantId, name])
+  // Único parcial (WHERE deleted_at IS NULL) solo en SQL: ver migración 20261220000100.
   @@index([tenantId])
   @@map("role")
 }
 
 // `recurso:acción` o `recurso:*`. Catálogo global (no es dato de un tenant).
 model Permission {
-  id          String   @id @default(uuid(7)) @db.Uuid
-  key         String   @unique
-  description String?
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id              String       @id @default(uuid(7)) @db.Uuid
+  key             String
+  description     String?
+  status          ConfigStatus @default(active)
+  deletedAt       DateTime?    @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
+  // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
+  createdBy       String?      @map("created_by")
+  lastChangedAt   DateTime?    @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?      @map("last_changed_by")
+  changedReason   String?      @map("changed_reason")
+  audVersion      Int          @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?      @map("change_signature")
 
   roles RolePermission[]
   users UserPermission[]
@@ -932,6 +1057,15 @@ model CaptchaSite {
   status             CredentialStatus @default(active)
   createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
+  // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
+  createdBy          String?          @map("created_by")
+  lastChangedAt      DateTime?        @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy      String?          @map("last_changed_by")
+  changedReason      String?          @map("changed_reason")
+  audVersion         Int              @default(1) @map("aud_version")
+  checksum           String?
+  changeSignature    String?          @map("change_signature")
 
   tenant      Tenant                @relation(fields: [tenantId], references: [id])
   redemptions CaptchaRedemption[]
@@ -1153,6 +1287,15 @@ model TrustedIssuer {
   status           CredentialStatus @default(active)
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
+  // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
+  createdBy        String?          @map("created_by")
+  lastChangedAt    DateTime?        @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy    String?          @map("last_changed_by")
+  changedReason    String?          @map("changed_reason")
+  audVersion       Int              @default(1) @map("aud_version")
+  checksum         String?
+  changeSignature  String?          @map("change_signature")
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
 
@@ -1248,29 +1391,82 @@ model FederationTransaction {
 // con `webhookSigningKey(tenant, endpointId)`; el receptor la recibe una sola vez al registrar.
 // Entrega con reintentos y backoff exponencial acotados por los campos de abajo.
 model WebhookEndpoint {
-  id             String                @id @default(uuid(7)) @db.Uuid
-  publicId       String                @unique @default(nanoid()) @map("public_id")
-  tenantId       String                @map("tenant_id") @db.Uuid
+  id              String                @id @default(uuid(7)) @db.Uuid
+  publicId        String                @unique @default(nanoid()) @map("public_id")
+  tenantId        String                @map("tenant_id") @db.Uuid
   // Segmento de derivación de la clave y parte del `kid` (`v<versión>.<endpointId>`).
-  endpointId     String                @map("endpoint_id")
-  name           String
-  url            String
+  endpointId      String                @map("endpoint_id")
+  name            String
+  url             String
   // Eventos suscriptos (`recurso.acción`); vacío = ninguno.
-  events         String[]
-  status         WebhookEndpointStatus @default(active)
+  events          String[]
+  status          WebhookEndpointStatus @default(active)
   // Reintentos adicionales al primer intento, con backoff exponencial: base * 2^n, tope en maxMs.
-  maxRetries     Int                   @default(5) @map("max_retries")
-  backoffBaseMs  Int                   @default(500) @map("backoff_base_ms")
-  backoffMaxMs   Int                   @default(30000) @map("backoff_max_ms")
+  maxRetries      Int                   @default(5) @map("max_retries")
+  backoffBaseMs   Int                   @default(500) @map("backoff_base_ms")
+  backoffMaxMs    Int                   @default(30000) @map("backoff_max_ms")
   // Última entrega: estado HTTP (o 0 si no hubo respuesta) y fecha; sin cuerpos ni secretos.
-  lastStatus     Int?                  @map("last_status")
-  lastDeliveryAt DateTime?             @map("last_delivery_at") @db.Timestamptz(3)
-  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lastStatus      Int?                  @map("last_status")
+  lastDeliveryAt  DateTime?             @map("last_delivery_at") @db.Timestamptz(3)
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
+  // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
+  createdBy       String?               @map("created_by")
+  lastChangedAt   DateTime?             @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?               @map("last_changed_by")
+  changedReason   String?               @map("changed_reason")
+  audVersion      Int                   @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?               @map("change_signature")
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
 
   @@unique([tenantId, endpointId])
   @@index([tenantId])
   @@map("webhook_endpoint")
+}
+
+// ------------------------------------------------------------------ oleada 14a: auditoría de datos
+
+// Log append-only de toda mutación de las tablas de configuración (lo escribe el trigger
+// `fn_guardian_data_audit`; UPDATE y DELETE solo se permiten en la purga por retención).
+// `row_hash` encadena el log completo (cadena global) y se ancla en `audit_event`.
+model DataAuditLog {
+  seq             BigInt   @id @default(autoincrement())
+  tableName       String   @map("table_name")
+  recordId        String   @map("record_id")
+  recordPublicId  String?  @map("record_public_id")
+  tenantId        String?  @map("tenant_id") @db.Uuid
+  operation       String   @db.Char(1)
+  audVersion      Int?     @map("aud_version")
+  changedColumns  String[] @map("changed_columns")
+  oldData         Json?    @map("old_data")
+  newData         Json?    @map("new_data")
+  checksum        String?
+  prevSignature   String?  @map("prev_signature")
+  changeSignature String?  @map("change_signature")
+  actor           String
+  reason          String?
+  traceId         String?  @map("trace_id")
+  ip              String?
+  userAgent       String?  @map("user_agent")
+  occurredAt      DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  prevRowHash     String   @map("prev_row_hash")
+  rowHash         String   @map("row_hash")
+
+  @@index([tableName, recordId, seq])
+  @@index([tenantId, seq])
+  @@index([actor, seq])
+  @@index([occurredAt])
+  @@map("data_audit_log")
+}
+
+// Columnas que nunca se copian a `data_audit_log` (además de la convención por nombre).
+model DataAuditRedaction {
+  tableName  String @map("table_name")
+  columnName String @map("column_name")
+
+  @@id([tableName, columnName])
+  @@map("data_audit_redaction")
 }

@@ -24,7 +24,7 @@ docker compose --profile full down -v         # baja todo y borra el volumen de 
 ```
 
 - `migrate` corre una vez (`prisma migrate deploy`) y el server arranca solo si terminó bien (`service_completed_successfully`). Las migraciones **nunca** corren en el arranque del server.
-- Datos demo: `pnpm --filter @josepanz/guardian-auth-server db:seed` desde `node/` con `DATABASE_URL` apuntando a la base. El seed usa una contraseña de admin de desarrollo que avisa por stderr: definir `SEED_ADMIN_PASSWORD`.
+- Datos demo: `pnpm --filter @josepanz/guardian-auth-server db:seed` desde `node/` con `GUARDIAN_DATABASE_URL` apuntando a la base. El seed usa una contraseña de admin de desarrollo que avisa por stderr: definir `SEED_ADMIN_PASSWORD`.
 - Mailpit recibe los correos en `http://127.0.0.1:8025`.
 - El runtime es distroless no-root con filesystem de solo lectura. Para depurar, usar `--build-arg RUNTIME_IMAGE=node:24.24.0-alpine` (alpine, usuario no-root) en un build aparte.
 
@@ -39,7 +39,7 @@ kubectl -n guardian-qa rollout status deploy/guardian-auth-server
 ```
 
 - Overlays: `dev` (1 réplica, master key por env), `qa` (2) y `prod` (3, master key como **archivo** montado desde el Secret `guardian-master-keys`, `MASTER_KEY_PROVIDER=file`).
-- Los secretos (`guardian-secrets`: `DATABASE_URL`, `REDIS_URL`; `guardian-master-keys` en prod) vienen de ExternalSecrets/Vault: ver `deploy/k8s/base/externalsecret.example.yaml` (comentado). Nunca en el repo.
+- Los secretos (`guardian-secrets`: `GUARDIAN_DATABASE_URL`, `GUARDIAN_REDIS_URL`; `guardian-master-keys` en prod) vienen de ExternalSecrets/Vault: ver `deploy/k8s/base/externalsecret.example.yaml` (comentado). Nunca en el repo.
 - Orden de un despliegue: migraciones (Job) → auth-server (rolling, `maxUnavailable: 0`) → UIs. Las migraciones deben ser compatibles hacia atrás con la versión anterior del server (expand/contract), porque durante el rolling conviven las dos.
 - CronJobs: `guardian-purge` (purga de filas vencidas, cada hora) y `guardian-master-keys-retire` (refleja en la base el estado de las master keys, diario). Los pods del server tienen `PURGE_ENABLED=false`.
 - Los tags de imagen los fija el pipeline (`deploy.yml` o `ci/gitlab/deploy.yml`) sobre las marcas `# guardian-*` de cada overlay. **Nunca `latest`**; prod exige un tag explícito. El deploy se omite sin fallar si no existe `KUBE_CONFIG_B64`.
@@ -99,13 +99,13 @@ Automática y sin ventana de fallo (`SigningKeysService`): la clave siguiente se
 
 Clasificar primero qué se filtró y aplicar la fila correspondiente. Medir siempre desde la detección: **contener primero, investigar después**.
 
-| Qué se filtró                                                    | Acción inmediata                                                                                                                                                                                                                                          |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| API key / secreto de un client (GAK-1, `gcs1_`)                  | Revocar la credencial (`POST /v1/admin/tenants/:t/api-clients/:id/credentials/:kid/revoke`). El push SSE avisa a los validadores en menos de 2 s y el feed de polling cubre a los que se perdieron el evento. Emitir una nueva con rotación y gracia cero |
-| Secreto de captcha o sitekey                                     | Rotar la secreta o la sitekey del sitio (con gracia solo si no hay abuso activo)                                                                                                                                                                          |
-| Credenciales de un proveedor (SMS, email, SMTP) o `DATABASE_URL` | Rotarlas en el proveedor primero y luego actualizar el Secret; reiniciar                                                                                                                                                                                  |
-| Clave privada de firma                                           | Pasos 1 a 6 de abajo                                                                                                                                                                                                                                      |
-| Master key (ROOT)                                                | Pasos de abajo y ceremonia completa (sección 3) con retiro inmediato de la versión comprometida                                                                                                                                                           |
+| Qué se filtró                                                             | Acción inmediata                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API key / secreto de un client (GAK-1, `gcs1_`)                           | Revocar la credencial (`POST /v1/admin/tenants/:t/api-clients/:id/credentials/:kid/revoke`). El push SSE avisa a los validadores en menos de 2 s y el feed de polling cubre a los que se perdieron el evento. Emitir una nueva con rotación y gracia cero |
+| Secreto de captcha o sitekey                                              | Rotar la secreta o la sitekey del sitio (con gracia solo si no hay abuso activo)                                                                                                                                                                          |
+| Credenciales de un proveedor (SMS, email, SMTP) o `GUARDIAN_DATABASE_URL` | Rotarlas en el proveedor primero y luego actualizar el Secret; reiniciar                                                                                                                                                                                  |
+| Clave privada de firma                                                    | Pasos 1 a 6 de abajo                                                                                                                                                                                                                                      |
+| Master key (ROOT)                                                         | Pasos de abajo y ceremonia completa (sección 3) con retiro inmediato de la versión comprometida                                                                                                                                                           |
 
 **Clave de firma o master key filtrada:**
 
@@ -123,6 +123,16 @@ Clasificar primero qué se filtró y aplicar la fila correspondiente. Medir siem
 - Logs JSON sin PII; el `traceId` de los errores del cliente correlaciona con el log del server.
 - Tras cada despliegue: `kubectl -n guardian-<env> get pods,hpa,pdb`, `kubectl -n guardian-<env> logs job/guardian-migrate` y los logs de los CronJobs (`guardian-purge`).
 - Límites: cada pod tiene requests y limits; el HPA escala por CPU (70 %) y memoria (80 %). Si el HPA topa en el máximo, revisar primero Argon2id (CPU) antes de subir el tope.
+
+## 7b. Auditoría de datos (`data_audit_log`)
+
+- Cada alta, cambio o baja de una tabla de configuración (tenant, usuario, rol, permiso, fuente de identidad y reglas, cliente, perfil, consumer, API client y credenciales, sitio de captcha, webhook, emisor de confianza y las tablas de vínculo) la registra un trigger de la base (`fn_guardian_data_audit`), no el código: lo que se escriba por fuera de la aplicación también queda.
+- Quién cambia viaja en la transacción: la API de administración toma el usuario del token, el trace id, la IP, el user agent y el motivo del encabezado opcional `X-Change-Reason` (hasta 200 caracteres). Sin contexto, el actor es `system:<application_name>`.
+- El log es append-only (el trigger rechaza `UPDATE`, `DELETE` y `TRUNCATE`). La única excepción es la purga por retención (`GUARDIAN_DATA_AUDIT_RETENTION_DAYS`, 365 por defecto), que recorta el prefijo más viejo desde el job de purga con el rol de sesión `guardian.purge`.
+- `old_data` y `new_data` nunca llevan secretos: se excluyen las columnas de `data_audit_redaction`, las que terminan en `_hash`, `_block` o `_encrypted` y las que empiezan con `secret`. Para ocultar otra columna basta un `INSERT` en esa tabla desde una migración.
+- Integridad: cada registro lleva una cadena de firmas (`sha256`, verificable sin clave) y el log una cadena global de hashes. Cada `GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS` el servidor ancla la cabeza en la cadena `audit_event` del ámbito global (sellada con HMAC de clave derivada de la master key); también se puede forzar con `node dist/cli/maintenance.js data-audit-anchor`.
+- Consulta: `GET /v1/admin/tenants/:tenantId/data-audit` (permiso `data-audit:read`; filtros `table`, `recordId`, `actor`, `from`, `to`, paginación por `before`). Verificación de las dos cadenas y de los anclajes: `POST /v1/admin/platform/data-audit/verify` (permiso de plataforma `data-audit:verify`). Detecta edición de filas, huecos y truncado de la cola respecto del último anclaje.
+- Una migración que agregue una tabla auditada incluye las columnas estándar (`created_by`, `last_changed_at`, `last_changed_by`, `changed_reason`, `aud_version`, `checksum`, `change_signature`) y termina con `SELECT fn_guardian_data_audit_sync();`.
 
 ## 8. Consola, "Mi cuenta" y sesión BFF
 

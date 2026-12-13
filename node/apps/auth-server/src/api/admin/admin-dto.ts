@@ -33,6 +33,16 @@ export class PageQuery {
   cursor?: string;
 }
 
+/** Listado con la opción de ver lo borrado (exige el permiso de auditoría, se resuelve en el controlador). */
+export class IncludeDeletedQuery extends PageQuery {
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    value === "true" ? true : value === "false" ? false : value,
+  )
+  @IsBoolean()
+  includeDeleted?: boolean;
+}
+
 export class MakerCheckerQuery extends PageQuery {
   @IsOptional()
   @IsIn(["pending", "approved", "rejected", "expired"])
@@ -144,6 +154,11 @@ export class UpdateRoleDto {
   @IsOptional()
   @IsBoolean()
   privileged?: boolean;
+
+  /** Activar o inactivar (equivale a `enabled`); si vienen los dos, manda `status`. */
+  @IsOptional()
+  @IsIn(["active", "disabled"])
+  status?: "active" | "disabled";
 }
 
 export class SetRolePermissionsDto {
@@ -161,6 +176,18 @@ export class CreatePermissionDto {
   @IsString()
   @MaxLength(200)
   description?: string;
+}
+
+export class UpdatePermissionDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  description?: string;
+
+  /** Activar o inactivar (equivale a `enabled`); si vienen los dos, manda `status`. */
+  @IsOptional()
+  @IsIn(["active", "disabled"])
+  status?: "active" | "disabled";
 }
 
 export class AssignRoleDto {
@@ -263,6 +290,11 @@ export class UpdateSourceDto {
   @IsOptional()
   @IsBoolean()
   rotateSecret?: boolean;
+
+  /** Activar o inactivar (equivale a `enabled`); si vienen los dos, manda `status`. */
+  @IsOptional()
+  @IsIn(["active", "disabled"])
+  status?: "active" | "disabled";
 }
 
 export class CreateRuleDto {
@@ -321,6 +353,11 @@ export class UpdateRuleDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
+
+  /** Activar o inactivar (equivale a `enabled`); si vienen los dos, manda `status`. */
+  @IsOptional()
+  @IsIn(["active", "disabled"])
+  status?: "active" | "disabled";
 }
 
 export class DecisionDto {

@@ -60,7 +60,10 @@ export async function createTestApp(
   if (REAL_DB && dbUrl === undefined) throw new Error("E2E_REAL_DB=1 requiere TEST_DATABASE_URL");
   const config = testConfig({
     ...(REAL_DB
-      ? { DATABASE_URL: dbUrl ?? "", ...(redisUrl === undefined ? {} : { REDIS_URL: redisUrl }) }
+      ? {
+          GUARDIAN_DATABASE_URL: dbUrl ?? "",
+          ...(redisUrl === undefined ? {} : { GUARDIAN_REDIS_URL: redisUrl }),
+        }
       : {}),
     ...overrides,
   });

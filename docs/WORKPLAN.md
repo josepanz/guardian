@@ -659,6 +659,134 @@ Pendientes que dejó la oleada 10, en Node y Java con paridad:
 - Validar cada oleada contra el código real, no contra el reporte.
 - Crear el repo **privado** `github.com/josepanz/guardian` (con confirmación de José), pushear `master`, `develop` y `qa`, configurar rulesets y verificar el primer release `1.0.0`.
 
+### Oleada 14 — Configuración operativa, auditoría de datos y branding (1.1.0)
+
+Todo es compatible hacia atrás: lo que hoy sale de variables de entorno sigue funcionando como valor por defecto. Las ramas son `feature/w14<letra>-<slug>` desde `develop`. Cada sub-oleada mergea a `develop` con `--no-ff` y **no pushea**. Orden estricto: 14a → 14b → 14c → 14d, porque todas tocan `schema.prisma`.
+
+#### 14a — Variables propias, auditoría de datos por trigger y borrado lógico
+1. **Variables con prefijo propio.** Pasan a ser `GUARDIAN_DATABASE_URL` y `GUARDIAN_REDIS_URL`, para no chocar con el `DATABASE_URL` del sistema que embebe guardian.
+   - `DATABASE_URL` y `REDIS_URL` siguen aceptándose como fallback, con warning de deprecación al arrancar.
+   - `schema.prisma` usa `env("GUARDIAN_DATABASE_URL")`.
+   - El wrapper de prisma, la imagen `migrate`, compose, k8s, `.env.template`, la CI (GitHub y GitLab) y la documentación exportan la variable nueva.
+   - `PrismaClient` recibe `datasourceUrl` desde `AppConfig`.
+2. **Auditoría de datos genérica por trigger.** Es una tabla `data_audit_log` y una función `fn_guardian_data_audit()`, `BEFORE INSERT OR UPDATE OR DELETE`. Se aplica a toda tabla que tenga la columna `change_signature`, más un bloque idempotente que re-sincroniza los triggers en migraciones posteriores.
+   - **Columnas estándar** en cada tabla de configuración auditada (tenant, user, role, permission, identity_source y sus reglas, client, client_profile, source, consumer, api_client, api_credential, captcha_site, webhook_endpoint, trusted_issuer y las tablas nuevas de 14b y 14c):
+     - `created_at`, `created_by`, `last_changed_at`, `last_changed_by` y `changed_reason`;
+     - `aud_version`, entero que sube en cada cambio;
+     - `checksum`: SHA-256 del JSON canónico de la fila sin las columnas de control;
+     - `change_signature`, ver el punto siguiente.
+     - La referencia externa es el `public_id`, que ya existe.
+   - **Sin secretos en SQL.** Nada de pimienta fija en el trigger.
+     - `change_signature = sha256(prev_signature || record_id || checksum || aud_version)`: una cadena por registro, verificable sin clave.
+     - La integridad criptográfica se ancla en la cadena `audit_event` existente: un job periódico escribe en ella la cabeza de `data_audit_log` con HMAC de clave derivada de la master key, y un endpoint de verificación recorre las dos cadenas.
+   - **Versión sin carrera.** `aud_version = OLD.aud_version + 1` en la propia fila, en vez de un `MAX()+1` sobre la tabla de log.
+   - **Contexto por transacción.** El actor, el motivo, el trace id, la IP y el user agent se pasan con `set_config('guardian.actor', …, true)` (y equivalentes) dentro de la transacción. Lo hace una extensión de Prisma o un helper `withAuditContext(tx, ctx, fn)` que usan todas las mutaciones de administración. Sin contexto, el actor queda como `system:<application_name>`.
+   - **Redacción.** `old_data` y `new_data` nunca incluyen secretos. Se excluyen las columnas de una tabla `data_audit_redaction (table_name, column_name)`, sembrada por migración, y por convención las que terminan en `_hash`, `_block`, `_encrypted` o empiezan con `secret`.
+   - **Append-only.** Un trigger rechaza `UPDATE` y `DELETE` sobre `data_audit_log`. La única excepción es la purga por retención, con `GUARDIAN_DATA_AUDIT_RETENTION_DAYS` (por defecto 365) y un rol de sesión explícito vía `set_config('guardian.purge', 'on', true)`.
+   - Se agrega `GET /v1/admin/tenants/:tenantId/data-audit`, filtrable por tabla, registro, actor y rango, con su permiso propio.
+3. **Borrado lógico uniforme.** Las entidades de configuración no se borran físicamente: el `DELETE` del API pasa a `status` y `deleted_at`. Aplica a role, permission, identity_source y sus reglas, client_profile, y a las que ya lo hacían.
+   - Los índices únicos pasan a parciales (`WHERE deleted_at IS NULL`), para reutilizar nombres.
+   - Los listados excluyen lo borrado por defecto. Con `?includeDeleted=true` se ve todo, bajo un permiso de auditoría.
+   - Activar e inactivar es posible en todas las entidades con `PATCH status` (`active` | `disabled`).
+   - `POST …/:id/restore` para users, roles y clientes.
+   - Las tablas de vínculo (role_permission, user_role, membership) siguen con borrado físico, pero el trigger lo registra.
+   - Permissions gana `PATCH` (descripción) y borrado lógico; si el permiso está asignado, el borrado da 409.
+- **DoD.**
+  - Tests de integración contra Postgres real: el trigger, la redacción, el rechazo de `UPDATE`/`DELETE` en el log y la cadena verificable.
+  - Tests unitarios del fallback de variables.
+  - Lint, build y test en verde.
+- **Commits.**
+  - `feat(auth-server): variables GUARDIAN_DATABASE_URL y GUARDIAN_REDIS_URL`
+  - `feat(auth-server): auditoría de datos por trigger`
+  - `feat(auth-server): borrado lógico uniforme`
+
+#### 14b — Política de login, proveedores de notificación y branding por API
+1. **Política de fallos y bloqueos.**
+   - **Por tenant:** `loginPolicy` con `maxFailedAttempts`, `lockoutSeconds` y `lockoutMaxSeconds`.
+   - **De plataforma:** una tabla `platform_setting` con clave/valor JSON y columnas estándar de 14a. Guarda la política por IP (`ipMaxFailedAttempts`, `ipLockoutSeconds` e `ipLockoutMaxSeconds`).
+   - Los valores efectivos salen de la base y, si no hay, de la variable de entorno. Se validan dentro de los mismos rangos del `env.schema`.
+   - **Caché:** TTL corto e invalidación en el cambio, compartida por Redis si está.
+   - **Endpoints:** `GET/PUT /v1/admin/tenants/:tenantId/login-policy` y `GET/PUT /v1/admin/platform/login-policy`, con permiso de plataforma.
+2. **Proveedores de notificación en base.**
+   - **Tabla `notification_provider`:** canal `sms`|`email`, tipo `twilio`|`infobip`|`aws-sns`|`ses`|`sendgrid`|`smtp`, nombre, prioridad, estado, `settings` JSON no secreto, `secret_block` y columnas estándar.
+   - **Secretos.** `secret_block` es un bloque GKB-1 con la master key. Los secretos son de solo escritura: el API devuelve `secretConfigured: true`, nunca el valor.
+   - **Cadena por canal:** los proveedores activos de la base, por prioridad. Si no hay ninguno, la de `NOTIFY_*` de entorno, para compatibilidad. Fallo cerrado en producción igual que hoy.
+   - **Endpoints:**
+     - CRUD;
+     - `POST …/:id/test`, que envía a un destinatario indicado, con límite de frecuencia y auditado;
+     - `PATCH status`.
+   - Crear o cambiar secretos pasa por maker-checker si el tenant de plataforma lo tiene activo.
+   - El `GET` existente de proveedores se amplía.
+3. **Branding por API.**
+   - **Tenant:** `GET/PUT /v1/admin/tenants/:tenantId/branding`.
+   - **Plataforma**, para la admin-console: `PUT /v1/admin/platform/branding` y `GET /v1/platform/branding`, que es público y de solo lectura.
+   - **Tokens:**
+     - `logoUrl` y `faviconUrl`, solo https;
+     - paleta `light` y `dark` con `primary`, `accent`, `bg`, `surface`, `text`, `muted` y `danger` (hex `#RRGGBB`), y contraste AA validado para texto sobre `bg` y `surface`, con 422 si no cumple;
+     - `colorScheme` `light`|`dark`|`auto`;
+     - `radius` entre 0 y 24 px;
+     - `fontFamily` con caracteres seguros;
+     - `fontCssUrl`, https y con origen dentro de `GUARDIAN_BRANDING_FONT_ORIGINS`;
+     - los `texts` por idioma actuales.
+   - La proyección pública de `branding.service` se extiende con whitelist y validación.
+- **DoD.**
+  - Tests unitarios y de integración de la precedencia base → entorno, la invalidación de caché, que no haya fuga de secretos en las respuestas ni en el log de auditoría, la validación de contraste y la allowlist de fuentes.
+  - Lint, build y test en verde.
+- **Commits:** `feat(auth-server): política de login configurable`, `feat(auth-server): proveedores de notificación configurables`, `feat(auth-server): branding por api`.
+
+#### 14c — Master key versionada en base (cifrado de sobre)
+- **Proveedor nuevo `MASTER_KEY_PROVIDER=db`.** Los providers `env`, `file` y `pkcs11` siguen intactos.
+  - Las ROOT se generan con CSPRNG (32 bytes) y se guardan en `master_key_version.wrapped_root`, cifradas con AES-256-GCM con AAD `guardian:root:v<n>`.
+  - La clave de cifrado es la **KEK**, que nunca está en la base. Sale de las fuentes actuales:
+    - `GUARDIAN_KEK_V<n>`, solo fuera de producción salvo `MASTER_KEY_ALLOW_ENV_IN_PRODUCTION`;
+    - `GUARDIAN_KEK_FILES`;
+    - PKCS#11.
+  - Cada fila guarda el KCV de la ROOT y la versión de KEK usada.
+  - **Arranque:** se descifra y se verifica el KCV. Si alguno falla, el arranque falla cerrado.
+  - **Base vacía:** si no hay ninguna versión, se crea la v1 solo si `GUARDIAN_MASTER_KEY_BOOTSTRAP=true`. Si no, falla.
+- **Endpoints**, todos con maker-checker obligatorio, step-up MFA y auditoría, y sin devolver nunca material:
+  - `POST /v1/admin/master-keys` rota: crea una versión `pending`, que pasa a `active` al aprobarse;
+  - `POST /v1/admin/master-keys/:version/retire` dispara el job de re-cifrado existente;
+  - `POST /v1/admin/master-keys/verify` ya existe.
+- **Rotación de KEK:** un comando CLI `guardian-kek-rewrap` re-cifra todas las ROOT con la KEK nueva, en una sola transacción.
+- **Documentación:**
+  - `docs/SECURITY-MODEL.md`, con la jerarquía KEK → ROOT → claves derivadas GKD-1 y por qué la KEK no va en base;
+  - `docs/install-*`;
+  - una guía de migración de `env` a `db`.
+- **Paridad:** no hay algoritmo nuevo (AES-256-GCM y HKDF), así que no hace falta tocar `spec/` ni Java. Si se agrega un formato de bloque, va a `spec/` con vectores.
+- **DoD.**
+  - Tests de rotación completa: pending → aprobación → active → retire → re-cifrado.
+  - Tests de KEK incorrecta (falla cerrado), de rewrap de KEK y de ausencia de material en respuestas y logs.
+  - Lint, build y test en verde.
+- **Commit:** `feat(auth-server): master key versionada en base con kek externa`.
+
+#### 14d — admin-console y login-ui
+1. **Pantallas nuevas en la admin-console:**
+   - política de login, por tenant y de plataforma;
+   - proveedores de notificación: CRUD, prueba de envío y secretos de solo escritura;
+   - master keys: rotar y retirar con el flujo maker-checker, y verificar;
+   - branding de tenant y de plataforma, con vista previa en vivo;
+   - auditoría de datos, con el diff antes/después;
+   - en los listados, activar, inactivar y restaurar, y el filtro "incluir eliminados".
+2. **Branding aplicado en las dos apps.**
+   - La admin-console usa el de plataforma; login-ui, el del tenant.
+   - Se aplican todos los tokens vía CSSOM (`style.setProperty`), con modo oscuro por `prefers-color-scheme` en `auto`, favicon, radios, y fuente por `<link rel=stylesheet>` solo si su origen está permitido.
+   - Sin estilos en línea: la CSP sigue siendo estricta.
+3. **Personalización sin reconstruir la imagen.**
+   - Las dos imágenes nginx sirven `/theme/custom.css` (vacío por defecto), cargado después de `styles.css`, que se reemplaza montando un volumen o un ConfigMap.
+   - La CSP se arma al arrancar el contenedor con plantillas de nginx (`envsubst`): `GUARDIAN_CSP_FONT_ORIGINS` y `GUARDIAN_CSP_STYLE_ORIGINS` se suman a `font-src` y `style-src`, e `img-src` deja de aceptar cualquier `https:` y pasa a `GUARDIAN_CSP_IMG_ORIGINS`.
+   - Ejemplos en compose y en k8s (ConfigMap) y documentación en los README de cada app.
+- **DoD.**
+  - Tests de componentes de cada pantalla y tests de `applyBranding` (tokens, oscuro, favicon y fuente rechazada fuera de la allowlist).
+  - Tests de la CSP generada.
+  - Build de las imágenes y humo de compose con `custom.css` montado.
+  - Lint, build y test en verde.
+- **Commits:** `feat(admin-console): configuración operativa y branding`, `feat(login-ui): tokens de branding y modo oscuro`, `feat(deploy): tema montable y csp por entorno`.
+
+#### Cierre 14 (Opus)
+- Validar contra el código y la CI, y actualizar los docs (ARCHITECTURE, SECURITY-MODEL, ASVS, THREAT-MODEL y guía de migración 1.0 → 1.1).
+- Promover develop → qa → master con el repo público temporalmente, verificar el release 1.1.0 y volverlo a privado.
+
 ---
 
 ## 9. Estado
@@ -680,6 +808,11 @@ Pendientes que dejó la oleada 10, en Node y Java con paridad:
 - [x] Oleada 12 — admin-console y hardening
 - [x] Oleada 13 — docs (Haiku)
 - [x] Cierre (Opus) — release 1.0.0 publicado, rulesets activos
+- [x] Oleada 14a — variables propias, auditoría de datos por trigger y borrado lógico
+- [ ] Oleada 14b — política de login, proveedores de notificación y branding por API
+- [ ] Oleada 14c — master key versionada en base (KEK externa)
+- [ ] Oleada 14d — admin-console, login-ui y tema montable
+- [ ] Cierre 14 (Opus) — release 1.1.0
 
 Orden y paralelismo:
 - 0 → 1 → (2 ∥ 3) → 3b → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13.

@@ -1,5 +1,5 @@
 // Almacén de nonces de GRS-1 (anti-replay). Patrón: strategy — Redis (`SET NX EX`, compartido entre
-// réplicas) si hay REDIS_URL; si no, memoria por pod (el warning de "Redis no configurado" ya sale
+// réplicas) si hay GUARDIAN_REDIS_URL; si no, memoria por pod (el warning de "Redis no configurado" ya sale
 // al arrancar). Un store caído lanza y el guard responde 503 (fallo cerrado): jamás se acepta un
 // request firmado sin poder registrar su nonce.
 import type { Provider } from "@nestjs/common";

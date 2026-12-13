@@ -31,6 +31,25 @@ export class PurgeService {
     private readonly clock: ClockService,
   ) {}
 
+  /**
+   * Retención de `data_audit_log`: borra el PREFIJO más viejo (hasta el último `seq` fuera de la
+   * ventana) para que la cadena global conserve un tramo contiguo. Es la única escritura permitida
+   * sobre el log y exige el rol de sesión `guardian.purge` dentro de esta transacción.
+   */
+  private async purgeDataAudit(tx: Prisma.TransactionClient, now: Date): Promise<number> {
+    const cutoff = new Date(now.getTime() - this.config.dataAudit.retentionDays * 86_400_000);
+    const boundary = await tx.dataAuditLog.findFirst({
+      where: { occurredAt: { lt: cutoff } },
+      orderBy: { seq: "desc" },
+      select: { seq: true },
+    });
+    if (boundary === null) return 0;
+    await tx.$queryRaw`SELECT set_config('guardian.purge', 'on', true)`;
+    const { count } = await tx.dataAuditLog.deleteMany({ where: { seq: { lte: boundary.seq } } });
+    await tx.$queryRaw`SELECT set_config('guardian.purge', 'off', true)`;
+    return count;
+  }
+
   async run(): Promise<PurgeResult> {
     const now = this.clock.nowDate();
     const refreshCutoff = new Date(
@@ -80,6 +99,7 @@ export class PurgeService {
           loginIpLock: (await tx.loginIpLock.deleteMany({ where: { updatedAt: { lt: ipCutoff } } }))
             .count,
         };
+        counts.dataAuditLog = await this.purgeDataAudit(tx, now);
         counts.makerCheckerExpired = (
           await tx.makerCheckerRequest.updateMany({
             where: { status: "pending", expiresAt: { lt: now } },

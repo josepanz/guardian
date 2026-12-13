@@ -136,7 +136,7 @@ export class AdminTenantsService implements OnModuleInit {
         });
         for (const key of ADMIN_PERMISSIONS) {
           const permission =
-            (await tx.permission.findFirst({ where: { key } })) ??
+            (await tx.permission.findFirst({ where: { key, deletedAt: null } })) ??
             (await tx.permission.create({ data: { key } }));
           await tx.rolePermission.create({
             data: { roleId: role.id, permissionId: permission.id },

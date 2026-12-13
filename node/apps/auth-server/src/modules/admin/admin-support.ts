@@ -3,6 +3,13 @@
 // error 404 uniforme (anti-BOLA: "no existe" y "no es tuyo" son indistinguibles).
 import { NotFoundException } from "@nestjs/common";
 
+/** Opciones de listado: lo borrado solo se ve con `includeDeleted` (ya autorizado por el llamador). */
+export interface ListOptions {
+  readonly limit?: number | undefined;
+  readonly cursor?: string | undefined;
+  readonly includeDeleted?: boolean | undefined;
+}
+
 export const DEFAULT_PAGE = 50;
 export const MAX_PAGE = 100;
 
@@ -45,4 +52,22 @@ export function notFound(): never {
 
 export function isUniqueViolation(e: unknown): boolean {
   return typeof e === "object" && e !== null && "code" in e && e.code === "P2002";
+}
+
+/** Estado visible de una entidad con interruptor `enabled` y borrado lógico. */
+export function toggleStatus(
+  enabled: boolean,
+  deletedAt: Date | null,
+): "active" | "disabled" | "deleted" {
+  if (deletedAt !== null) return "deleted";
+  return enabled ? "active" : "disabled";
+}
+
+/** `status` (`active` | `disabled`) y `enabled` son dos formas de pedir lo mismo; `status` manda. */
+export function enabledPatch(input: {
+  readonly enabled?: boolean | undefined;
+  readonly status?: "active" | "disabled" | undefined;
+}): { enabled?: boolean } {
+  const enabled = input.status === undefined ? input.enabled : input.status === "active";
+  return enabled === undefined ? {} : { enabled };
 }

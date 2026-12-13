@@ -180,7 +180,11 @@ class Table {
     for (const cols of this.uniques) {
       // Igual que PostgreSQL: un NULL en una columna única no choca con otro NULL.
       const unique = cols.every((c) => args.data[c] !== undefined && args.data[c] !== null);
-      if (unique && this.rows.some((r) => cols.every((c) => r[c] === args.data[c]))) {
+      // Los únicos de nombre/clave son parciales (`WHERE deleted_at IS NULL`): lo borrado no choca.
+      const clash = this.rows.some(
+        (r) => (r.deletedAt ?? null) === null && cols.every((c) => r[c] === args.data[c]),
+      );
+      if (unique && clash) {
         return Promise.reject(Object.assign(new Error("Unique constraint"), { code: "P2002" }));
       }
     }
@@ -300,6 +304,7 @@ export class FakePrisma {
     requireExpiry: false,
     maxExpiryDays: null,
     enabled: true,
+    deletedAt: null,
   }));
   readonly consumer = new Table([["tenantId", "name"]], undefined, () => ({
     publicId: nanoid(),
@@ -410,6 +415,7 @@ export class FakePrisma {
   readonly identitySource = new Table([["tenantId", "name"]], undefined, () => ({
     publicId: nanoid(),
     enabled: true,
+    deletedAt: null,
     priority: 100,
     config: {},
     secretCiphertext: null,
@@ -418,6 +424,7 @@ export class FakePrisma {
   readonly identitySourceRule = new Table([], undefined, () => ({
     publicId: nanoid(),
     enabled: true,
+    deletedAt: null,
     priority: 100,
   }));
   readonly userToken = new Table([["tokenHash"]], undefined, () => ({ usedAt: null }));
@@ -436,8 +443,14 @@ export class FakePrisma {
     system: false,
     privileged: false,
     description: null,
+    status: "active",
+    deletedAt: null,
   }));
-  readonly permission = new Table([["key"]], undefined, () => ({ description: null }));
+  readonly permission = new Table([["key"]], undefined, () => ({
+    description: null,
+    status: "active",
+    deletedAt: null,
+  }));
   readonly rolePermission = new Table([["roleId", "permissionId"]]);
   readonly userRole = new Table([["userId", "roleId"]], undefined, () => ({
     expiresAt: null,
@@ -504,6 +517,7 @@ export class FakePrisma {
   readonly signingKey = new Table([["kid"]]);
   readonly masterKeyVersion = new Table([["version"]]);
   readonly auditEvent = new Table([["scope", "seq"]]);
+  readonly dataAuditLog = new Table([["seq"]]);
   /** Simula una base caída: `$queryRaw` falla. */
   databaseDown = false;
   private lockHeld = false;

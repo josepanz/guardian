@@ -17,7 +17,7 @@ Con Docker (perfiles `core` y `full`): ver el [README raíz](../../../README.md#
 Sin Docker, desde `node/` y con un PostgreSQL propio:
 
 ```bash
-cp apps/auth-server/.env.template apps/auth-server/.env   # completar DATABASE_URL, ISSUER_URL y la master key
+cp apps/auth-server/.env.template apps/auth-server/.env   # completar GUARDIAN_DATABASE_URL, ISSUER_URL y la master key
 pnpm install
 pnpm --filter @josepanz/guardian-auth-server build
 pnpm --filter @josepanz/guardian-auth-server exec prisma migrate deploy
@@ -51,7 +51,7 @@ La plantilla completa y comentada es [`.env.template`](.env.template) y la valid
 | Grupo                | Variables                                                                                                                                                           |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Proceso              | `NODE_ENV`, `LOG_LEVEL`, `HOST`, `PORT`, `ISSUER_URL` (https en producción)                                                                                         |
-| Datos                | `DATABASE_URL` (obligatoria), `REDIS_URL` (opcional; sin ella el rate limit es por pod)                                                                             |
+| Datos                | `GUARDIAN_DATABASE_URL` (obligatoria), `GUARDIAN_REDIS_URL` (opcional; sin ella el rate limit es por pod)                                                           |
 | HTTP                 | `BODY_LIMIT_BYTES`, `TRUSTED_PROXIES`, `CORS_ALLOWED_ORIGINS`, `THROTTLE_TTL_SECONDS`, `THROTTLE_LIMIT`                                                             |
 | Master key (GKD-1)   | `MASTER_KEY_PROVIDER` (`env`, `file`, `pkcs11`), `MASTER_KEY_FILES`, `GUARDIAN_ROOT_V1`, `GUARDIAN_ROOT_STATES`                                                     |
 | Firma de tokens      | `SIGNING_ALG` (`ES256` o `RS256`), `SIGNING_KEY_ROTATION_DAYS`, `ACCESS_TOKEN_MAX_TTL_SECONDS`, `JWKS_CACHE_SECONDS`                                                |
@@ -61,24 +61,27 @@ La plantilla completa y comentada es [`.env.template`](.env.template) y la valid
 | API Clients          | `CLIENT_API_AUDIENCE`, `ADMIN_API_AUDIENCE`, `SELF_API_AUDIENCE`, `API_KEY_PREFIX`, `API_KEY_ENV`, `GRS_SKEW_SECONDS`                                               |
 | MFA y notificaciones | `MFA_DEFAULT_MODE`, `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS`, `NOTIFY_SMS_PROVIDERS`, `NOTIFY_EMAIL_PROVIDERS`, proveedores (Twilio, Infobip, SNS, SMTP, SES, SendGrid) |
 | Captcha              | `CAPTCHA_TOKEN_TTL_SECONDS`, `CAPTCHA_CHALLENGE_TTL_SECONDS`, límites `CAPTCHA_*_RATE_LIMIT`                                                                        |
+| Auditoría de datos   | `GUARDIAN_DATA_AUDIT_RETENTION_DAYS` (365), `GUARDIAN_DATA_AUDIT_ANCHOR_ENABLED`, `GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS`                                     |
 | Telemetría           | `OTEL_ENABLED`, `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`                                                                                                  |
 
 Los secretos nunca se commitean: en Kubernetes vienen de un gestor externo (ver [`docs/OPERATIONS.md`](../../../docs/OPERATIONS.md)).
 
 ## Endpoints principales
 
-| Grupo              | Rutas                                                                                                                                                                                                                       |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Descubrimiento     | `GET /.well-known/openid-configuration`, `GET /.well-known/oauth-authorization-server`, `GET /.well-known/jwks.json`                                                                                                        |
-| OAuth 2.1          | `GET /oauth2/authorize`, `POST /oauth2/token`, `POST /oauth2/introspect`, `POST /oauth2/revoke`, `POST /oauth2/par`, `GET` y `POST /oauth2/logout`, `GET` y `POST /userinfo`                                                |
-| Interacciones (UI) | `/v1/interactions/:id` (login, passkey, federación, consentimiento) y `/v1/interactions/:id/mfa/*`                                                                                                                          |
-| BFF y sesión       | `GET /v1/bff/login`, `GET /v1/bff/callback`, `GET /v1/session/csrf`                                                                                                                                                         |
-| Registro y cuenta  | `/v1/tenants/:slug/{register,verify-email,password-reset/*}`, `GET /v1/tenants/:slug/branding`, `/v1/me/*` (factores, sesiones, contraseña)                                                                                 |
-| Federación         | `GET /v1/federation/callback`                                                                                                                                                                                               |
-| API Clients        | `GET /v1/client/whoami`, `POST /v1/credentials/verify`, `GET /v1/credentials/status`, `GET /v1/credentials/revocations` y `/revocations/stream` (SSE)                                                                       |
-| Captcha            | `/captcha/v1/{issue,solve,redeem,siteverify}`, `GET /captcha/v1/api.js`, `GET /captcha/v1/frame`, `GET /v1/tenants/:slug/captcha`                                                                                           |
-| Administración     | `/v1/admin/*`: tenants, users, roles, memberships, permissions, api-clients, consumers, sources, identity-sources, client-profiles, captcha-sites, master-keys, notification-providers, notifications, audit, maker-checker |
-| Salud              | `GET /health/live`, `GET /health/ready`                                                                                                                                                                                     |
+| Grupo              | Rutas                                                                                                                                                                                                                                   |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Descubrimiento     | `GET /.well-known/openid-configuration`, `GET /.well-known/oauth-authorization-server`, `GET /.well-known/jwks.json`                                                                                                                    |
+| OAuth 2.1          | `GET /oauth2/authorize`, `POST /oauth2/token`, `POST /oauth2/introspect`, `POST /oauth2/revoke`, `POST /oauth2/par`, `GET` y `POST /oauth2/logout`, `GET` y `POST /userinfo`                                                            |
+| Interacciones (UI) | `/v1/interactions/:id` (login, passkey, federación, consentimiento) y `/v1/interactions/:id/mfa/*`                                                                                                                                      |
+| BFF y sesión       | `GET /v1/bff/login`, `GET /v1/bff/callback`, `GET /v1/session/csrf`                                                                                                                                                                     |
+| Registro y cuenta  | `/v1/tenants/:slug/{register,verify-email,password-reset/*}`, `GET /v1/tenants/:slug/branding`, `/v1/me/*` (factores, sesiones, contraseña)                                                                                             |
+| Federación         | `GET /v1/federation/callback`                                                                                                                                                                                                           |
+| API Clients        | `GET /v1/client/whoami`, `POST /v1/credentials/verify`, `GET /v1/credentials/status`, `GET /v1/credentials/revocations` y `/revocations/stream` (SSE)                                                                                   |
+| Captcha            | `/captcha/v1/{issue,solve,redeem,siteverify}`, `GET /captcha/v1/api.js`, `GET /captcha/v1/frame`, `GET /v1/tenants/:slug/captcha`                                                                                                       |
+| Administración     | `/v1/admin/*`: tenants, users, roles, memberships, permissions, api-clients, consumers, sources, identity-sources, client-profiles, captcha-sites, master-keys, notification-providers, notifications, audit, data-audit, maker-checker |
+| Salud              | `GET /health/live`, `GET /health/ready`                                                                                                                                                                                                 |
+
+**Borrado lógico y estado.** En administración, `DELETE` de roles, permisos, fuentes de identidad (y sus reglas), perfiles de cliente, usuarios y API clients marca `status`/`deleted_at` en vez de borrar; los nombres se reutilizan (únicos parciales). Los listados excluyen lo borrado salvo `?includeDeleted=true` (exige `audit:read`). `PATCH` con `status` (`active` | `disabled`) activa e inactiva, y `POST …/:id/restore` restaura usuarios, roles y API clients. Un permiso asignado no se borra (409). Cada mutación queda en `data_audit_log` con el usuario, el trace id, la IP y el motivo opcional del encabezado `X-Change-Reason`.
 
 ## Más información
 

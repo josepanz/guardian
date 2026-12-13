@@ -14,9 +14,12 @@ import { AuditService } from "../audit/audit.service";
 import { settingsViolations } from "../api-clients/profile.policy";
 import {
   decodeCursor,
+  enabledPatch,
   isUniqueViolation,
+  type ListOptions,
   notFound,
   pageLimit,
+  toggleStatus,
   toPage,
   type Page,
 } from "./admin-support";
@@ -34,6 +37,8 @@ export interface ProfileView {
   readonly requireExpiry: boolean;
   readonly maxExpiryDays: number | null;
   readonly enabled: boolean;
+  readonly status: string;
+  readonly deletedAt: string | null;
   readonly createdAt: string;
 }
 
@@ -50,6 +55,8 @@ const view = (p: ClientProfile): ProfileView => ({
   requireExpiry: p.requireExpiry,
   maxExpiryDays: p.maxExpiryDays,
   enabled: p.enabled,
+  status: toggleStatus(p.enabled, p.deletedAt),
+  deletedAt: p.deletedAt?.toISOString() ?? null,
   createdAt: p.createdAt.toISOString(),
 });
 
@@ -64,6 +71,7 @@ export interface ProfileInput {
   readonly requireExpiry?: boolean | undefined;
   readonly maxExpiryDays?: number | undefined;
   readonly enabled?: boolean | undefined;
+  readonly status?: "active" | "disabled" | undefined;
 }
 
 const dataOf = (i: ProfileInput) => ({
@@ -78,7 +86,7 @@ const dataOf = (i: ProfileInput) => ({
   ...(i.burst === undefined ? {} : { burst: i.burst }),
   ...(i.requireExpiry === undefined ? {} : { requireExpiry: i.requireExpiry }),
   ...(i.maxExpiryDays === undefined ? {} : { maxExpiryDays: i.maxExpiryDays }),
-  ...(i.enabled === undefined ? {} : { enabled: i.enabled }),
+  ...enabledPatch(i),
 });
 
 @Injectable()
@@ -89,14 +97,15 @@ export class AdminClientProfilesService {
     private readonly clock: ClockService,
   ) {}
 
-  async list(
-    tenantId: string,
-    opts: { limit?: number | undefined; cursor?: string | undefined },
-  ): Promise<Page<ProfileView>> {
+  async list(tenantId: string, opts: ListOptions): Promise<Page<ProfileView>> {
     const limit = pageLimit(opts.limit);
     const after = decodeCursor(opts.cursor);
     const rows = await this.prisma.clientProfile.findMany({
-      where: { tenantId, ...(after === undefined ? {} : { AND: [{ id: { gt: after } }] }) },
+      where: {
+        tenantId,
+        ...(opts.includeDeleted === true ? {} : { deletedAt: null }),
+        ...(after === undefined ? {} : { AND: [{ id: { gt: after } }] }),
+      },
       orderBy: { id: "asc" },
       take: limit + 1,
     });
@@ -105,7 +114,7 @@ export class AdminClientProfilesService {
 
   private async find(tenantId: string, id: string): Promise<ClientProfile> {
     const row = await this.prisma.clientProfile.findFirst({
-      where: { publicId: id.slice(0, 64), tenantId },
+      where: { publicId: id.slice(0, 64), tenantId, deletedAt: null },
     });
     return row ?? notFound();
   }
@@ -153,7 +162,11 @@ export class AdminClientProfilesService {
       where: { profileId: row.id, deletedAt: null },
     });
     if (live > 0) throw new ConflictException();
-    await this.prisma.clientProfile.delete({ where: { id: row.id } });
+    // Borrado lógico: queda inhabilitado y con `deletedAt` (el nombre se puede reutilizar).
+    await this.prisma.clientProfile.update({
+      where: { id: row.id },
+      data: { enabled: false, deletedAt: this.clock.nowDate() },
+    });
     await this.record(admin, "delete", row.publicId);
   }
 

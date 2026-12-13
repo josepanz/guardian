@@ -95,6 +95,6 @@ describe("bffClientSeeds", () => {
   });
 
   it("los permisos de plataforma son solo de lectura", () => {
-    expect(PLATFORM_PERMISSIONS.every((p) => p.endsWith(":read"))).toBe(true);
+    expect(PLATFORM_PERMISSIONS.every((p) => /:(read|verify)$/.test(p))).toBe(true);
   });
 });
