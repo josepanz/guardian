@@ -3,9 +3,9 @@
 // `role="alert"` solo cuando hay un mensaje.
 export function Alert(props: { readonly message: string | undefined }) {
   return (
-    <div aria-live="assertive" aria-atomic="true" className="alert-region">
+    <div aria-live="assertive" aria-atomic="true" className="gd-alert-region">
       {props.message !== undefined && (
-        <p role="alert" className="alert">
+        <p role="alert" className="gd-alert">
           {props.message}
         </p>
       )}

@@ -9,6 +9,7 @@ import { useBranding } from "../branding/BrandingProvider";
 import { Alert } from "../components/Alert";
 import { CaptchaSlot, NO_CAPTCHA, type CaptchaState } from "../components/CaptchaSlot";
 import { Field } from "../components/Field";
+import { ScreenScope } from "../components/ScreenScope";
 import { Layout } from "../components/Layout";
 import { useI18n } from "../i18n/I18nProvider";
 import { targetFor } from "../navigation";
@@ -152,14 +153,14 @@ export function LoginScreen(props: {
 
   if (view === undefined) {
     return (
-      <Layout title={t("login.title")}>
+      <Layout screen="login" title={t("login.title")}>
         <Alert message={loadFailed ? t("login.error.expired") : undefined} />
         {!loadFailed && <p>{t("common.loading")}</p>}
       </Layout>
     );
   }
   return (
-    <Layout title={t("login.title")}>
+    <Layout screen="login" title={t("login.title")}>
       <p>{t("login.subtitle", { client: view.client.name })}</p>
       <Alert message={error ?? (failed ? t("login.error.federation") : undefined)} />
       <form onSubmit={(e) => void submit(e)} noValidate aria-busy={busy}>
@@ -185,30 +186,41 @@ export function LoginScreen(props: {
           resetNonce={captchaNonce}
           onChange={setCaptcha}
         />
-        <button type="submit" disabled={busy || (captcha.required && captcha.token === undefined)}>
+        <button
+          className="gd-button"
+          type="submit"
+          disabled={busy || (captcha.required && captcha.token === undefined)}
+        >
           {busy ? t("login.submitting") : t("login.submit")}
         </button>
       </form>
       {view.passkeyLogin && (
-        <section aria-label={t("login.passkey")} className="federation">
+        <ScreenScope
+          as="section"
+          screen="passkey"
+          label={t("login.passkey")}
+          className="gd-federation gd-passkey"
+        >
           <button
             type="button"
-            className="secondary"
+            className="gd-button gd-button--secondary"
             disabled={busy || !browserSupportsWebAuthn()}
             onClick={() => void passkey()}
           >
             {t("login.passkey")}
           </button>
-          {!browserSupportsWebAuthn() && <p className="hint">{t("login.passkey.unsupported")}</p>}
-        </section>
+          {!browserSupportsWebAuthn() && (
+            <p className="gd-hint">{t("login.passkey.unsupported")}</p>
+          )}
+        </ScreenScope>
       )}
       {view.federation.length > 0 && (
-        <section aria-label={t("login.federation")} className="federation">
+        <section aria-label={t("login.federation")} className="gd-federation">
           {view.federation.map((source) => (
             <button
               key={source.id}
               type="button"
-              className="secondary"
+              className="gd-button gd-button--secondary"
               disabled={busy}
               onClick={() => void federate(source.id)}
             >
@@ -217,7 +229,7 @@ export function LoginScreen(props: {
           ))}
         </section>
       )}
-      <nav className="links">
+      <nav className="gd-links">
         <a href={`/reset?tenant=${encodeURIComponent(view.tenant.slug)}`}>{t("login.forgot")}</a>
         <a href={`/register?tenant=${encodeURIComponent(view.tenant.slug)}`}>
           {t("login.register")}

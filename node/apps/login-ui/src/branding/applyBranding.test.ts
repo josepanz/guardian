@@ -1,44 +1,63 @@
 import { describe, expect, it } from "vitest";
-import { applyColors, safeLogoUrl, textOverrides } from "./applyBranding";
+import { applyBranding, safeHttpsUrl, textOverrides } from "./applyBranding";
 
-describe("applyBranding", () => {
+const palette = (primary: string) => ({
+  primary,
+  accent: "#0f766e",
+  bg: "#ffffff",
+  surface: "#f5f5f5",
+  text: "#111111",
+  muted: "#444444",
+  danger: "#b91c1c",
+});
+
+describe("applyBranding (login-ui)", () => {
   it("aplica colores hex con CSSOM y descarta valores inválidos", () => {
     const root = document.createElement("div");
-    applyColors(root, {
-      slug: "d",
-      name: "D",
-      primaryColor: "#112233",
-      accentColor: "red; background:url(x)",
-    });
+    applyBranding(root, { primaryColor: "#112233", accentColor: "red; background:url(x)" });
     expect(root.style.getPropertyValue("--gd-primary")).toBe("#112233");
     expect(root.style.getPropertyValue("--gd-accent")).toBe("");
   });
 
+  it("modo oscuro auto, favicon y fuente solo de orígenes permitidos", () => {
+    document.head.innerHTML = "";
+    const root = document.documentElement;
+    const doc = {
+      colorScheme: "auto" as const,
+      palette: { light: palette("#112233"), dark: palette("#99aaff") },
+      faviconUrl: "https://cdn.example.com/f.ico",
+      fontCssUrl: "https://fonts.example.com/css?family=Inter",
+    };
+    expect(applyBranding(root, doc, { prefersDark: true })).toBe("dark");
+    expect(root.style.getPropertyValue("--gd-primary")).toBe("#99aaff");
+    expect(document.head.querySelector("link[rel=icon]")).not.toBeNull();
+    expect(document.head.querySelector("link[rel=stylesheet]")).toBeNull();
+    applyBranding(root, doc, { fontOrigins: ["https://fonts.example.com"], prefersDark: false });
+    expect(root.style.getPropertyValue("--gd-primary")).toBe("#112233");
+    expect(document.head.querySelector("link[rel=stylesheet]")?.getAttribute("href")).toBe(
+      doc.fontCssUrl,
+    );
+  });
+
   it("solo acepta logos https", () => {
-    const b = (logoUrl: string) => ({ slug: "d", name: "D", logoUrl });
-    expect(safeLogoUrl(b("https://cdn.example.com/l.svg"))).toBe("https://cdn.example.com/l.svg");
+    expect(safeHttpsUrl("https://cdn.example.com/l.svg")).toBe("https://cdn.example.com/l.svg");
     for (const bad of [
       "http://cdn.example.com/l.svg",
       "javascript:alert(1)",
       "data:image/svg+xml,<svg/>",
       "no es url",
     ]) {
-      expect(safeLogoUrl(b(bad))).toBeUndefined();
+      expect(safeHttpsUrl(bad)).toBeUndefined();
     }
-    expect(safeLogoUrl({ slug: "d", name: "D" })).toBeUndefined();
   });
 
   it("textos del tenant: solo claves conocidas y del idioma actual", () => {
-    const branding = {
-      slug: "d",
-      name: "D",
-      texts: { es: { loginTitle: "Hola", otra: "x", footer: "Pie" }, en: { loginTitle: "Hi" } },
+    const texts = {
+      es: { loginTitle: "Hola", otra: "x", footer: "Pie" },
+      en: { loginTitle: "Hi" },
     };
-    expect(textOverrides(branding, "es")).toEqual({
-      "login.title": "Hola",
-      "footer.default": "Pie",
-    });
-    expect(textOverrides(branding, "en")).toEqual({ "login.title": "Hi" });
-    expect(textOverrides({ slug: "d", name: "D" }, "es")).toEqual({});
+    expect(textOverrides(texts, "es")).toEqual({ "login.title": "Hola", "footer.default": "Pie" });
+    expect(textOverrides(texts, "en")).toEqual({ "login.title": "Hi" });
+    expect(textOverrides(undefined, "es")).toEqual({});
   });
 });

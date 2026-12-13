@@ -9,9 +9,9 @@ export function ErrorScreen(props: { readonly search?: string }) {
   const { t } = useI18n();
   const ref = new URLSearchParams(props.search ?? "").get("ref");
   return (
-    <Layout title={t("error.title")}>
+    <Layout screen="error" title={t("error.title")}>
       <p role="alert">{t("error.body")}</p>
-      {ref !== null && TRACE.test(ref) && <p className="muted">{t("error.ref", { ref })}</p>}
+      {ref !== null && TRACE.test(ref) && <p className="gd-muted">{t("error.ref", { ref })}</p>}
     </Layout>
   );
 }

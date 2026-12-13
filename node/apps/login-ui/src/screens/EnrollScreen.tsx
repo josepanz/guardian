@@ -143,9 +143,9 @@ export function EnrollScreen(props: {
 
   if (step.kind === "codes") {
     return (
-      <Layout title={t("recovery.title")}>
+      <Layout screen="mfa" title={t("recovery.title")}>
         <p>{t("recovery.body")}</p>
-        <ul className="recovery-codes" aria-label={t("recovery.list")}>
+        <ul className="gd-recovery-codes" aria-label={t("recovery.list")}>
           {step.codes.map((code) => (
             <li key={code}>
               <code>{code}</code>
@@ -153,6 +153,7 @@ export function EnrollScreen(props: {
           ))}
         </ul>
         <button
+          className="gd-button"
           type="button"
           onClick={() => {
             followNext(step.done, { interactionId, navigate, go });
@@ -165,7 +166,7 @@ export function EnrollScreen(props: {
   }
   if (enrollable === undefined) {
     return (
-      <Layout title={t("enroll.title")}>
+      <Layout screen="mfa" title={t("enroll.title")}>
         <Alert message={loadFailed ? t("mfa.error.expired") : undefined} />
         {!loadFailed && <p>{t("common.loading")}</p>}
       </Layout>
@@ -174,7 +175,7 @@ export function EnrollScreen(props: {
   const back = (
     <button
       type="button"
-      className="secondary"
+      className="gd-button gd-button--secondary"
       onClick={() => {
         setStep({ kind: "choose" });
         setError(undefined);
@@ -184,18 +185,18 @@ export function EnrollScreen(props: {
     </button>
   );
   return (
-    <Layout title={t("enroll.title")}>
+    <Layout screen="mfa" title={t("enroll.title")}>
       <Alert message={error} />
       {step.kind === "choose" && (
         <>
           <p>{enrollable.length === 0 ? t("enroll.none") : t("enroll.intro")}</p>
           <section aria-label={t("enroll.choose")}>
-            <ul className="methods">
+            <ul className="gd-methods">
               {enrollable.map((type) => (
                 <li key={type}>
                   <button
                     type="button"
-                    className="secondary"
+                    className="gd-button gd-button--secondary"
                     disabled={busy}
                     onClick={() => {
                       choose(type);
@@ -213,7 +214,7 @@ export function EnrollScreen(props: {
         <>
           <p>{t("enroll.totp.scan")}</p>
           <QrCode value={step.enrollment.otpauthUri} label={t("enroll.totp.qr")} />
-          <p className="hint">
+          <p className="gd-hint">
             {t("enroll.totp.manual")} <code>{step.enrollment.secret}</code>
           </p>
           <p>{t("enroll.totp.confirm")}</p>
@@ -244,7 +245,7 @@ export function EnrollScreen(props: {
           {step.type === "sms" && (
             <Field label={t("enroll.phone")} name="phone" type="tel" autoComplete="tel" required />
           )}
-          <button type="submit" disabled={busy}>
+          <button className="gd-button" type="submit" disabled={busy}>
             {t("enroll.otp.send")}
           </button>
           {back}
@@ -284,7 +285,7 @@ export function EnrollScreen(props: {
             {browserSupportsWebAuthn() ? t("enroll.webauthn.intro") : t("mfa.webauthn.unsupported")}
           </p>
           <Field label={t("enroll.webauthn.label")} name="label" type="text" maxLength={50} />
-          <button type="submit" disabled={busy || !browserSupportsWebAuthn()}>
+          <button className="gd-button" type="submit" disabled={busy || !browserSupportsWebAuthn()}>
             {t("enroll.webauthn.start")}
           </button>
           {back}
