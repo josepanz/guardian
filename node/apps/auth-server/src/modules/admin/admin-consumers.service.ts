@@ -12,6 +12,7 @@ import {
   notFound,
   pageLimit,
   toPage,
+  type ListOptions,
   type Page,
 } from "./admin-support";
 
@@ -21,6 +22,7 @@ export interface ConsumerView {
   readonly description: string | null;
   readonly status: string;
   readonly createdAt: string;
+  readonly deletedAt: string | null;
 }
 
 export interface SourceView {
@@ -29,6 +31,7 @@ export interface SourceView {
   readonly audience: string;
   readonly status: string;
   readonly createdAt: string;
+  readonly deletedAt: string | null;
 }
 
 const consumerView = (c: Consumer): ConsumerView => ({
@@ -37,6 +40,7 @@ const consumerView = (c: Consumer): ConsumerView => ({
   description: c.description,
   status: c.status,
   createdAt: c.createdAt.toISOString(),
+  deletedAt: c.deletedAt?.toISOString() ?? null,
 });
 
 const sourceView = (s: Source): SourceView => ({
@@ -45,12 +49,8 @@ const sourceView = (s: Source): SourceView => ({
   audience: s.audience,
   status: s.status,
   createdAt: s.createdAt.toISOString(),
+  deletedAt: s.deletedAt?.toISOString() ?? null,
 });
-
-interface PageOpts {
-  limit?: number | undefined;
-  cursor?: string | undefined;
-}
 
 @Injectable()
 export class AdminConsumersService {
@@ -59,13 +59,13 @@ export class AdminConsumersService {
     private readonly audit: AuditService,
   ) {}
 
-  async list(tenantId: string, opts: PageOpts): Promise<Page<ConsumerView>> {
+  async list(tenantId: string, opts: ListOptions): Promise<Page<ConsumerView>> {
     const limit = pageLimit(opts.limit);
     const after = decodeCursor(opts.cursor);
     const rows = await this.prisma.consumer.findMany({
       where: {
         tenantId,
-        deletedAt: null,
+        ...(opts.includeDeleted === true ? {} : { deletedAt: null }),
         ...(after === undefined ? {} : { AND: [{ id: { gt: after } }] }),
       },
       orderBy: { id: "asc" },
@@ -74,9 +74,13 @@ export class AdminConsumersService {
     return toPage(rows, limit, consumerView);
   }
 
-  private async find(tenantId: string, id: string): Promise<Consumer> {
+  private async find(tenantId: string, id: string, includeDeleted = false): Promise<Consumer> {
     const row = await this.prisma.consumer.findFirst({
-      where: { publicId: id.slice(0, 64), tenantId, deletedAt: null },
+      where: {
+        publicId: id.slice(0, 64),
+        tenantId,
+        ...(includeDeleted ? {} : { deletedAt: null }),
+      },
     });
     return row ?? notFound();
   }
@@ -141,6 +145,26 @@ export class AdminConsumersService {
     await this.record(admin, "delete", row.publicId);
   }
 
+  /**
+   * Restaura un consumer borrado: vuelve `suspended` (se reactiva a propósito con PATCH status).
+   * 409 si no estaba borrado o si su nombre se reutilizó mientras tanto.
+   */
+  async restore(admin: AdminPrincipal, id: string): Promise<ConsumerView> {
+    const row = await this.find(admin.tenantId, id, true);
+    if (row.deletedAt === null) throw new ConflictException();
+    try {
+      const restored = await this.prisma.consumer.update({
+        where: { id: row.id },
+        data: { deletedAt: null, status: "suspended" },
+      });
+      await this.record(admin, "restore", restored.publicId);
+      return consumerView(restored);
+    } catch (e) {
+      if (isUniqueViolation(e)) throw new ConflictException();
+      throw e;
+    }
+  }
+
   private now(): Date {
     return new Date();
   }
@@ -164,20 +188,28 @@ export class AdminM2mSourcesService {
     private readonly audit: AuditService,
   ) {}
 
-  async list(tenantId: string, opts: PageOpts): Promise<Page<SourceView>> {
+  async list(tenantId: string, opts: ListOptions): Promise<Page<SourceView>> {
     const limit = pageLimit(opts.limit);
     const after = decodeCursor(opts.cursor);
     const rows = await this.prisma.source.findMany({
-      where: { tenantId, ...(after === undefined ? {} : { AND: [{ id: { gt: after } }] }) },
+      where: {
+        tenantId,
+        ...(opts.includeDeleted === true ? {} : { deletedAt: null }),
+        ...(after === undefined ? {} : { AND: [{ id: { gt: after } }] }),
+      },
       orderBy: { id: "asc" },
       take: limit + 1,
     });
     return toPage(rows, limit, sourceView);
   }
 
-  private async find(tenantId: string, id: string): Promise<Source> {
+  private async find(tenantId: string, id: string, includeDeleted = false): Promise<Source> {
     const row = await this.prisma.source.findFirst({
-      where: { publicId: id.slice(0, 64), tenantId },
+      where: {
+        publicId: id.slice(0, 64),
+        tenantId,
+        ...(includeDeleted ? {} : { deletedAt: null }),
+      },
     });
     return row ?? notFound();
   }
@@ -226,11 +258,26 @@ export class AdminM2mSourcesService {
     }
   }
 
-  /** Borrado lógico: el source queda `revoked` (la audiencia no se reutiliza). */
+  /** Borrado lógico: el source queda `revoked` con `deleted_at` (la audiencia no se reutiliza). */
   async remove(admin: AdminPrincipal, id: string): Promise<void> {
     const row = await this.find(admin.tenantId, id);
-    await this.prisma.source.update({ where: { id: row.id }, data: { status: "revoked" } });
+    await this.prisma.source.update({
+      where: { id: row.id },
+      data: { status: "revoked", deletedAt: new Date() },
+    });
     await this.record(admin, "delete", row.publicId);
+  }
+
+  /** Restaura un source borrado: vuelve `suspended` (se reactiva a propósito). 409 si no estaba borrado. */
+  async restore(admin: AdminPrincipal, id: string): Promise<SourceView> {
+    const row = await this.find(admin.tenantId, id, true);
+    if (row.deletedAt === null) throw new ConflictException();
+    const restored = await this.prisma.source.update({
+      where: { id: row.id },
+      data: { deletedAt: null, status: "suspended" },
+    });
+    await this.record(admin, "restore", restored.publicId);
+    return sourceView(restored);
   }
 
   private record(admin: AdminPrincipal, action: string, publicId: string): Promise<void> {

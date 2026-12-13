@@ -255,6 +255,71 @@ describe.skipIf(!REAL_DB)("configuración operativa (PostgreSQL real)", () => {
       expect(bodyOf(pub)).toMatchObject({ radius: 6 });
     });
   });
+  describe("borrado lógico pendiente de la 14a", () => {
+    it("consumers: el nombre borrado se reutiliza y restaurar sobre uno vivo da 409 (único parcial)", async () => {
+      const path = `/v1/admin/tenants/${a.tenant.publicId}/consumers`;
+      const first = bodyOf(await admin.post(path, { name: "facturacion" }).expect(201));
+      await admin
+        .delete(`${path}/${String(first.id)}`)
+        .set("X-Change-Reason", "baja")
+        .expect(204);
+      const second = bodyOf(await admin.post(path, { name: "facturacion" }).expect(201));
+      await admin.post(`${path}/${String(first.id)}/restore`).expect(409);
+      await admin.delete(`${path}/${String(second.id)}`).expect(204);
+      const restored = bodyOf(await admin.post(`${path}/${String(first.id)}/restore`).expect(200));
+      expect(restored).toMatchObject({ status: "suspended", deletedAt: null });
+    });
+
+    it("sources y sitios de captcha: deleted_at queda en la base y el trigger registra el cambio con actor y motivo", async () => {
+      const root = `/v1/admin/tenants/${a.tenant.publicId}`;
+      const source = bodyOf(
+        await admin
+          .post(`${root}/sources`, { name: "catalogo", audience: "https://api.example.com/c" })
+          .expect(201),
+      );
+      await admin
+        .delete(`${root}/sources/${String(source.id)}`)
+        .set("X-Change-Reason", "retiro")
+        .expect(204);
+      const site = bodyOf(
+        await admin
+          .post(`${root}/captcha-sites`, { name: "contacto", allowedHosts: ["www.example.com"] })
+          .expect(201),
+      );
+      await admin.delete(`${root}/captcha-sites/${String(site.id)}`).expect(204);
+      const rows = await prisma.$queryRaw<{ n: bigint }[]>`
+        SELECT count(*)::bigint AS n FROM source WHERE public_id = ${String(source.id)} AND deleted_at IS NOT NULL AND status = 'revoked'`;
+      expect(Number(rows[0]?.n)).toBe(1);
+      const log = await prisma.$queryRaw<LogRow[]>`
+        SELECT * FROM data_audit_log WHERE table_name = 'source' AND record_public_id = ${String(source.id)} ORDER BY seq DESC LIMIT 1`;
+      expect(log[0]).toMatchObject({ actor: `user:${a.admin.publicId}`, reason: "retiro" });
+      expect(log[0]?.changed_columns).toEqual(expect.arrayContaining(["deleted_at", "status"]));
+      await admin.post(`${root}/sources/${String(source.id)}/restore`).expect(200);
+      await admin.post(`${root}/captcha-sites/${String(site.id)}/restore`).expect(200);
+    });
+
+    it("tenants: un miembro desde otro tenant lo borra, lo ve con includeDeleted y lo restaura", async () => {
+      const other = await seedAdminTenant(t, "otro-tenant");
+      const op = await makeUser(t, a.tenant.id, "super@opcfg.example.com");
+      await assign(t, a.tenant.id, op.id, a.adminRole.id);
+      await t.prisma.tenantMembership.create({
+        data: { tenantId: other.tenant.id, userId: op.id },
+      });
+      await assign(t, other.tenant.id, op.id, other.adminRole.id);
+      const sup = api(t, await tokenFor(t, op, a.tenant));
+      await sup.delete(`/v1/admin/tenants/${other.tenant.publicId}`).expect(204);
+      const all = bodyOf(await sup.get("/v1/admin/tenants?includeDeleted=true").expect(200));
+      expect(
+        (all.items as { slug: string; status: string }[]).find((x) => x.slug === "otro-tenant")
+          ?.status,
+      ).toBe("deleted");
+      const restored = bodyOf(
+        await sup.post(`/v1/admin/tenants/${other.tenant.publicId}/restore`).expect(200),
+      );
+      expect(restored).toMatchObject({ status: "active", deletedAt: null });
+      await sup.post(`/v1/admin/tenants/${other.tenant.publicId}/restore`).expect(409);
+    });
+  });
   describe("eventos de seguridad", () => {
     const audit = (): string => `/v1/admin/tenants/${a.tenant.publicId}/audit`;
 

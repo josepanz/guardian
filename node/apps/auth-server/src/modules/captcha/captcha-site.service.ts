@@ -15,6 +15,7 @@ import { PrismaService } from "../../core/prisma/prisma.service";
 import {
   decodeCursor,
   isUniqueViolation,
+  type ListOptions,
   notFound,
   pageLimit,
   toPage,
@@ -44,6 +45,7 @@ export interface SiteView {
   readonly secretGraceUntil: string | null;
   readonly siteKeyGraceUntil: string | null;
   readonly createdAt: string;
+  readonly deletedAt: string | null;
 }
 
 export interface CreateSiteInput {
@@ -92,6 +94,7 @@ export class CaptchaSiteService {
       secretGraceUntil: site.graceUntil?.toISOString() ?? null,
       siteKeyGraceUntil: site.siteKeyGraceUntil?.toISOString() ?? null,
       createdAt: site.createdAt.toISOString(),
+      deletedAt: site.deletedAt?.toISOString() ?? null,
     };
   }
 
@@ -189,11 +192,15 @@ export class CaptchaSiteService {
     }
   }
 
-  async list(tenantId: string, opts: { limit?: number | undefined; cursor?: string | undefined }) {
+  async list(tenantId: string, opts: ListOptions) {
     const limit = pageLimit(opts.limit);
     const after = decodeCursor(opts.cursor);
     const rows = await this.prisma.captchaSite.findMany({
-      where: { tenantId, ...(after === undefined ? {} : { AND: [{ id: { gt: after } }] }) },
+      where: {
+        tenantId,
+        ...(opts.includeDeleted === true ? {} : { deletedAt: null }),
+        ...(after === undefined ? {} : { AND: [{ id: { gt: after } }] }),
+      },
       orderBy: { id: "asc" },
       take: limit + 1,
     });
@@ -201,9 +208,13 @@ export class CaptchaSiteService {
     return page;
   }
 
-  async find(tenantId: string, publicId: string): Promise<CaptchaSite> {
+  async find(tenantId: string, publicId: string, includeDeleted = false): Promise<CaptchaSite> {
     const row = await this.prisma.captchaSite.findFirst({
-      where: { publicId: publicId.slice(0, 64), tenantId },
+      where: {
+        publicId: publicId.slice(0, 64),
+        tenantId,
+        ...(includeDeleted ? {} : { deletedAt: null }),
+      },
     });
     return row ?? notFound();
   }
@@ -286,8 +297,23 @@ export class CaptchaSiteService {
 
   async remove(admin: AdminPrincipal, publicId: string): Promise<void> {
     const site = await this.find(admin.tenantId, publicId);
-    await this.prisma.captchaSite.update({ where: { id: site.id }, data: { status: "revoked" } });
+    await this.prisma.captchaSite.update({
+      where: { id: site.id },
+      data: { status: "revoked", deletedAt: this.clock.nowDate() },
+    });
     await this.record(admin, "delete", site.publicId);
+  }
+
+  /** Restaura un sitio borrado: vuelve `suspended` (se reactiva a propósito). 409 si no estaba borrado. */
+  async restore(admin: AdminPrincipal, publicId: string): Promise<SiteView> {
+    const site = await this.find(admin.tenantId, publicId, true);
+    if (site.deletedAt === null) throw new ConflictException();
+    const restored = await this.prisma.captchaSite.update({
+      where: { id: site.id },
+      data: { status: "suspended", deletedAt: null },
+    });
+    await this.record(admin, "restore", restored.publicId);
+    return this.view(restored);
   }
 
   async metricsOf(

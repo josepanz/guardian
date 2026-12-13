@@ -868,7 +868,7 @@ Todo es compatible hacia atrás: lo que hoy sale de variables de entorno sigue f
 - [x] Oleada 13 — docs (Haiku)
 - [x] Cierre (Opus) — release 1.0.0 publicado, rulesets activos
 - [x] Oleada 14a — variables propias, auditoría de datos por trigger y borrado lógico
-- [ ] Oleada 14b — política de login, proveedores de notificación y branding por API
+- [x] Oleada 14b — política de login, proveedores de notificación y branding por API
 - [ ] Oleada 14c — master key versionada en base (KEK externa)
 - [ ] Oleada 14d — admin-console, login-ui, tema montable y personalización por pantalla
 - [ ] Oleada 14e — guía de implementación completa y PDF

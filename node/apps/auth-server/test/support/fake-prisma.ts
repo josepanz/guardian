@@ -321,6 +321,7 @@ export class FakePrisma {
     () => ({
       publicId: nanoid(),
       status: "active",
+      deletedAt: null,
     }),
   );
   /** `seq` autoincremental (bigserial) del feed de revocaciones. */
@@ -503,6 +504,7 @@ export class FakePrisma {
       graceUntil: null,
       gatewaySecret: null,
       config: {},
+      deletedAt: null,
     }),
   );
   /** `cid` es la clave primaria: la unicidad hace el canje atómico, como en PostgreSQL. */
