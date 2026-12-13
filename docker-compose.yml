@@ -113,6 +113,13 @@ services:
     profiles: [full]
     environment:
       AUTH_SERVER_UPSTREAM: http://auth-server:3000
+      # CSP por entorno: origenes https separados por espacios, sin comodines (vacio = solo 'self').
+      GUARDIAN_CSP_STYLE_ORIGINS: ${GUARDIAN_CSP_STYLE_ORIGINS:-}
+      GUARDIAN_CSP_FONT_ORIGINS: ${GUARDIAN_CSP_FONT_ORIGINS:-}
+      GUARDIAN_CSP_IMG_ORIGINS: ${GUARDIAN_CSP_IMG_ORIGINS:-}
+    # Tema sin reconstruir la imagen: montar un custom.css (se carga despues de styles.css). Ver docs/THEMING.md.
+    # volumes:
+    #   - ./theme/login-ui/custom.css:/usr/share/nginx/html/theme/custom.css:ro
     depends_on:
       auth-server:
         condition: service_healthy
@@ -139,6 +146,13 @@ services:
     profiles: [full]
     environment:
       AUTH_SERVER_UPSTREAM: http://auth-server:3000
+      # CSP por entorno: origenes https separados por espacios, sin comodines (vacio = solo 'self').
+      GUARDIAN_CSP_STYLE_ORIGINS: ${GUARDIAN_CSP_STYLE_ORIGINS:-}
+      GUARDIAN_CSP_FONT_ORIGINS: ${GUARDIAN_CSP_FONT_ORIGINS:-}
+      GUARDIAN_CSP_IMG_ORIGINS: ${GUARDIAN_CSP_IMG_ORIGINS:-}
+    # Tema sin reconstruir la imagen: montar un custom.css (se carga despues de styles.css). Ver docs/THEMING.md.
+    # volumes:
+    #   - ./theme/admin-console/custom.css:/usr/share/nginx/html/theme/custom.css:ro
     depends_on:
       auth-server:
         condition: service_healthy

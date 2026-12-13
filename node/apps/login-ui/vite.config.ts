@@ -3,7 +3,7 @@
 // DESPUÉS del CSS del bundle (orden `post`); la CSP la envía nginx como cabecera (ver csp.ts).
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
-import { injectCustomCss } from "./csp.ts";
+import { buildCsp, injectCustomCss } from "./csp.ts";
 
 const customCssPlugin: Plugin = {
   name: "guardian-custom-css",
@@ -24,5 +24,7 @@ export default defineConfig({
       "/.well-known": { target: AUTH_SERVER, changeOrigin: false },
     },
   },
+  // `vite preview` (e2e) se comporta como producción: la CSP va como cabecera, igual que con nginx.
+  preview: { headers: { "Content-Security-Policy": buildCsp() } },
   build: { sourcemap: false, target: "es2023" },
 });

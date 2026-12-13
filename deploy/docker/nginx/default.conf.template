@@ -1,5 +1,6 @@
 # Sirve los estaticos y, en el mismo origen (patron BFF: cookies y CSRF same-site), reenvia la API
-# al auth-server. ${AUTH_SERVER_UPSTREAM} lo sustituye el entrypoint de la imagen base.
+# al auth-server. ${AUTH_SERVER_UPSTREAM} lo sustituye el entrypoint de la imagen base, que tambien
+# renderiza conf.d/guardian/security-headers.conf (CSP por entorno) y theme-config.json.
 server {
   listen 8080;
   server_name _;
@@ -7,7 +8,7 @@ server {
   root /usr/share/nginx/html;
   index index.html;
 
-  include /etc/nginx/guardian/security-headers.conf;
+  include /etc/nginx/conf.d/guardian/security-headers.conf;
 
   location = /healthz {
     access_log off;
@@ -25,17 +26,31 @@ server {
     # SSE del feed de revocaciones: sin buffering.
     proxy_buffering off;
     proxy_read_timeout 3600s;
-    include /etc/nginx/guardian/security-headers.conf;
+    include /etc/nginx/conf.d/guardian/security-headers.conf;
+  }
+
+  # Tema montable: custom.css (vacio por defecto) se reemplaza montando un volumen o un ConfigMap en
+  # /usr/share/nginx/html/theme; se carga despues de styles.css. config.json lo genera el arranque.
+  location = /theme/config.json {
+    alias /etc/nginx/conf.d/guardian/theme-config.json;
+    default_type application/json;
+    add_header Cache-Control "no-cache" always;
+    include /etc/nginx/conf.d/guardian/security-headers.conf;
+  }
+
+  location /theme/ {
+    add_header Cache-Control "no-cache" always;
+    include /etc/nginx/conf.d/guardian/security-headers.conf;
   }
 
   location /assets/ {
     add_header Cache-Control "public, max-age=31536000, immutable" always;
-    include /etc/nginx/guardian/security-headers.conf;
+    include /etc/nginx/conf.d/guardian/security-headers.conf;
   }
 
   location / {
     add_header Cache-Control "no-cache" always;
-    include /etc/nginx/guardian/security-headers.conf;
+    include /etc/nginx/conf.d/guardian/security-headers.conf;
     try_files $uri /index.html;
   }
 }

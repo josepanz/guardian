@@ -1,0 +1,30 @@
+# Tema y CSP de las UIs, sin reconstruir imagenes. Los ConfigMap `guardian-*-theme` se montan en
+# /usr/share/nginx/html/theme y reemplazan el custom.css vacio de la imagen (nginx lo sirve despues de
+# styles.css); `guardian-ui-csp` suma origenes a la CSP al arrancar (https://host[:puerto], separados por
+# espacios, sin comodines; un valor invalido hace fallar el arranque). Contrato: docs/THEMING.md.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: guardian-ui-csp
+data:
+  # Hojas de estilo de fuentes (style-src) y archivos de fuente (font-src), p. ej. un CDN de fuentes.
+  GUARDIAN_CSP_STYLE_ORIGINS: ""
+  GUARDIAN_CSP_FONT_ORIGINS: ""
+  # Logos y favicon del branding (img-src ya no acepta https: generico).
+  GUARDIAN_CSP_IMG_ORIGINS: ""
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: guardian-login-ui-theme
+data:
+  custom.css: |
+    /* Ejemplo: [data-gd-screen="login"] .gd-button { text-transform: uppercase; } */
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: guardian-admin-console-theme
+data:
+  custom.css: |
+    /* Ejemplo: [data-gd-screen="admin-audit"] .gd-table { font-size: 0.85rem; } */

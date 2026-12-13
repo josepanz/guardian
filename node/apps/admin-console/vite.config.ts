@@ -3,7 +3,7 @@
 // `/theme/custom.css` DESPUÉS del CSS del bundle; la CSP la envía nginx como cabecera (ver csp.ts).
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
-import { injectCustomCss } from "./csp.ts";
+import { buildCsp, injectCustomCss } from "./csp.ts";
 
 const customCssPlugin: Plugin = {
   name: "guardian-custom-css",
@@ -24,6 +24,7 @@ export default defineConfig({
       "/.well-known": { target: AUTH_SERVER, changeOrigin: false },
     },
   },
-  preview: { port: 5175 }, // el proxy de `server` aplica también a `vite preview`
+  // El proxy de `server` aplica también a `vite preview`; este sirve la CSP como cabecera (como nginx).
+  preview: { port: 5175, headers: { "Content-Security-Policy": buildCsp() } },
   build: { sourcemap: false, target: "es2023" },
 });

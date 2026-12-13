@@ -69,6 +69,11 @@ describe("plantilla de nginx", () => {
     expect(line).toContain("frame-ancestors 'none'");
   });
 
+  it("la imagen Docker fija el frame-src de esta app", () => {
+    const dockerfile = readFileSync(resolve(NGINX, "../login-ui.Dockerfile"), "utf8");
+    expect(dockerfile).toContain(`GUARDIAN_CSP_FRAME_SRC="'self'"`);
+  });
+
   it("no hay https: genérico ni comodines", () => {
     expect(template).not.toMatch(/\shttps:[\s;"]/);
     expect(template).not.toMatch(/unsafe-/);
