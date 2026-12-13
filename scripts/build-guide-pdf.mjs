@@ -106,12 +106,11 @@ const tocHtml = toc
   .map((e) => `<li class="d${e.depth}"><a href="#${e.id}">${escapeHtml(e.text)}</a></li>`)
   .join("\n");
 
-const pkg = JSON.parse(readFileSync(resolve(nodeDir, "packages/core/package.json"), "utf8"));
 const cover = `<section class="cover">
   <p class="kicker">guardian</p>
   <h1>Guía de implementación</h1>
   <p class="sub">Servidor de autorización OAuth 2.1 / OIDC y librerías Node y Java para proteger APIs, SPAs y servicios.</p>
-  <p class="meta">Serie 1.1 · paquete core ${escapeHtml(String(pkg.version))}</p>
+  <p class="meta">Versión 1.1</p>
 </section>`;
 
 const css = `
