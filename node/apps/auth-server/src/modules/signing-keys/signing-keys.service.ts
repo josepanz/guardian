@@ -32,6 +32,25 @@ export type RotationOutcome = "created" | "pre-published" | "rotated" | "not-due
 /** Margen de pre-publicación: la pendiente se publica al menos este múltiplo de la caché JWKS antes. */
 const PRE_PUBLISH_CACHE_FACTOR = 2;
 
+/** Vista administrativa de una clave: nunca incluye el bloque privado. */
+export interface SigningKeyView {
+  readonly kid: string;
+  readonly alg: string;
+  readonly state: "active" | "pending" | "retired";
+  readonly masterKeyVersion: number;
+  readonly activatedAt: string;
+  readonly publishedAt: string | null;
+  readonly retiredAt: string | null;
+  /** Hasta cuándo la JWKS la publica (retiradas) o `null`. */
+  readonly verifyUntil: string | null;
+  /** Si la JWKS la publica ahora. */
+  readonly published: boolean;
+}
+
+export type RotationRequestOutcome = "pre-published" | "pending-exists" | "locked";
+export type RetireOutcome =
+  "retired" | "cancelled" | "active-key" | "already-retired" | "unknown" | "locked";
+
 export interface ActiveSigningKey {
   readonly kid: string;
   readonly alg: "ES256" | "RS256";
@@ -186,6 +205,79 @@ export class SigningKeysService implements OnApplicationBootstrap {
       reason: `alg=${key.alg} mk=${String(key.masterKeyVersion)}${extra === "" ? "" : ` ${extra}`}`,
     });
     this.logger.log(`Clave de firma (${action}): kid=${key.kid} alg=${key.alg}`);
+  }
+
+  private view(k: SigningKeyRecord, now: Date): SigningKeyView {
+    return {
+      kid: k.kid,
+      alg: k.alg,
+      state: k.state,
+      masterKeyVersion: k.masterKeyVersion,
+      activatedAt: k.activatedAt.toISOString(),
+      publishedAt: k.publishedAt?.toISOString() ?? null,
+      retiredAt: k.retiredAt?.toISOString() ?? null,
+      verifyUntil: k.verifyUntil?.toISOString() ?? null,
+      published:
+        k.state !== "retired" ||
+        (k.verifyUntil !== null && k.verifyUntil.getTime() > now.getTime()),
+    };
+  }
+
+  /** Las últimas claves con su estado (consola de administración). */
+  async listKeys(): Promise<SigningKeyView[]> {
+    const now = this.clock.nowDate();
+    return (await this.repo.listAll(100)).map((k) => this.view(k, now));
+  }
+
+  /**
+   * Rotación a pedido de un administrador: pre-publica YA la clave siguiente (entra en la JWKS como
+   * `pending`) y el job la activa cuando se cumple el margen de pre-publicación. Una sola pendiente a
+   * la vez; bajo el mismo advisory lock que la rotación automática.
+   */
+  async requestRotation(
+    actor: string,
+  ): Promise<{ outcome: RotationRequestOutcome; key?: SigningKeyView }> {
+    const result = await this.repo.withRotationLock(async (store) => {
+      const now = this.clock.nowDate();
+      if ((await store.findPending()) !== null) return { outcome: "pending-exists" as const };
+      const activatesAt = new Date(now.getTime() + this.prePublishMs());
+      const info = await this.insertKey(store, "pending", activatesAt, now);
+      await this.auditKey(
+        "key.prepublish",
+        info,
+        `activates=${activatesAt.toISOString()} by=${actor}`,
+      );
+      const created = await store.findByKid(info.kid);
+      return {
+        outcome: "pre-published" as const,
+        ...(created === null ? {} : { key: this.view(created, now) }),
+      };
+    });
+    return result.acquired ? result.value : { outcome: "locked" };
+  }
+
+  /**
+   * Retira una clave a pedido: una `pending` se cancela (sale de la JWKS ya); una `retired` que aún se
+   * publica deja de publicarse ya (retiro anticipado de verificación, p. ej. clave comprometida);
+   * la `active` no se retira (primero hay que rotar).
+   */
+  async retireKey(kid: string): Promise<RetireOutcome> {
+    const result = await this.repo.withRotationLock(async (store): Promise<RetireOutcome> => {
+      const now = this.clock.nowDate();
+      const key = await store.findByKid(kid);
+      if (key === null) return "unknown";
+      if (key.state === "active") return "active-key";
+      if (key.state === "pending") {
+        await store.retire(key.id, now, now);
+        return "cancelled";
+      }
+      if (key.verifyUntil === null || key.verifyUntil.getTime() <= now.getTime()) {
+        return "already-retired";
+      }
+      await store.endVerification(key.id, now);
+      return "retired";
+    });
+    return result.acquired ? result.value : "locked";
   }
 
   /** JWKS pública (RFC 7517): solo claves públicas, activa primero. */

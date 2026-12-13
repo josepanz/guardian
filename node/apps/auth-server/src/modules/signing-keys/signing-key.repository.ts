@@ -38,6 +38,9 @@ export interface SigningKeyStore {
   /** `pending` -> `active` con la activación real. */
   activate(id: string, activatedAt: Date): Promise<void>;
   retire(id: string, retiredAt: Date, verifyUntil: Date): Promise<void>;
+  findByKid(kid: string): Promise<SigningKeyRecord | null>;
+  /** Corta la publicación de una clave ya retirada (retiro anticipado de verificación). */
+  endVerification(id: string, verifyUntil: Date): Promise<void>;
 }
 
 export type LockResult<T> =
@@ -49,6 +52,10 @@ export abstract class SigningKeyRepository implements SigningKeyStore {
   abstract insert(key: NewSigningKey): Promise<SigningKeyRecord>;
   abstract activate(id: string, activatedAt: Date): Promise<void>;
   abstract retire(id: string, retiredAt: Date, verifyUntil: Date): Promise<void>;
+  abstract findByKid(kid: string): Promise<SigningKeyRecord | null>;
+  abstract endVerification(id: string, verifyUntil: Date): Promise<void>;
+  /** Las últimas claves (la consola las lista); nunca incluye material privado en la vista. */
+  abstract listAll(limit: number): Promise<SigningKeyRecord[]>;
   /**
    * Claves a publicar en la JWKS: la activa, la pendiente (pre-publicación) y las retiradas con
    * `verifyUntil` en el futuro. Orden: activa, pendiente, retiradas.

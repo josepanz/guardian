@@ -54,6 +54,13 @@ export class AdminTenantBrandingController {
 export class AdminPlatformBrandingController {
   constructor(private readonly branding: BrandingService) {}
 
+  /** Documento guardado de la plataforma (la lectura pública es `GET /v1/platform/branding`). */
+  @Get()
+  @RequirePermissions("platform-settings:read")
+  get(): Promise<BrandingDoc> {
+    return this.branding.getPlatformDoc();
+  }
+
   @Put()
   @HttpCode(200)
   @RequirePermissions("platform-settings:update")

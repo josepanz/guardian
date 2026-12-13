@@ -103,7 +103,7 @@ export class AdminTenantsService implements OnModuleInit {
     input: { slug: string; name: string },
   ): Promise<CreateTenantResult> {
     const home = await this.prisma.tenant.findFirst({ where: { id: caller.homeTenantId } });
-    if (this.makerChecker.isEnabled(home)) {
+    if (this.makerChecker.requires(home, "tenant.create")) {
       const { id } = await this.makerChecker.submit(caller.homeTenantId, caller, "tenant.create", {
         slug: input.slug,
         name: input.name,

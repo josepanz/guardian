@@ -85,6 +85,14 @@ enum RuleOperator {
   @@map("rule_operator")
 }
 
+// Qué hace una regla `map` de una fuente de identidad al coincidir (oleada 14f).
+enum MapAction {
+  assign_role
+  add_claim
+
+  @@map("map_action")
+}
+
 enum ClientType {
   public
   confidential
@@ -244,6 +252,7 @@ model Tenant {
   memberships      TenantMembership[]
   identitySources  IdentitySource[]
   identityRules    IdentitySourceRule[]
+  mapRules         IdentitySourceMapRule[]
   clients          Client[]
   sources          Source[]
   consumers        Consumer[]
@@ -271,6 +280,9 @@ model User {
   failedLoginCount Int        @default(0) @map("failed_login_count")
   lockedUntil      DateTime?  @map("locked_until") @db.Timestamptz(3)
   lastLoginAt      DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  // Claims agregados por las reglas `map` de su fuente de identidad (oleada 14f); se resincronizan en
+  // cada login y solo salen en los tokens si su nombre sigue en la allowlist.
+  mappedClaims     Json       @default("{}") @map("mapped_claims")
   createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt        DateTime?  @map("deleted_at") @db.Timestamptz(3)
@@ -348,6 +360,7 @@ model IdentitySource {
 
   tenant                 Tenant                  @relation(fields: [tenantId], references: [id])
   rules                  IdentitySourceRule[]
+  mapRules               IdentitySourceMapRule[]
   users                  User[]
   federationTransactions FederationTransaction[]
 
@@ -387,6 +400,46 @@ model IdentitySourceRule {
   @@index([tenantId])
   @@index([identitySourceId, priority])
   @@map("identity_source_rule")
+}
+
+// Regla `map` de una fuente de identidad (oleada 14f): si el atributo del usuario externo coincide
+// (equals | suffix | glob | regex RE2), asigna un rol del tenant o agrega un claim. Todas las que
+// coinciden se aplican y se resincronizan en cada login.
+model IdentitySourceMapRule {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  publicId         String       @unique @default(nanoid()) @map("public_id")
+  tenantId         String       @map("tenant_id") @db.Uuid
+  identitySourceId String       @map("identity_source_id") @db.Uuid
+  // Nombre del atributo o claim de la fuente (`groups`, `memberOf`, `department`...).
+  attribute        String
+  operator         RuleOperator
+  pattern          String
+  action           MapAction
+  // `assign_role`: id público del rol del tenant (nunca uno privilegiado). `add_claim`: nombre del claim.
+  target           String
+  // Solo `add_claim`: valor (texto) del claim.
+  claimValue       String?      @map("claim_value")
+  priority         Int          @default(100)
+  enabled          Boolean      @default(true)
+  deletedAt        DateTime?    @map("deleted_at") @db.Timestamptz(3)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
+  // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
+  createdBy        String?      @map("created_by")
+  lastChangedAt    DateTime?    @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy    String?      @map("last_changed_by")
+  changedReason    String?      @map("changed_reason")
+  audVersion       Int          @default(1) @map("aud_version")
+  checksum         String?
+  changeSignature  String?      @map("change_signature")
+
+  tenant         Tenant         @relation(fields: [tenantId], references: [id])
+  identitySource IdentitySource @relation(fields: [identitySourceId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([identitySourceId, priority])
+  @@map("identity_source_map_rule")
 }
 
 // ------------------------------------------------------------------ clientes OAuth
@@ -1337,6 +1390,7 @@ model TrustedIssuer {
   // Fuente `trusted_issuer` cuyos rulesets deciden el aprovisionamiento JIT (nulo = sin JIT).
   identitySourceId String?          @map("identity_source_id") @db.Uuid
   status           CredentialStatus @default(active)
+  deletedAt        DateTime?        @map("deleted_at") @db.Timestamptz(3)
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
   // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
@@ -1351,7 +1405,7 @@ model TrustedIssuer {
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
 
-  @@unique([tenantId, issuer])
+  // Único parcial (tenant_id, issuer WHERE deleted_at IS NULL) solo en SQL: ver migración 20261223000000.
   @@index([tenantId])
   @@map("trusted_issuer")
 }
@@ -1460,6 +1514,10 @@ model WebhookEndpoint {
   // Última entrega: estado HTTP (o 0 si no hubo respuesta) y fecha; sin cuerpos ni secretos.
   lastStatus      Int?                  @map("last_status")
   lastDeliveryAt  DateTime?             @map("last_delivery_at") @db.Timestamptz(3)
+  // Generación de la clave de firma (oleada 14f): la clave se deriva de `endpointId` (generación 1)
+  // o de `endpointId.g<n>` (rotada); rotar la sube y el receptor recibe la clave nueva una sola vez.
+  secretGeneration Int                  @default(1) @map("secret_generation")
+  deletedAt       DateTime?             @map("deleted_at") @db.Timestamptz(3)
   createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
   // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
@@ -1474,7 +1532,7 @@ model WebhookEndpoint {
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
 
-  @@unique([tenantId, endpointId])
+  // Único parcial (tenant_id, endpoint_id WHERE deleted_at IS NULL) solo en SQL: migración 20261223000000.
   @@index([tenantId])
   @@map("webhook_endpoint")
 }

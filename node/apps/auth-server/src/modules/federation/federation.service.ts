@@ -214,6 +214,7 @@ export class FederationService {
         email: verified && typeof email === "string" ? email : undefined,
         emailVerified: verified,
         displayName: typeof name === "string" ? name : undefined,
+        attributes: payload,
       });
       if (user === null) return this.fail(back);
       const login = await this.closeOrChallenge(loaded, source, user, payload.amr);

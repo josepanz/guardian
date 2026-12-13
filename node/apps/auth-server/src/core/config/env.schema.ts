@@ -7,6 +7,7 @@ import Joi from "joi";
 import { buildCaptchaConfig, captchaKeys } from "./captcha.schema";
 import { LOGIN_LIMITS, type Range } from "./login-limits";
 import { buildMfaConfig, buildNotificationsConfig, mfaNotifyKeys } from "./mfa-notify.schema";
+import { CLAIM_NAME, isReservedClaim } from "../../common/reserved-claims";
 import type { AppConfig, MasterKeyProviderName, NodeEnv, SigningAlgorithm } from "./app-config";
 
 const range = (r: Range): Joi.NumberSchema => Joi.number().integer().min(r.min).max(r.max);
@@ -24,6 +25,9 @@ export class ConfigError extends Error {
 const ROOT_VAR = /^GUARDIAN_ROOT_V[1-9][0-9]{0,9}$/;
 const ROOT_VAR_PREFIX = "GUARDIAN_ROOT_V";
 const KEK_VAR = /^GUARDIAN_KEK_V[1-9][0-9]{0,9}$/;
+
+const isMappableClaimName = (name: string): boolean =>
+  CLAIM_NAME.test(name) && !isReservedClaim(name);
 
 const csv = (value: string): string[] =>
   value
@@ -59,6 +63,8 @@ const schema = Joi.object<Record<string, unknown>>({
   TRUSTED_PROXIES: Joi.string().allow("").default(""),
   CORS_ALLOWED_ORIGINS: Joi.string().allow("").default(""),
   GUARDIAN_BRANDING_FONT_ORIGINS: Joi.string().allow("").default(""),
+  // Nombres de claim que las reglas `map` de una fuente de identidad pueden agregar (vacío = ninguno).
+  GUARDIAN_MAPPED_CLAIMS_ALLOWED: Joi.string().allow("").default(""),
   THROTTLE_TTL_SECONDS: Joi.number().integer().min(1).max(3600).default(60),
   THROTTLE_LIMIT: Joi.number().integer().min(1).max(100_000).default(120),
   FORM_THROTTLE_LIMIT: Joi.number().integer().min(1).max(10_000).default(10),
@@ -294,6 +300,16 @@ export function parseEnv(input: RawEnv): AppConfig {
     return o;
   });
 
+  const mappedClaims = csv(str("GUARDIAN_MAPPED_CLAIMS_ALLOWED") ?? "");
+  for (const name of mappedClaims) {
+    if (!isMappableClaimName(name)) {
+      problems.push(
+        "GUARDIAN_MAPPED_CLAIMS_ALLOWED: nombre de claim inválido o reservado (sub, iss, aud, exp, iat, nbf, jti, scope, cnf, tenant...)",
+      );
+      break;
+    }
+  }
+
   const rootEnv: Record<string, string | undefined> = {};
   for (const [name, v] of Object.entries(env)) {
     if (ROOT_VAR.test(name) && typeof v === "string") rootEnv[name] = v;
@@ -307,6 +323,11 @@ export function parseEnv(input: RawEnv): AppConfig {
   }
   const kekFiles = parseFiles(str("GUARDIAN_KEK_FILES") ?? "", problems, "GUARDIAN_KEK_FILES");
   const files = parseFiles(str("MASTER_KEY_FILES") ?? "", problems);
+  if (provider === "pkcs11") {
+    problems.push(
+      "MASTER_KEY_PROVIDER=pkcs11 no está implementado todavía (HSM en el roadmap): usar env (solo desarrollo), file o db",
+    );
+  }
   if (provider === "env" && Object.keys(rootEnv).every((k) => !k.startsWith(ROOT_VAR_PREFIX))) {
     problems.push("MASTER_KEY_PROVIDER=env requiere al menos una GUARDIAN_ROOT_V<n>");
   }
@@ -445,6 +466,7 @@ export function parseEnv(input: RawEnv): AppConfig {
       eventRetentionSeconds: env.CREDENTIAL_EVENT_RETENTION_SECONDS as number,
     },
     branding: { fontOrigins },
+    mapping: { allowedClaims: mappedClaims },
     mfa,
     captcha: buildCaptchaConfig(env),
     notifications,

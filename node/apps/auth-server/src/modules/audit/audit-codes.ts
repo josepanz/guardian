@@ -322,6 +322,41 @@ export const AUDIT_CODES = {
     "A notification provider send was tested.",
     { resourceId: "string", ok: "boolean", reason: "string" },
   ),
+  SIGNING_KEY_ROTATED: T(
+    "Rotación de claves de firma pedida",
+    "Signing key rotation requested",
+    "Se pre-publicó una clave de firma nueva ({{resourceId}}).",
+    "A new signing key was pre-published ({{resourceId}}).",
+    { resourceId: "string" },
+  ),
+  SIGNING_KEY_RETIRED: T(
+    "Clave de firma retirada",
+    "Signing key retired",
+    "Se retiró una clave de firma ({{resourceId}}).",
+    "A signing key was retired ({{resourceId}}).",
+    { resourceId: "string" },
+  ),
+  PURGE_REQUESTED: T(
+    "Purga bajo demanda",
+    "On-demand purge",
+    "Se pidió la purga de filas vencidas ({{total}} filas).",
+    "An expired-rows purge was requested ({{total}} rows).",
+    { purged: "boolean", total: "integer" },
+  ),
+  MAKER_CHECKER_POLICY_CHANGED: T(
+    "Política de doble control cambiada",
+    "Maker-checker policy changed",
+    "Se cambió la política de doble control del tenant.",
+    "The tenant's maker-checker policy was changed.",
+    {},
+  ),
+  IDENTITY_MAPPING_SYNCED: T(
+    "Mapeo de identidad resincronizado",
+    "Identity mapping resynced",
+    "Se resincronizaron los roles y claims mapeados de un usuario ({{rolesAdded}} roles agregados, {{rolesRemoved}} quitados, {{claims}} claims).",
+    "A user's mapped roles and claims were resynced ({{rolesAdded}} roles added, {{rolesRemoved}} removed, {{claims}} claims).",
+    { resourceId: "string", rolesAdded: "integer", rolesRemoved: "integer", claims: "integer" },
+  ),
   CONFIG_CREATED: T(
     "Configuración creada",
     "Configuration created",
@@ -461,6 +496,16 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
       return "PLATFORM_BRANDING_CHANGED";
     case "admin.notification-providers.test":
       return "NOTIFICATION_PROVIDER_TESTED";
+    case "admin.signing-keys.rotate":
+      return "SIGNING_KEY_ROTATED";
+    case "admin.signing-keys.retire":
+      return "SIGNING_KEY_RETIRED";
+    case "admin.maintenance.purge":
+      return "PURGE_REQUESTED";
+    case "admin.maker-checker.policy":
+      return "MAKER_CHECKER_POLICY_CHANGED";
+    case "identity.mapping.sync":
+      return "IDENTITY_MAPPING_SYNCED";
     case "admin.master-key.rotate":
       return "MASTER_KEY_ROTATED";
     case "admin.master-key.retire":

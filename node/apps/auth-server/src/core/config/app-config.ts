@@ -111,6 +111,8 @@ export interface AppConfig {
   };
   /** Branding (oleada 14b): orígenes https desde los que se admite la hoja de estilos de la fuente. */
   readonly branding: { readonly fontOrigins: readonly string[] };
+  /** Reglas `map` de las fuentes de identidad: qué nombres de claim se pueden agregar. */
+  readonly mapping: { readonly allowedClaims: readonly string[] };
   /** Auditoría de datos (oleada 14a): retención del log y anclaje periódico en `audit_event`. */
   readonly dataAudit: {
     readonly retentionDays: number;

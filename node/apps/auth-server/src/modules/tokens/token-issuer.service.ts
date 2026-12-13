@@ -16,6 +16,7 @@ import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { KeyRingService } from "../../core/crypto/key-ring.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import { emittableClaims, type MappedClaims } from "../jit/map-rules";
 import { SigningKeysService } from "../signing-keys/signing-keys.service";
 
 export interface AccessTokenInput {
@@ -76,11 +77,25 @@ export class TokenIssuerService {
     return Math.min(Math.max(client.accessTokenTtlSeconds, 300), max);
   }
 
+  /**
+   * Claims agregados por las reglas `map` de la fuente de identidad del usuario (si `subject` es un
+   * usuario). Se revalidan contra la allowlist ACTUAL y nunca incluyen un claim reservado.
+   */
+  private async mappedClaims(tenantId: string, subject: string): Promise<MappedClaims> {
+    const user = await this.prisma.user.findFirst({
+      where: { publicId: subject, tenantId, deletedAt: null },
+    });
+    return user === null
+      ? {}
+      : emittableClaims(user.mappedClaims, this.config.mapping.allowedClaims);
+  }
+
   async issueAccessToken(i: AccessTokenInput): Promise<IssuedAccessToken> {
     const now = this.clock.nowSeconds();
     const ttlSeconds = this.accessTtl(i.client);
     const jti = randomUuid();
     const extraClaims: Record<string, unknown> = {
+      ...(await this.mappedClaims(i.tenant.id, i.subject)),
       scope: i.scope,
       ...(i.sid === undefined ? {} : { sid: i.sid }),
       ...(i.amr === undefined ? {} : { amr: [...i.amr] }),
@@ -111,6 +126,7 @@ export class TokenIssuerService {
   async issueIdToken(i: IdTokenInput): Promise<string> {
     const now = this.clock.nowSeconds();
     const claims: Record<string, unknown> = {
+      ...(await this.mappedClaims(i.client.tenantId, i.subject)),
       iss: this.config.issuer,
       sub: i.subject,
       aud: i.client.clientId,

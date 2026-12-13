@@ -81,6 +81,13 @@ function storeOver(db: Db): SigningKeyStore {
         data: { state: "retired", retiredAt, verifyUntil },
       });
     },
+    async findByKid(kid) {
+      const row = await db.signingKey.findFirst({ where: { kid } });
+      return row === null ? null : toRecord(row);
+    },
+    async endVerification(id, verifyUntil) {
+      await db.signingKey.update({ where: { id }, data: { verifyUntil } });
+    },
   };
 }
 
@@ -108,6 +115,22 @@ export class PrismaSigningKeyRepository extends SigningKeyRepository {
 
   retire(id: string, retiredAt: Date, verifyUntil: Date): Promise<void> {
     return storeOver(this.prisma).retire(id, retiredAt, verifyUntil);
+  }
+
+  findByKid(kid: string): Promise<SigningKeyRecord | null> {
+    return storeOver(this.prisma).findByKid(kid);
+  }
+
+  endVerification(id: string, verifyUntil: Date): Promise<void> {
+    return storeOver(this.prisma).endVerification(id, verifyUntil);
+  }
+
+  async listAll(limit: number): Promise<SigningKeyRecord[]> {
+    const rows = await this.prisma.signingKey.findMany({
+      orderBy: { activatedAt: "desc" },
+      take: limit,
+    });
+    return rows.map(toRecord);
   }
 
   async listPublishable(now: Date): Promise<SigningKeyRecord[]> {

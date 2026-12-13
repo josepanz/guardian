@@ -350,6 +350,7 @@ export class FakePrisma {
     publicId: nanoid(),
     status: "active",
     deletedAt: null,
+    mappedClaims: {},
     emailVerified: false,
     failedLoginCount: 0,
     lockedUntil: null,
@@ -412,6 +413,26 @@ export class FakePrisma {
     requiredClaims: {},
     claimMapping: {},
     identitySourceId: null,
+    deletedAt: null,
+  }));
+  readonly webhookEndpoint = new Table([["tenantId", "endpointId"]], undefined, () => ({
+    publicId: nanoid(),
+    status: "active",
+    events: [],
+    maxRetries: 5,
+    backoffBaseMs: 500,
+    backoffMaxMs: 30_000,
+    secretGeneration: 1,
+    lastStatus: null,
+    lastDeliveryAt: null,
+    deletedAt: null,
+  }));
+  readonly identitySourceMapRule = new Table([], undefined, () => ({
+    publicId: nanoid(),
+    enabled: true,
+    deletedAt: null,
+    priority: 100,
+    claimValue: null,
   }));
   readonly identitySource = new Table([["tenantId", "name"]], undefined, () => ({
     publicId: nanoid(),

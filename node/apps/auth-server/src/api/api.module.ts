@@ -28,6 +28,14 @@ import { AdminCaptchaController } from "./admin/admin-captcha.controller";
 import { CaptchaController, TenantCaptchaController } from "./captcha.controller";
 import { AccountController } from "./account.controller";
 import { AdminApiClientsController } from "./admin/admin-api-clients.controller";
+import { AdminMapRulesController } from "./admin/admin-map-rules.controller";
+import { AdminOAuthClientsController } from "./admin/admin-oauth-clients.controller";
+import {
+  AdminMaintenanceController,
+  AdminSigningKeysController,
+} from "./admin/admin-platform-ops.controller";
+import { AdminTrustedIssuersController } from "./admin/admin-trusted-issuers.controller";
+import { AdminWebhooksController } from "./admin/admin-webhooks.controller";
 import {
   AdminClientProfilesController,
   AdminConsumersController,
@@ -100,6 +108,12 @@ import { UserinfoController } from "./userinfo.controller";
     AdminM2mSourcesController,
     AdminClientProfilesController,
     AdminApiClientsController,
+    AdminOAuthClientsController,
+    AdminTrustedIssuersController,
+    AdminWebhooksController,
+    AdminMapRulesController,
+    AdminSigningKeysController,
+    AdminMaintenanceController,
     AdminCaptchaController,
     AdminMasterKeysController,
     AdminNotificationProvidersController,
