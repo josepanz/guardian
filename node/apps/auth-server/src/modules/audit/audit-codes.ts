@@ -1,5 +1,5 @@
 // Catálogo cerrado de eventos de seguridad (`AUDIT_CODES`). Patrón: tabla de códigos con plantilla
-// i18n (es/en) y esquema de detalle por código. Cada evento nuevo lleva un código, un detalle
+// i18n (es/en/pt) y esquema de detalle por código. Cada evento nuevo lleva un código, un detalle
 // tipado y el trace id, y los tres entran al MAC de la cadena (canonicalización `ac2`,
 // spec/AUDIT-CHAIN.md §2.1). Lo legible (`name`, `description`) NO se guarda: se genera al mostrar
 // a partir del código y el detalle, nunca con texto libre de una persona. El detalle solo admite
@@ -8,17 +8,21 @@
 // Los eventos anteriores a esta versión (`ac1`) no tienen código guardado; `resolveAuditCode` los
 // clasifica por su `action` para mostrarlos con nombre, sin tocar su hash.
 import type { AuditDetailValue } from "@josepanz/guardian-core";
+import { AUDIT_TEXTS_PT } from "./audit-codes.pt";
 
-export type AuditLocale = "es" | "en";
+/** Idiomas del catálogo. Agregar uno: sumarlo acá y su tabla de textos (como `audit-codes.pt.ts`). */
+export const AUDIT_LOCALES = ["es", "en", "pt"] as const;
+export type AuditLocale = (typeof AUDIT_LOCALES)[number];
+export const DEFAULT_AUDIT_LOCALE: AuditLocale = "es";
 export type DetailKind = "string" | "integer" | "boolean";
 export type AuditDetail = Readonly<Record<string, AuditDetailValue>>;
 
 interface CodeSpec {
   /** Claves admitidas del detalle (todas opcionales) y su tipo. */
   readonly detail: Readonly<Record<string, DetailKind>>;
-  readonly name: Readonly<Record<AuditLocale, string>>;
+  readonly name: Readonly<Record<"es" | "en", string>>;
   /** Plantilla con `{{clave}}` del detalle; una clave ausente se rinde vacía. */
-  readonly description: Readonly<Record<AuditLocale, string>>;
+  readonly description: Readonly<Record<"es" | "en", string>>;
 }
 
 const T = (
@@ -625,8 +629,10 @@ function fill(template: string, detail: AuditDetail | null): string {
   });
 }
 
-export const resolveLocale = (lang: string | undefined): AuditLocale =>
-  lang?.toLowerCase().startsWith("en") === true ? "en" : "es";
+export const resolveLocale = (lang: string | undefined): AuditLocale => {
+  const base = lang?.toLowerCase().slice(0, 2);
+  return AUDIT_LOCALES.find((l) => l === base) ?? DEFAULT_AUDIT_LOCALE;
+};
 
 /** Nombre y descripción legibles de un evento, en el idioma pedido. */
 export function describeAuditEvent(
@@ -635,9 +641,11 @@ export function describeAuditEvent(
   detail: AuditDetail | null,
 ): { readonly name: string; readonly description: string } {
   const spec = AUDIT_CODES[code];
+  const name = locale === "pt" ? AUDIT_TEXTS_PT[code].name : spec.name[locale];
+  const template = locale === "pt" ? AUDIT_TEXTS_PT[code].description : spec.description[locale];
   return {
-    name: spec.name[locale],
-    description: fill(spec.description[locale], detail)
+    name,
+    description: fill(template, detail)
       .replace(/\s+\(\)/g, "")
       .replace(/\s{2,}/g, " ")
       .trim(),

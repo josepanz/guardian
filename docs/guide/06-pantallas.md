@@ -46,7 +46,9 @@ Es una SPA React servida por nginx. El estado vive en la URL: el `interaction_id
 | `/device`                 | Código de un dispositivo | `device`                                          |
 | `/error` y cualquier otra | Error genérico           | `error`                                           |
 
-Textos personalizables en todas las pantallas de login-ui (por idioma `es`/`en`, hasta 200 caracteres): `loginTitle`, `loginSubtitle`, `consentTitle` y `footer`. El resto de los textos sale de los diccionarios de la app. Tokens: los de la tabla de `docs/THEMING.md` (paleta, `radius`, `spacing`, `shadow`, `buttonStyle`, `logoPosition`, `logoUrl`, fuente).
+**Idiomas:** login-ui, el widget de captcha, las notificaciones y los nombres de auditoría están en `es`, `en` y `pt` (portugués de Brasil). Se elige por `?lang=` o por el idioma del navegador, y el respaldo es `es`.
+
+Textos personalizables en todas las pantallas de login-ui (por idioma `es`/`en`/`pt`, hasta 200 caracteres): `loginTitle`, `loginSubtitle`, `consentTitle` y `footer`. El resto de los textos sale de los diccionarios de la app. Tokens: los de la tabla de `docs/THEMING.md` (paleta, `radius`, `spacing`, `shadow`, `buttonStyle`, `logoPosition`, `logoUrl`, fuente).
 
 ### Login (`/`, `/login`) — `login`
 
@@ -183,7 +185,7 @@ sequenceDiagram
 - **Errores:** mensajes genéricos (código inválido, vencido o ya usado; demasiados intentos; error). Nunca refleja el código tipeado.
 - **Endpoints:** `POST /v1/device/verify { userCode }` (sin CSRF: todavía no hay interacción; exige `Origin`), después los de la interacción normal. El dispositivo usa `POST /oauth2/device_authorization` y `POST /oauth2/token` ([5.17](05-flujos.md#517-device-authorization-grant-rfc-8628)).
 - **Habilitación:** por cliente, con el grant `urn:ietf:params:oauth:grant-type:device_code` (en admin-console, "Clientes OAuth").
-- **Personalizable:** `screens.device` (tokens y `texts`) y `footer`; el título y los textos de la pantalla salen del diccionario `es`/`en`.
+- **Personalizable:** `screens.device` (tokens y `texts`) y `footer`; el título y los textos de la pantalla salen del diccionario `es`/`en`/`pt`.
 
 ```css
 [data-gd-screen="device"] input[name="userCode"] {
