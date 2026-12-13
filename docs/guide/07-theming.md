@@ -271,7 +271,7 @@ Las variables que fija el branding son inline y ganan al CSS por defecto: para p
 
 ## 7.7 Textos de email y SMS
 
-Se configuran en el mismo documento, bajo `notificationTexts.<idioma>` (idioma de dos letras, hasta 10 idiomas), y se aplican solo del lado servidor:
+Se configuran en el mismo documento, bajo `notificationTexts.<idioma>` (idioma de dos letras, hasta 10 idiomas; los textos propios de guardian existen en `es`, `en` y `pt`, con `es` como respaldo), y se aplican solo del lado servidor:
 
 | Clave          | Máx. | Efecto                |
 | -------------- | ---- | --------------------- |

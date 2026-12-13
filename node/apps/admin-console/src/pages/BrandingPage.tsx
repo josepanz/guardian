@@ -33,6 +33,8 @@ import {
 } from "../branding/draft";
 import { ActionStatus, Alert, Check, Field, Section, Select } from "../components/ui";
 import { useAction } from "../hooks/useAction";
+import { useI18n } from "../i18n/I18nProvider";
+import type { Translate } from "../i18n";
 import { useSession } from "../state/session";
 
 /** URL de imagen segura para la vista previa: solo https, normalizada por el parser de URL. */
@@ -47,37 +49,76 @@ function safeHttpsUrl(raw: string): string | undefined {
 
 type Target = "tenant" | "platform";
 
-const SHADOWS = [
-  { value: "", label: "Por defecto" },
-  { value: "none", label: "Ninguna" },
-  { value: "sm", label: "Pequeña" },
-  { value: "md", label: "Media" },
+interface Option {
+  readonly value: string;
+  readonly label: string;
+}
+
+const shadows = (t: Translate): readonly Option[] => [
+  { value: "", label: t("branding.default") },
+  { value: "none", label: t("branding.shadow.none") },
+  { value: "sm", label: t("branding.shadow.sm") },
+  { value: "md", label: t("branding.shadow.md") },
 ];
-const BUTTON_STYLES = [
-  { value: "", label: "Por defecto" },
-  { value: "solid", label: "Sólido" },
-  { value: "outline", label: "Contorno" },
+const buttonStyles = (t: Translate): readonly Option[] => [
+  { value: "", label: t("branding.default") },
+  { value: "solid", label: t("branding.button.solid") },
+  { value: "outline", label: t("branding.button.outline") },
 ];
-const LOGO_POSITIONS = [
-  { value: "", label: "Por defecto" },
-  { value: "top", label: "Arriba" },
-  { value: "left", label: "A la izquierda" },
+const logoPositions = (t: Translate): readonly Option[] => [
+  { value: "", label: t("branding.default") },
+  { value: "top", label: t("branding.logo.top") },
+  { value: "left", label: t("branding.logo.left") },
 ];
-const SCHEMES = [
-  { value: "", label: "Por defecto (automático)" },
-  { value: "auto", label: "Automático (sigue al sistema)" },
-  { value: "light", label: "Claro" },
-  { value: "dark", label: "Oscuro" },
+const schemes = (t: Translate): readonly Option[] => [
+  { value: "", label: t("branding.scheme.default") },
+  { value: "auto", label: t("branding.scheme.auto") },
+  { value: "light", label: t("branding.scheme.light") },
+  { value: "dark", label: t("branding.scheme.dark") },
 ];
 
-const PALETTE_LABELS: Readonly<Record<string, string>> = {
-  primary: "Primario",
-  accent: "Acento",
-  bg: "Fondo",
-  surface: "Superficie",
-  text: "Texto",
-  muted: "Texto atenuado",
-  danger: "Peligro",
+const paletteLabel = (t: Translate, key: string): string => {
+  switch (key) {
+    case "primary":
+      return t("branding.palette.primary");
+    case "accent":
+      return t("branding.palette.accent");
+    case "bg":
+      return t("branding.palette.bg");
+    case "surface":
+      return t("branding.palette.surface");
+    case "text":
+      return t("branding.palette.text");
+    case "muted":
+      return t("branding.palette.muted");
+    case "danger":
+      return t("branding.palette.danger");
+    default:
+      return key;
+  }
+};
+
+const textLabel = (t: Translate, key: string): string => {
+  switch (key) {
+    case "loginTitle":
+      return t("branding.text.loginTitle");
+    case "loginSubtitle":
+      return t("branding.text.loginSubtitle");
+    case "consentTitle":
+      return t("branding.text.consentTitle");
+    case "footer":
+      return t("branding.text.footer");
+    case "emailSubject":
+      return t("branding.text.emailSubject");
+    case "emailHeader":
+      return t("branding.text.emailHeader");
+    case "emailFooter":
+      return t("branding.text.emailFooter");
+    case "smsPrefix":
+      return t("branding.text.smsPrefix");
+    default:
+      return key;
+  }
 };
 
 function PaletteEditor(props: {
@@ -87,12 +128,13 @@ function PaletteEditor(props: {
   readonly onChange: (next: PaletteDraft | undefined) => void;
 }) {
   const { value, seed } = props;
-  const warnings = contrastWarnings(value);
+  const { t } = useI18n();
+  const warnings = contrastWarnings(value, t);
   return (
     <fieldset>
       <legend>{props.title}</legend>
       <Check
-        label={`Definir ${props.title.toLowerCase()}`}
+        label={t("branding.palette.define", { title: props.title.toLowerCase() })}
         checked={value !== undefined}
         onChange={(e) => {
           props.onChange(e.target.checked ? seed : undefined);
@@ -103,7 +145,7 @@ function PaletteEditor(props: {
           {PALETTE_KEYS.map((key) => (
             <Field
               key={key}
-              label={`${PALETTE_LABELS[key] ?? key} (${props.title.toLowerCase()})`}
+              label={`${paletteLabel(t, key)} (${props.title.toLowerCase()})`}
               type="color"
               value={value[key]}
               onChange={(e) => {
@@ -113,7 +155,7 @@ function PaletteEditor(props: {
           ))}
           {warnings.length > 0 && (
             <p role="status" className="gd-alert-inline">
-              Contraste insuficiente (AA pide 4.5:1): {warnings.join("; ")}. El servidor lo rechaza.
+              {t("branding.contrast.warning", { warnings: warnings.join("; ") })}
             </p>
           )}
         </>
@@ -125,7 +167,7 @@ function PaletteEditor(props: {
 function TextsEditor(props: {
   readonly title: string;
   readonly keys: readonly string[];
-  readonly labels: Readonly<Record<string, string>>;
+  readonly label: (key: string) => string;
   readonly value: TextsDraft;
   readonly onChange: (next: TextsDraft) => void;
 }) {
@@ -136,7 +178,7 @@ function TextsEditor(props: {
         props.keys.map((key) => (
           <Field
             key={`${lang}:${key}`}
-            label={`${props.labels[key] ?? key} (${lang})`}
+            label={`${props.label(key)} (${lang})`}
             value={props.value[lang]?.[key] ?? ""}
             maxLength={300}
             onChange={(e) => {
@@ -152,30 +194,20 @@ function TextsEditor(props: {
   );
 }
 
-const TEXT_LABELS: Readonly<Record<string, string>> = {
-  loginTitle: "Título de login",
-  loginSubtitle: "Subtítulo de login",
-  consentTitle: "Título de consentimiento",
-  footer: "Pie",
-  emailSubject: "Asunto del email",
-  emailHeader: "Encabezado del email",
-  emailFooter: "Pie del email",
-  smsPrefix: "Prefijo del SMS",
-};
-
 function TokenFields(props: {
   readonly prefix: string;
   readonly value: TokensDraft;
   readonly onChange: (next: TokensDraft) => void;
 }) {
   const { value, onChange } = props;
+  const { t } = useI18n();
   const set = <K extends keyof TokensDraft>(key: K, v: TokensDraft[K]): void => {
     onChange({ ...value, [key]: v });
   };
   return (
     <>
       <Field
-        label={`URL del logo (https) ${props.prefix}`}
+        label={`${t("branding.logoUrl")} ${props.prefix}`}
         value={value.logoUrl}
         maxLength={500}
         onChange={(e) => {
@@ -183,7 +215,7 @@ function TokenFields(props: {
         }}
       />
       <Field
-        label={`Radio de borde (0 a 24 px) ${props.prefix}`}
+        label={`${t("branding.radius")} ${props.prefix}`}
         type="number"
         min={0}
         max={24}
@@ -194,7 +226,7 @@ function TokenFields(props: {
         }}
       />
       <Field
-        label={`Espaciado (0.75 a 1.5) ${props.prefix}`}
+        label={`${t("branding.spacing")} ${props.prefix}`}
         type="number"
         min={0.75}
         max={1.5}
@@ -205,31 +237,31 @@ function TokenFields(props: {
         }}
       />
       <Select
-        label={`Sombra ${props.prefix}`}
-        options={SHADOWS}
+        label={`${t("branding.shadow")} ${props.prefix}`}
+        options={shadows(t)}
         value={value.shadow}
         onChange={(e) => {
           set("shadow", e.target.value);
         }}
       />
       <Select
-        label={`Estilo de botón ${props.prefix}`}
-        options={BUTTON_STYLES}
+        label={`${t("branding.buttonStyle")} ${props.prefix}`}
+        options={buttonStyles(t)}
         value={value.buttonStyle}
         onChange={(e) => {
           set("buttonStyle", e.target.value);
         }}
       />
       <Select
-        label={`Posición del logo ${props.prefix}`}
-        options={LOGO_POSITIONS}
+        label={`${t("branding.logoPosition")} ${props.prefix}`}
+        options={logoPositions(t)}
         value={value.logoPosition}
         onChange={(e) => {
           set("logoPosition", e.target.value);
         }}
       />
       <PaletteEditor
-        title={`Paleta clara ${props.prefix}`.trim()}
+        title={`${t("branding.palette.light")} ${props.prefix}`.trim()}
         value={value.light}
         seed={DEFAULT_LIGHT}
         onChange={(p) => {
@@ -237,7 +269,7 @@ function TokenFields(props: {
         }}
       />
       <PaletteEditor
-        title={`Paleta oscura ${props.prefix}`.trim()}
+        title={`${t("branding.palette.dark")} ${props.prefix}`.trim()}
         value={value.dark}
         seed={DEFAULT_DARK}
         onChange={(p) => {
@@ -245,9 +277,9 @@ function TokenFields(props: {
         }}
       />
       <TextsEditor
-        title={`Textos ${props.prefix}`.trim()}
+        title={`${t("branding.texts")} ${props.prefix}`.trim()}
         keys={TEXT_KEYS}
-        labels={TEXT_LABELS}
+        label={(k) => textLabel(t, k)}
         value={value.texts}
         onChange={(t) => {
           set("texts", t);
@@ -264,6 +296,7 @@ function Preview(props: {
   readonly scheme: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const { t } = useI18n();
   const { draft, screen, scheme } = props;
   useEffect(() => {
     if (ref.current === null) return;
@@ -277,24 +310,36 @@ function Preview(props: {
   const own = screen === "" ? "" : (draft.screens[screen]?.logoUrl ?? "");
   const logo = safeHttpsUrl(own === "" ? draft.logoUrl : own);
   return (
-    <div ref={ref} className="gd-preview" data-gd-screen="preview" aria-label="Vista previa">
+    <div
+      ref={ref}
+      className="gd-preview"
+      data-gd-screen="preview"
+      aria-label={t("branding.preview")}
+    >
       <div className="gd-card">
-        {logo !== undefined && <img className="gd-logo" src={logo} alt="Logo de la vista previa" />}
-        <h2 className="gd-title">Título de ejemplo</h2>
-        <p>Así se verán los textos, los campos y los botones.</p>
+        {logo !== undefined && (
+          <img className="gd-logo" src={logo} alt={t("branding.preview.logoAlt")} />
+        )}
+        <h2 className="gd-title">{t("branding.preview.title")}</h2>
+        <p>{t("branding.preview.body")}</p>
         <div className="gd-field">
-          <label htmlFor="preview-input">Campo de ejemplo</label>
-          <input id="preview-input" className="gd-input" defaultValue="Texto" readOnly />
+          <label htmlFor="preview-input">{t("branding.preview.field")}</label>
+          <input
+            id="preview-input"
+            className="gd-input"
+            defaultValue={t("branding.preview.fieldValue")}
+            readOnly
+          />
         </div>
         <p className="gd-alert" role="note">
-          Mensaje de error de ejemplo
+          {t("branding.preview.error")}
         </p>
         <div className="gd-actions">
           <button type="button" className="gd-button" tabIndex={-1}>
-            Botón primario
+            {t("branding.preview.primary")}
           </button>
           <button type="button" className="gd-button gd-button--secondary" tabIndex={-1}>
-            Botón secundario
+            {t("branding.preview.secondary")}
           </button>
         </div>
       </div>
@@ -305,6 +350,7 @@ function Preview(props: {
 function Editor(props: { readonly target: Target }) {
   const { api, can, tenantId } = useSession();
   const { reload } = useBranding();
+  const { t } = useI18n();
   const { target } = props;
   const [draft, setDraft] = useState<BrandingDraft>(EMPTY_DRAFT);
   const [loaded, setLoaded] = useState(false);
@@ -348,7 +394,7 @@ function Editor(props: { readonly target: Target }) {
       if (record(res.body) === undefined) throw new ApiError(502);
       setDraft(docToDraft(res.body));
       if (target === "platform") reload();
-    }, "Branding guardado.");
+    }, t("branding.saved"));
   }
 
   const override = screen === "" ? undefined : (draft.screens[screen] ?? EMPTY_TOKENS);
@@ -358,21 +404,20 @@ function Editor(props: { readonly target: Target }) {
       {loaded && (
         <div className="gd-branding">
           <div>
-            <Section title="Tokens globales">
+            <Section title={t("branding.globalTokens")}>
               <p className="gd-hint">
-                Catálogo de pantallas versión {String(SCREEN_CATALOG_VERSION)}. Lo que dejes vacío
-                usa el valor por defecto. Contraste AA obligatorio en las paletas.
+                {t("branding.catalogHint", { version: String(SCREEN_CATALOG_VERSION) })}
               </p>
               <Select
-                label="Esquema de color"
-                options={SCHEMES}
+                label={t("branding.colorScheme")}
+                options={schemes(t)}
                 value={draft.colorScheme}
                 onChange={(e) => {
                   set("colorScheme", e.target.value);
                 }}
               />
               <Field
-                label="URL del favicon (https)"
+                label={t("branding.faviconUrl")}
                 value={draft.faviconUrl}
                 maxLength={500}
                 onChange={(e) => {
@@ -380,19 +425,19 @@ function Editor(props: { readonly target: Target }) {
                 }}
               />
               <Field
-                label="Familia de fuente"
+                label={t("branding.fontFamily")}
                 value={draft.fontFamily}
                 maxLength={120}
-                hint="Solo letras, números, espacios, comas, guion y guion bajo."
+                hint={t("branding.fontFamilyHint")}
                 onChange={(e) => {
                   set("fontFamily", e.target.value);
                 }}
               />
               <Field
-                label="URL de la hoja de la fuente (https)"
+                label={t("branding.fontCssUrl")}
                 value={draft.fontCssUrl}
                 maxLength={500}
-                hint="Su origen debe estar permitido por GUARDIAN_BRANDING_FONT_ORIGINS y por la CSP."
+                hint={t("branding.fontCssUrlHint")}
                 onChange={(e) => {
                   set("fontCssUrl", e.target.value);
                 }}
@@ -400,30 +445,30 @@ function Editor(props: { readonly target: Target }) {
               <TokenFields
                 prefix=""
                 value={draft}
-                onChange={(t) => {
-                  setDraft((d) => ({ ...d, ...t }));
+                onChange={(tokens) => {
+                  setDraft((d) => ({ ...d, ...tokens }));
                 }}
               />
               {target === "tenant" && (
                 <TextsEditor
-                  title="Textos de notificación (se escapan siempre)"
+                  title={t("branding.notificationTexts")}
                   keys={NOTIFICATION_KEYS}
-                  labels={TEXT_LABELS}
+                  label={(k) => textLabel(t, k)}
                   value={draft.notificationTexts}
-                  onChange={(t) => {
-                    set("notificationTexts", t);
+                  onChange={(texts) => {
+                    set("notificationTexts", texts);
                   }}
                 />
               )}
             </Section>
-            <Section title="Override por pantalla">
+            <Section title={t("branding.screenOverride")}>
               <Select
-                label="Pantalla a personalizar"
+                label={t("branding.screenPick")}
                 options={[
-                  { value: "", label: "Ninguna" },
+                  { value: "", label: t("branding.none") },
                   ...catalog.map((id) => ({
                     value: id,
-                    label: `${id}${draft.screens[id] === undefined ? "" : " (con override)"}`,
+                    label: `${id}${draft.screens[id] === undefined ? "" : ` ${t("branding.withOverride")}`}`,
                   })),
                 ]}
                 value={screen}
@@ -435,10 +480,10 @@ function Editor(props: { readonly target: Target }) {
                 <>
                   <TokenFields
                     key={screen}
-                    prefix={`de ${screen}`}
+                    prefix={t("branding.ofScreen", { screen })}
                     value={override}
-                    onChange={(t) => {
-                      setDraft((d) => ({ ...d, screens: { ...d.screens, [screen]: t } }));
+                    onChange={(tokens) => {
+                      setDraft((d) => ({ ...d, screens: { ...d.screens, [screen]: tokens } }));
                     }}
                   />
                   <button
@@ -453,7 +498,7 @@ function Editor(props: { readonly target: Target }) {
                       });
                     }}
                   >
-                    Quitar override de {screen}
+                    {t("branding.removeOverride", { screen })}
                   </button>
                 </>
               )}
@@ -468,17 +513,17 @@ function Editor(props: { readonly target: Target }) {
                   void submit();
                 }}
               >
-                Guardar branding
+                {t("branding.save")}
               </button>
             )}
           </div>
-          <Section title="Vista previa">
+          <Section title={t("branding.preview")}>
             <Select
-              label="Esquema de la vista previa"
+              label={t("branding.previewScheme")}
               options={[
-                { value: "", label: "El configurado" },
-                { value: "light", label: "Claro" },
-                { value: "dark", label: "Oscuro" },
+                { value: "", label: t("branding.scheme.configured") },
+                { value: "light", label: t("branding.scheme.light") },
+                { value: "dark", label: t("branding.scheme.dark") },
               ]}
               value={previewScheme}
               onChange={(e) => {
@@ -495,16 +540,17 @@ function Editor(props: { readonly target: Target }) {
 
 export function BrandingPage() {
   const { can } = useSession();
+  const { t } = useI18n();
   const [target, setTarget] = useState<Target>("tenant");
   const platform = can("platform-settings:read");
   return (
     <>
       {platform && (
         <Select
-          label="Branding de"
+          label={t("branding.target")}
           options={[
-            { value: "tenant", label: "Tenant (login y notificaciones)" },
-            { value: "platform", label: "Plataforma (esta consola)" },
+            { value: "tenant", label: t("branding.target.tenant") },
+            { value: "platform", label: t("branding.target.platform") },
           ]}
           value={target}
           onChange={(e) => {

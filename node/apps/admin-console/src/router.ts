@@ -2,6 +2,8 @@
 // listadas; el resto cae en "no encontrado". Sin dependencias: son pocas rutas y el estado vive en
 // la URL (nunca en el almacenamiento del navegador). Cada ruta lleva su `screenId` del catálogo de
 // theming (`admin-*`, ver docs/THEMING.md): es el `data-gd-screen` de la raíz de la pantalla.
+import type { MessageKey } from "./i18n";
+
 export type RouteName =
   | "home"
   | "tenants"
@@ -28,7 +30,8 @@ export type RouteName =
 export interface RouteDef {
   readonly name: Exclude<RouteName, "not-found">;
   readonly path: string;
-  readonly title: string;
+  /** Clave i18n del título (menú y encabezado). */
+  readonly titleKey: MessageKey;
   /** Pantalla del catálogo de theming (`SCREEN_IDS` del servidor). */
   readonly screenId: string;
   /** Permiso que habilita el ítem del menú (la autoridad real es el servidor). */
@@ -36,137 +39,143 @@ export interface RouteDef {
 }
 
 export const ROUTES: readonly RouteDef[] = [
-  { name: "home", path: "/", title: "Inicio", screenId: "admin-home", permission: undefined },
+  {
+    name: "home",
+    path: "/",
+    titleKey: "route.home",
+    screenId: "admin-home",
+    permission: undefined,
+  },
   {
     name: "tenants",
     path: "/tenants",
-    title: "Tenants",
+    titleKey: "route.tenants",
     screenId: "admin-tenants",
     permission: "tenants:read",
   },
   {
     name: "users",
     path: "/users",
-    title: "Usuarios",
+    titleKey: "route.users",
     screenId: "admin-users",
     permission: "users:read",
   },
   {
     name: "roles",
     path: "/roles",
-    title: "Roles",
+    titleKey: "route.roles",
     screenId: "admin-roles",
     permission: "roles:read",
   },
   {
     name: "clients",
     path: "/clients",
-    title: "Clients",
+    titleKey: "route.clients",
     screenId: "admin-clients",
     permission: "api-clients:read",
   },
   {
     name: "oauth-clients",
     path: "/oauth-clients",
-    title: "Clientes OAuth",
+    titleKey: "route.oauth-clients",
     screenId: "admin-oauth-clients",
     permission: "clients:read",
   },
   {
     name: "trusted-issuers",
     path: "/trusted-issuers",
-    title: "Emisores de confianza",
+    titleKey: "route.trusted-issuers",
     screenId: "admin-trusted-issuers",
     permission: "trusted-issuers:read",
   },
   {
     name: "webhooks",
     path: "/webhooks",
-    title: "Webhooks",
+    titleKey: "route.webhooks",
     screenId: "admin-webhooks",
     permission: "webhooks:read",
   },
   {
     name: "consumers",
     path: "/consumers",
-    title: "Consumers",
+    titleKey: "route.consumers",
     screenId: "admin-consumers",
     permission: "consumers:read",
   },
   {
     name: "sources",
     path: "/sources",
-    title: "Identidades",
+    titleKey: "route.sources",
     screenId: "admin-sources",
     permission: "identity-sources:read",
   },
   {
     name: "captcha",
     path: "/captcha",
-    title: "Captcha",
+    titleKey: "route.captcha",
     screenId: "admin-captcha",
     permission: "captcha:read",
   },
   {
     name: "login-policy",
     path: "/login-policy",
-    title: "Política de login",
+    titleKey: "route.login-policy",
     screenId: "admin-login-policy",
     permission: "login-policy:read",
   },
   {
     name: "providers",
     path: "/providers",
-    title: "Notificaciones",
+    titleKey: "route.providers",
     screenId: "admin-providers",
     permission: "notification-providers:read",
   },
   {
     name: "master-keys",
     path: "/master-keys",
-    title: "Master keys",
+    titleKey: "route.master-keys",
     screenId: "admin-master-keys",
     permission: "master-keys:read",
   },
   {
     name: "signing-keys",
     path: "/signing-keys",
-    title: "Claves de firma",
+    titleKey: "route.signing-keys",
     screenId: "admin-signing-keys",
     permission: "signing-keys:read",
   },
   {
     name: "maintenance",
     path: "/maintenance",
-    title: "Mantenimiento",
+    titleKey: "route.maintenance",
     screenId: "admin-maintenance",
     permission: "maintenance:purge",
   },
   {
     name: "branding",
     path: "/branding",
-    title: "Branding",
+    titleKey: "route.branding",
     screenId: "admin-branding",
     permission: "branding:read",
   },
   {
     name: "audit",
     path: "/audit",
-    title: "Auditoría",
+    titleKey: "route.audit",
     screenId: "admin-audit",
     permission: "audit:read",
   },
   {
     name: "data-audit",
     path: "/data-audit",
-    title: "Auditoría de datos",
+    titleKey: "route.data-audit",
     screenId: "admin-data-audit",
     permission: "data-audit:read",
   },
   {
     name: "approvals",
     path: "/approvals",
-    title: "Aprobaciones",
+    titleKey: "route.approvals",
     screenId: "admin-approvals",
     permission: "maker-checker:read",
   },

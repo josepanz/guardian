@@ -7,7 +7,9 @@ import { normalizeAnswer } from "../site-config";
 import type { ChallengeKind, IssueContext, RiddleEntry, VerifyContext } from "../captcha.types";
 
 function promptFor(entry: RiddleEntry, locale: string, fallback: string): string {
-  return entry.prompts[locale] ?? entry.prompts[fallback] ?? Object.values(entry.prompts)[0] ?? "";
+  // `pt-BR` -> `pt`: los textos del banco se indexan por idioma base de dos letras.
+  const base = locale.toLowerCase().slice(0, 2);
+  return entry.prompts[base] ?? entry.prompts[fallback] ?? Object.values(entry.prompts)[0] ?? "";
 }
 
 export const riddleKind: ChallengeKind = {

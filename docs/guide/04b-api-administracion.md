@@ -629,18 +629,18 @@ Los cambios publican eventos en el feed de revocaciones (SSE) que invalidan cach
 
 `config`:
 
-| Clave             | Valores                                                                                                                            |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `ladder`          | 1 a 8 escalones `{ minScore: 0..100, kind: pow\|arithmetic\|riddle\|slider\|gateway }`; el primero en `minScore: 0`, sin repetidos |
-| `powBits`         | `{ min, max }` entre 1 y 24, `max >= min`                                                                                          |
-| `riddles`         | banco de adivinanzas con prompts por idioma; las respuestas se guardan con HMAC                                                    |
-| `enforcedActions` | acciones `^[a-z][a-z0-9_-]{0,31}$` que exigen captcha                                                                              |
-| `bindIp`          | boolean                                                                                                                            |
-| `slider`          | `{ tolerancePx: 1..50, trackWidth: 120..600 }`                                                                                     |
-| `minSolveMs`      | por tipo (`pow`, `arithmetic`, `riddle`, `slider`): 0 a 60000                                                                      |
-| `scoring`         | `{ perFailure: 1..100 }`                                                                                                           |
-| `defaultLocale`   | dos letras minúsculas                                                                                                              |
-| `gateway`         | `{ provider: turnstile\|hcaptcha\|recaptcha, siteKey, failover: boolean }`; el escalón `gateway` lo exige                          |
+| Clave             | Valores                                                                                                                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ladder`          | 1 a 8 escalones `{ minScore: 0..100, kind: pow\|arithmetic\|riddle\|slider\|gateway }`; el primero en `minScore: 0`, sin repetidos                                                                     |
+| `powBits`         | `{ min, max }` entre 1 y 24, `max >= min`                                                                                                                                                              |
+| `riddles`         | banco de adivinanzas con prompts por idioma (`es`, `en`, `pt`; cargá cada adivinanza con respuesta válida en cada idioma, no una traducción literal que la cambie); las respuestas se guardan con HMAC |
+| `enforcedActions` | acciones `^[a-z][a-z0-9_-]{0,31}$` que exigen captcha                                                                                                                                                  |
+| `bindIp`          | boolean                                                                                                                                                                                                |
+| `slider`          | `{ tolerancePx: 1..50, trackWidth: 120..600 }`                                                                                                                                                         |
+| `minSolveMs`      | por tipo (`pow`, `arithmetic`, `riddle`, `slider`): 0 a 60000                                                                                                                                          |
+| `scoring`         | `{ perFailure: 1..100 }`                                                                                                                                                                               |
+| `defaultLocale`   | dos letras minúsculas                                                                                                                                                                                  |
+| `gateway`         | `{ provider: turnstile\|hcaptcha\|recaptcha, siteKey, failover: boolean }`; el escalón `gateway` lo exige                                                                                              |
 
 ```bash
 curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/captcha-sites" \
@@ -798,7 +798,7 @@ sequenceDiagram
 | `actor`       | texto, máx. 200 (por ejemplo `user:<id>`)                                                        |
 | `from`, `to`  | fechas ISO 8601                                                                                  |
 | `traceId`     | 8 a 64 caracteres `[A-Za-z0-9-]`                                                                 |
-| `lang`        | `es` \| `en` (idioma de `name` y `description`)                                                  |
+| `lang`        | `es` \| `en` \| `pt` (idioma de `name` y `description`)                                          |
 | `includeData` | `true`: agrega los cambios de datos de cada traza; exige además `data-audit:read` (403 si falta) |
 
 ```bash

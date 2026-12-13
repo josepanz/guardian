@@ -155,7 +155,7 @@ Si en la base hay proveedores activos del canal, ganan sobre estas variables (ve
 | `NOTIFY_SMS_PROVIDERS`         | sin definir | lista de `twilio`, `infobip`, `aws-sns`, `console` | Cadena de failover de SMS, en orden. Un nombre desconocido falla el arranque.          |
 | `NOTIFY_EMAIL_PROVIDERS`       | sin definir | lista de `smtp`, `ses`, `sendgrid`, `console`      | Cadena de failover de email, en orden.                                                 |
 | `NOTIFY_DEFAULT_PHONE_PREFIX`  | sin definir | `+` y 1 a 4 dígitos (`^\+[1-9][0-9]{0,3}$`)        | Prefijo que se antepone a teléfonos sin código de país. Sin valor no se asume ninguno. |
-| `NOTIFY_DEFAULT_LOCALE`        | `es`        | `es`, `en`                                         | Idioma por defecto de plantillas.                                                      |
+| `NOTIFY_DEFAULT_LOCALE`        | `es`        | `es`, `en`, `pt`                                   | Idioma por defecto de plantillas.                                                      |
 | `NOTIFY_EMAIL_FROM`            | sin definir | hasta 254                                          | Remitente de los emails.                                                               |
 | `NOTIFY_PROVIDER_TIMEOUT_MS`   | `5000`      | 500 a 30000                                        | Timeout por intento a un proveedor.                                                    |
 | `NOTIFY_BREAKER_ERROR_PERCENT` | `50`        | 1 a 100                                            | Circuit breaker: porcentaje de error que abre el circuito.                             |

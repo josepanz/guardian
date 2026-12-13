@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { DICTIONARIES, detectLang, format, makeTranslate } from "./index";
+import { DICTIONARIES, LANGS, detectLang, format, makeTranslate, type Messages } from "./index";
 
 describe("i18n", () => {
-  it("es y en definen exactamente las mismas claves y ninguna está vacía", () => {
+  it("todos los idiomas definen exactamente las mismas claves y variables, sin vacíos", () => {
+    expect([...LANGS]).toEqual(["es", "en", "pt"]);
     const es = Object.keys(DICTIONARIES.es).sort();
-    expect(Object.keys(DICTIONARIES.en).sort()).toEqual(es);
-    for (const lang of ["es", "en"] as const) {
-      for (const v of Object.values(DICTIONARIES[lang])) expect(v.trim()).not.toBe("");
+    const vars = (v: string): string[] =>
+      [...v.matchAll(/\{(\w+)\}/g)].map((m) => m[1] ?? "").sort();
+    for (const lang of LANGS) {
+      expect(Object.keys(DICTIONARIES[lang]).sort()).toEqual(es);
+      for (const [key, v] of Object.entries(DICTIONARIES[lang])) {
+        expect(v.trim()).not.toBe("");
+        expect(vars(v), `${lang}:${key}`).toEqual(vars(DICTIONARIES.es[key as keyof Messages]));
+      }
     }
   });
 
@@ -16,6 +22,8 @@ describe("i18n", () => {
     expect(detectLang("", "fr-FR")).toBe("es");
     expect(detectLang("?lang=xx", undefined)).toBe("es");
     expect(detectLang("?lang=EN", "es")).toBe("en");
+    expect(detectLang("?lang=pt", "es-AR")).toBe("pt");
+    expect(detectLang("", "pt-BR")).toBe("pt");
   });
 
   it("interpola {variables} y deja las desconocidas intactas", () => {

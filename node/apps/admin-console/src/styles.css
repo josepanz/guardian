@@ -378,3 +378,11 @@ fieldset {
 .gd-diff code {
   word-break: break-all;
 }
+
+.gd-topbar .gd-lang {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  max-width: none;
+}
