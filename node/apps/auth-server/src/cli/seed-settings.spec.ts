@@ -137,6 +137,23 @@ describe("resolveSeedPlan", () => {
     ).toContain("GUARDIAN_SEED_FILE: archivo ilegible o no es JSON válido");
   });
 
+  it("GUARDIAN_SEED_FILE_OPTIONAL=true: un archivo ausente equivale a no tener archivo; uno inválido sigue fallando", () => {
+    const enoent = (): string => {
+      throw Object.assign(new Error("no existe"), { code: "ENOENT" });
+    };
+    const opt = env({ GUARDIAN_SEED_FILE: "/run/seed.json", GUARDIAN_SEED_FILE_OPTIONAL: "true" });
+    expect(resolveSeedPlan(opt, none, enoent).tenant.slug).toBe("platform");
+    expect(
+      problems(() => resolveSeedPlan(env({ GUARDIAN_SEED_FILE: "/run/seed.json" }), none, enoent)),
+    ).toContain("GUARDIAN_SEED_FILE: archivo ilegible o no es JSON válido");
+    expect(
+      problems(() => resolveSeedPlan(opt, none, files({ "/run/seed.json": "{no" }))),
+    ).toContain("GUARDIAN_SEED_FILE: archivo ilegible o no es JSON válido");
+    expect(
+      problems(() => resolveSeedPlan(opt, { dryRun: false, file: "/run/seed.json" }, enoent)),
+    ).toContain("GUARDIAN_SEED_FILE: archivo ilegible o no es JSON válido");
+  });
+
   it("producción: exige que la confirmación sea EXACTAMENTE el slug del tenant", () => {
     const prod = { NODE_ENV: "production" };
     expect(problems(() => resolveSeedPlan(env(prod), none))).toEqual([

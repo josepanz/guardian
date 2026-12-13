@@ -5,6 +5,7 @@
 //  - el rol `admin` del tenant de plataforma se completa con los permisos que le falten (reejecutar
 //    después de actualizar da los permisos nuevos); es el único cambio sobre lo existente;
 //  - un tenant con borrado lógico NO se resucita: hay que restaurarlo a propósito (API);
+//  - `captchaSites` del seed.json se reconcilian en la misma transacción (ver `seed-captcha.ts`);
 //  - todo cambio pasa por los triggers de auditoría de datos con actor `system:guardian-seed`;
 //  - el resultado y el log son solo estados y conteos: ni contraseñas ni hashes.
 import { hashPassword } from "@josepanz/guardian-core";
@@ -18,6 +19,13 @@ import {
   PLATFORM_PERMISSIONS,
 } from "../modules/authz/permission-catalog";
 import { bffClientSeeds } from "./seed-clients";
+import {
+  applyCaptchaSites,
+  type CaptchaAuditEvent,
+  type CaptchaKeys,
+  type CaptchaSeedReport,
+  type SecretsSink,
+} from "./seed-captcha";
 import type { SeedPlan } from "./seed-settings";
 import type { RawEnv } from "../core/config";
 
@@ -30,6 +38,16 @@ export interface SeedReport {
   readonly role: Outcome;
   readonly permissionsGranted: number;
   readonly clientsCreated: number;
+  /** Solo si el seed declara `captchaSites`. */
+  readonly captchaSites?: CaptchaSeedReport;
+}
+
+/** Dependencias de los sitios de captcha (solo se construyen si el seed declara sitios). */
+export interface CaptchaSeedDeps {
+  readonly keys: CaptchaKeys;
+  readonly sink: SecretsSink | undefined;
+  /** Se invoca DESPUÉS de confirmar la transacción (registra `audit_event`). */
+  readonly onCommitted?: (events: readonly CaptchaAuditEvent[]) => Promise<void>;
 }
 
 export class SeedConflictError extends Error {
@@ -39,7 +57,7 @@ export class SeedConflictError extends Error {
   }
 }
 
-const SEED_ACTOR = "system:guardian-seed";
+export const SEED_ACTOR = "system:guardian-seed";
 
 type Tx = Prisma.TransactionClient;
 
@@ -127,10 +145,12 @@ export async function runSeed(
   prisma: Pick<PrismaService, "$transaction">,
   plan: SeedPlan,
   env: RawEnv,
+  captcha?: CaptchaSeedDeps,
 ): Promise<SeedReport> {
   // Argon2id es costoso: se calcula antes de abrir la transacción (y se descarta si el admin ya existe).
   const passwordHash = await hashPassword(plan.admin.password);
-  return withAuditContext(
+  let events: readonly CaptchaAuditEvent[] = [];
+  const report = await withAuditContext(
     prisma as never,
     { actor: SEED_ACTOR, reason: "guardian-seed" },
     async (tx) => {
@@ -176,6 +196,18 @@ export async function runSeed(
         });
         clientsCreated += 1;
       }
+      let captchaSites: CaptchaSeedReport | undefined;
+      if (plan.captchaSites.length > 0) {
+        if (captcha === undefined) throw new Error("CAPTCHA_DEPS_MISSING");
+        const applied = await applyCaptchaSites(tx, plan.captchaSites, {
+          keys: captcha.keys,
+          platformSlug: plan.tenant.slug,
+          dryRun: false,
+          sink: captcha.sink,
+        });
+        captchaSites = applied.report;
+        events = applied.events;
+      }
       return {
         tenant: tenant.outcome,
         identitySource: source.outcome,
@@ -183,7 +215,27 @@ export async function runSeed(
         role: role.outcome,
         permissionsGranted: role.granted,
         clientsCreated,
+        ...(captchaSites === undefined ? {} : { captchaSites }),
       };
     },
   );
+  if (events.length > 0) await captcha?.onCommitted?.(events);
+  return report;
+}
+
+/** Dry-run de los sitios: mismas lecturas y validaciones, sin escribir nada ni tocar el archivo. */
+export async function previewCaptchaSites(
+  prisma: Pick<PrismaService, "$transaction">,
+  plan: SeedPlan,
+  captcha: CaptchaSeedDeps,
+): Promise<CaptchaSeedReport> {
+  const { report } = await prisma.$transaction((tx) =>
+    applyCaptchaSites(tx, plan.captchaSites, {
+      keys: captcha.keys,
+      platformSlug: plan.tenant.slug,
+      dryRun: true,
+      sink: undefined,
+    }),
+  );
+  return report;
 }

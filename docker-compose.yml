@@ -91,6 +91,14 @@ services:
       GUARDIAN_SEED_TENANT_NAME: ${GUARDIAN_SEED_TENANT_NAME:-Platform}
       GUARDIAN_SEED_ADMIN_EMAIL: ${GUARDIAN_SEED_ADMIN_EMAIL:-}
       GUARDIAN_SEED_ADMIN_PASSWORD: ${GUARDIAN_SEED_ADMIN_PASSWORD:-}
+      # Opcional: sitios de captcha declarativos (`captchaSites` en el seed.json). Descomentar estas dos
+      # variables y los volumenes de abajo. El seed.json de ejemplo vive FUERA de Git (lleva respuestas
+      # de riddles en claro). Las secretas de los sitios nuevos van solo a ese archivo (0600), no a la salida.
+      # GUARDIAN_SEED_FILE: /run/seed/seed.json
+      # GUARDIAN_SEED_SECRETS_OUT: /run/seed-out/captcha-secrets.json
+    # volumes:
+    #   - ./seed.json:/run/seed/seed.json:ro
+    #   - ./seed-out:/run/seed-out     # directorio escribible en el host (read_only no lo afecta)
     networks: [internal]
     read_only: true
     cap_drop: [ALL]

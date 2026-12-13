@@ -1,5 +1,8 @@
 # Seed del tenant de plataforma y el primer admin. Job inmutable: el pipeline lo borra antes de aplicar
 # (igual que guardian-migrate) o se deja con ttl. Usa la imagen del server y el mismo ConfigMap/Secret.
+# El seed.json (clave `seed.json` del Secret `guardian-seed`) puede declarar `captchaSites`; los riddles
+# llevan respuestas en claro, por eso va en un Secret y nunca en un ConfigMap. Las secretas de los sitios
+# NUEVOS se escriben en /run/seed-out (ver volumen `seed-out`). Para Argo CD ver argocd-hook.example.yaml.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -39,6 +42,15 @@ spec:
             # La contrasena viaja como archivo montado, no como variable (no aparece en `env` del pod).
             - name: GUARDIAN_SEED_ADMIN_PASSWORD_FILE
               value: /run/secrets/seed/admin-password
+            - name: GUARDIAN_SEED_FILE
+              value: /run/secrets/seed/seed.json
+            # La clave `seed.json` del Secret es opcional: sin ella el seed corre solo con las variables.
+            - name: GUARDIAN_SEED_FILE_OPTIONAL
+              value: "true"
+            # Destino de las secretas de los sitios de captcha NUEVOS (0600, se crea ahi). Sin destino,
+            # crear un sitio falla con exit 2 antes de escribir nada.
+            - name: GUARDIAN_SEED_SECRETS_OUT
+              value: /run/seed-out/captcha-secrets.json
           resources:
             requests:
               cpu: 100m
@@ -59,10 +71,20 @@ spec:
             - name: seed-secret
               mountPath: /run/secrets/seed
               readOnly: true
+            - name: seed-out
+              mountPath: /run/seed-out
       volumes:
         - name: tmp
           emptyDir:
             sizeLimit: 32Mi
+        # Las secretas de los sitios nuevos se escriben aqui. Un emptyDir muere con el pod: sirve cuando
+        # otro contenedor del mismo pod las publica (Vault, ExternalSecrets push) o para no perderlas
+        # en los reintentos; para conservarlas, cambiar por un PVC (ver docs/guide/12-operacion.md).
+        # Si se pierden, se rotan desde la consola (POST .../captcha-sites/{id}/rotate-secret).
+        - name: seed-out
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
         - name: seed-secret
           secret:
             secretName: guardian-seed
@@ -70,3 +92,7 @@ spec:
             items:
               - key: admin-password
                 path: admin-password
+              - key: seed.json
+                path: seed.json
+            # Opcional para no romper despliegues cuyo Secret solo tiene `admin-password`.
+            optional: true
