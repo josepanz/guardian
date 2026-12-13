@@ -1,3 +1,14 @@
+## [1.4.0](https://github.com/josepanz/guardian/compare/v1.3.0...v1.4.0) (2026-12-13)
+
+### Features
+
+* **auth-server:** sitios de captcha declarativos en guardian-seed (captchaSites) ([bd5213c](https://github.com/josepanz/guardian/commit/bd5213c0522338bb8a27d863d5800aa6223227f4))
+* **deploy:** seed.json y destino de secretas en el Job de seed y en compose; hook de Argo CD ([8ec4a72](https://github.com/josepanz/guardian/commit/8ec4a728128363502e195c754d9219a4e6752cba))
+
+### Bug Fixes
+
+* **auth-server:** seed.json opcional en el Job de seed y lint de captchaSites ([e9c3c4d](https://github.com/josepanz/guardian/commit/e9c3c4d2c48a1a053fa69e21a335e08512d59d0e))
+
 ## [1.3.0](https://github.com/josepanz/guardian/compare/v1.2.0...v1.3.0) (2026-12-13)
 
 ### Features
