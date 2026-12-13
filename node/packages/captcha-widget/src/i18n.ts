@@ -1,4 +1,4 @@
-// Textos del iframe (es/en). Patrón: diccionario plano con respaldo en inglés.
+// Textos del iframe (es/en/pt). Patrón: diccionario plano con respaldo en inglés.
 const DICT = {
   es: {
     verifying: "Verificando…",
@@ -9,6 +9,16 @@ const DICT = {
     answer: "Tu respuesta",
     slide: "Deslizá hasta la marca",
     solving: "Resolviendo…",
+  },
+  pt: {
+    verifying: "Verificando…",
+    done: "Verificado",
+    failed: "Não foi possível verificar. Tente novamente.",
+    retry: "Tentar novamente",
+    submit: "Verificar",
+    answer: "Sua resposta",
+    slide: "Deslize até a marca",
+    solving: "Resolvendo…",
   },
   en: {
     verifying: "Verifying…",
@@ -23,8 +33,15 @@ const DICT = {
 } as const;
 
 export type MessageKey = keyof (typeof DICT)["en"];
+// Garantía de tipo: cada idioma tiene exactamente las claves de `en` (si falta una, no compila).
+export const DICTIONARY: Readonly<Record<keyof typeof DICT, Readonly<Record<MessageKey, string>>>> =
+  DICT;
+
+/** Idiomas del widget. Agregar uno: sumarlo a `DICT` (el tipo exige las mismas claves que `en`). */
+export const WIDGET_LOCALES = Object.keys(DICT) as readonly (keyof typeof DICT)[];
 
 export function t(locale: string, key: MessageKey): string {
-  const table = locale === "es" ? DICT.es : DICT.en;
-  return table[key];
+  const base = locale.toLowerCase().slice(0, 2);
+  const table = WIDGET_LOCALES.find((l) => l === base) ?? "en";
+  return DICTIONARY[table][key];
 }

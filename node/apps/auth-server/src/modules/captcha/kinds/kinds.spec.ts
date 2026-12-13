@@ -115,7 +115,11 @@ describe("riddle", () => {
         riddles: [
           {
             id: "capital",
-            prompts: { es: "¿Capital de Francia?", en: "Capital of France?" },
+            prompts: {
+              es: "¿Capital de Francia?",
+              en: "Capital of France?",
+              pt: "Qual é a capital da França?",
+            },
             answers: ["París", "paris"],
           },
         ],
@@ -135,6 +139,9 @@ describe("riddle", () => {
     const config = bank();
     expect(riddleKind.issue({ ...ctx(config), locale: "en" }).params.prompt).toBe(
       "Capital of France?",
+    );
+    expect(riddleKind.issue({ ...ctx(config), locale: "pt-BR" }).params.prompt).toBe(
+      "Qual é a capital da França?",
     );
     expect(riddleKind.issue({ ...ctx(config), locale: "fr" }).params.prompt).toBe(
       "¿Capital de Francia?",

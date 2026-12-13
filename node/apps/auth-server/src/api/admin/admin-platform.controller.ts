@@ -19,6 +19,7 @@ import { CurrentAdmin, type AdminPrincipal } from "../../common/auth/principal";
 import { RequirePermissions } from "../../common/decorators/require-permissions.decorator";
 import { StepUp } from "../../common/decorators/step-up.decorator";
 import { ACR_MFA } from "../../modules/mfa/acr";
+import { AUDIT_LOCALES, type AuditLocale } from "../../modules/audit/audit-codes";
 import {
   AdminMasterKeysService,
   type MasterKeyCheck,
@@ -82,8 +83,8 @@ export class AuditQueryDto {
   traceId?: string;
 
   @IsOptional()
-  @IsIn(["es", "en"])
-  lang?: "es" | "en";
+  @IsIn(AUDIT_LOCALES)
+  lang?: AuditLocale;
 
   @IsOptional()
   @Transform(({ value }: { value: unknown }) =>
