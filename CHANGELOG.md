@@ -1,3 +1,43 @@
+## [1.1.0](https://github.com/josepanz/guardian/compare/v1.0.2...v1.1.0) (2026-12-13)
+
+### Features
+
+* **admin-console:** configuración operativa, auditoría de datos y branding ([4cb476d](https://github.com/josepanz/guardian/commit/4cb476dac1931a15895149a7b42aa76b4abe8611))
+* **admin-console:** pantallas de administración restantes ([d616ec0](https://github.com/josepanz/guardian/commit/d616ec0fabfc245abe27ca279a3cbc5026cdb8af))
+* **auth-server:** administración de clientes oauth, issuers, webhooks, claves y purga ([f1f7b1c](https://github.com/josepanz/guardian/commit/f1f7b1cc18f3a31d8ada40505fce751d2a94eb2b))
+* **auth-server:** auditoría de datos por trigger ([90db4a3](https://github.com/josepanz/guardian/commit/90db4a3c8f57bc39875bb066e476613955dda930))
+* **auth-server:** borrado lógico uniforme ([4bb3f89](https://github.com/josepanz/guardian/commit/4bb3f895b5cc3b726a19a9d677b731dea350bfb3))
+* **auth-server:** branding por api ([7ab5b9f](https://github.com/josepanz/guardian/commit/7ab5b9f86b8b268dafd86bce2aa20abc3329dd58))
+* **auth-server:** device authorization grant ([c99d851](https://github.com/josepanz/guardian/commit/c99d8517c7487306c9e5b1088a7ffb838af0a3e6))
+* **auth-server:** escrow de verificacion de auditoria al retirar una master key ([7da8698](https://github.com/josepanz/guardian/commit/7da86985d0f3f9769b5b85d86bbdde569ffc03e4))
+* **auth-server:** eventos de seguridad con catálogo ([b27233b](https://github.com/josepanz/guardian/commit/b27233ba804d0fac36d5de64180eee7bdfac143e))
+* **auth-server:** includeDeleted y restore pendientes de la 14a ([f1e632b](https://github.com/josepanz/guardian/commit/f1e632b4b05664d9d665f9a1886467b9193fdbbf))
+* **auth-server:** master key versionada en base con kek externa ([da68771](https://github.com/josepanz/guardian/commit/da68771c8e6a1fb589ae5e91226b8d2c0c06eac0))
+* **auth-server:** oleada 14a ([#32](https://github.com/josepanz/guardian/issues/32)) ([f61417c](https://github.com/josepanz/guardian/commit/f61417c060fac93f24f8d112d35e5a6adf6a3154))
+* **auth-server:** oleada 14b ([#33](https://github.com/josepanz/guardian/issues/33)) ([ebb8656](https://github.com/josepanz/guardian/commit/ebb8656c75422a879110cc84a22f0f855c43fb1c))
+* **auth-server:** oleada 14c ([#34](https://github.com/josepanz/guardian/issues/34)) ([ae69c0d](https://github.com/josepanz/guardian/commit/ae69c0d83b0b5de48ceed0cd3745572508902782))
+* **auth-server:** perfiles de firma clásico, híbrido y pq ([8e32cd8](https://github.com/josepanz/guardian/commit/8e32cd862f3ec6ed86e4375609c31208f2aa143b))
+* **auth-server:** plantilla de email con screens.email y textos escapados ([b409878](https://github.com/josepanz/guardian/commit/b409878e29d299afd16fcbd52d05afa81d3ded1a))
+* **auth-server:** política de login configurable ([c7e62e1](https://github.com/josepanz/guardian/commit/c7e62e19e450a9f8ad02603f9d38d7b3516efd3e))
+* **auth-server:** proveedores de notificación configurables ([55346fb](https://github.com/josepanz/guardian/commit/55346fb878a63e8fd50a0d0b7a3d77d6b3b95998))
+* **auth-server:** variables GUARDIAN_DATABASE_URL y GUARDIAN_REDIS_URL ([006ecff](https://github.com/josepanz/guardian/commit/006ecff58f0d40acf573948e4355ce7e73c19d06))
+* **captcha-widget:** tokens de tema por atributo y entrada headless ([0c4a6f5](https://github.com/josepanz/guardian/commit/0c4a6f546bf7d2fbe8641a4378fc65be46d0c54c))
+* **deploy:** seed ejecutable ([6641cba](https://github.com/josepanz/guardian/commit/6641cbaa6106f37978f331315da5ab6f85732dc5))
+* **deploy:** seed ejecutado dentro de la imagen en el humo de compose ([7f132d0](https://github.com/josepanz/guardian/commit/7f132d090c722fef52b5fe19e0134b13549732f8))
+* **deploy:** tema montable y csp por entorno ([097e82f](https://github.com/josepanz/guardian/commit/097e82fbeb7190b5b1aae6759cc9e9f4e879b4c2))
+* **login-ui:** tokens de branding, modo oscuro y personalización por pantalla ([bd4b22a](https://github.com/josepanz/guardian/commit/bd4b22a18c3efb93d499ce0784503d1469e6b9c3))
+* oleada 14d ([#35](https://github.com/josepanz/guardian/issues/35)) ([97576e9](https://github.com/josepanz/guardian/commit/97576e938f9b626fce497fd168573f7d1b80be11))
+* oleadas 14e y 14f ([#36](https://github.com/josepanz/guardian/issues/36)) ([8b345bd](https://github.com/josepanz/guardian/commit/8b345bd4486bf274ae73cc0bc52090d8e22e6a95))
+* **react:** color de texto legible y modo solo variables en applyBranding ([072fe34](https://github.com/josepanz/guardian/commit/072fe34e434feb04b5a89752926d2be3d8848b7f))
+* **react:** hooks headless de las pantallas y applyBranding ([be519ca](https://github.com/josepanz/guardian/commit/be519cabb2b48a184e8f775c187a5fd31b635afc))
+
+### Bug Fixes
+
+* **admin-console:** e2e de auditoría exacto, url segura del logo y recorte lineal en el widget ([ff4e1b9](https://github.com/josepanz/guardian/commit/ff4e1b928a2e7921ff582a94e2c13835e7e85e58))
+* **auth-server:** radio acotado en la plantilla de email ([2b0da1e](https://github.com/josepanz/guardian/commit/2b0da1e687f4addb9c487fe06368c7194b88f594))
+* **core:** tipos del verificador de perfiles y del test cruzado ([9e0a8cf](https://github.com/josepanz/guardian/commit/9e0a8cf3811837c63d2b54d8ecaa4779c3f7458b))
+* **java:** captcha falla cerrado y warning de DPoP sin store de jti ([874c337](https://github.com/josepanz/guardian/commit/874c33705e6459a90de9ceecb3bf4408d8c63a20))
+
 ## [1.0.2](https://github.com/josepanz/guardian/compare/v1.0.1...v1.0.2) (2026-12-12)
 
 ### Bug Fixes
