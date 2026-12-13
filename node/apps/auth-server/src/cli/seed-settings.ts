@@ -93,7 +93,7 @@ const str = (o: Record<string, unknown> | undefined, k: string): string | undefi
  * "password" | "passwordFile" },
  * "captchaSites": [ { "tenant", "name", "allowedHosts", "status", "config" } ] }`. Las variables de entorno, si están, tienen precedencia.
  */
-function loadFile(path: string | undefined, read: Reader, problems: string[]) {
+function loadFile(path: string | undefined, read: Reader, problems: string[], optional = false) {
   if (path === undefined) return { tenant: undefined, admin: undefined, captchaSites: undefined };
   try {
     const doc: unknown = JSON.parse(read(path));
@@ -101,7 +101,12 @@ function loadFile(path: string | undefined, read: Reader, problems: string[]) {
     const tenant = isRecord(doc.tenant) ? doc.tenant : undefined;
     const admin = isRecord(doc.admin) ? doc.admin : undefined;
     return { tenant, admin, captchaSites: doc.captchaSites };
-  } catch {
+  } catch (e) {
+    // Con GUARDIAN_SEED_FILE_OPTIONAL=true un archivo ausente equivale a no tener archivo (Job de k8s con
+    // la clave `seed.json` opcional en el Secret). Un archivo presente pero inválido sigue siendo error.
+    if (optional && (e as NodeJS.ErrnoException).code === "ENOENT") {
+      return { tenant: undefined, admin: undefined, captchaSites: undefined };
+    }
     problems.push("GUARDIAN_SEED_FILE: archivo ilegible o no es JSON válido");
     return { tenant: undefined, admin: undefined, captchaSites: undefined };
   }
@@ -132,7 +137,12 @@ export function resolveSeedPlan(env: RawEnv, args: SeedArgs, read: Reader = read
   const problems: string[] = [];
   const production = env.NODE_ENV === "production";
   const filePath = args.file ?? trimmed(env.GUARDIAN_SEED_FILE);
-  const file = loadFile(filePath, read, problems);
+  const file = loadFile(
+    filePath,
+    read,
+    problems,
+    args.file === undefined && env.GUARDIAN_SEED_FILE_OPTIONAL === "true",
+  );
 
   const slug = trimmed(env.GUARDIAN_SEED_TENANT_SLUG) ?? str(file.tenant, "slug") ?? "platform";
   const name = trimmed(env.GUARDIAN_SEED_TENANT_NAME) ?? str(file.tenant, "name") ?? "Platform";

@@ -262,8 +262,9 @@ describe("parseCaptchaSites / resolveSeedPlan", () => {
       captchaSites: [{ tenant: "platform", name: "web" }],
     });
     const args = parseSeedArgs(["--secrets-out", "/out/cli.json"]);
-    expect(args?.secretsOut).toBe("/out/cli.json");
-    expect(resolveSeedPlan(env, { ...args!, file: "/s.json" }, read).secretsOut).toBe(
+    if (args === undefined) throw new Error("argumentos inválidos");
+    expect(args.secretsOut).toBe("/out/cli.json");
+    expect(resolveSeedPlan(env, { ...args, file: "/s.json" }, read).secretsOut).toBe(
       "/out/cli.json",
     );
   });
@@ -291,7 +292,9 @@ describe("fileSecretsSink", () => {
   it("falla claro si el archivo existente no es un objeto JSON, sin pisarlo", () => {
     const path = join(dir, "b.json");
     writeFileSync(path, "[1]");
-    expect(() => fileSecretsSink(path).write(entry("x"))).toThrow(SeedCaptchaConfigError);
+    expect(() => {
+      fileSecretsSink(path).write(entry("x"));
+    }).toThrow(SeedCaptchaConfigError);
     expect(readFileSync(path, "utf8")).toBe("[1]");
   });
 });

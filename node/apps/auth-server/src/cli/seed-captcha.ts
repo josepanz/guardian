@@ -164,7 +164,9 @@ export function canonical(value: unknown): string {
       .map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`)
       .join(",")}}`;
   }
-  return JSON.stringify(value) ?? "null";
+  // JSON.stringify devuelve undefined para undefined o funciones aunque el tipo diga string.
+  const text = JSON.stringify(value) as string | undefined;
+  return text ?? "null";
 }
 
 const sameHosts = (a: readonly string[], b: readonly string[]): boolean =>
@@ -244,7 +246,7 @@ async function planSite(
       return undefined;
     }
     if (canonical(storableConfig(parsed.config)) !== canonical(storableConfig(stored))) {
-      data.config = storableConfig(parsed.config) as Prisma.InputJsonObject;
+      data.config = storableConfig(parsed.config);
     }
   }
   if (Object.keys(data).length === 0) return { kind: "unchanged", seed };

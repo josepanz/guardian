@@ -44,6 +44,9 @@ spec:
               value: /run/secrets/seed/admin-password
             - name: GUARDIAN_SEED_FILE
               value: /run/secrets/seed/seed.json
+            # La clave `seed.json` del Secret es opcional: sin ella el seed corre solo con las variables.
+            - name: GUARDIAN_SEED_FILE_OPTIONAL
+              value: "true"
             # Destino de las secretas de los sitios de captcha NUEVOS (0600, se crea ahi). Sin destino,
             # crear un sitio falla con exit 2 antes de escribir nada.
             - name: GUARDIAN_SEED_SECRETS_OUT
@@ -91,3 +94,5 @@ spec:
                 path: admin-password
               - key: seed.json
                 path: seed.json
+            # Opcional para no romper despliegues cuyo Secret solo tiene `admin-password`.
+            optional: true
