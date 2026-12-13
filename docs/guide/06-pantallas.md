@@ -240,6 +240,10 @@ Hay un tenant operativo seleccionable (los endpoints `/v1/admin/tenants/:tenantI
 
 Todas las pantallas aceptan los tokens globales del branding de plataforma y overrides `screens.<screenId>` con el `screenId` de la tabla. Los textos de la consola no son personalizables por API (los `texts` aplican a login-ui); se cambian con `custom.css` solo en estilo.
 
+#### Idiomas
+
+La consola está disponible en español (`es`, por defecto), inglés (`en`) y portugués de Brasil (`pt`). El idioma se resuelve así, en este orden: el parámetro `?lang=` de la URL, el valor guardado en `localStorage` (clave `gd-admin-lang`, validado contra la lista de idiomas), el idioma del navegador (`navigator.language`) y, si nada coincide, español. En el encabezado hay un selector accesible (`<label>` + `<select class="gd-select">`): al cambiarlo se actualizan los textos, `<html lang>`, las fechas y números (con `Intl` en el idioma activo) y se guarda la preferencia. Si la URL traía `?lang=`, el parámetro se quita para que la elección manual prevalezca en la próxima carga. La preferencia de idioma es lo único que la consola guarda en el navegador (nunca tokens ni datos de sesión). La pantalla de auditoría pide el catálogo de eventos en el idioma activo (parámetro `lang`), salvo que se elija otro en su filtro "Idioma de los textos".
+
 ### Inicio (`/`) — `admin-home`
 
 Resumen de la sesión (`gd-profile`): cuenta, tenant de origen, tenant sobre el que operás, nivel de autenticación y los permisos concedidos (`gd-chips`). No requiere permiso específico.
@@ -326,7 +330,7 @@ Editor de tokens con **vista previa en vivo** (`gd-preview`, `gd-branding`), sel
 
 ### Auditoría — `admin-audit`
 
-Eventos de seguridad con filtros por código, actor, rango y `traceId`, y la opción "incluir cambios de datos" (vista unificada, requiere `data-audit:read`). Con `audit:verify` aparece el botón de verificación de la cadena hash. Endpoints: `GET /v1/admin/tenants/:tenantId/audit` y `POST .../audit/verify`.
+Eventos de seguridad con filtros por código, actor, rango, `traceId` e idioma de los textos del catálogo (por defecto, el de la consola), y la opción "incluir cambios de datos" (vista unificada, requiere `data-audit:read`). Con `audit:verify` aparece el botón de verificación de la cadena hash. Endpoints: `GET /v1/admin/tenants/:tenantId/audit` y `POST .../audit/verify`.
 
 ### Auditoría de datos — `admin-data-audit`
 
