@@ -617,7 +617,7 @@ Los cambios publican eventos en el feed de revocaciones (SSE) que invalidan cach
 
 ## 8. Sitios de captcha
 
-`SiteView`: `{ id, name, siteKey, allowedHosts, status, config, hasGatewaySecret, secretGraceUntil, siteKeyGraceUntil, createdAt, deletedAt }`. `siteKey` empieza con `gck_`; la secreta con `gcs`.
+`SiteView`: `{ id, name, siteKey, allowedHosts, status, config, hasGatewaySecret, version, secretGraceUntil, siteKeyGraceUntil, createdAt, deletedAt }`. `version` es la versión optimista del sitio (`aud_version`, la sube el trigger de auditoría de datos en cada cambio). `siteKey` empieza con `gck_`; la secreta con `gcs`.
 
 | Campo           | Reglas                                                                               |
 | --------------- | ------------------------------------------------------------------------------------ |
@@ -626,21 +626,22 @@ Los cambios publican eventos en el feed de revocaciones (SSE) que invalidan cach
 | `config`        | objeto (abajo); se valida y se completa con defaults                                 |
 | `gatewaySecret` | 1 a 512; secreta del proveedor externo, cifrada, nunca devuelta (`hasGatewaySecret`) |
 | `status`        | PATCH: `active` \| `suspended`                                                       |
+| `reason`        | PATCH, opcional: 1 a 200; motivo del cambio (va a `changed_reason`, ver abajo)       |
 
 `config`:
 
-| Clave             | Valores                                                                                                                                                                                                |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ladder`          | 1 a 8 escalones `{ minScore: 0..100, kind: pow\|arithmetic\|riddle\|slider\|gateway }`; el primero en `minScore: 0`, sin repetidos                                                                     |
-| `powBits`         | `{ min, max }` entre 1 y 24, `max >= min`                                                                                                                                                              |
-| `riddles`         | banco de adivinanzas con prompts por idioma (`es`, `en`, `pt`; cargá cada adivinanza con respuesta válida en cada idioma, no una traducción literal que la cambie); las respuestas se guardan con HMAC |
-| `enforcedActions` | acciones `^[a-z][a-z0-9_-]{0,31}$` que exigen captcha                                                                                                                                                  |
-| `bindIp`          | boolean                                                                                                                                                                                                |
-| `slider`          | `{ tolerancePx: 1..50, trackWidth: 120..600 }`                                                                                                                                                         |
-| `minSolveMs`      | por tipo (`pow`, `arithmetic`, `riddle`, `slider`): 0 a 60000                                                                                                                                          |
-| `scoring`         | `{ perFailure: 1..100 }`                                                                                                                                                                               |
-| `defaultLocale`   | dos letras minúsculas                                                                                                                                                                                  |
-| `gateway`         | `{ provider: turnstile\|hcaptcha\|recaptcha, siteKey, failover: boolean }`; el escalón `gateway` lo exige                                                                                              |
+| Clave             | Valores                                                                                                                                                                                                                             |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ladder`          | 1 a 8 escalones `{ minScore: 0..100, kind: pow\|arithmetic\|riddle\|slider\|gateway }`; el primero en `minScore: 0`, sin repetidos                                                                                                  |
+| `powBits`         | `{ min, max }` entre 1 y 24, `max >= min`                                                                                                                                                                                           |
+| `riddles`         | banco de adivinanzas con prompts por idioma (`es`, `en`, `pt`; cargá cada adivinanza con respuesta válida en cada idioma, no una traducción literal que la cambie); las respuestas se guardan con HMAC. Semántica de edición en 8.1 |
+| `enforcedActions` | acciones `^[a-z][a-z0-9_-]{0,31}$` que exigen captcha                                                                                                                                                                               |
+| `bindIp`          | boolean                                                                                                                                                                                                                             |
+| `slider`          | `{ tolerancePx: 1..50, trackWidth: 120..600 }`                                                                                                                                                                                      |
+| `minSolveMs`      | por tipo (`pow`, `arithmetic`, `riddle`, `slider`): 0 a 60000                                                                                                                                                                       |
+| `scoring`         | `{ perFailure: 1..100 }`                                                                                                                                                                                                            |
+| `defaultLocale`   | dos letras minúsculas                                                                                                                                                                                                               |
+| `gateway`         | `{ provider: turnstile\|hcaptcha\|recaptcha, siteKey, failover: boolean }`; el escalón `gateway` lo exige                                                                                                                           |
 
 ```bash
 curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/captcha-sites" \
@@ -649,7 +650,61 @@ curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/captcha-sites" \
        "config":{"enforcedActions":["contact"],"ladder":[{"minScore":0,"kind":"pow"},{"minScore":50,"kind":"slider"}]}}'
 ```
 
-La respuesta (201) es el `SiteView` más `"secret": "gcs..."` (una sola vez). `POST .../rotate-secret` (200) devuelve lo mismo con secreta nueva y deja la anterior válida durante `secretGraceUntil`; `POST .../rotate-sitekey` (200) devuelve el `SiteView` con la nueva `siteKey` y la anterior vigente hasta `siteKeyGraceUntil`. `GET .../metrics?hours=24` (1 a 720) devuelve buckets por hora `[{ bucket, issued, solved, failed, redeemed }]`. Config inválida: **422** con la lista de problemas (`ladder: escalones inválidos (el primero en 0)`, etc.). Uso desde el cliente: [4a. API pública](04a-api-publica.md) y [5. Flujos](05-flujos.md), captcha.
+La respuesta (201) es el `SiteView` más `"secret": "gcs..."` (una sola vez). `POST .../rotate-secret` (200) devuelve lo mismo con secreta nueva y deja la anterior válida durante `secretGraceUntil`; `POST .../rotate-sitekey` (200) devuelve el `SiteView` con la nueva `siteKey` y la anterior vigente hasta `siteKeyGraceUntil`. `GET .../metrics?hours=24` (1 a 720) devuelve buckets por hora `[{ bucket, issued, solved, failed, redeemed }]`. En el alta, una config inválida da **400**; en el `PATCH`, **422** `CAPTCHA_CONFIG_INVALID` con `reasons` (ver 8.1). Uso desde el cliente: [4a. API pública](04a-api-publica.md) y [5. Flujos](05-flujos.md), captcha.
+
+### 8.1 Editar la configuración (`PATCH`)
+
+El `PATCH` es parcial **por sección** de `config`: las secciones ausentes conservan su valor; las enviadas lo reemplazan. Toda la configuración sigue viviendo en el JSON `config` validado por el servidor (no hay tablas ni constantes de preguntas fuera de él).
+
+**Riddles: reemplazo de lista, respuestas de solo escritura.** Enviar `riddles` reemplaza la lista completa: lo que no mandes **se elimina**. El `GET` nunca devuelve respuestas ni HMAC: por pregunta solo `{ id, prompts, answers: <cantidad>, answerRefs: ["r1", ..., "rN"] }`. Las referencias son posicionales (posición dentro de las respuestas guardadas), no derivan del valor ni del HMAC y valen mientras la lista no cambie; por eso el panel siempre manda `If-Match`.
+
+| Entrada de la pregunta                                  | Resultado                                                                                      |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `id` existente, sin `answers` ni `keepAnswers`          | conserva **todas** las respuestas; los `prompts` se reemplazan por los enviados                |
+| `id` existente con `answers`                            | reemplaza **todas** las respuestas (compatibilidad)                                            |
+| `id` existente con `keepAnswers: ["r1","r3"]`           | conserva esas y suma las de `answers` (si hay), deduplicado; permite quitar una sola respuesta |
+| `id` nuevo sin `answers`                                | **422** `riddles.newNeedsAnswers`                                                              |
+| `id` nuevo con `keepAnswers`                            | **422** `riddles.keepNew`                                                                      |
+| `answers: []` sin `keepAnswers`, o total fuera de 1..10 | **422** `riddles.answersCount` (no se deja una pregunta sin respuestas)                        |
+| referencia inexistente en `keepAnswers`                 | **422** `riddles.keepRef`                                                                      |
+
+`keepAnswers` sin `If-Match` se resuelve contra la versión **vigente** en el momento de escribir; con referencias posicionales conviene mandar siempre `If-Match`.
+
+**Concurrencia optimista.** `GET .../captcha-sites/:siteId` y la respuesta del `PATCH` llevan `ETag: "<version>"` (por ejemplo `"7"`; el valor es `SiteView.version`). El `PATCH` acepta `If-Match` **opcional**: se aceptan `"7"`, `W/"7"` y `7`; `*` equivale a no mandarlo; un formato inválido da 400. Si no coincide con la versión vigente: **412** (`application/problem+json`, `code: "VERSION_CONFLICT"`) y no se escribe nada. La escritura es atómica (`UPDATE ... WHERE id = ? AND aud_version = <leída>`): una carrera entre dos administradores termina en 412 para el segundo. Sin `If-Match`, una carrera se relee y reintenta (hasta 3 veces; luego 409): la última escritura gana. CORS permite el header `If-Match` y expone `ETag`.
+
+**Motivo.** `reason` (body, 1 a 200) tiene prioridad sobre `X-Change-Reason`; viaja al contexto de auditoría de la transacción y queda en `changed_reason` de `captcha_site` y en `data_audit_log` (además del evento `admin.captcha-sites.update`, `CONFIG_UPDATED`). Es opcional en la API; el panel lo exige siempre.
+
+**422 `CAPTCHA_CONFIG_INVALID`.** `reasons` es una lista de códigos `sección.detalle` (nunca valores): `config.object`, `ladder.invalid`, `ladder.gatewayRequired`, `gateway.invalid`, `enforcedActions.invalid`, `bindIp.invalid`, `scoring.perFailure`, `defaultLocale.invalid`, `powBits.invalid`, `slider.invalid`, `minSolveMs.<tipo>`, `riddles.list`, `riddles.id`, `riddles.prompts`, `riddles.newNeedsAnswers`, `riddles.answersCount`, `riddles.keepList`, `riddles.keepNew`, `riddles.keepRef`, `riddles.duplicateIds`. (Antes el `PATCH` respondía 400 sin lista.)
+
+**`?dryRun=true`.** Valida y devuelve el `SiteView` resultante **sin escribir** (header `X-Dry-Run: true`; mismas reglas, incluidos 412 y 422). Sirve para "ver cambios" antes de guardar.
+
+```bash
+# 1) Leer: ETag y version
+curl -sS -i "$ISSUER/v1/admin/tenants/$T/captcha-sites/$SITE" -H "Authorization: Bearer $TOKEN"
+# HTTP/1.1 200 OK
+# ETag: "7"
+# {"id":"...","version":7,"config":{"riddles":[{"id":"q1","prompts":{"es":"..."},"answers":3,"answerRefs":["r1","r2","r3"]}], ...}}
+
+# 2) Cambiar solo el puntaje por fallo (las demás secciones no se tocan)
+curl -sS -i -X PATCH "$ISSUER/v1/admin/tenants/$T/captcha-sites/$SITE" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -H 'If-Match: "7"' \
+  -d '{"reason":"endurecer ante abuso","config":{"scoring":{"perFailure":30}}}'
+# 200 y ETag: "8"   |   412 {"code":"VERSION_CONFLICT"} si otro cambió antes
+
+# 3) Editar los textos de q1 conservando sus respuestas, y quitar la 2.ª respuesta de q2
+curl -sS -X PATCH "$ISSUER/v1/admin/tenants/$T/captcha-sites/$SITE" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -H 'If-Match: "8"' \
+  -d '{"reason":"revisión de banco","config":{"riddles":[
+        {"id":"q1","prompts":{"es":"¿De qué color es el cielo?","en":"What color is the sky?"}},
+        {"id":"q2","prompts":{"es":"Dos más dos"},"keepAnswers":["r1","r3"]},
+        {"id":"q3","prompts":{"es":"Capital de Francia"},"answers":["París","Paris"]}]}}'
+
+# 4) Solo validar
+curl -sS -X PATCH "$ISSUER/v1/admin/tenants/$T/captcha-sites/$SITE?dryRun=true" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"config":{"riddles":[{"id":"nuevo","prompts":{"es":"x"}}]}}'
+# 422 {"code":"CAPTCHA_CONFIG_INVALID","reasons":["riddles.newNeedsAnswers"]}
+```
 
 ## 9. Política de login
 

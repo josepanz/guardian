@@ -579,7 +579,7 @@ curl -sS -X POST "$AS/v1/admin/tenants/$T/captcha-sites" \
   -d '{"name":"formulario-contacto","allowedHosts":["app.example.com"]}'
 ```
 
-Permiso `captcha:create`. La respuesta trae `siteKey` (pública, `gck_...`) y `secret` (`gcs....`, **una sola vez**). `allowedHosts` limita en qué páginas puede mostrarse el widget (y arma el `frame-ancestors` del iframe, nunca `*`). La escalera de dificultad, los acertijos y el modo gateway (Turnstile, hCaptcha, reCAPTCHA con failover al motor local) se configuran en `config`; los detalles están en [API de administración](./04b-api-administracion.md).
+Permiso `captcha:create`. La respuesta trae `siteKey` (pública, `gck_...`) y `secret` (`gcs....`, **una sola vez**). `allowedHosts` limita en qué páginas puede mostrarse el widget (y arma el `frame-ancestors` del iframe, nunca `*`). La escalera de dificultad, los acertijos y el modo gateway (Turnstile, hCaptcha, reCAPTCHA con failover al motor local) se configuran en `config`; los detalles están en [API de administración](./04b-api-administracion.md). Para cambiarlos sin `PATCH` a mano, usá la pantalla "Configurar" del sitio en la consola ([6. Pantallas](./06-pantallas.md)): edita por secciones, conserva las respuestas de las adivinanzas (que nunca se muestran) y exige un motivo auditado.
 
 ### Paso 2. El formulario (React)
 
