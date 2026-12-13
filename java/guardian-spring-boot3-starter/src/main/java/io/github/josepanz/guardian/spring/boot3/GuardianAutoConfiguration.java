@@ -27,6 +27,7 @@ import io.github.josepanz.guardian.core.pipeline.Extractors;
 import io.github.josepanz.guardian.core.pipeline.Grs1CredentialVerifier;
 import io.github.josepanz.guardian.core.pipeline.Grs1KeyRegistry;
 import io.github.josepanz.guardian.core.pipeline.PrincipalResolver;
+import io.github.josepanz.guardian.core.pq.PqProfile;
 import io.github.josepanz.guardian.core.status.CredentialStatusClient;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -302,7 +303,8 @@ public class GuardianAutoConfiguration {
         p.getAudience(),
         p.getLeewaySeconds(),
         introspection.getIfAvailable(),
-        confirmation(p, nonces, mtls));
+        confirmation(p, nonces, mtls),
+        PqProfile.parse(p.getProfile()));
   }
 
   @Bean

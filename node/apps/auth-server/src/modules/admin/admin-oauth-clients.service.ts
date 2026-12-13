@@ -38,6 +38,7 @@ import {
   pageLimit,
   toPage,
 } from "./admin-support";
+import { SigningKeysService } from "../signing-keys/signing-keys.service";
 import { type ClientDraft, clientProblems, SECRET_AUTH_METHODS } from "./oauth-client-rules";
 
 export interface OAuthClientView {
@@ -59,6 +60,8 @@ export interface OAuthClientView {
   readonly requireConsent: boolean;
   readonly dpopRequired: boolean;
   readonly cookieSession: boolean;
+  /** Perfil de firma de tokens propio (`null` = hereda el del tenant). */
+  readonly tokenProfile: "classic" | "hybrid" | "pq" | null;
   readonly accessTokenTtlSeconds: number;
   readonly refreshAbsoluteTtlSeconds: number;
   readonly refreshIdleTtlSeconds: number;
@@ -96,6 +99,7 @@ export interface CreateOAuthClientInput {
   readonly requireConsent?: boolean | undefined;
   readonly dpopRequired?: boolean | undefined;
   readonly cookieSession?: boolean | undefined;
+  readonly tokenProfile?: "classic" | "hybrid" | "pq" | null | undefined;
   readonly accessTokenTtlSeconds?: number | undefined;
   readonly refreshAbsoluteTtlSeconds?: number | undefined;
   readonly refreshIdleTtlSeconds?: number | undefined;
@@ -144,6 +148,7 @@ const view = (
   requireConsent: c.requireConsent,
   dpopRequired: c.dpopRequired,
   cookieSession: c.cookieSession,
+  tokenProfile: c.tokenProfile,
   accessTokenTtlSeconds: c.accessTokenTtlSeconds,
   refreshAbsoluteTtlSeconds: c.refreshAbsoluteTtlSeconds,
   refreshIdleTtlSeconds: c.refreshIdleTtlSeconds,
@@ -172,6 +177,7 @@ export class AdminOAuthClientsService {
     private readonly clock: ClockService,
     private readonly keys: KeyRingService,
     private readonly audit: AuditService,
+    private readonly signing: SigningKeysService,
   ) {}
 
   private async render(c: Client): Promise<OAuthClientView> {
@@ -225,13 +231,25 @@ export class AdminOAuthClientsService {
       refreshIdleTtlSeconds:
         i.refreshIdleTtlSeconds ?? c?.refreshIdleTtlSeconds ?? DEFAULTS.refreshIdleTtlSeconds,
       cookieSession: i.cookieSession ?? c?.cookieSession ?? false,
+      tokenProfile: i.tokenProfile === undefined ? (c?.tokenProfile ?? null) : i.tokenProfile,
     };
+  }
+
+  /** Un perfil `hybrid` o `pq` necesita una clave ML-DSA-65 activa: se crea al configurarlo. */
+  private async ensurePqFor(
+    profile: ClientDraft["tokenProfile"],
+    admin: AdminPrincipal,
+  ): Promise<void> {
+    if (profile === "hybrid" || profile === "pq") {
+      await this.signing.ensurePqKey(`user:${admin.userPublicId}`);
+    }
   }
 
   private assertValid(d: ClientDraft): void {
     const problems = clientProblems(d, {
       isProduction: this.config.isProduction,
       accessTokenMaxTtlSeconds: this.config.signing.accessTokenMaxTtlSeconds,
+      signingAlg: this.config.signing.alg,
     });
     if (problems.length > 0) throw new PolicyViolationException("OAUTH_CLIENT_INVALID", problems);
   }
@@ -300,6 +318,7 @@ export class AdminOAuthClientsService {
           requireConsent: input.requireConsent ?? false,
           dpopRequired: input.dpopRequired ?? false,
           cookieSession: draft.cookieSession,
+          tokenProfile: draft.tokenProfile ?? null,
           accessTokenTtlSeconds: draft.accessTokenTtlSeconds,
           refreshAbsoluteTtlSeconds: draft.refreshAbsoluteTtlSeconds,
           refreshIdleTtlSeconds: draft.refreshIdleTtlSeconds,
@@ -319,6 +338,7 @@ export class AdminOAuthClientsService {
       if (jwk !== undefined) await this.insertJwk(tx, created.id, jwk);
       return created;
     });
+    await this.ensurePqFor(draft.tokenProfile, admin);
     await auditAdmin(this.audit, admin, "oauth-clients", "create", row.publicId);
     return {
       client: await this.render(row),
@@ -350,12 +370,23 @@ export class AdminOAuthClientsService {
         ...(input.requireConsent === undefined ? {} : { requireConsent: input.requireConsent }),
         ...(input.dpopRequired === undefined ? {} : { dpopRequired: input.dpopRequired }),
         cookieSession: draft.cookieSession,
+        tokenProfile: draft.tokenProfile ?? null,
         accessTokenTtlSeconds: draft.accessTokenTtlSeconds,
         refreshAbsoluteTtlSeconds: draft.refreshAbsoluteTtlSeconds,
         refreshIdleTtlSeconds: draft.refreshIdleTtlSeconds,
       },
     });
+    await this.ensurePqFor(draft.tokenProfile, admin);
     await auditAdmin(this.audit, admin, "oauth-clients", "update", updated.publicId);
+    if (input.tokenProfile !== undefined) {
+      await auditAdmin(
+        this.audit,
+        admin,
+        "oauth-clients",
+        "update-token-profile",
+        updated.publicId,
+      );
+    }
     return this.render(updated);
   }
 

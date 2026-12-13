@@ -81,6 +81,11 @@ export class UpdateTenantDto {
   @IsOptional()
   @IsBoolean()
   passkeyLogin?: boolean;
+
+  /** Perfil de firma de tokens del tenant (spec/PQ-PROFILES): `classic` por defecto. */
+  @IsOptional()
+  @IsIn(["classic", "hybrid", "pq"])
+  tokenProfile?: "classic" | "hybrid" | "pq";
 }
 
 const trim = ({ value }: { value: unknown }): unknown =>

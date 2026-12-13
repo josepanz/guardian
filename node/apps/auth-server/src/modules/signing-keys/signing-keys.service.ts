@@ -8,6 +8,10 @@
 //      2. ACTIVACIÓN: llegada la hora (y cumplido ese margen) se retira la activa y se activa la
 //         pendiente en una sola transacción. Rotar también si cambió SIGNING_ALG.
 //    La primera clave del sistema entra directo como `active`: no hay verificadores con caché.
+//  - Dos FAMILIAS de claves (spec/PQ-PROFILES): la clásica (ES256/RS256) y la PQ (ML-DSA-65, JWK
+//    `AKP`), cada una con su activa y su pendiente. La PQ se crea a pedido (al configurar un
+//    perfil `hybrid` o `pq`) y desde entonces rota con la misma regla; un despliegue `classic`
+//    nunca publica claves AKP en la JWKS.
 //  - JWKS: la activa, la pendiente y las retiradas mientras `verifyUntil` (retiredAt + TTL máx.
 //    de token + skew) siga en el futuro, es decir, mientras pueda quedar vivo un token firmado.
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common";
@@ -17,7 +21,13 @@ import { ClockService } from "../../core/crypto/clock.service";
 import { KeyRingService } from "../../core/crypto/key-ring.service";
 import { AuditSinkAdapter } from "../audit/audit-sink.adapter";
 import { AuditService, GLOBAL_AUDIT_SCOPE } from "../audit/audit.service";
-import { generateSigningKey, privateKeyFromMaterial, type PublicSigningJwk } from "./key-material";
+import {
+  familyOf,
+  generateSigningKey,
+  privateKeyFromMaterial,
+  type KeyFamily,
+  type PublicSigningJwk,
+} from "./key-material";
 import {
   type SigningKeyRecord,
   SigningKeyRepository,
@@ -57,6 +67,12 @@ export interface ActiveSigningKey {
   readonly privateKey: KeyObject;
 }
 
+/** Clave PQ activa: la semilla ML-DSA-65 solo vale dentro del callback (se borra al volver). */
+export interface ActivePqSigningKey {
+  readonly kid: string;
+  readonly seed: Uint8Array;
+}
+
 interface GeneratedKeyInfo {
   readonly kid: string;
   readonly alg: string;
@@ -81,7 +97,7 @@ export class SigningKeysService implements OnApplicationBootstrap {
   /** Fail-closed: sin clave activa el servidor no emite tokens, así que se crea al arrancar. */
   async onApplicationBootstrap(): Promise<void> {
     const outcome = await this.rotateIfDue();
-    if (outcome === "locked" && (await this.repo.findActive()) === null) {
+    if (outcome === "locked" && (await this.repo.findActive("classic")) === null) {
       throw new Error("SIGNING_KEY_UNAVAILABLE");
     }
   }
@@ -93,24 +109,37 @@ export class SigningKeysService implements OnApplicationBootstrap {
 
   /** Instante en que la clave activa debe ser reemplazada (ya, si cambió el algoritmo). */
   private dueAt(active: SigningKeyRecord, now: Date): Date {
-    if (active.alg !== this.config.signing.alg) return now;
+    if (familyOf(active.alg) === "classic" && active.alg !== this.config.signing.alg) return now;
     return new Date(active.activatedAt.getTime() + this.config.signing.rotationDays * 86_400_000);
   }
 
-  /** Crea la primera clave o avanza la rotación. Seguro de llamar desde N pods a la vez. */
+  /**
+   * Crea la primera clave o avanza la rotación (clásica siempre; PQ solo si ya existe). Seguro de
+   * llamar desde N pods a la vez.
+   */
   async rotateIfDue(): Promise<RotationOutcome> {
-    const result = await this.repo.withRotationLock((store) => this.rotateUnderLock(store));
+    const result = await this.repo.withRotationLock(async (store) => {
+      const classic = await this.rotateUnderLock(store, "classic");
+      const hasPq =
+        (await store.findActive("pq")) !== null || (await store.findPending("pq")) !== null;
+      if (!hasPq) return classic;
+      const pq = await this.rotateUnderLock(store, "pq");
+      return classic === "not-due" ? pq : classic;
+    });
     return result.acquired ? result.value : "locked";
   }
 
-  private async rotateUnderLock(store: SigningKeyStore): Promise<RotationOutcome> {
+  private async rotateUnderLock(
+    store: SigningKeyStore,
+    family: KeyFamily,
+  ): Promise<RotationOutcome> {
     const now = this.clock.nowDate();
-    const active = await store.findActive();
+    const active = await store.findActive(family);
     if (active === null) {
-      await this.insertKey(store, "active", now, now);
+      await this.insertKey(store, family, "active", now, now);
       return "created";
     }
-    const pending = await store.findPending();
+    const pending = await store.findPending(family);
     if (pending !== null) return this.activateIfMature(store, active, pending, now);
 
     // Sin pendiente: se pre-publica con `prePublishMs` de anticipación respecto del vencimiento.
@@ -119,7 +148,7 @@ export class SigningKeysService implements OnApplicationBootstrap {
     if (now.getTime() < dueAt.getTime() - lead) return "not-due";
     // Nunca antes de `now + lead`, ni siquiera si ya venció o cambió el algoritmo.
     const activatesAt = new Date(Math.max(dueAt.getTime(), now.getTime() + lead));
-    const generated = await this.insertKey(store, "pending", activatesAt, now);
+    const generated = await this.insertKey(store, family, "pending", activatesAt, now);
     await this.auditKey("key.prepublish", generated, `activates=${activatesAt.toISOString()}`);
     return "pre-published";
   }
@@ -158,13 +187,14 @@ export class SigningKeysService implements OnApplicationBootstrap {
   /** Genera una clave y la guarda con su bloque GKB-1; devuelve lo necesario para auditarla. */
   private async insertKey(
     store: SigningKeyStore,
+    family: KeyFamily,
     state: "active" | "pending",
     activatedAt: Date,
     publishedAt: Date,
   ): Promise<GeneratedKeyInfo> {
     const ring = this.keys.ring;
     const version = ring.activeVersion();
-    const generated = generateSigningKey(this.config.signing.alg);
+    const generated = generateSigningKey(family === "pq" ? "ML-DSA-65" : this.config.signing.alg);
     const header: GkbHeader = {
       alg: generated.gkbAlg,
       usage: "sign",
@@ -236,12 +266,24 @@ export class SigningKeysService implements OnApplicationBootstrap {
    */
   async requestRotation(
     actor: string,
+    family: KeyFamily = "classic",
   ): Promise<{ outcome: RotationRequestOutcome; key?: SigningKeyView }> {
     const result = await this.repo.withRotationLock(async (store) => {
       const now = this.clock.nowDate();
-      if ((await store.findPending()) !== null) return { outcome: "pending-exists" as const };
+      if ((await store.findPending(family)) !== null) {
+        return { outcome: "pending-exists" as const };
+      }
+      if (family === "pq" && (await store.findActive("pq")) === null) {
+        // Sin clave PQ todavía: la primera entra activa (no hay verificadores con caché).
+        const first = await this.insertKey(store, "pq", "active", now, now);
+        const created = await store.findByKid(first.kid);
+        return {
+          outcome: "pre-published" as const,
+          ...(created === null ? {} : { key: this.view(created, now) }),
+        };
+      }
       const activatesAt = new Date(now.getTime() + this.prePublishMs());
-      const info = await this.insertKey(store, "pending", activatesAt, now);
+      const info = await this.insertKey(store, family, "pending", activatesAt, now);
       await this.auditKey(
         "key.prepublish",
         info,
@@ -286,6 +328,31 @@ export class SigningKeysService implements OnApplicationBootstrap {
     return { keys: rows.map((r) => r.publicJwk) };
   }
 
+  /**
+   * Garantiza que exista una clave PQ activa (se llama al configurar un perfil `hybrid` o `pq` y
+   * antes de emitir con uno). Devuelve `true` si la creó. Bajo el lock de rotación.
+   */
+  async ensurePqKey(actor: string): Promise<boolean> {
+    const result = await this.repo.withRotationLock(async (store) => {
+      if ((await store.findActive("pq")) !== null) return false;
+      const info = await this.insertKey(
+        store,
+        "pq",
+        "active",
+        this.clock.nowDate(),
+        this.clock.nowDate(),
+      );
+      await this.auditKey("key.generate", info, `by=${actor}`);
+      return true;
+    });
+    if (!result.acquired) {
+      // Otro pod la está creando: se confirma que ya exista (fallo cerrado si no).
+      if ((await this.repo.findActive("pq")) === null) throw new Error("SIGNING_KEY_UNAVAILABLE");
+      return false;
+    }
+    return result.value;
+  }
+
   /** Algoritmos de firma que se publican en discovery (activa y retiradas vigentes). */
   async publishedAlgorithms(): Promise<string[]> {
     const { keys } = await this.getJwks();
@@ -297,17 +364,41 @@ export class SigningKeysService implements OnApplicationBootstrap {
    * (`sign` permitido; `export` jamás) y se borra al terminar. No retener el `KeyObject`.
    */
   async withActiveKey<T>(fn: (key: ActiveSigningKey) => T | Promise<T>): Promise<T> {
-    const record = await this.repo.findActive();
-    if (record === null) throw new Error("SIGNING_KEY_UNAVAILABLE");
+    const record = await this.repo.findActive("classic");
+    if (record === null || record.alg === "ML-DSA-65") throw new Error("SIGNING_KEY_UNAVAILABLE");
+    const alg = record.alg;
     const wrapped = unwrapKey(this.keys.ring, record.privateKeyBlock, this.sink);
     const now = this.clock.nowSeconds();
     try {
       return await wrapped.withKey("sign", { now, actor: SYSTEM_ACTOR }, (material) =>
         fn({
           kid: record.kid,
-          alg: record.alg,
-          privateKey: privateKeyFromMaterial(record.alg, material),
+          alg,
+          privateKey: privateKeyFromMaterial(alg, material),
         }),
+      );
+    } finally {
+      wrapped.destroy(SYSTEM_ACTOR, now);
+    }
+  }
+
+  /**
+   * Como `withActiveKey` para la clave ML-DSA-65: entrega la semilla desenvuelta de GKB-1 (usage
+   * `sign`) y la borra al terminar. `fn` debe firmar de forma SÍNCRONA: la semilla no sobrevive al
+   * callback. Si todavía no hay clave PQ se crea (perfil configurado sin clave: se autocura).
+   */
+  async withActivePqKey<T>(fn: (key: ActivePqSigningKey) => T): Promise<T> {
+    let record = await this.repo.findActive("pq");
+    if (record === null) {
+      await this.ensurePqKey(SYSTEM_ACTOR);
+      record = await this.repo.findActive("pq");
+    }
+    if (record === null) throw new Error("SIGNING_KEY_UNAVAILABLE");
+    const wrapped = unwrapKey(this.keys.ring, record.privateKeyBlock, this.sink);
+    const now = this.clock.nowSeconds();
+    try {
+      return wrapped.withKey("sign", { now, actor: SYSTEM_ACTOR }, (material) =>
+        fn({ kid: record.kid, seed: material }),
       );
     } finally {
       wrapped.destroy(SYSTEM_ACTOR, now);

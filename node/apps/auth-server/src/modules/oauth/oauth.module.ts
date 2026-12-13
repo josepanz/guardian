@@ -49,6 +49,7 @@ import { TenantService } from "../tenants/tenant.service";
 import { AccessTokenVerifierService } from "../tokens/access-token-verifier.service";
 import { DpopService } from "../tokens/dpop.service";
 import { TokenIssuerService } from "../tokens/token-issuer.service";
+import { TokenProfileService } from "../tokens/token-profile.service";
 import { IntrospectionService } from "./introspection.service";
 import { JtiService } from "./jti.service";
 import { LogoutService } from "./logout.service";
@@ -93,6 +94,7 @@ const GRANTS = [
     CsrfService,
     SessionCookiesService,
     TokenIssuerService,
+    TokenProfileService,
     AccessTokenVerifierService,
     DpopService,
     TrustedIssuerService,

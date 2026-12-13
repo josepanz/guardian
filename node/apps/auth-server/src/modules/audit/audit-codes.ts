@@ -343,6 +343,41 @@ export const AUDIT_CODES = {
     "An expired-rows purge was requested ({{total}} rows).",
     { purged: "boolean", total: "integer" },
   ),
+  TOKEN_PROFILE_CHANGED: T(
+    "Perfil de firma de tokens cambiado",
+    "Token signing profile changed",
+    "Se cambió el perfil criptográfico de firma de tokens ({{resourceId}}).",
+    "The token signing profile was changed ({{resourceId}}).",
+    { resourceId: "string" },
+  ),
+  DEVICE_AUTHORIZATION_STARTED: T(
+    "Autorización de dispositivo iniciada",
+    "Device authorization started",
+    "Un dispositivo pidió autorización (device grant) para el cliente {{clientId}}.",
+    "A device requested authorization (device grant) for client {{clientId}}.",
+    CLIENT,
+  ),
+  DEVICE_AUTHORIZATION_APPROVED: T(
+    "Dispositivo autorizado",
+    "Device authorized",
+    "Un usuario aprobó la autorización de un dispositivo del cliente {{clientId}}.",
+    "A user approved a device authorization for client {{clientId}}.",
+    CLIENT,
+  ),
+  DEVICE_AUTHORIZATION_DENIED: T(
+    "Dispositivo rechazado",
+    "Device denied",
+    "Un usuario rechazó la autorización de un dispositivo del cliente {{clientId}}.",
+    "A user denied a device authorization for client {{clientId}}.",
+    CLIENT,
+  ),
+  DEVICE_USER_CODE_LOCKED: T(
+    "Código de dispositivo bloqueado",
+    "Device code locked",
+    "Se bloqueó una autorización de dispositivo por demasiados códigos incorrectos ({{reason}}).",
+    "A device authorization was locked after too many wrong codes ({{reason}}).",
+    REASON,
+  ),
   MAKER_CHECKER_POLICY_CHANGED: T(
     "Política de doble control cambiada",
     "Maker-checker policy changed",
@@ -497,7 +532,19 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
     case "admin.notification-providers.test":
       return "NOTIFICATION_PROVIDER_TESTED";
     case "admin.signing-keys.rotate":
+    case "admin.signing-keys.rotate-pq":
       return "SIGNING_KEY_ROTATED";
+    case "admin.tenants.update-token-profile":
+    case "admin.oauth-clients.update-token-profile":
+      return "TOKEN_PROFILE_CHANGED";
+    case "device.start":
+      return "DEVICE_AUTHORIZATION_STARTED";
+    case "device.approve":
+      return "DEVICE_AUTHORIZATION_APPROVED";
+    case "device.deny":
+      return "DEVICE_AUTHORIZATION_DENIED";
+    case "device.lock":
+      return "DEVICE_USER_CODE_LOCKED";
     case "admin.signing-keys.retire":
       return "SIGNING_KEY_RETIRED";
     case "admin.maintenance.purge":

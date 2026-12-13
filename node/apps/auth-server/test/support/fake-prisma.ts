@@ -246,6 +246,7 @@ export class FakePrisma {
     status: "active",
     deletedAt: null,
     settings: null,
+    tokenProfile: "classic",
   }));
   readonly client = new Table([["clientId"]], undefined, () => ({
     publicId: nanoid(),
@@ -261,6 +262,7 @@ export class FakePrisma {
     requireConsent: false,
     dpopRequired: false,
     cookieSession: false,
+    tokenProfile: null,
     accessTokenTtlSeconds: 600,
     refreshAbsoluteTtlSeconds: 2_592_000,
     refreshIdleTtlSeconds: 604_800,

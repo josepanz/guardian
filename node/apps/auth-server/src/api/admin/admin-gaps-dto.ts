@@ -96,6 +96,10 @@ export class CreateOAuthClientDto {
   cookieSession?: boolean;
 
   @IsOptional()
+  @IsIn(["classic", "hybrid", "pq"])
+  tokenProfile?: "classic" | "hybrid" | "pq" | null;
+
+  @IsOptional()
   @IsInt()
   @Min(0)
   @Max(31_536_000)
@@ -184,6 +188,10 @@ export class UpdateOAuthClientDto {
   @IsOptional()
   @IsBoolean()
   cookieSession?: boolean;
+
+  @IsOptional()
+  @IsIn(["classic", "hybrid", "pq"])
+  tokenProfile?: "classic" | "hybrid" | "pq" | null;
 
   @IsOptional()
   @IsInt()

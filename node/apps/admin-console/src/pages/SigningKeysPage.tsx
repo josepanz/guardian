@@ -76,6 +76,20 @@ export function SigningKeysPage() {
       {list.loading && <p>Cargando…</p>}
       {can("signing-keys:rotate") && (
         <ConfirmButton
+          label="Rotar clave post-cuántica (ML-DSA-65)"
+          confirmLabel="Rotar clave PQ ahora"
+          disabled={action.busy}
+          onConfirm={() => {
+            void action
+              .run(async () => {
+                await api.post("/v1/admin/signing-keys/rotate", { family: "pq" });
+              }, "Clave PQ siguiente pre-publicada: se activa al cumplirse el margen de la JWKS.")
+              .then(reload);
+          }}
+        />
+      )}
+      {can("signing-keys:rotate") && (
+        <ConfirmButton
           label="Rotar clave de firma"
           confirmLabel="Rotar ahora"
           disabled={action.busy}

@@ -56,11 +56,15 @@ export interface ClientDraft {
   readonly refreshAbsoluteTtlSeconds: number;
   readonly refreshIdleTtlSeconds: number;
   readonly cookieSession: boolean;
+  /** Perfil de firma de tokens propio del cliente; `null`/ausente = el del tenant. */
+  readonly tokenProfile?: "classic" | "hybrid" | "pq" | null;
 }
 
 export interface ClientRuleContext {
   readonly isProduction: boolean;
   readonly accessTokenMaxTtlSeconds: number;
+  /** Algoritmo de la clave clásica de firma (`hybrid` exige ES256). */
+  readonly signingAlg?: string;
 }
 
 function parseAbsolute(raw: string): URL | undefined {
@@ -142,6 +146,13 @@ export function clientProblems(d: ClientDraft, ctx: ClientRuleContext): string[]
     out.push("scopes");
   }
   if (d.cookieSession && d.type !== "public") out.push("cookieSession");
+  if (d.tokenProfile !== undefined && d.tokenProfile !== null && d.tokenProfile !== "classic") {
+    // Un access token PQ no entra en la cookie BFF de 4 KB; `hybrid` firma ES256 con la clásica.
+    if (d.cookieSession) out.push("tokenProfile.cookieSession");
+    if (d.tokenProfile === "hybrid" && ctx.signingAlg !== undefined && ctx.signingAlg !== "ES256") {
+      out.push("tokenProfile.hybrid");
+    }
+  }
   const maxAccess = Math.min(900, ctx.accessTokenMaxTtlSeconds);
   if (d.accessTokenTtlSeconds < 300 || d.accessTokenTtlSeconds > maxAccess) {
     out.push("accessTokenTtlSeconds");

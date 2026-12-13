@@ -156,8 +156,20 @@ enum SigningAlg {
   ES256
   RS256
   EdDSA
+  // ML-DSA-65 (FIPS 204): claves AKP de la JWKS para los perfiles `hybrid` y `pq`.
+  ML_DSA_65 @map("ML-DSA-65")
 
   @@map("signing_alg")
+}
+
+// Perfil criptográfico de firma de tokens (spec/PQ-PROFILES §2): `classic` (ES256), `hybrid`
+// (ES256 + ML-DSA-65 en `pqs`) o `pq` (ML-DSA-65). Por tenant y, opcionalmente, por cliente.
+enum TokenProfile {
+  classic
+  hybrid
+  pq
+
+  @@map("token_profile")
 }
 
 enum SigningKeyState {
@@ -235,6 +247,8 @@ model Tenant {
   name            String
   status          TenantStatus @default(active)
   settings        Json?
+  // Perfil de firma de tokens del tenant; un cliente lo puede pisar con el suyo.
+  tokenProfile    TokenProfile @default(classic) @map("token_profile")
   createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt       DateTime?    @map("deleted_at") @db.Timestamptz(3)
@@ -466,6 +480,9 @@ model Client {
   dpopRequired              Boolean          @default(false) @map("dpop_required")
   // Sesión BFF: los tokens viajan en cookies HttpOnly y nunca en el cuerpo de la respuesta.
   cookieSession             Boolean          @default(false) @map("cookie_session")
+  // Perfil de firma de tokens del cliente; nulo = el del tenant (los clientes de sesión BFF quedan en
+  // `classic`: un access token PQ no entra en una cookie de 4 KB).
+  tokenProfile              TokenProfile?    @map("token_profile")
   accessTokenTtlSeconds     Int              @default(600) @map("access_token_ttl_seconds")
   refreshAbsoluteTtlSeconds Int              @default(2592000) @map("refresh_absolute_ttl_seconds")
   refreshIdleTtlSeconds     Int              @default(604800) @map("refresh_idle_ttl_seconds")

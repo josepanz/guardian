@@ -24,6 +24,12 @@ import { useSession } from "../state/session";
 /** Aviso cuando el backend deja el cambio pendiente de un segundo aprobador (maker-checker). */
 export const PENDING = "Quedó pendiente de aprobación (maker-checker).";
 
+const PROFILES = [
+  { value: "classic", label: "classic (ES256)" },
+  { value: "hybrid", label: "hybrid (ES256 + ML-DSA-65)" },
+  { value: "pq", label: "pq (ML-DSA-65)" },
+];
+
 const MODES = [
   { value: "", label: "Sin cambios" },
   { value: "off", label: "Apagado (off)" },
@@ -69,10 +75,14 @@ export function TenantsPage() {
     const mode = data.get("mode");
     const name = data.get("name");
     const status = data.get("status");
+    const profile = data.get("tokenProfile");
     const body: Record<string, unknown> = {
       ...(typeof name === "string" && name.trim() !== current.name ? { name: name.trim() } : {}),
       ...(typeof status === "string" && status !== current.status ? { status } : {}),
       passkeyLogin: data.get("passkeyLogin") === "on",
+      ...(typeof profile === "string" && profile !== current.tokenProfile
+        ? { tokenProfile: profile }
+        : {}),
       ...(typeof mode === "string" && mode !== "" ? { mfa: { ...(current.mfa ?? {}), mode } } : {}),
     };
     const ok = await edit.run(async () => {
@@ -98,6 +108,7 @@ export function TenantsPage() {
             { header: "Nombre", cell: (t) => t.name },
             { header: "Estado", cell: (t) => stateLabel(t.status, t.deletedAt) },
             { header: "Passkey", cell: (t) => (t.passkeyLogin ? "habilitada" : "no") },
+            { header: "Perfil de firma", cell: (t) => t.tokenProfile },
             {
               header: "Acciones",
               cell: (t) => (
@@ -196,6 +207,16 @@ export function TenantsPage() {
               defaultChecked={editing.passkeyLogin}
             />
             <Select label="Modo MFA" name="mode" options={MODES} defaultValue="" />
+            <Select
+              label="Perfil de firma de tokens"
+              name="tokenProfile"
+              options={PROFILES}
+              defaultValue={editing.tokenProfile}
+            />
+            <p className="gd-hint">
+              Cambiar el perfil invalida los access tokens vigentes del tenant: hay que volver a
+              iniciar sesión.
+            </p>
             <p className="gd-hint">
               Cambios de política exigen una autenticación con segundo factor reciente.
             </p>

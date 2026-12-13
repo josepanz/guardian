@@ -22,6 +22,7 @@ export interface Tenant {
   readonly status: string;
   readonly createdAt: string;
   readonly passkeyLogin: boolean;
+  readonly tokenProfile: string;
   readonly mfa: Json | null;
   readonly deletedAt: string | null;
 }
@@ -32,6 +33,7 @@ export const tenant: Parser<Tenant> = obj<Tenant>({
   status: str,
   createdAt: str,
   passkeyLogin: withDefault(bool, false),
+  tokenProfile: withDefault(str, "classic"),
   mfa: (v) => record(v) ?? null,
   deletedAt: withDefault(strOrNull, null),
 });
@@ -578,6 +580,8 @@ export interface OAuthClient {
   readonly scopes: readonly string[];
   readonly audiences: readonly string[];
   readonly tokenEndpointAuthMethod: string;
+  /** Perfil de firma de tokens propio; `null` hereda el del tenant. */
+  readonly tokenProfile: string | null;
   readonly secrets: readonly OAuthSecret[];
   readonly jwks: readonly OAuthJwk[];
 }
@@ -594,6 +598,7 @@ export const oauthClient: Parser<OAuthClient> = obj<OAuthClient>({
   scopes: withDefault(strings, []),
   audiences: withDefault(strings, []),
   tokenEndpointAuthMethod: str,
+  tokenProfile: withDefault(strOrNull, null),
   secrets: withDefault(arrayOf(oauthSecret), []),
   jwks: withDefault(arrayOf(oauthJwk), []),
 });

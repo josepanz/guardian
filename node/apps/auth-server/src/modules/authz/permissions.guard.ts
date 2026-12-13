@@ -294,7 +294,7 @@ export class PermissionsGuard implements CanActivate {
   private extractToken(req: Request): { token: string | undefined; viaCookie: boolean } {
     const auth = header(req.headers.authorization);
     if (auth !== undefined) {
-      const match = /^Bearer ([A-Za-z0-9._~+/=-]{20,4096})$/.exec(auth);
+      const match = /^Bearer ([A-Za-z0-9._~+/=-]{20,16384})$/.exec(auth);
       return { token: match?.[1], viaCookie: false };
     }
     return { token: this.cookies.read(header(req.headers.cookie)).access, viaCookie: true };

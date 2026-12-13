@@ -52,7 +52,7 @@ import { scopeCovers } from "./scopes";
 import { SignedCredentialService } from "./signed-credential.service";
 import { VerificationCache, type CachedIdentity } from "./verification-cache";
 
-const BEARER = /^Bearer ([A-Za-z0-9._~+/=-]{20,4096})$/;
+const BEARER = /^Bearer ([A-Za-z0-9._~+/=-]{20,16384})$/;
 const MAX_ID_LENGTH = 128;
 /** Id inexistente para las consultas señuelo (mismo costo que un cliente sin secretos). */
 const DECOY_ID = "00000000-0000-7000-8000-000000000000";

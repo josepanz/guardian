@@ -410,6 +410,26 @@ describe("claves de firma", () => {
     expect(document.body.textContent).not.toMatch(/gkb1|privateKey/);
   });
 
+  it("rota la clave post-cuántica (familia pq) por separado de la clásica", async () => {
+    const user = userEvent.setup();
+    const { calls } = mount("/signing-keys", (c) =>
+      c.method === "GET" ? { status: 200, body: { items: keys } } : { status: 202, body: keys[1] },
+    );
+    await screen.findByText("k-act");
+    await user.click(screen.getByRole("button", { name: "Rotar clave post-cuántica (ML-DSA-65)" }));
+    await user.click(screen.getByRole("button", { name: "Rotar clave PQ ahora" }));
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.method === "POST" &&
+            c.path === "/v1/admin/signing-keys/rotate" &&
+            JSON.stringify(c.body) === '{"family":"pq"}',
+        ),
+      ).toBe(true);
+    });
+  });
+
   it("sin signing-keys:rotate ni retire no hay botones de acción", async () => {
     mount("/signing-keys", () => ({ status: 200, body: { items: keys } }), {
       permissions: ["signing-keys:read"],

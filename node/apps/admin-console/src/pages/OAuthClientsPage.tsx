@@ -28,6 +28,13 @@ import { useList } from "../hooks/useList";
 import { useSession } from "../state/session";
 import { AUTH_METHODS, DEFAULT_GRANT, GRANTS, SECRET_METHODS } from "./oauth-grants";
 
+const TOKEN_PROFILES = [
+  { value: "", label: "Hereda el del tenant" },
+  { value: "classic", label: "classic (ES256)" },
+  { value: "hybrid", label: "hybrid (ES256 + ML-DSA-65)" },
+  { value: "pq", label: "pq (ML-DSA-65)" },
+] as const;
+
 interface Once {
   readonly title: string;
   readonly secrets: readonly { readonly label: string; readonly value: string }[];
@@ -79,6 +86,7 @@ export function OAuthClientsPage() {
         requireConsent: data.get("consent") === "on",
         dpopRequired: data.get("dpop") === "on",
         cookieSession: data.get("cookie") === "on",
+        ...(text(data, "profile") === "" ? {} : { tokenProfile: text(data, "profile") }),
         ...(publicJwk === undefined ? {} : { publicJwk }),
       });
       const secret = str(record(res.body)?.secret);
@@ -122,6 +130,7 @@ export function OAuthClientsPage() {
             { header: "client_id", cell: (c) => <code>{c.clientId}</code> },
             { header: "Tipo", cell: (c) => c.type },
             { header: "Autenticación", cell: (c) => c.tokenEndpointAuthMethod },
+            { header: "Perfil de firma", cell: (c) => c.tokenProfile ?? "del tenant" },
             {
               header: "Grants",
               cell: (c) => c.grantTypes.map((g) => g.split(":").at(-1)).join(", "),
@@ -249,6 +258,16 @@ export function OAuthClientsPage() {
             <Check label="Pedir consentimiento" name="consent" />
             <Check label="Exigir DPoP" name="dpop" />
             <Check label="Sesión BFF (cookies, solo públicos)" name="cookie" />
+            <Select
+              label="Perfil de firma de tokens"
+              name="profile"
+              defaultValue=""
+              options={TOKEN_PROFILES}
+            />
+            <p className="gd-hint">
+              Hybrid y pq usan claves post-cuánticas (ML-DSA-65): los tokens pesan 4 a 6 KB y los
+              verificadores deben conocer el perfil. No se combinan con sesión BFF.
+            </p>
             <button className="gd-button" type="submit" disabled={action.busy}>
               Crear cliente
             </button>

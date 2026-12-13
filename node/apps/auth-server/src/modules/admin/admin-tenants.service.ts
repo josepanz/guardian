@@ -6,12 +6,16 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   type OnModuleInit,
 } from "@nestjs/common";
 import type { Prisma, Tenant } from "@prisma/client";
 import type { AdminPrincipal } from "../../common/auth/principal";
+import { PolicyViolationException } from "../../common/http/problem.exceptions";
+import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import { SigningKeysService } from "../signing-keys/signing-keys.service";
 import { AuditService } from "../audit/audit.service";
 import { ADMIN_PERMISSIONS, ADMIN_ROLE_NAME } from "../authz/permission-catalog";
 import {
@@ -41,6 +45,8 @@ export interface TenantView {
   readonly mfa: Record<string, unknown> | null;
   /** Login sin contraseña con passkey habilitado para el tenant. */
   readonly passkeyLogin: boolean;
+  /** Perfil de firma de tokens del tenant (los clientes lo pueden pisar). */
+  readonly tokenProfile: "classic" | "hybrid" | "pq";
 }
 
 const viewMfa = (settings: unknown): Record<string, unknown> | null =>
@@ -55,6 +61,7 @@ const view = (t: Tenant): TenantView => ({
   deletedAt: t.deletedAt?.toISOString() ?? null,
   mfa: viewMfa(t.settings),
   passkeyLogin: parseAuthSettings(t.settings).passkeyLogin,
+  tokenProfile: t.tokenProfile,
 });
 
 export type CreateTenantResult =
@@ -67,6 +74,8 @@ export class AdminTenantsService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly makerChecker: MakerCheckerService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly signing: SigningKeysService,
   ) {}
 
   onModuleInit(): void {
@@ -167,9 +176,17 @@ export class AdminTenantsService implements OnModuleInit {
       status?: "active" | "suspended" | undefined;
       mfa?: Record<string, unknown> | undefined;
       passkeyLogin?: boolean | undefined;
+      tokenProfile?: "classic" | "hybrid" | "pq" | undefined;
     },
   ): Promise<TenantView> {
     await this.get(caller.tenantId);
+    if (input.tokenProfile === "hybrid" && this.config.signing.alg !== "ES256") {
+      // `hybrid` firma ES256 con la clave clásica: con RS256 no se puede cumplir (fallo cerrado).
+      throw new PolicyViolationException("TENANT_INVALID", ["tokenProfile.hybrid"]);
+    }
+    if (input.tokenProfile === "hybrid" || input.tokenProfile === "pq") {
+      await this.signing.ensurePqKey(`user:${caller.userPublicId}`);
+    }
     if (input.mfa !== undefined && validateMfaPolicyDocument(input.mfa).length > 0) {
       throw new BadRequestException();
     }
@@ -200,6 +217,7 @@ export class AdminTenantsService implements OnModuleInit {
       data: {
         ...(input.name === undefined ? {} : { name: input.name }),
         ...(input.status === undefined ? {} : { status: input.status }),
+        ...(input.tokenProfile === undefined ? {} : { tokenProfile: input.tokenProfile }),
         ...(settings === undefined ? {} : { settings }),
       },
     });
@@ -208,9 +226,11 @@ export class AdminTenantsService implements OnModuleInit {
       tenantId: caller.tenantId,
       actor: `user:${caller.userPublicId}`,
       action:
-        input.mfa === undefined && input.passkeyLogin === undefined
-          ? "admin.tenants.update"
-          : "admin.tenants.update-mfa-policy",
+        input.tokenProfile !== undefined
+          ? "admin.tenants.update-token-profile"
+          : input.mfa === undefined && input.passkeyLogin === undefined
+            ? "admin.tenants.update"
+            : "admin.tenants.update-mfa-policy",
       resource: `tenant:${updated.publicId}`,
       outcome: "success",
     });

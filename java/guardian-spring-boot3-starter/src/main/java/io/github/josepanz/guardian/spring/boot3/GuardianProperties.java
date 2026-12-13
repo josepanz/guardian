@@ -26,6 +26,13 @@ public class GuardianProperties {
   /** Tolerancia de reloj en segundos. */
   private long leewaySeconds = 0;
 
+  /**
+   * Perfil criptográfico del verificador de JWT: {@code classic} (ES256, por defecto), {@code
+   * hybrid} (ES256 y ML-DSA-65) o {@code pq} (ML-DSA-65). Un token que no trae las firmas del
+   * perfil se rechaza.
+   */
+  private String profile = "classic";
+
   /** Permite http hacia hosts no loopback (solo desarrollo). */
   private boolean allowInsecureHttp = false;
 
@@ -592,6 +599,14 @@ public class GuardianProperties {
 
   public void setAudience(String audience) {
     this.audience = audience;
+  }
+
+  public String getProfile() {
+    return profile;
+  }
+
+  public void setProfile(String profile) {
+    this.profile = profile;
   }
 
   public long getLeewaySeconds() {

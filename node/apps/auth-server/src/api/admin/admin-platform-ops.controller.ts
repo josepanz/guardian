@@ -2,7 +2,8 @@
 // firma de tokens y purga bajo demanda. Capa `api`: solo HTTP; cada ruta declara `@RequirePermissions`
 // (permisos de plataforma: un administrador de tenant no los tiene). Las claves nunca devuelven
 // material privado. Rotar, retirar y purgar exigen step-up.
-import { Controller, Get, HttpCode, Param, Post } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Post } from "@nestjs/common";
+import { IsIn, IsOptional } from "class-validator";
 import { CurrentAdmin, type AdminPrincipal } from "../../common/auth/principal";
 import { RequirePermissions } from "../../common/decorators/require-permissions.decorator";
 import { StepUp } from "../../common/decorators/step-up.decorator";
@@ -11,6 +12,13 @@ import { AdminSigningKeysService } from "../../modules/admin/admin-signing-keys.
 import type { PurgeResult } from "../../modules/maintenance/purge.service";
 import { ACR_MFA } from "../../modules/mfa/acr";
 import type { SigningKeyView } from "../../modules/signing-keys/signing-keys.service";
+
+/** `family`: `classic` (default) o `pq` (clave ML-DSA-65 de los perfiles `hybrid` y `pq`). */
+export class RotateSigningKeyDto {
+  @IsOptional()
+  @IsIn(["classic", "pq"])
+  family?: "classic" | "pq";
+}
 
 const STEP_UP = { acr: ACR_MFA, maxAge: 900 } as const;
 
@@ -29,8 +37,11 @@ export class AdminSigningKeysController {
   @HttpCode(202)
   @RequirePermissions("signing-keys:rotate")
   @StepUp(STEP_UP)
-  rotate(@CurrentAdmin() admin: AdminPrincipal): Promise<SigningKeyView> {
-    return this.keys.rotate(admin);
+  rotate(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Body() dto: RotateSigningKeyDto,
+  ): Promise<SigningKeyView> {
+    return this.keys.rotate(admin, dto.family ?? "classic");
   }
 
   /** Cancela una pendiente o corta la publicación de una retirada; la activa no se retira. */
