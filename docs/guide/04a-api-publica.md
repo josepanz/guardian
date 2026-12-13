@@ -1,0 +1,893 @@
+# 4a. API pública del auth-server
+
+Este capítulo documenta cada endpoint **no administrativo** del auth-server, tal como lo exponen los controllers de `node/apps/auth-server/src/api`. La API de administración (`/v1/admin/*`) está en [04b-api-administracion.md](04b-api-administracion.md); los diagramas de secuencia de cada flujo, en [05-flujos.md](05-flujos.md); las variables que cambian el comportamiento (TTL, límites, audiencias), en [03-configuracion.md](03-configuracion.md).
+
+En los ejemplos, `https://auth.example.com` es el `ISSUER_URL`. No hay prefijo global: las rutas son exactamente las que figuran abajo.
+
+## 1. Mapa de endpoints por actor
+
+```mermaid
+flowchart LR
+  RP["Aplicación cliente / BFF"] -->|authorize, token, par, introspect, revoke| OAUTH["/oauth2/*"]
+  RP -->|discovery, JWKS| DISC["/.well-known/*"]
+  RP -->|userinfo| UI["/userinfo"]
+  SPA["SPA con BFF"] -->|login, callback| BFF["/v1/bff/*"]
+  SPA -->|csrf| SES["/v1/session/csrf"]
+  SPA -->|perfil, factores, sesiones| ME["/v1/me/*"]
+  LUI["login-ui"] -->|login, MFA, passkey, consent| INT["/v1/interactions/:id/*"]
+  LUI -->|registro, reset| ACC["/v1/tenants/:slug/*"]
+  LUI -->|branding, política de captcha| PUB["branding y captcha del tenant"]
+  IDP["IdP externo"] -->|redirect| FED["/v1/federation/callback"]
+  M2M["Consumer M2M / resource server"] -->|whoami, verify, status, revocaciones| CLI["/v1/client, /v1/credentials/*"]
+  WID["Widget de captcha / backend del sitio"] -->|issue, solve, redeem, siteverify| CAP["/captcha/v1/*"]
+  ORQ["Orquestador"] -->|live, ready| HEALTH["/health/*"]
+```
+
+## 2. Tabla resumen
+
+La columna **Auth** usa estos términos:
+
+- **Pública**: `@Public()`. No hay sesión; la protección es la del propio protocolo (cliente, PKCE, `interaction_id`, `state`, secreta del sitio) más rate limit.
+- **Cliente OAuth**: autenticación de cliente en el endpoint (`client_secret_basic`, `client_secret_post`, `private_key_jwt` o `gak1_api_key`). Los clientes públicos (`none`) no pueden introspectar.
+- **Interacción + CSRF**: `interaction_id` opaco en la ruta, cabecera `X-CSRF-Token` firmada y ligada a ese id, y `Origin`/`Sec-Fetch-Site` válidos.
+- **Origin**: solo `Origin`/`Sec-Fetch-Site` válidos (sin CSRF, porque todavía no hay sesión).
+- **Self-service**: `@SelfService()`; el guard global autentica al usuario (token de la audiencia propia `SELF_API_AUDIENCE`, o cookie BFF con CSRF + Origin). No lleva permiso RBAC porque actúa siempre sobre el propio usuario.
+- **API Client**: `@ClientAuth()` (cualquiera de los modos `basic`, `api_key`, `client_credentials` o `signed` que el cliente tenga habilitados) más el scope indicado.
+
+| Método    | Ruta                                                                | Auth                                               |
+| --------- | ------------------------------------------------------------------- | -------------------------------------------------- |
+| GET       | `/.well-known/openid-configuration`                                 | Pública                                            |
+| GET       | `/.well-known/oauth-authorization-server`                           | Pública                                            |
+| GET       | `/.well-known/jwks.json`                                            | Pública                                            |
+| GET       | `/oauth2/authorize`                                                 | Pública (PKCE S256)                                |
+| GET       | `/oauth2/authorize/resume`                                          | Pública (`interaction_id`)                         |
+| POST      | `/oauth2/token`                                                     | Cliente OAuth (o `none` en públicos)               |
+| POST      | `/oauth2/introspect`                                                | Cliente OAuth confidencial                         |
+| POST      | `/oauth2/revoke`                                                    | Cliente OAuth                                      |
+| POST      | `/oauth2/par`                                                       | Cliente OAuth                                      |
+| GET       | `/oauth2/logout`                                                    | Pública (`id_token_hint`)                          |
+| POST      | `/oauth2/logout`                                                    | Cookie BFF + CSRF + Origin                         |
+| GET, POST | `/userinfo`                                                         | Access token (Bearer, DPoP o cookie BFF)           |
+| GET       | `/v1/interactions/:id`                                              | Pública (`interaction_id`)                         |
+| POST      | `/v1/interactions/:id/login`                                        | Interacción + CSRF + captcha si el tenant lo exige |
+| POST      | `/v1/interactions/:id/passkey/options`                              | Interacción + CSRF                                 |
+| POST      | `/v1/interactions/:id/passkey/verify`                               | Interacción + CSRF                                 |
+| POST      | `/v1/interactions/:id/federate`                                     | Interacción + CSRF                                 |
+| POST      | `/v1/interactions/:id/consent`                                      | Interacción + CSRF                                 |
+| GET       | `/v1/interactions/:id/mfa`                                          | Pública (`interaction_id`)                         |
+| POST      | `/v1/interactions/:id/mfa/otp/send`                                 | Interacción + CSRF                                 |
+| POST      | `/v1/interactions/:id/mfa/verify`                                   | Interacción + CSRF                                 |
+| POST      | `/v1/interactions/:id/mfa/webauthn/options`                         | Interacción + CSRF                                 |
+| POST      | `/v1/interactions/:id/mfa/webauthn/verify`                          | Interacción + CSRF                                 |
+| POST      | `/v1/interactions/:id/mfa/enroll/totp`                              | Interacción + CSRF                                 |
+| POST      | `/v1/interactions/:id/mfa/enroll/totp/confirm`                      | Interacción + CSRF                                 |
+| POST      | `/v1/interactions/:id/mfa/enroll/otp`                               | Interacción + CSRF                                 |
+| POST      | `/v1/interactions/:id/mfa/enroll/otp/confirm`                       | Interacción + CSRF                                 |
+| POST      | `/v1/interactions/:id/mfa/enroll/webauthn/options`                  | Interacción + CSRF                                 |
+| POST      | `/v1/interactions/:id/mfa/enroll/webauthn/verify`                   | Interacción + CSRF                                 |
+| GET       | `/v1/federation/callback`                                           | Pública (`state` de un solo uso)                   |
+| POST      | `/v1/tenants/:slug/register`                                        | Origin + captcha si el tenant lo exige             |
+| POST      | `/v1/tenants/:slug/verify-email`                                    | Origin                                             |
+| POST      | `/v1/tenants/:slug/password-reset/request`                          | Origin + captcha si el tenant lo exige             |
+| POST      | `/v1/tenants/:slug/password-reset/confirm`                          | Origin                                             |
+| GET       | `/v1/bff/login`                                                     | Pública                                            |
+| GET       | `/v1/bff/callback`                                                  | Pública (cookie `__Host-gdn_bff` + `state`)        |
+| GET       | `/v1/session/csrf`                                                  | Cookie de acceso BFF                               |
+| GET       | `/v1/me`                                                            | Self-service                                       |
+| POST      | `/v1/me/factors/totp`, `/v1/me/factors/totp/confirm`                | Self-service                                       |
+| POST      | `/v1/me/factors/otp`, `/v1/me/factors/otp/confirm`                  | Self-service                                       |
+| POST      | `/v1/me/factors/webauthn/options`, `/v1/me/factors/webauthn/verify` | Self-service                                       |
+| DELETE    | `/v1/me/factors/:factorId`                                          | Self-service                                       |
+| POST      | `/v1/me/recovery-codes`                                             | Self-service                                       |
+| GET       | `/v1/me/sessions`                                                   | Self-service                                       |
+| POST      | `/v1/me/sessions/revoke-others`                                     | Self-service                                       |
+| DELETE    | `/v1/me/sessions/:sessionId`                                        | Self-service                                       |
+| POST      | `/v1/me/password`                                                   | Self-service                                       |
+| GET       | `/v1/client/whoami`                                                 | API Client                                         |
+| POST      | `/v1/credentials/verify`                                            | API Client, scope `credentials:verify`             |
+| GET       | `/v1/credentials/status`                                            | API Client, scope `credentials:read`               |
+| GET       | `/v1/credentials/revocations`                                       | API Client, scope `credentials:read`               |
+| GET       | `/v1/credentials/revocations/stream`                                | API Client, scope `credentials:read`               |
+| POST      | `/captcha/v1/issue`                                                 | Pública (sitekey + host)                           |
+| POST      | `/captcha/v1/solve`                                                 | Pública (sitekey)                                  |
+| POST      | `/captcha/v1/redeem`                                                | Pública (sitekey)                                  |
+| POST      | `/captcha/v1/siteverify`                                            | Secreta del sitio en el cuerpo                     |
+| GET       | `/captcha/v1/api.js`                                                | Pública                                            |
+| GET       | `/captcha/v1/frame`                                                 | Pública (sitekey + origen permitido)               |
+| GET       | `/v1/tenants/:slug/captcha`                                         | Pública                                            |
+| GET       | `/v1/tenants/:slug/branding`                                        | Pública                                            |
+| GET       | `/v1/platform/branding`                                             | Pública                                            |
+| GET       | `/health/live`, `/health/ready`                                     | Pública, sin rate limit                            |
+
+> **Nota.** `/oauth2/device_authorization` (grant de dispositivo) figura como opcional en el plan de diseño pero **no está implementado**: no hay controller ni se anuncia en el discovery. Los grants que sí atiende `/oauth2/token` son `authorization_code`, `client_credentials`, `refresh_token`, `urn:ietf:params:oauth:grant-type:token-exchange` y `urn:ietf:params:oauth:grant-type:jwt-bearer`. `implicit` y `password` se rechazan siempre.
+
+## 3. Convenciones comunes
+
+### 3.1 Formato de errores
+
+Un filtro global convierte toda excepción en una respuesta genérica: nunca se devuelve stack, texto de una excepción, SQL ni un mensaje de un IdP externo. El motivo interno va al log y a la auditoría, no a la respuesta.
+
+**Errores de protocolo OAuth** (`OAuthError`): JSON `{error, error_description}` con una descripción fija por código, más `Pragma: no-cache`.
+
+| `error`                              | HTTP | Cuándo                                                                                                              |
+| ------------------------------------ | ---- | ------------------------------------------------------------------------------------------------------------------- |
+| `invalid_request`                    | 400  | Parámetro ausente, repetido o mal formado                                                                           |
+| `invalid_client`                     | 401  | Autenticación de cliente fallida, cliente o tenant inactivo (mismo error y mismo tiempo exista o no el `client_id`) |
+| `invalid_grant`                      | 400  | Código, refresh token o aserción inválidos, vencidos o ya usados                                                    |
+| `unauthorized_client`                | 400  | El cliente no tiene habilitado ese grant, o es público y el grant exige confidencial                                |
+| `unsupported_grant_type`             | 400  | `grant_type` desconocido, `implicit` o `password`                                                                   |
+| `invalid_scope`                      | 400  | Scope no registrado para el cliente o ampliado en un refresh                                                        |
+| `invalid_target`                     | 400  | Audiencia o recurso inválidos                                                                                       |
+| `invalid_token`                      | 401  | Token inválido; trae `WWW-Authenticate`                                                                             |
+| `invalid_dpop_proof`                 | 400  | Prueba DPoP inválida                                                                                                |
+| `access_denied`                      | 403  | Acceso denegado                                                                                                     |
+| `login_required`, `consent_required` | 400  | Con `prompt=none` y sin sesión o sin consentimiento                                                                 |
+| `insufficient_scope`                 | 403  | Falta un scope                                                                                                      |
+| `insufficient_user_authentication`   | 401  | Step-up (ver sección 8)                                                                                             |
+| `temporarily_unavailable`            | 503  | Servicio no disponible                                                                                              |
+| `server_error`                       | 500  | Error interno                                                                                                       |
+
+```json
+{
+  "error": "invalid_grant",
+  "error_description": "La concesión es inválida, expiró o ya fue usada."
+}
+```
+
+**Resto de la API** (RFC 9457): `Content-Type: application/problem+json`.
+
+```json
+{
+  "type": "about:blank",
+  "title": "Solicitud inválida",
+  "status": 400,
+  "traceId": "4f1c0c2e9d8b4a7f"
+}
+```
+
+Los estados públicos son 400, 401, 403, 404, 405, 409, 413, 415, 422, 429 y 503; todo lo demás sale como 500. Un 401 lleva `WWW-Authenticate: Bearer realm="guardian"`, un 429 lleva `Retry-After` (segundos) y una violación de política (422) agrega `code` y `reasons`. En rutas `/oauth2/*` un error que no es `OAuthError` sale como `{error, error_description:"Error"}`.
+
+### 3.2 Validación y límites
+
+- El cuerpo se valida con `class-validator` en modo `whitelist` + `forbidNonWhitelisted`: **un campo no declarado es 400**.
+- Se aceptan `application/json` y `application/x-www-form-urlencoded`. El tamaño máximo es `BODY_LIMIT_BYTES` (413 si se supera).
+- Rate limit global por IP (`THROTTLE_LIMIT` por `THROTTLE_TTL_SECONDS`). Los formularios y las rutas "estrictas" usan `FORM_THROTTLE_LIMIT`; el captcha, los suyos por familia. Exceder devuelve 429 con `Retry-After`. `/health/*` queda fuera del límite.
+- Todas las respuestas llevan `Cache-Control: no-store`, salvo las que declaran otra cosa (discovery, JWKS, branding, `api.js`).
+- CORS por allowlist (`CORS_ALLOWED_ORIGINS`); el endpoint de token refleja solo los `allowedOrigins` registrados del cliente.
+
+### 3.3 CSRF de las pantallas hospedadas
+
+`GET /v1/interactions/:id` devuelve un `csrfToken` firmado y ligado a ese `id`. Todas las operaciones que cambian estado deben enviarlo en `X-CSRF-Token` y mandar un `Origin` (o `Sec-Fetch-Site` válido); si no, **403** con cuerpo `problem+json` genérico (el código interno, p. ej. `INVALID_CSRF`, solo va al log). El orden de los guards es CSRF/Origin primero y captcha después, para que un CSRF vencido no queme el token de un solo uso del captcha.
+
+---
+
+## 4. Descubrimiento y claves
+
+### GET /.well-known/openid-configuration y /.well-known/oauth-authorization-server
+
+Públicos, `Cache-Control: public, max-age=300`. El segundo es el RFC 8414 (sin los campos exclusivos de OIDC). Anuncian solo lo implementado.
+
+```bash
+curl -s https://auth.example.com/.well-known/openid-configuration
+```
+
+```json
+{
+  "issuer": "https://auth.example.com",
+  "jwks_uri": "https://auth.example.com/.well-known/jwks.json",
+  "authorization_endpoint": "https://auth.example.com/oauth2/authorize",
+  "token_endpoint": "https://auth.example.com/oauth2/token",
+  "introspection_endpoint": "https://auth.example.com/oauth2/introspect",
+  "revocation_endpoint": "https://auth.example.com/oauth2/revoke",
+  "pushed_authorization_request_endpoint": "https://auth.example.com/oauth2/par",
+  "userinfo_endpoint": "https://auth.example.com/userinfo",
+  "end_session_endpoint": "https://auth.example.com/oauth2/logout",
+  "response_types_supported": ["code"],
+  "response_modes_supported": ["query"],
+  "grant_types_supported": [
+    "authorization_code",
+    "client_credentials",
+    "refresh_token",
+    "urn:ietf:params:oauth:grant-type:token-exchange",
+    "urn:ietf:params:oauth:grant-type:jwt-bearer"
+  ],
+  "token_endpoint_auth_methods_supported": [
+    "none",
+    "client_secret_basic",
+    "client_secret_post",
+    "private_key_jwt",
+    "gak1_api_key"
+  ],
+  "code_challenge_methods_supported": ["S256"],
+  "dpop_signing_alg_values_supported": ["ES256", "EdDSA"],
+  "scopes_supported": ["openid", "profile", "email"],
+  "authorization_response_iss_parameter_supported": true,
+  "subject_types_supported": ["public"],
+  "acr_values_supported": ["urn:guardian:acr:1", "urn:guardian:acr:2", "urn:guardian:acr:3"],
+  "id_token_signing_alg_values_supported": ["ES256"]
+}
+```
+
+(Se omitieron por brevedad los campos de algoritmos de firma de autenticación de cliente, los métodos de introspección y revocación, y `claims_supported`.) Errores: ninguno propio; 429 por rate limit.
+
+### GET /.well-known/jwks.json
+
+Claves públicas de firma vigentes y en rotación. `Cache-Control: public, max-age=<JWKS_CACHE_SECONDS>`. Un verificador que no encuentra un `kid` debe volver a pedirla, así una rotación se propaga sin esperar a que venza la caché.
+
+```bash
+curl -s https://auth.example.com/.well-known/jwks.json
+```
+
+```json
+{
+  "keys": [
+    {
+      "kty": "EC",
+      "crv": "P-256",
+      "use": "sig",
+      "alg": "ES256",
+      "kid": "k-2026-12-01",
+      "x": "...",
+      "y": "..."
+    }
+  ]
+}
+```
+
+---
+
+## 5. OAuth 2.1
+
+Los flujos completos (secuencias) están en [05-flujos.md](05-flujos.md). Acá, el contrato de cada endpoint.
+
+### GET /oauth2/authorize
+
+Inicia authorization code con **PKCE S256 obligatorio**. Siempre responde `302`; los errores del cliente o del `redirect_uri` (cliente desconocido, `redirect_uri` no registrado) salen como **400 JSON y nunca redirigen**; el resto de los errores redirigen al `redirect_uri` ya validado con `?error=…&state=…&iss=…`.
+
+| Parámetro                                 | Obligatorio   | Detalle                                                                       |
+| ----------------------------------------- | ------------- | ----------------------------------------------------------------------------- |
+| `client_id`                               | Sí            | Cliente activo. El tenant se deduce del cliente                               |
+| `redirect_uri`                            | Según cliente | Debe estar registrado; si el cliente tiene uno solo, puede omitirse           |
+| `response_type`                           | Sí            | Solo `code` (otros: `unsupported_response_type`)                              |
+| `code_challenge`, `code_challenge_method` | Sí            | `S256` únicamente                                                             |
+| `scope`                                   | No            | Subconjunto de los scopes del cliente; si falta, los del cliente              |
+| `state`, `nonce`                          | No            | `state` se devuelve; `nonce` se liga al id_token                              |
+| `prompt`                                  | No            | `none`, `login`, `consent`, `select_account` (`none` no se combina con otros) |
+| `max_age`                                 | No            | Entero; exige autenticación más reciente                                      |
+| `acr_values`                              | No            | `urn:guardian:acr:1`, `:2` o `:3`                                             |
+| `resource` / `audience`                   | No            | Audiencia del access token                                                    |
+| `dpop_jkt`                                | No            | Thumbprint DPoP de 43 caracteres base64url                                    |
+| `request_uri`                             | No            | Referencia obtenida en `/oauth2/par`                                          |
+
+```bash
+curl -si "https://auth.example.com/oauth2/authorize?response_type=code&client_id=spa-demo&redirect_uri=https%3A%2F%2Fapp.example.com%2Fcb&scope=openid%20profile&state=xyz&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"
+# HTTP/1.1 302 Found
+# Location: <LOGIN_UI_URL> con el interaction_id
+```
+
+El navegador sigue a login-ui, que usa `/v1/interactions/:id/*` (sección 6). Si ya hay sesión SSO válida y el pedido lo permite, redirige directo con el `code`:
+
+```
+302 Location: https://app.example.com/cb?code=<codigo>&state=xyz&iss=https%3A%2F%2Fauth.example.com
+```
+
+Errores redirigidos: `invalid_request`, `unauthorized_client`, `invalid_scope`, `login_required`, `consent_required`, `unsupported_response_type`.
+
+### GET /oauth2/authorize/resume
+
+Cierra una interacción ya completada y redirige al `redirect_uri` con el código. Lo invoca el navegador con la `resumeUrl` que devuelve la interacción. Query: `interaction_id` (obligatorio). Responde `302`; con un id inexistente o vencido, 400 `invalid_request`/404.
+
+### POST /oauth2/token
+
+`Content-Type: application/x-www-form-urlencoded` (también JSON). Autenticación del cliente por `Authorization: Basic`, `client_id` + `client_secret` en el cuerpo, `client_assertion` (`private_key_jwt`) o `X-API-Key` (`gak1_api_key`); un cliente público envía solo `client_id`. Opcional `DPoP: <proof>` (obligatorio si el cliente tiene `dpopRequired`).
+
+Pasos: valida `grant_type`, autentica al cliente, verifica que el cliente tenga ese grant (`unauthorized_client` si no) y delega en el handler. Todo se audita (`token.issue`).
+
+**Respuesta (cliente normal), 200:**
+
+```json
+{
+  "access_token": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImF0K2p3dCJ9...",
+  "token_type": "Bearer",
+  "expires_in": 900,
+  "scope": "openid profile",
+  "refresh_token": "grt1_...",
+  "id_token": "eyJ..."
+}
+```
+
+`token_type` es `DPoP` si el token quedó ligado a una prueba DPoP. `id_token` solo si hay `openid`; `refresh_token` solo si el cliente tiene el grant `refresh_token`; `issued_token_type` aparece en token exchange. Con `Cache-Control: no-store`.
+
+**Respuesta de un cliente BFF (`cookieSession`):** los tokens **no** van en el cuerpo sino en `Set-Cookie` HttpOnly (`__Host-gdn_at`, `__Secure-gdn_rt`), y el cuerpo trae un token CSRF ligado a la sesión:
+
+```json
+{ "token_type": "Bearer", "expires_in": 900, "scope": "openid profile", "csrf_token": "v1.xxxxx" }
+```
+
+Por grant:
+
+| `grant_type`                                      | Parámetros                                                                                                                                                                                  | Notas y errores propios                                                                                                                                                                                                            |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `authorization_code`                              | `code`, `code_verifier` (obligatorios), `redirect_uri`                                                                                                                                      | El código es de un solo uso: reutilizarlo revoca la sesión y responde `invalid_grant`                                                                                                                                              |
+| `client_credentials`                              | `scope`, `resource`/`audience`                                                                                                                                                              | Solo clientes confidenciales (`unauthorized_client` si no). `sub` = `client_id`                                                                                                                                                    |
+| `refresh_token`                                   | `refresh_token`, `scope` (opcional; no puede ampliarse: `invalid_scope`)                                                                                                                    | Rotación con detección de reúso: reutilizar uno viejo revoca la familia. En un cliente `cookieSession` el token viene de la cookie, se exige `X-CSRF-Token` y `Origin`, y mandar `refresh_token` en el cuerpo da `invalid_request` |
+| `urn:ietf:params:oauth:grant-type:token-exchange` | `subject_token`, `subject_token_type` (`urn:ietf:params:oauth:token-type:access_token` o `:jwt`), `requested_token_type` (solo access_token), `scope`, `resource`/`audience`, `actor_token` | Solo confidenciales. El subject puede ser un token propio o de un `trusted_issuer` registrado; emite un token con `act` (delegación). El scope no puede ampliarse                                                                  |
+| `urn:ietf:params:oauth:grant-type:jwt-bearer`     | `assertion`, `scope`, `resource`/`audience`                                                                                                                                                 | Solo confidenciales. La aserción se valida contra un `trusted_issuer`; el `jti` es de un solo uso (reúso: `invalid_grant`)                                                                                                         |
+
+```bash
+# client_credentials con client_secret_basic
+curl -s https://auth.example.com/oauth2/token \
+  -u "svc-reports:gcs1_EXAMPLE_NOT_A_REAL_SECRET" \
+  -d grant_type=client_credentials -d scope="reports:read"
+
+# authorization_code con PKCE (cliente público)
+curl -s https://auth.example.com/oauth2/token \
+  -d grant_type=authorization_code -d client_id=spa-demo \
+  -d code=EXAMPLE_CODE -d code_verifier=EXAMPLE_VERIFIER \
+  -d redirect_uri=https://app.example.com/cb
+
+# refresh
+curl -s https://auth.example.com/oauth2/token \
+  -d grant_type=refresh_token -d client_id=spa-demo -d refresh_token=grt1_EXAMPLE
+
+# token exchange
+curl -s https://auth.example.com/oauth2/token -u "svc-gateway:gcs1_EXAMPLE_NOT_A_REAL_SECRET" \
+  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+  -d subject_token=EXAMPLE_JWT \
+  -d subject_token_type=urn:ietf:params:oauth:token-type:access_token \
+  -d audience=https://api.example.com
+```
+
+Errores: `invalid_request` (falta `grant_type` u otro obligatorio, 400), `unsupported_grant_type` (400), `invalid_client` (401), `unauthorized_client` (400), `invalid_grant` (400), `invalid_scope` (400), `invalid_target` (400), `invalid_dpop_proof` (400), 429.
+
+### POST /oauth2/introspect
+
+RFC 7662. Exige autenticación del cliente **confidencial** (un cliente `none` recibe `invalid_client`). Cuerpo: `token` (obligatorio), más las credenciales de cliente. Acepta access tokens propios y refresh tokens (`grt1_…`). Aislamiento por tenant: un token desconocido, vencido, revocado o de otro tenant responde igual `{"active": false}`.
+
+```bash
+curl -s https://auth.example.com/oauth2/introspect -u "svc-api:gcs1_EXAMPLE_NOT_A_REAL_SECRET" -d token=EXAMPLE_ACCESS_TOKEN
+```
+
+```json
+{
+  "active": true,
+  "scope": "orders:read",
+  "client_id": "spa-demo",
+  "token_type": "Bearer",
+  "exp": 1790000900,
+  "iat": 1790000000,
+  "nbf": 1790000000,
+  "sub": "usr_EXAMPLE",
+  "aud": ["https://api.example.com"],
+  "iss": "https://auth.example.com",
+  "jti": "EXAMPLE_JTI",
+  "sid": "ses_EXAMPLE"
+}
+```
+
+Si el token está ligado a DPoP agrega `cnf: {"jkt": "..."}` y `token_type: "DPoP"`; en token exchange, `act`.
+
+### POST /oauth2/revoke
+
+RFC 7009. Cuerpo: `token` (obligatorio) y credenciales de cliente (los públicos pueden enviar solo `client_id`). Responde `200` con `{}` aunque el token no exista (no filtra existencia). Revocar un refresh token revoca su familia.
+
+```bash
+curl -s https://auth.example.com/oauth2/revoke -d client_id=spa-demo -d token=grt1_EXAMPLE
+```
+
+### POST /oauth2/par
+
+Pushed Authorization Request (RFC 9126). Cliente **autenticado**; cuerpo con los mismos parámetros que `/oauth2/authorize`. Responde `201`:
+
+```json
+{ "request_uri": "urn:ietf:params:oauth:request_uri:EXAMPLE", "expires_in": 90 }
+```
+
+Después se usa `/oauth2/authorize?client_id=…&request_uri=…`. TTL: `PAR_TTL_SECONDS`.
+
+### GET /userinfo y POST /userinfo
+
+OIDC Core §5.3. El access token viaja en `Authorization: Bearer <t>`, `Authorization: DPoP <t>` (con `DPoP: <proof>` con `ath` y el mismo `jkt`) o, en modo BFF, por la cookie `__Host-gdn_at`. Requiere `openid` en el scope y audiencia = issuer.
+
+```bash
+curl -s https://auth.example.com/userinfo -H "Authorization: Bearer EXAMPLE_ACCESS_TOKEN"
+```
+
+```json
+{ "sub": "usr_EXAMPLE", "email": "ana@example.com", "email_verified": true, "name": "Ana Pérez" }
+```
+
+`email` y `email_verified` solo con el scope `email`; `name` solo con `profile`. Errores: 401 `invalid_token` con `WWW-Authenticate: Bearer realm="guardian"`, o `DPoP error="invalid_token"` / `DPoP error="invalid_dpop_proof"`.
+
+### GET /oauth2/logout (RP-initiated)
+
+Query: `id_token_hint` (firma propia, issuer y `aud` = `client_id`), `client_id`, `post_logout_redirect_uri`, `state`. Con hint válido revoca la sesión y redirige a `post_logout_redirect_uri` **solo si está registrado** para el cliente; sin hint no hay efectos. Siempre `302`.
+
+### POST /oauth2/logout (BFF)
+
+Cierre de sesión del SPA con BFF: usa la cookie de acceso y exige `X-CSRF-Token` y `Origin` válido. Responde `204` y limpia las cookies. Errores: 403 (CSRF/Origin), 401 (`invalid_token`) sin cookie.
+
+```bash
+curl -si -X POST https://auth.example.com/oauth2/logout \
+  -H "Origin: https://app.example.com" -H "X-CSRF-Token: v1.xxxxx" --cookie "__Host-gdn_at=EXAMPLE"
+```
+
+---
+
+## 6. Interacción de login-ui
+
+La consume login-ui (ver [06-pantallas.md](06-pantallas.md)). El `interaction_id` opaco es la credencial de la pantalla: inexistente y vencido dan el mismo **404**. TTL: `INTERACTION_TTL_SECONDS`. Estas rutas **nunca devuelven códigos ni tokens**: el final del flujo es una navegación a `/oauth2/authorize/resume`.
+
+### GET /v1/interactions/:id
+
+Describe el paso actual.
+
+```bash
+curl -s https://auth.example.com/v1/interactions/INTERACTION_ID
+```
+
+```json
+{
+  "step": "login",
+  "stepUp": false,
+  "tenant": { "slug": "acme", "name": "Acme" },
+  "client": { "name": "Portal" },
+  "scopes": ["openid", "profile"],
+  "federation": [{ "id": "src_EXAMPLE", "name": "IdP corporativo" }],
+  "passkeyLogin": true,
+  "csrfToken": "v1.xxxxx"
+}
+```
+
+`step` es `login`, `mfa`, `enroll` o `consent`. `federation` son los botones "continuar con…" (fuentes `oidc_federation` habilitadas). Error: 404.
+
+### POST /v1/interactions/:id/login
+
+Cuerpo: `email` (email, máx. 254) y `password` (1 a 128). Cabeceras: `X-CSRF-Token`, `Origin`, y `X-Captcha-Token` si el tenant exige captcha para la acción `login` (sección 10). Aplica lockout y rate limit por cuenta e IP.
+
+```bash
+curl -s https://auth.example.com/v1/interactions/INTERACTION_ID/login \
+  -H "Content-Type: application/json" -H "Origin: https://login.example.com" \
+  -H "X-CSRF-Token: v1.xxxxx" -H "X-Captcha-Token: EXAMPLE_CAPTCHA_TOKEN" \
+  -d '{"email":"ana@example.com","password":"EXAMPLE-password-1"}'
+```
+
+Respuesta `200`, el siguiente paso (y `Set-Cookie` SSO si el login se cerró):
+
+```json
+{ "next": "mfa" }
+```
+
+`next` es `mfa`, `consent`, `resume` (con `resumeUrl`) o `redirect` (con `redirectUrl`). Errores: 400 (validación), 403 (CSRF, Origin o captcha), 404, 429. Credenciales incorrectas, cuenta bloqueada o inexistente dan la misma respuesta genérica.
+
+### POST /v1/interactions/:id/passkey/options y /passkey/verify
+
+Passkey como primer factor (solo si `passkeyLogin` es `true`). `options` no lleva cuerpo y devuelve las opciones WebAuthn de una credencial descubrible; `verify` recibe `{ "response": { ...resultado de navigator.credentials.get... } }` y devuelve `{ "next": ... }` como el login. Rate limit estricto. Errores: 400, 403, 404, 429.
+
+### POST /v1/interactions/:id/federate
+
+Cuerpo `{ "sourceId": "src_EXAMPLE" }` (1 a 64 caracteres). Devuelve a dónde navegar:
+
+```json
+{ "next": "redirect", "redirectUrl": "https://idp.example.org/authorize?..." }
+```
+
+El IdP vuelve a `/v1/federation/callback`.
+
+### POST /v1/interactions/:id/consent
+
+Cuerpo `{ "approve": true }`. Devuelve `{ "next": "consent" }` o `{ "next": "resume", "resumeUrl": "<issuer>/oauth2/authorize/resume?interaction_id=..." }`; con `approve: false` el flujo termina en `access_denied` hacia el cliente.
+
+### Segundo factor: /v1/interactions/:id/mfa/*
+
+Rate limit estricto (`FORM_THROTTLE_LIMIT`). Mismas protecciones que el login, salvo `GET` (solo `interaction_id`).
+
+| Método y ruta                       | Cuerpo                                                        | Respuesta                                                                |
+| ----------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| GET `/mfa`                          | n/a                                                           | `{mode, mustEnroll, methods, recovery, enrollable, credentials, stepUp}` |
+| POST `/mfa/otp/send`                | `{factorId}` (`^[A-Za-z0-9_-]{1,64}$`)                        | `204`. Envía un OTP por SMS o email al factor                            |
+| POST `/mfa/verify`                  | `{method: "totp"\|"otp"\|"recovery", code (1-32), factorId?}` | `{next, recoveryCodes?}`                                                 |
+| POST `/mfa/webauthn/options`        | n/a                                                           | Opciones WebAuthn de autenticación                                       |
+| POST `/mfa/webauthn/verify`         | `{response, label? (máx. 50)}`                                | `{next}`                                                                 |
+| POST `/mfa/enroll/totp`             | n/a                                                           | `{factorId, otpauthUri, secret}` (el secreto se muestra una sola vez)    |
+| POST `/mfa/enroll/totp/confirm`     | `{factorId, code}`                                            | `{next, recoveryCodes?}`                                                 |
+| POST `/mfa/enroll/otp`              | `{type: "email"\|"sms", phone? (máx. 32)}`                    | `{factorId, destination}` (destino enmascarado)                          |
+| POST `/mfa/enroll/otp/confirm`      | `{factorId, code}`                                            | `{next, recoveryCodes?}`                                                 |
+| POST `/mfa/enroll/webauthn/options` | n/a                                                           | Opciones WebAuthn de registro                                            |
+| POST `/mfa/enroll/webauthn/verify`  | `{response, label?}`                                          | `{next, recoveryCodes?}`                                                 |
+
+Los códigos de recuperación (`recoveryCodes`) se devuelven **una sola vez**, al enrolar el primer factor. Un `verify` correcto devuelve `{ "next": "consent" }` o `{ "next": "resume", "resumeUrl": "..." }` y fija la cookie SSO.
+
+```bash
+curl -s https://auth.example.com/v1/interactions/INTERACTION_ID/mfa/verify \
+  -H "Content-Type: application/json" -H "Origin: https://login.example.com" -H "X-CSRF-Token: v1.xxxxx" \
+  -d '{"method":"totp","code":"123456"}'
+```
+
+Errores: 400 (validación o código incorrecto, genérico), 403, 404, 429.
+
+### GET /v1/federation/callback
+
+Navegación del navegador desde el IdP. Query: `code`, `state`, `error` (el resto se ignora). No lleva Origin ni CSRF: la protección es el `state` de un solo uso ligado a la interacción. **Siempre `302`** a login-ui o a `/oauth2/authorize/resume`; si el login se completó, fija la cookie SSO. Los errores del IdP nunca se reenvían.
+
+### Registro, verificación y reset: /v1/tenants/:slug/*
+
+`:slug` es el slug del tenant. Requieren `Origin`/`Sec-Fetch-Site` válidos y rate limit estricto. Las respuestas son idénticas exista o no la cuenta (anti-enumeración).
+
+| Ruta                           | Cuerpo                                                               | Respuesta                                                    |
+| ------------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------ |
+| POST `/register`               | `email` (máx. 254), `password` (máx. 512), `displayName?` (máx. 100) | `202 {}`. Captcha de acción `register` si el tenant lo exige |
+| POST `/verify-email`           | `token` (16 a 128)                                                   | `204`                                                        |
+| POST `/password-reset/request` | `email`                                                              | `202 {}`. Captcha de acción `reset` si el tenant lo exige    |
+| POST `/password-reset/confirm` | `token` (16 a 128), `password` (máx. 512)                            | `204`                                                        |
+
+La contraseña nueva se valida contra la política (largo, HIBP si `HIBP_ENABLED`): si no cumple, **422** con `{code, reasons}`. TTL de los tokens: `EMAIL_VERIFICATION_TTL_SECONDS` y `PASSWORD_RESET_TTL_SECONDS`.
+
+```bash
+curl -s https://auth.example.com/v1/tenants/acme/register \
+  -H "Content-Type: application/json" -H "Origin: https://login.example.com" -H "X-Captcha-Token: EXAMPLE" \
+  -d '{"email":"ana@example.com","password":"EXAMPLE-password-1","displayName":"Ana"}'
+```
+
+---
+
+## 7. Sesión y BFF
+
+Patrón BFF: los tokens nunca pasan por JavaScript. Detalle en [05-flujos.md](05-flujos.md).
+
+### GET /v1/bff/login
+
+Inicia el login de un SPA con BFF; es una navegación de primer nivel (GET). Query:
+
+| Parámetro               | Detalle                                                                                                           |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `client_id`             | Cliente **público** con `cookieSession` y grant `authorization_code` (si no, `invalid_client`)                    |
+| `return_to`             | Ruta interna a la que volver: empieza con una sola `/` y tiene hasta 512 caracteres (`^/(?!/)…`); por defecto `/` |
+| `acr_values`, `max_age` | Opcionales, para step-up (`^[A-Za-z0-9:._ -]{1,256}$` y entero de hasta 6 dígitos)                                |
+
+Un `redirect_uri` registrado del cliente debe tener path `/v1/bff/callback` y coincidir con el host de la request. Genera `state` y verificador PKCE, los guarda en la cookie `__Host-gdn_bff` (HttpOnly, SameSite=Lax, 600 s) y responde `302` a `/oauth2/authorize`. Errores: 400 `invalid_request`, 401 `invalid_client`, 429.
+
+### GET /v1/bff/callback
+
+Recibe `code` y `state`, valida `state` contra la cookie, canjea el código con el verificador guardado y fija las cookies HttpOnly `__Host-gdn_at` (acceso) y `__Secure-gdn_rt` (refresh). Redirige `302` a `return_to` (o a una ruta de error si falló). Rate limit estricto.
+
+### GET /v1/session/csrf
+
+Entrega el token CSRF de la sesión actual. La cookie de acceso es HttpOnly, así que el SPA no puede leerla; pide acá el token y lo guarda **solo en memoria** para el header `X-CSRF-Token`. Acepta también un access token **vencido** con firma válida y sesión viva (si no, el SPA no podría renovar justo un token vencido).
+
+```bash
+curl -s https://auth.example.com/v1/session/csrf --cookie "__Host-gdn_at=EXAMPLE"
+# {"csrfToken":"v1.xxxxx"}
+```
+
+Errores: 401 `invalid_token` (sin cookie, token inválido o sin `sid`). Las mutaciones por cookie (`/oauth2/token` con refresh, `/oauth2/logout`, `/v1/me/*`) exigen `X-CSRF-Token` y `Origin`.
+
+---
+
+## 8. Cuenta propia: /v1/me/*
+
+"Mi cuenta" de login-ui. Todas son self-service: el guard global autentica al usuario (Bearer con audiencia `SELF_API_AUDIENCE`, por defecto `<issuer>/v1/me`, o cookie BFF con CSRF + Origin) y la ruta actúa sobre ese usuario; **no hay `:userId`**. Las mutaciones tienen rate limit estricto.
+
+Las operaciones de factores exigen reautenticación reciente (ventana de 600 s) y el cambio de contraseña, de 300 s. Si la sesión no alcanza, la respuesta es el step-up de RFC 9470:
+
+```
+HTTP/1.1 401
+WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values="urn:guardian:acr:2", max_age="300"
+
+{"error":"insufficient_user_authentication","error_description":"Se requiere una autenticación más fuerte o más reciente."}
+```
+
+(Los parámetros del desafío dependen de la operación: `acr_values` y `max_age` indican lo que hay que pedir.) El cliente reinicia `/oauth2/authorize` (o `/v1/bff/login`) con esos valores.
+
+| Método y ruta                          | Cuerpo                                     | Respuesta                                                |
+| -------------------------------------- | ------------------------------------------ | -------------------------------------------------------- |
+| GET `/v1/me`                           | n/a                                        | Perfil (abajo)                                           |
+| POST `/v1/me/factors/totp`             | n/a                                        | `{factorId, otpauthUri, secret}`                         |
+| POST `/v1/me/factors/totp/confirm`     | `{factorId, code}`                         | `{recoveryCodes?}`                                       |
+| POST `/v1/me/factors/otp`              | `{type: "email"\|"sms", phone?}`           | `{factorId, destination}`                                |
+| POST `/v1/me/factors/otp/confirm`      | `{factorId, code}`                         | `{recoveryCodes?}`                                       |
+| POST `/v1/me/factors/webauthn/options` | n/a                                        | Opciones WebAuthn                                        |
+| POST `/v1/me/factors/webauthn/verify`  | `{response, label?}`                       | `{recoveryCodes?}`                                       |
+| DELETE `/v1/me/factors/:factorId`      | n/a                                        | `204`                                                    |
+| POST `/v1/me/recovery-codes`           | n/a                                        | `{recoveryCodes: [...]}` (regenera; se muestran una vez) |
+| GET `/v1/me/sessions`                  | n/a                                        | `{items: [...]}`                                         |
+| POST `/v1/me/sessions/revoke-others`   | n/a                                        | `{revoked: n}`                                           |
+| DELETE `/v1/me/sessions/:sessionId`    | n/a                                        | `204` (si era la actual, limpia las cookies)             |
+| POST `/v1/me/password`                 | `{currentPassword, newPassword}` (1 a 512) | `204`                                                    |
+
+```bash
+curl -s https://auth.example.com/v1/me -H "Authorization: Bearer EXAMPLE_ACCESS_TOKEN"
+```
+
+```json
+{
+  "subject": "usr_EXAMPLE",
+  "email": "ana@example.com",
+  "displayName": "Ana",
+  "emailVerified": true,
+  "hasPassword": true,
+  "tenant": { "id": "ten_EXAMPLE", "slug": "acme", "name": "Acme" },
+  "permissions": ["orders:read"],
+  "session": { "id": "ses_EXAMPLE", "acr": "urn:guardian:acr:2", "authTime": 1790000000 },
+  "mfa": {
+    "mode": "optional",
+    "allowedFactors": ["totp", "otp", "webauthn"],
+    "factors": [],
+    "recoveryRemaining": 8,
+    "passkeyLogin": true
+  }
+}
+```
+
+Cada elemento de `sessions.items`: `{id, client, createdAt, lastSeenAt, authTime, expiresAt, acr, amr, current}`. Errores: 401 (sin sesión o step-up), 403 (CSRF/Origin), 400 (validación, código incorrecto), 404 (factor o sesión ajena o inexistente), 422 (contraseña nueva que no cumple la política), 429.
+
+---
+
+## 9. Cliente M2M y credenciales
+
+Los consumers (modelo "API Client") se administran por la API de administración ([04b-api-administracion.md](04b-api-administracion.md)). Estos endpoints los consume el propio cliente o un resource server que valida credenciales de otros.
+
+### GET /v1/client/whoami
+
+Cualquier modo habilitado (`basic`, `api_key`, `client_credentials`, `signed`). Sirve para comprobar con qué modo y scopes lo ve guardian.
+
+```bash
+curl -s https://auth.example.com/v1/client/whoami -H "x-api-key: gdn_live_EXAMPLE_NOT_A_REAL_KEY"
+```
+
+```json
+{
+  "clientId": "svc-reports",
+  "tenantId": "ten_EXAMPLE",
+  "mode": "api_key",
+  "scopes": ["reports:read"],
+  "profile": "integrator"
+}
+```
+
+Errores: 401 (credencial ausente o inválida; misma respuesta e igual tiempo exista o no el cliente), 403 (IP fuera de `allowedIps`, modo no habilitado, perfil), 429 (rate limit del cliente, con `Retry-After`).
+
+### POST /v1/credentials/verify
+
+Verificación remota de credenciales: un resource server pregunta si una credencial presentada es válida, con la **misma cadena** que autentica a un API Client. Requiere el scope `credentials:verify`. Cuerpo según `type`; cualquier campo no listado es 400 (`UNKNOWN_FIELD`):
+
+| `type`    | Campos                                                                                                   | Validación                                                  |
+| --------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `api_key` | `credential` (1 a 4096, sin caracteres de control)                                                       | Clave GAK-1                                                 |
+| `basic`   | `credential` (1 a 4096)                                                                                  | `client_id:secret`                                          |
+| `grs1`    | `kid` (`^[A-Za-z0-9._~-]{1,64}$`), `scheme`, `canonical` (1 a 8192), `signature` (base64url, hasta 4500) | Firma GRS-1                                                 |
+| todos     | `client_ip?`                                                                                             | Literal IP (hasta 45 caracteres), para evaluar `allowedIps` |
+
+```bash
+curl -s https://auth.example.com/v1/credentials/verify \
+  -H "Authorization: Bearer EXAMPLE_ACCESS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"type":"api_key","credential":"gdn_live_EXAMPLE_NOT_A_REAL_KEY","client_ip":"203.0.113.10"}'
+```
+
+```json
+{
+  "active": true,
+  "type": "api_key",
+  "client_id": "svc-reports",
+  "sub": "svc-reports",
+  "tenant": "ten_EXAMPLE",
+  "scopes": ["reports:read"],
+  "status": "active",
+  "kid": "k_EXAMPLE",
+  "profile": "integrator",
+  "exp": 1790003600,
+  "cache_ttl": 60
+}
+```
+
+`cache_ttl` es cuánto puede cachear el resultado el resource server (segundos; tope `CLIENT_CACHE_SECONDS`). **Todo rechazo de la credencial es `200 {"active": false}`** (anti-enumeración); 400 solo para un pedido mal formado; 429 con `Retry-After` por el rate limit del cliente verificado o por agotar el presupuesto de rechazos del resource server; 503 si falla el store de nonces. La respuesta lleva `Cache-Control: no-store`.
+
+### GET /v1/credentials/status
+
+Scope `credentials:read`. Query: **exactamente uno** de `kid` o `clientId` (si vienen los dos o ninguno, 400).
+
+```bash
+curl -s "https://auth.example.com/v1/credentials/status?kid=k_EXAMPLE" -H "Authorization: Bearer EXAMPLE_ACCESS_TOKEN"
+```
+
+```json
+{
+  "clientId": "svc-reports",
+  "kid": "k_EXAMPLE",
+  "status": "active",
+  "generation": 2,
+  "env": "live",
+  "masterKeyVersion": 1,
+  "tenant": "ten_EXAMPLE",
+  "scopes": ["reports:read"],
+  "graceUntil": null,
+  "expiresAt": "2027-06-01T00:00:00.000Z"
+}
+```
+
+`status`: `active`, `suspended`, `revoked` o `expired`. Es 404 si no existe **o es de otro tenant**.
+
+### GET /v1/credentials/revocations
+
+Scope `credentials:read`. Feed paginado de eventos del tenant del llamador. Query: `since` (entero ≥ 0, devuelve `seq` mayores) y `limit` (1 a 500).
+
+```json
+{
+  "events": [
+    {
+      "seq": 41,
+      "type": "credential.revoked",
+      "tenantId": "ten_EXAMPLE",
+      "clientId": "svc-reports",
+      "kid": "k_EXAMPLE",
+      "reason": "compromised",
+      "at": "2026-12-13T10:00:00.000Z"
+    }
+  ],
+  "nextSince": 41
+}
+```
+
+Tipos: `credential.revoked`, `credential.rotated`, `secret.rotated`, `client.suspended`, `client.revoked`, `client.deleted`, `client.updated`.
+
+### GET /v1/credentials/revocations/stream
+
+Mismo feed por Server-Sent Events. Scope `credentials:read`. Reanuda con `Last-Event-ID` o `?since=`; sin ninguno empieza "desde ahora". Emite `retry: 2000`, un comentario `: ping` cada `SSE_HEARTBEAT_SECONDS`, eventos `revocation` con el JSON de arriba y `event: reconnect` a los 900 s, momento en que el cliente debe reconectar. El stream se corta solo si el evento revoca o termina la credencial propia del validador.
+
+```
+id: 41
+event: revocation
+data: {"seq":41,"type":"credential.revoked",...}
+```
+
+Con Redis, el stream funciona entre réplicas; sin Redis, solo ve eventos de su propio pod.
+
+---
+
+## 10. Captcha
+
+El widget (`@josepanz/guardian-captcha-widget`, ver [09-librerias-node.md](09-librerias-node.md)) usa `issue`, `solve` y `redeem` desde un iframe aislado; el backend del sitio verifica con `siteverify`. Los flujos están en [05-flujos.md](05-flujos.md). Todos son públicos, con rate limit propio por familia (`issue`, `redeem`, `siteverify`) y errores genéricos. `action` debe cumplir `^[a-z][a-z0-9_-]{0,31}$`.
+
+### POST /captcha/v1/issue
+
+Pide un desafío. Cuerpo: `sitekey` (1 a 128), `host` (hostname de la página, 1 a 253, validado contra los del sitio), `action?`, `locale?` (`^[a-z]{2}$`), `hp?` (campo señuelo; un humano lo deja vacío).
+
+```bash
+curl -s https://auth.example.com/captcha/v1/issue -H "Content-Type: application/json" \
+  -d '{"sitekey":"EXAMPLE_SITEKEY","host":"app.example.com","action":"login","locale":"es"}'
+```
+
+```json
+{
+  "challenge": "EXAMPLE_OPAQUE_CHALLENGE",
+  "kind": "pow",
+  "level": 0,
+  "expiresAt": 1790000060,
+  "params": { "difficulty": 18 }
+}
+```
+
+`kind` es el tipo de desafío (`pow`, `arithmetic`, `riddle` o `slider`); `level` es el escalón de la escalera de riesgo. Errores: 400, 404 o respuesta genérica si el sitekey o el host no son válidos, 429.
+
+### POST /captcha/v1/solve
+
+Cuerpo: `sitekey`, `challenge` (1 a 4096), `answer` (obligatorio; el tipo depende de `kind`), `hp?`. Responde `{ "success": true, "ticket": "..." }` o `{ "success": false, "next": { ...nuevo desafío... } }` (el siguiente escalón; sin `next` si no hay).
+
+### POST /captcha/v1/redeem
+
+Cuerpo: `sitekey`, `ticket` (1 a 4096). Canjea el ticket por el **token de un solo uso** GCT-1 que el formulario manda al backend.
+
+```json
+{ "token": "EXAMPLE_GCT1_TOKEN", "expiresAt": 1790000300 }
+```
+
+### POST /captcha/v1/siteverify
+
+Compatible con Turnstile. Lo llama el **backend del sitio**, no el navegador. Cuerpo form-urlencoded o JSON: `secret` (hasta 512, la secreta del sitio), `response` (el token, hasta 4096), `remoteip?` (hasta 64), `idempotency_key?` (hasta 256).
+
+```bash
+curl -s https://auth.example.com/captcha/v1/siteverify \
+  -d secret=EXAMPLE_SITE_SECRET -d response=EXAMPLE_GCT1_TOKEN -d remoteip=203.0.113.10
+```
+
+```json
+{
+  "success": true,
+  "challenge_ts": "2026-12-13T10:00:00.000Z",
+  "hostname": "app.example.com",
+  "error-codes": [],
+  "action": "login",
+  "cdata": ""
+}
+```
+
+Un token inválido o ya usado responde `200` con:
+
+```json
+{ "success": false, "error-codes": ["timeout-or-duplicate"] }
+```
+
+`error-codes` posibles: `missing-input-secret`, `invalid-input-secret`, `missing-input-response`, `invalid-input-response`, `timeout-or-duplicate` (token ya usado o vencido), `internal-error`.
+
+### GET /captcha/v1/api.js
+
+Script del widget con la API de Turnstile (`render`, `reset`, `getResponse`, `remove`). `Cache-Control: public, max-age=300`, `Cross-Origin-Resource-Policy: cross-origin`. 503 si el bundle no está disponible.
+
+### GET /captcha/v1/frame
+
+Documento HTML del iframe aislado, con `frame-ancestors` armado con los hostnames del sitio (nunca `*`). Query: `sitekey` y `origin` (obligatorios; el hostname de `origin` debe estar entre los permitidos del sitio, si no **404**), `action?`, `locale?`, y tokens de tema `theme` (`light`, `dark` o `auto`), `primary` (`RRGGBB` sin `#`) y `radius` (0 a 24).
+
+### GET /v1/tenants/:slug/captcha
+
+Política de captcha del tenant para login-ui: qué acciones lo exigen y con qué sitekey. `no-store`; 404 si el tenant no existe.
+
+```json
+{
+  "actions": {
+    "login": { "siteKey": "EXAMPLE_SITEKEY" },
+    "register": { "siteKey": "EXAMPLE_SITEKEY" }
+  }
+}
+```
+
+Las acciones que login-ui usa son `login`, `register` y `reset`. El token se manda en la cabecera `X-Captcha-Token`; si falta o es inválido, el guard rechaza con **403**.
+
+---
+
+## 11. Branding público y salud
+
+### GET /v1/tenants/:slug/branding
+
+Tokens públicos del tenant, ya validados y sin los textos de notificación. `Cache-Control: public, max-age=60`. Query opcional `screen` (un `screenId` del catálogo cerrado: `login`, `mfa`, `passkey`, `recovery`, `consent`, `account`, `error`, `logout`, las pantallas de la admin-console, `captcha-widget`, `email`, `sms`); con él se agregan `screen` y `resolved`, los tokens de esa pantalla ya mezclados sobre el global. Un `screen` fuera del catálogo es 400. Detalle de tokens y overrides en [../THEMING.md](../THEMING.md) y [06-pantallas.md](06-pantallas.md).
+
+```bash
+curl -s "https://auth.example.com/v1/tenants/acme/branding?screen=login"
+```
+
+```json
+{
+  "slug": "acme",
+  "name": "Acme",
+  "logoUrl": "https://cdn.example.com/logo.svg",
+  "palette": {
+    "light": {
+      "primary": "#1d4ed8",
+      "accent": "#0f766e",
+      "bg": "#ffffff",
+      "surface": "#f3f4f6",
+      "text": "#111827",
+      "muted": "#4b5563",
+      "danger": "#b91c1c"
+    }
+  },
+  "colorScheme": "auto",
+  "radius": 8,
+  "screen": "login",
+  "resolved": { "radius": 8 }
+}
+```
+
+### GET /v1/platform/branding
+
+Lo mismo para la plataforma (lo usa la admin-console). Público y de solo lectura; también acepta `?screen=`.
+
+### GET /health/live
+
+`200 {"status":"ok"}`. No consulta dependencias. Sin rate limit.
+
+### GET /health/ready
+
+Chequea la base de datos, la clave de firma activa y Redis. `200` cuando todo está bien y **`503`** si alguna falla; solo estado, sin detalles internos. `redis` puede ser `up`, `down` o `memory` (sin Redis compartido: no cuenta como falla, pero el rate limit queda por pod).
+
+```json
+{ "status": "ok", "checks": { "database": "up", "signingKey": "up", "redis": "up" } }
+```
+
+```json
+{
+  "status": "unavailable",
+  "checks": { "database": "down", "signingKey": "down", "redis": "memory" }
+}
+```
+
+Usalo como `readinessProbe` y `/health/live` como `livenessProbe`; ver [01-instalacion.md](01-instalacion.md).

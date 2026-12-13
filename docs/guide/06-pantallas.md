@@ -1,0 +1,320 @@
+# 6. Pantallas
+
+Este capítulo recorre **cada pantalla** de las dos aplicaciones web que trae guardian: `login-ui` (la UI hospedada de autenticación, usada por los usuarios finales) y `admin-console` (la consola de administración). Para cada una se indica qué hace, su ruta, el permiso que la habilita, su `screenId` (lo que se usa para personalizarla), los endpoints que consume y qué se puede cambiar.
+
+Cómo personalizar lo que acá se menciona está en [7. Theming](07-theming.md). El contrato público de variables, clases y `screenId` es [`docs/THEMING.md`](../THEMING.md). Los endpoints están detallados en [4a. API pública](04a-api-publica.md) y [4b. API de administración](04b-api-administracion.md).
+
+Convenciones que cumplen todas las pantallas:
+
+- La raíz lleva `data-gd-screen="<screenId>"`: `.gd-page` en login-ui y `.gd-shell` en la consola.
+- Todo lo visible usa clases estables con prefijo `gd-` (las que figuran en `docs/THEMING.md`).
+- Los overrides `screens.<screenId>` del branding se aplican sobre esa raíz, por variables CSS (nunca estilos en línea).
+- El `<h1>` recibe el foco al entrar a cada pantalla y hay un enlace "ir al contenido" (`gd-skip-link`).
+
+```mermaid
+flowchart LR
+  subgraph UI["Aplicaciones web"]
+    L["login-ui<br/>(.gd-page)"]
+    A["admin-console<br/>(.gd-shell)"]
+  end
+  L -->|"/v1/interactions, /v1/me,<br/>/v1/tenants/:slug/..."| S["auth-server"]
+  A -->|"/v1/admin/... (BFF same-origin)"| S
+  S -->|"GET /v1/tenants/:slug/branding"| L
+  S -->|"GET /v1/platform/branding"| A
+  N["nginx de cada imagen<br/>/theme/custom.css, /theme/config.json"] --- L
+  N --- A
+```
+
+---
+
+## 6.1 login-ui
+
+Es una SPA React servida por nginx. El estado vive en la URL: el `interaction_id` (opaco, de 16 a 128 caracteres `[A-Za-z0-9_-]`) llega por query desde el auth-server, que redirige a `LOGIN_UI_URL` cuando `/oauth2/authorize` necesita autenticar al usuario (ver [3. Configuración](03-configuracion.md)). El router es una tabla cerrada: cualquier ruta que no esté abajo muestra la pantalla de error.
+
+| Ruta                      | Pantalla               | `screenId`                                        |
+| ------------------------- | ---------------------- | ------------------------------------------------- |
+| `/` y `/login`            | Inicio de sesión       | `login` (y `passkey`, `captcha-widget` dentro)    |
+| `/register`               | Registro               | `login`                                           |
+| `/verify-email`           | Verificación de correo | `login`                                           |
+| `/reset`                  | Restablecer contraseña | `recovery`                                        |
+| `/mfa`                    | Segundo factor         | `mfa`                                             |
+| `/mfa/enroll`             | Alta de un factor      | `mfa`                                             |
+| `/stepup`                 | Reautenticación        | `mfa` (mismo componente que `/mfa`, con `stepUp`) |
+| `/consent`                | Consentimiento         | `consent`                                         |
+| `/account`                | Mi cuenta              | `account`                                         |
+| `/logout`                 | Cierre de sesión       | `logout`                                          |
+| `/error` y cualquier otra | Error genérico         | `error`                                           |
+
+Textos personalizables en todas las pantallas de login-ui (por idioma `es`/`en`, hasta 200 caracteres): `loginTitle`, `loginSubtitle`, `consentTitle` y `footer`. El resto de los textos sale de los diccionarios de la app. Tokens: los de la tabla de `docs/THEMING.md` (paleta, `radius`, `spacing`, `shadow`, `buttonStyle`, `logoPosition`, `logoUrl`, fuente).
+
+### Login (`/`, `/login`) — `login`
+
+- **Qué hace:** pide correo y contraseña; si el tenant tiene captcha activo para la acción, muestra el widget (`gd-captcha`); ofrece federación (`gd-federation`, un botón por fuente OIDC), passkey como primer factor (`gd-passkey`, `screenId` `passkey`) y enlaces a restablecer contraseña y registro (`gd-links`).
+- **Permisos:** ninguno (pantalla pública); la autoridad es la interacción en curso.
+- **Endpoints:** `GET /v1/interactions/:id` (describe la interacción), `POST /v1/interactions/:id/login`, `POST /v1/interactions/:id/federate`, `POST /v1/interactions/:id/passkey/options` y `.../passkey/verify`, `GET /v1/tenants/:slug/captcha` (política) y `GET /v1/tenants/:slug/branding`.
+- **Personalizable:** `loginTitle`, `loginSubtitle`, `footer`, logo, y el tema del widget con `screens.captcha-widget` (`theme`, `primary`, `radius`).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as Usuario
+  participant L as login-ui
+  participant S as auth-server
+  U->>L: /login?interaction_id=...
+  L->>S: GET /v1/interactions/:id
+  S-->>L: paso, tenant, federación, passkeyLogin
+  L->>S: GET /v1/tenants/:slug/branding
+  U->>L: correo + contraseña (+ captcha)
+  L->>S: POST /v1/interactions/:id/login
+  alt requiere segundo factor
+    S-->>L: {next: "mfa"}
+    L->>U: navega a /mfa
+  else requiere consentimiento
+    S-->>L: {next: "consent"}
+  else listo
+    S-->>L: {next: "resume", resumeUrl}
+    L->>S: navega a resumeUrl (/oauth2/authorize continúa)
+  end
+```
+
+```css
+/* Botones en mayúsculas y tarjeta más angosta solo en el login */
+[data-gd-screen="login"] .gd-button {
+  text-transform: uppercase;
+}
+[data-gd-screen="login"] .gd-card {
+  max-width: 24rem;
+}
+/* La sección de passkey, separada del formulario */
+[data-gd-screen="passkey"] {
+  margin-top: 1.5rem;
+}
+```
+
+### Registro (`/register?tenant=<slug>`) — `login`
+
+- **Qué hace:** alta de usuario con correo, contraseña (con indicaciones de política, `PasswordFields`) y nombre opcional. Al terminar informa que se envió un correo de verificación. El slug del tenant viaja en `?tenant=` (`^[a-z0-9][a-z0-9-]{0,63}$`).
+- **Permisos:** públicos; el servidor responde siempre 202 (no revela si el correo ya existe).
+- **Endpoints:** `POST /v1/tenants/:slug/register` (con cabecera de captcha si la política lo exige).
+- **Personalizable:** igual que el login (comparte `screenId`).
+
+### Verificación de correo (`/verify-email?tenant=&token=`) — `login`
+
+- **Qué hace:** consume el token de un solo uso del enlace del correo y muestra el resultado.
+- **Endpoints:** `POST /v1/tenants/:slug/verify-email`.
+
+### Restablecer contraseña (`/reset?tenant=<slug>[&token=...]`) — `recovery`
+
+- **Qué hace:** sin `token` pide el correo y solicita el envío del enlace (la respuesta es siempre la misma, anti-enumeración); con `token` pide la contraseña nueva y la confirma.
+- **Endpoints:** `POST /v1/tenants/:slug/password-reset/request` y `.../password-reset/confirm`.
+
+```mermaid
+sequenceDiagram
+  participant U as Usuario
+  participant L as login-ui (/reset)
+  participant S as auth-server
+  U->>L: correo
+  L->>S: POST /v1/tenants/:slug/password-reset/request
+  S-->>L: 202 (siempre igual)
+  S-->>U: correo con enlace /reset?tenant=...&token=...
+  U->>L: contraseña nueva
+  L->>S: POST /v1/tenants/:slug/password-reset/confirm
+  S-->>L: 204 (contraseña cambiada)
+```
+
+```css
+[data-gd-screen="recovery"] .gd-notice {
+  border-left: 4px solid var(--gd-accent);
+}
+```
+
+### Segundo factor (`/mfa`) y reautenticación (`/stepup`) — `mfa`
+
+- **Qué hace:** lista los métodos del usuario (`gd-methods`: TOTP, código por email o SMS con destino enmascarado, passkey/WebAuthn y código de recuperación) y verifica el elegido. `/stepup` es la misma pantalla cuando una API exige `acr` o `max_age` más fuertes (RFC 9470); muestra el aviso `gd-stepup`. Si el tenant exige MFA y el usuario no tiene factores, redirige a `/mfa/enroll`.
+- **Endpoints:** `GET /v1/interactions/:id/mfa`, `POST .../mfa/otp/send`, `POST .../mfa/verify`, `POST .../mfa/webauthn/options` y `.../mfa/webauthn/verify`.
+
+```mermaid
+sequenceDiagram
+  participant U as Usuario
+  participant L as login-ui (/mfa)
+  participant S as auth-server
+  L->>S: GET /v1/interactions/:id/mfa
+  S-->>L: métodos (destino enmascarado), mustEnroll, recovery
+  opt SMS o email
+    U->>L: elige método
+    L->>S: POST .../mfa/otp/send {factorId}
+  end
+  U->>L: código
+  L->>S: POST .../mfa/verify {method, code, factorId}
+  S-->>L: {next: "consent" | "resume"}
+```
+
+### Alta de un factor (`/mfa/enroll`) — `mfa`
+
+- **Qué hace:** permite registrar TOTP (muestra el QR, `gd-qr`, y confirma con un código), OTP por email o SMS, o una passkey; al confirmar entrega los códigos de recuperación (`gd-recovery-codes`, se muestran una sola vez).
+- **Endpoints:** `POST /v1/interactions/:id/mfa/enroll/totp` (+ `/confirm`), `.../enroll/otp` (+ `/confirm`), `.../enroll/webauthn/options` y `.../enroll/webauthn/verify`.
+
+```css
+[data-gd-screen="mfa"] .gd-qr {
+  background: #ffffff; /* el QR necesita fondo claro aunque el tema sea oscuro */
+  padding: 0.5rem;
+}
+[data-gd-screen="mfa"] .gd-recovery-codes {
+  font-family: ui-monospace, monospace;
+}
+```
+
+### Consentimiento (`/consent`) — `consent`
+
+- **Qué hace:** muestra el nombre del cliente y los scopes solicitados (`gd-scopes`) y permite aprobar o denegar.
+- **Endpoints:** `GET /v1/interactions/:id` y `POST /v1/interactions/:id/consent {approve}`.
+- **Personalizable:** `consentTitle`, `footer`.
+
+```css
+[data-gd-screen="consent"] .gd-footer {
+  display: none;
+}
+```
+
+### Mi cuenta (`/account`) — `account`
+
+- **Qué hace:** sobre la sesión BFF (cookie, con CSRF), muestra el perfil (`gd-profile`), los factores (alta y baja), los códigos de recuperación restantes y su regeneración, las sesiones activas (revocar una u "todas las demás") y el cambio de contraseña. Las operaciones sensibles pueden responder `401` con `insufficient_user_authentication`; la pantalla ofrece reautenticar.
+- **Permisos:** requiere sesión; opera siempre sobre el propio usuario (los endpoints `/v1/me/...` no aceptan un id ajeno).
+- **Endpoints:** `GET /v1/me`, `POST /v1/me/factors/totp|otp|webauthn/...`, `DELETE /v1/me/factors/:id`, `POST /v1/me/recovery-codes`, `GET /v1/me/sessions`, `DELETE /v1/me/sessions/:id`, `POST /v1/me/sessions/revoke-others`, `POST /v1/me/password`.
+
+### Cierre de sesión (`/logout`) — `logout`
+
+- **Qué hace:** pide confirmación y llama al logout RP-initiated; luego muestra la pantalla "sesión cerrada".
+- **Endpoints:** `GET /v1/session/csrf` y `POST /oauth2/logout` (con `X-CSRF-Token`).
+
+### Error (`/error` o ruta desconocida) — `error`
+
+Mensaje genérico, nunca el detalle de un error de un IdP externo (principio de errores genéricos hacia afuera). Muestra el `traceId` cuando existe, para soporte.
+
+---
+
+## 6.2 admin-console
+
+SPA React para administradores, servida por nginx en el mismo origen que su BFF (`ADMIN_CONSOLE_URL` en el auth-server). Sin sesión, redirige al login hospedado; con sesión, arma el menú **solo con los ítems cuyo permiso `:read` tiene el usuario** (la autoridad real es siempre el servidor: ocultar un botón no es seguridad, y cada llamada se valida con `@RequirePermissions`). Las operaciones de escritura muestran los botones según el permiso `:create`, `:update`, `:delete` que corresponda. Si una operación exige step-up, aparece un aviso `gd-stepup` con "Verificar de nuevo". La consola aplica el **branding de plataforma** (`GET /v1/platform/branding`) y la raíz es `.gd-shell`.
+
+Hay un tenant operativo seleccionable (los endpoints `/v1/admin/tenants/:tenantId/...`), y los datos de pantalla se paginan por cursor; los listados tienen el filtro "incluir eliminados" cuando el usuario tiene permiso de auditoría y las filas eliminadas se pueden restaurar donde el API lo ofrece.
+
+| Ruta            | Título             | `screenId`           | Permiso del menú              |
+| --------------- | ------------------ | -------------------- | ----------------------------- |
+| `/`             | Inicio             | `admin-home`         | (cualquier admin autenticado) |
+| `/tenants`      | Tenants            | `admin-tenants`      | `tenants:read`                |
+| `/users`        | Usuarios           | `admin-users`        | `users:read`                  |
+| `/roles`        | Roles              | `admin-roles`        | `roles:read`                  |
+| `/clients`      | Clients            | `admin-clients`      | `api-clients:read`            |
+| `/consumers`    | Consumers          | `admin-consumers`    | `consumers:read`              |
+| `/sources`      | Identidades        | `admin-sources`      | `identity-sources:read`       |
+| `/captcha`      | Captcha            | `admin-captcha`      | `captcha:read`                |
+| `/login-policy` | Política de login  | `admin-login-policy` | `login-policy:read`           |
+| `/providers`    | Notificaciones     | `admin-providers`    | `notification-providers:read` |
+| `/master-keys`  | Master keys        | `admin-master-keys`  | `master-keys:read`            |
+| `/branding`     | Branding           | `admin-branding`     | `branding:read`               |
+| `/audit`        | Auditoría          | `admin-audit`        | `audit:read`                  |
+| `/data-audit`   | Auditoría de datos | `admin-data-audit`   | `data-audit:read`             |
+| `/approvals`    | Aprobaciones       | `admin-approvals`    | `maker-checker:read`          |
+
+Todas las pantallas aceptan los tokens globales del branding de plataforma y overrides `screens.<screenId>` con el `screenId` de la tabla. Los textos de la consola no son personalizables por API (los `texts` aplican a login-ui); se cambian con `custom.css` solo en estilo.
+
+### Inicio (`/`) — `admin-home`
+
+Resumen de la sesión (`gd-profile`): cuenta, tenant de origen, tenant sobre el que operás, nivel de autenticación y los permisos concedidos (`gd-chips`). No requiere permiso específico.
+
+### Tenants — `admin-tenants`
+
+Alta (`slug`, `name`), edición, activar/suspender (`PATCH`), eliminación lógica y restauración. Permisos de escritura: `tenants:create`, `tenants:update`, `tenants:delete`. Endpoints: `GET|POST /v1/admin/tenants`, `PATCH|DELETE /v1/admin/tenants/:id`, `POST /v1/admin/tenants/:id/restore`.
+
+### Usuarios — `admin-users`
+
+Listado, alta, edición, activar/desactivar, asignación de roles y eliminación lógica con restauración. Permisos: `users:create|update|delete` y `roles:assign` para asignar roles (cambios sensibles pueden entrar por maker-checker, ver Aprobaciones). Endpoints bajo `/v1/admin/tenants/:tenantId/users`.
+
+### Roles — `admin-roles`
+
+Roles y sus permisos `recurso:acción`. Los roles de sistema (`system`) no se editan ni se borran desde la UI. Permisos: `roles:create|update|delete`. Endpoints bajo `/v1/admin/tenants/:tenantId/roles` y `/permissions`.
+
+### Clients — `admin-clients`
+
+API clients (los 4 modos: `basic`, `api_key`, `client_credentials`, `signed`), perfiles de cliente y credenciales: crear, regenerar el secreto con período de gracia, cambiar estado con motivo y emitir una API key. **El secreto se muestra una sola vez** en un bloque `gd-secret` y no se vuelve a poder ver. Permisos: `api-clients:create|update|delete`, `client-profiles:update`. Endpoints bajo `/v1/admin/tenants/:tenantId/api-clients`, `.../credentials` y `.../client-profiles`.
+
+### Consumers — `admin-consumers`
+
+Dos listas: consumers (sistemas que llaman) y sources (sistemas que exponen APIs). Permisos: `consumers:*` y `sources:*`. Endpoints `/v1/admin/tenants/:tenantId/consumers` y `/sources`.
+
+### Identidades — `admin-sources`
+
+Fuentes de identidad (`internal`, `oidc-federation`, `ldap`, `remote-verifier`, `trusted-issuer`) y sus reglas JIT. Permisos: `identity-sources:create|update|delete`. Endpoints bajo `/v1/admin/tenants/:tenantId/identity-sources`.
+
+### Captcha — `admin-captcha`
+
+Sitios de captcha: alta con hostnames, activar/inactivar, rotar secreta (se muestra una sola vez) y sitekey, restaurar y borrar. Permisos: `captcha:create|update|delete`. Endpoints bajo `/v1/admin/tenants/:tenantId/captcha-sites`.
+
+### Política de login — `admin-login-policy`
+
+Dos formularios con los rangos del servidor: por tenant (`maxFailedAttempts`, `lockoutSeconds`, `lockoutMaxSeconds`) y, si tenés `platform-settings:read`, la política por IP de plataforma. Escritura: `login-policy:update` y `platform-settings:update`. Endpoints: `GET|PUT /v1/admin/tenants/:tenantId/login-policy` y `/v1/admin/platform/login-policy`.
+
+### Notificaciones — `admin-providers`
+
+Proveedores de SMS y email en base: CRUD, estado (`PATCH .../status`), **prueba de envío** (`POST .../:id/test`, con límite de frecuencia) y secretos **de solo escritura** (la UI solo muestra "secreto configurado"). Si el maker-checker está activo, cambiar secretos genera una aprobación. Permisos: `notification-providers:create|update|delete|test`; el ledger de envíos requiere `notifications:read`. Endpoints bajo `/v1/admin/notification-providers`.
+
+### Master keys — `admin-master-keys`
+
+Tabla de versiones y su estado. **Rotar** (`POST /v1/admin/master-keys`, permiso `master-keys:rotate`) crea una versión `pending` que pasa a `active` cuando un segundo admin aprueba; **verificar** (`POST .../verify`, `master-keys:verify`); **retirar** una versión en estado verify-only (`POST .../:version/retire`, `master-keys:retire`), que dispara el re-cifrado. Nunca se muestra material de claves. Pide step-up.
+
+```mermaid
+sequenceDiagram
+  participant A as Admin 1
+  participant C as admin-console
+  participant S as auth-server
+  participant B as Admin 2
+  A->>C: Rotar
+  C->>S: POST /v1/admin/master-keys
+  S-->>C: 202 aprobación pendiente
+  B->>C: Aprobaciones > Aprobar
+  C->>S: POST .../maker-checker/:id/approve
+  S-->>S: versión pending pasa a active
+  A->>C: Retirar versión anterior
+  C->>S: POST /v1/admin/master-keys/:version/retire
+```
+
+### Branding — `admin-branding`
+
+Editor de tokens con **vista previa en vivo** (`gd-preview`, `gd-branding`), selector de destino (tenant o plataforma) y de pantalla para los overrides. Lee `GET /v1/admin/tenants/:tenantId/branding` (o el público `GET /v1/platform/branding`) y guarda con `PUT` (reemplaza el documento completo). Si el contraste no cumple AA, el servidor responde 422 y la pantalla lista los motivos. Permisos: `branding:read|update` (tenant) y `platform-settings:read|update` (plataforma).
+
+### Auditoría — `admin-audit`
+
+Eventos de seguridad con filtros por código, actor, rango y `traceId`, y la opción "incluir cambios de datos" (vista unificada, requiere `data-audit:read`). Con `audit:verify` aparece el botón de verificación de la cadena hash. Endpoints: `GET /v1/admin/tenants/:tenantId/audit` y `POST .../audit/verify`.
+
+### Auditoría de datos — `admin-data-audit`
+
+Cambios de configuración (tabla, registro, actor, rango) con el diff antes/después (`gd-diff`, sin secretos: las columnas sensibles están redactadas). Con `data-audit:verify`, verifica las dos cadenas. Endpoints: `GET /v1/admin/tenants/:tenantId/data-audit` y `POST /v1/admin/platform/data-audit/verify`.
+
+### Aprobaciones — `admin-approvals`
+
+Solicitudes maker-checker pendientes: aprobar o rechazar (permiso `maker-checker:approve`). El solicitante no puede aprobar lo suyo. Endpoints bajo `/v1/admin/tenants/:tenantId/maker-checker`.
+
+### Ejemplos de `custom.css` para la consola
+
+```css
+/* Tabla de auditoría más compacta */
+[data-gd-screen="admin-audit"] .gd-table {
+  font-size: 0.85rem;
+}
+/* Resaltar el secreto que se muestra una sola vez */
+[data-gd-screen="admin-clients"] .gd-secret,
+[data-gd-screen="admin-captcha"] .gd-secret {
+  outline: 2px solid var(--gd-danger);
+}
+/* Diff de auditoría de datos con letra monoespaciada */
+[data-gd-screen="admin-data-audit"] .gd-diff {
+  font-family: ui-monospace, monospace;
+}
+/* Barra superior más baja en todas las pantallas */
+.gd-topbar {
+  padding-block: 0.25rem;
+}
+```
+
+Para montar el `custom.css` (compose, ConfigMap) y la CSP, seguí [7. Theming](07-theming.md).

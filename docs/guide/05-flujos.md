@@ -1,0 +1,662 @@
+# 5. Flujos
+
+Este capítulo explica, flujo por flujo, qué pasa entre el navegador, tu aplicación, `login-ui`, el `auth-server` y los sistemas externos. Cada flujo trae un diagrama de secuencia y los pasos con las rutas, parámetros, cookies, headers y errores reales del código.
+
+Para la referencia de cada endpoint (request, response, permisos) ver [04a. API pública](04a-api-publica.md) y [04b. API de administración](04b-api-administracion.md). Para las variables de entorno que se mencionan, ver [3. Configuración](03-configuracion.md). Para usar los flujos desde tu código, ver [9. Librerías Node](09-librerias-node.md), [10. Modos de integración](10-modos-de-integracion.md) y [8. Librerías Java](08-librerias-java.md).
+
+## 5.1 Qué flujo uso
+
+```mermaid
+flowchart TD
+  A[Quién llama?] -->|Una persona con navegador| B{Tengo backend propio?}
+  A -->|Un sistema sin persona| C{Cómo se identifica?}
+  A -->|Quiero proteger un formulario| CAP[5.12 Captcha]
+  B -->|Sí, y guardo los tokens en el servidor| BFF[5.4 BFF con cookies]
+  B -->|No, SPA o app que habla directo| AC[5.3 Authorization code + PKCE]
+  C -->|Secreto o clave asimétrica del cliente| CC[5.5 Client credentials]
+  C -->|API key GAK-1 o firma de request| M2M[5.11 M2M GAK y GRS]
+  C -->|Tengo un JWT de otro emisor| TE[5.6 Token exchange y jwt-bearer]
+  AC --> MFA[5.9 MFA y 5.10 Step-up]
+  BFF --> MFA
+  AC --> FED[5.8 Usuarios externos: OIDC, LDAP, verificador remoto]
+  BFF --> FED
+  AC --> REF[5.7 Refresh con rotación]
+  BFF --> REF
+```
+
+Los cambios sensibles de administración pasan por [maker-checker](#513-maker-checker) y todo queda en la [auditoría](#516-auditoría-y-verificación-de-cadenas).
+
+## 5.2 Los algoritmos propios, en breve
+
+Guardian no inventa primitivas: son construcciones sobre HKDF, HMAC-SHA256, AES-256-GCM, ECDSA P-256, Ed25519 y Argon2id. Todas dependen de GKD-1 y comparten sus convenciones (`LP`, `b64u`, tiempo constante). El detalle normativo y los vectores de prueba están en `spec/`.
+
+| Algoritmo         | Para qué sirve                                                                                                                                                            | Spec                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| GKD-1             | Deriva claves de un solo propósito (`SK(propósito, versión, segmentos)`) desde la master key con HKDF. Ninguna clave se usa para dos cosas.                               | [GKD-1](../../spec/GKD-1.md)                         |
+| GAK-1             | API key `prefijo_env_kid_secreto_crc` cuyo secreto se recalcula (no se guarda), con validación en capas y rotación por generaciones con gracia.                           | [GAK-1](../../spec/GAK-1.md)                         |
+| GRS-1             | Firma de requests HTTP (HMAC, ES256, Ed25519 o ML-DSA-65) sobre un canonical de método, ruta, query, headers, `ts`, `nonce` y hash del cuerpo, con anti-replay por nonce. | [GRS-1](../../spec/GRS-1.md)                         |
+| GEE-1             | Cifrado en reposo AES-256-GCM ligado a la columna y a la fila (AAD), con la versión de la master key en el blob.                                                          | [GEE-1](../../spec/GEE-1.md)                         |
+| GCT-1             | Token de captcha firmado, de un solo uso, ligado a sitio, host, acción e IP (hash con fecha).                                                                             | [GCT-1](../../spec/GCT-1.md)                         |
+| GKB-1             | Bloque que guarda claves privadas con uso y exportabilidad restringidos.                                                                                                  | [GKB-1](../../spec/GKB-1.md)                         |
+| TOKENS            | JWT `at+jwt`, refresh `grt1_`, cookies BFF, CSRF y CORS.                                                                                                                  | [TOKENS](../../spec/TOKENS.md)                       |
+| OTP               | HOTP, TOTP, OTP por email o SMS y códigos de recuperación.                                                                                                                | [OTP](../../spec/OTP.md)                             |
+| AUDIT-CHAIN       | Cadena de auditoría con MAC encadenado por ámbito.                                                                                                                        | [AUDIT-CHAIN](../../spec/AUDIT-CHAIN.md)             |
+| CREDENTIAL-VERIFY | Verificación delegada de credenciales por un resource server.                                                                                                             | [CREDENTIAL-VERIFY](../../spec/CREDENTIAL-VERIFY.md) |
+| REMOTE-VERIFIER   | Contrato del verificador remoto de usuarios de un integrador.                                                                                                             | [REMOTE-VERIFIER](../../spec/REMOTE-VERIFIER.md)     |
+
+El `auth-server` rechaza siempre los grants `implicit` y `password` (`unsupported_grant_type`, motivo `GRANT_FORBIDDEN`). Los grants que acepta son `authorization_code`, `client_credentials`, `refresh_token`, `urn:ietf:params:oauth:grant-type:token-exchange` y `urn:ietf:params:oauth:grant-type:jwt-bearer`.
+
+---
+
+## 5.3 Authorization code + PKCE
+
+Es el flujo base para una persona. La UI hospedada (`login-ui`) maneja el login, el segundo factor y el consentimiento; nunca ve códigos ni tokens.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as Navegador
+  participant App as Tu aplicación
+  participant AS as auth-server
+  participant LUI as login-ui
+  App->>App: genera code_verifier y code_challenge S256
+  App->>U: redirige a /oauth2/authorize
+  U->>AS: GET /oauth2/authorize con client_id, redirect_uri, scope, state, code_challenge
+  AS->>AS: valida cliente y redirect_uri exacto, PKCE S256, prompt, max_age, acr_values
+  alt hay cookie SSO válida
+    AS->>U: 302 a consentimiento o directo a /oauth2/authorize/resume
+  else sin sesión
+    AS->>U: 302 a login-ui /login con interaction_id
+  end
+  U->>LUI: GET /login?interaction_id=...
+  LUI->>AS: GET /v1/interactions/:id
+  AS-->>LUI: step, tenant, scopes, federation, passkeyLogin, csrfToken
+  LUI->>AS: POST /v1/interactions/:id/login con email y password
+  AS-->>LUI: next = mfa, consent o resume, y Set-Cookie __Host-gdn_sso
+  LUI->>AS: POST /v1/interactions/:id/consent con approve
+  AS-->>LUI: next = resume con resumeUrl
+  LUI->>U: navega a /oauth2/authorize/resume?interaction_id=...
+  U->>AS: GET /oauth2/authorize/resume
+  AS->>U: 302 al redirect_uri con code, state e iss
+  U->>App: GET redirect_uri?code=...&state=...&iss=...
+  App->>AS: POST /oauth2/token grant_type=authorization_code, code, code_verifier, redirect_uri
+  AS-->>App: access_token, refresh_token, expires_in
+```
+
+### Paso a paso
+
+1. **`GET /oauth2/authorize`.** Parámetros: `response_type=code` (obligatorio), `client_id`, `redirect_uri` (coincidencia exacta con los registrados; si el cliente tiene uno solo, puede omitirse), `scope`, `state`, `nonce`, `code_challenge` y `code_challenge_method=S256` (obligatorios: `plain` se rechaza), `resource` o `audience`, `prompt` (`none`, `login`, `consent`, `select_account`; `none` no se combina), `max_age` (entero), `acr_values` (hasta 10, separados por espacio) y `dpop_jkt` (43 caracteres base64url). También acepta `request_uri` de un pedido previo por `POST /oauth2/par` (RFC 9126).
+2. **Errores en dos etapas.** Si el cliente no existe o el `redirect_uri` no está registrado, responde `400` y **nunca redirige** (evita un open redirector). Los demás errores (`invalid_request`, `unsupported_response_type`, `unauthorized_client`, `invalid_scope`, `login_required`, `consent_required`) vuelven por redirección al `redirect_uri` ya validado, con `state` e `iss` (RFC 9207).
+3. **Interacción.** Si no hay sesión SSO utilizable, el servidor crea una interacción (`pending`) y redirige a `LOGIN_UI_URL/login?interaction_id=<id opaco>`. El `interaction_id` vive `INTERACTION_TTL_SECONDS` (600 por defecto) y en la base solo está su HMAC. Una interacción inexistente, vencida o completada responde `404` (anti-enumeración).
+4. **SSO.** Con la cookie `__Host-gdn_sso` (`SameSite=Lax`, vida `SSO_TTL_SECONDS`) y sin `prompt=login`, ni `max_age` vencido, el servidor crea una interacción ya autenticada y salta al consentimiento o a `resume`. Con `prompt=none` y sin sesión devuelve `login_required`; sin consentimiento previo, `consent_required`. Si la sesión SSO no alcanza el `acr` pedido y la política exige más, abre una interacción de step-up en `/stepup` (ver [5.10](#510-step-up)). `SSO_ENABLED=false` apaga el SSO.
+5. **Login.** `POST /v1/interactions/:id/login` con `{ "email": "...", "password": "..." }`. Exige `X-CSRF-Token` (el que entregó el `GET /v1/interactions/:id`, ligado al `id`) y `Origin` o `Sec-Fetch-Site: same-origin`, y el captcha del tenant si tiene `login` en `enforcedActions` (header `X-Captcha-Token`, ver [5.12](#512-captcha)). La respuesta es el siguiente paso: `{"next":"mfa"}`, `{"next":"consent"}`, `{"next":"resume","resumeUrl":"..."}` o `{"next":"redirect","redirectUrl":"..."}`. Un fallo es `401` genérico; un bloqueo por IP es `429` con `Retry-After`.
+6. **Consentimiento.** `POST /v1/interactions/:id/consent` con `{ "approve": true }` (solo si el cliente tiene `requireConsent` y el usuario no consintió antes).
+7. **`GET /oauth2/authorize/resume?interaction_id=`.** Cierra la interacción de forma atómica, emite el código (opaco, 256 bits, un solo uso, vida `AUTH_CODE_TTL_SECONDS`, 60 por defecto) y redirige al `redirect_uri` con `code`, `state` e `iss`.
+8. **`POST /oauth2/token`** (`application/x-www-form-urlencoded`): `grant_type=authorization_code`, `code`, `redirect_uri`, `code_verifier`, `client_id`. Los clientes confidenciales se autentican con `client_secret_basic`, `client_secret_post`, `private_key_jwt` o `x-api-key`. Si el cliente exige DPoP, va el header `DPoP`. Respuesta: `access_token` (JWT `at+jwt`, ES256 por defecto, vida hasta `ACCESS_TOKEN_MAX_TTL_SECONDS`), `token_type`, `expires_in`, `refresh_token` (`grt1_...`) y `scope`.
+
+Cerrar sesión: `GET /oauth2/logout` (RP-initiated, redirige) revoca la sesión SSO y las sesiones del cliente.
+
+```http
+GET /oauth2/authorize?response_type=code&client_id=spa-demo&redirect_uri=https%3A%2F%2Fapp.example.com%2Fcb&scope=openid%20profile&state=xyz&nonce=n-0S6_WzA2Mj&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256 HTTP/1.1
+Host: auth.example.com
+```
+
+```http
+POST /oauth2/token HTTP/1.1
+Host: auth.example.com
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=authorization_code&code=...&redirect_uri=https%3A%2F%2Fapp.example.com%2Fcb&code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk&client_id=spa-demo
+```
+
+---
+
+## 5.4 BFF: cookies HttpOnly y CSRF
+
+El BFF (backend for frontend) evita que el SPA toque tokens. Lo usan la admin-console y "Mi cuenta"; también sirve para tu propio SPA. Solo funciona con clientes **públicos** con `cookieSession`, `authorization_code` habilitado y un `redirect_uri` registrado cuyo path sea `/v1/bff/callback` en el host de la request.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant SPA as SPA same-origin
+  participant AS as auth-server BFF
+  participant LUI as login-ui
+  SPA->>AS: navega a GET /v1/bff/login con client_id y return_to
+  AS->>AS: genera state y verificador PKCE
+  AS-->>SPA: Set-Cookie __Host-gdn_bff y 302 a /oauth2/authorize
+  SPA->>LUI: flujo de login, MFA y consentimiento
+  LUI->>AS: resume
+  AS-->>SPA: 302 a /v1/bff/callback con code y state
+  SPA->>AS: GET /v1/bff/callback
+  AS->>AS: compara state con la cookie y canjea el código en el servidor
+  AS-->>SPA: Set-Cookie __Host-gdn_at y __Secure-gdn_rt, borra __Host-gdn_bff, 302 a return_to
+  SPA->>AS: GET /v1/session/csrf
+  AS-->>SPA: csrfToken
+  SPA->>AS: POST con cookie y headers X-CSRF-Token y Origin
+  AS-->>SPA: respuesta
+```
+
+### Paso a paso
+
+1. **`GET /v1/bff/login`**: parámetros `client_id`, `return_to` (path relativo que empieza con `/` y no con `//`, por defecto `/`), y opcionales `acr_values` y `max_age` (para step-up). Guarda `state`, verificador PKCE, `client_id`, `return_to` y `redirect_uri` en la cookie `__Host-gdn_bff` (`Path=/; Max-Age=600; Secure; HttpOnly; SameSite=Lax`) y redirige a `/oauth2/authorize` con S256. Errores: `invalid_client` (`BFF_CLIENT_INVALID`), `invalid_request` (`BFF_REDIRECT_URI`, `BFF_RETURN_TO`, `BFF_STEP_UP_PARAMS`).
+2. **`GET /v1/bff/callback`**: exige que `state` coincida (tiempo constante) con la cookie, canjea el código en el servidor y fija las cookies de sesión (siempre borra `__Host-gdn_bff`). Si falla, redirige igual con el error genérico.
+3. **Cookies de sesión** (TOKENS §3): `__Host-gdn_at` (`Path=/`, `Secure`, `HttpOnly`, `SameSite=Strict` por defecto, configurable a `Lax` con `COOKIE_SAME_SITE`) y `__Secure-gdn_rt` (`Path=/oauth2/token`). Nunca hay tokens en `localStorage`.
+4. **CSRF.** `GET /v1/session/csrf` devuelve `{ "csrfToken": "..." }` ligado al `sid` de la sesión (acepta también un access token vencido con firma válida y sesión viva, para poder renovar). Todo método no seguro autenticado por cookie debe enviar `X-CSRF-Token` y `Origin` (de la lista permitida) o `Sec-Fetch-Site: same-origin`. Errores: `403` genérico (`INVALID_CSRF`, `ORIGIN_DENIED`, `ORIGIN_MISSING` solo en logs).
+5. **Logout BFF**: `POST /oauth2/logout` (`204`), con las mismas protecciones CSRF y Origin; borra las cookies.
+
+```ts nocheck
+// SPA: leer el CSRF una vez y reutilizarlo en cada escritura
+const { csrfToken } = await (
+  await fetch("/v1/session/csrf", { credentials: "same-origin" })
+).json();
+await fetch("/v1/me/password", {
+  method: "POST",
+  credentials: "same-origin",
+  headers: { "content-type": "application/json", "x-csrf-token": csrfToken },
+  body: JSON.stringify({ currentPassword: "...", newPassword: "..." }),
+});
+```
+
+La librería `@josepanz/guardian-react` y el helper BFF de [`@josepanz/guardian-express`](09-librerias-node.md) implementan este patrón del lado de tu aplicación.
+
+---
+
+## 5.5 Client credentials
+
+Para un sistema que se autentica a sí mismo (sin persona). El cliente debe ser confidencial y tener el grant habilitado.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Cliente M2M
+  participant AS as auth-server
+  participant API as Tu API
+  C->>AS: POST /oauth2/token grant_type=client_credentials con credencial del cliente
+  AS->>AS: autentica el cliente, IP, rate limit, scope y audiencia del registro
+  AS-->>C: access_token Bearer, expires_in, scope
+  C->>API: GET /recurso con Authorization Bearer
+  API->>API: verifica firma con la JWKS, iss, aud y scope
+  API-->>C: 200
+```
+
+1. `POST /oauth2/token` con `grant_type=client_credentials`, `scope` (opcional, subconjunto de los del cliente) y `audience` o `resource`. Credencial: `Authorization: Basic base64(client_id:secret)`, `client_secret_post`, `private_key_jwt` (`client_assertion`, vida máxima `CLIENT_ASSERTION_MAX_SECONDS`) o `x-api-key`.
+2. `sub` es el `client_id`. No emite refresh ni `id_token`. Un cliente público recibe `unauthorized_client` (`PUBLIC_CLIENT_CREDENTIALS`).
+3. Si el cliente tiene DPoP, el token queda ligado a la clave (`cnf.jkt`, `token_type: DPoP`).
+4. Tu API valida el JWT con `GET /.well-known/jwks.json`, o por introspección (`POST /oauth2/introspect`, autenticado como cliente confidencial; `{"active":false}` ante cualquier problema).
+5. Un `client_id` inexistente responde el mismo `invalid_client` y con el mismo costo que un secreto equivocado (anti-enumeración).
+
+---
+
+## 5.6 Token exchange y jwt-bearer
+
+Sirven para integrar un IdP propio (emisor de confianza, `trusted_issuer`) o para delegar. Ambos exigen cliente confidencial.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant IdP as Emisor externo
+  participant C as Tu backend cliente
+  participant AS as auth-server
+  IdP-->>C: JWT del usuario firmado por el emisor
+  C->>AS: POST /oauth2/token grant_type=token-exchange, subject_token, subject_token_type, audience, scope
+  AS->>AS: verifica con la JWKS registrada del TrustedIssuer: iss, aud, algoritmos, claims exigidos
+  AS->>AS: resuelve el usuario por externalId, JIT según reglas, scope solo se reduce
+  AS-->>C: access_token propio con claim act, issued_token_type
+```
+
+**Token exchange (RFC 8693)**
+
+- Parámetros: `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`, `subject_token`, `subject_token_type` (`urn:ietf:params:oauth:token-type:access_token` o `...:jwt`), opcional `requested_token_type` (solo `access_token`), `audience` o `resource`, `scope` y `actor_token`.
+- `subject_token` puede ser un access token **propio** (de una audiencia del cliente, mismo tenant) o un JWT de un **emisor de confianza** registrado en el tenant. El emisor define `iss`, JWKS (la registrada, sin descarga remota), algoritmos permitidos (`ES256`, `EdDSA`, `RS256`, nunca `none` ni simétricos), audiencias aceptadas, claims exigidos y qué clientes lo pueden usar.
+- El token emitido lleva `act: { "sub": <actor> }` (el `client_id` o el `sub` del `actor_token`), reduce el scope pero nunca lo amplía (`invalid_scope`, `SCOPE_WIDENED`) y no trae refresh.
+- Errores `invalid_grant` con motivos como `SUBJECT_TENANT_MISMATCH`, `SUBJECT_AUD`, `ACTOR_TOKEN_INVALID`, `ACTOR_TENANT_MISMATCH`.
+
+**jwt-bearer (RFC 7523)**
+
+- `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` y `assertion=<JWT del emisor>`.
+- La audiencia de la aserción debe ser el `ISSUER_URL` o `ISSUER_URL/oauth2/token`. `jti` y `exp` son obligatorios y el `jti` se consume una vez por emisor (`ASSERTION_REPLAY`). El usuario debe existir por `externalId` (no hay JIT en este grant). No emite refresh.
+
+El detalle de montar un emisor propio está en [10. Modos de integración](10-modos-de-integracion.md).
+
+---
+
+## 5.7 Refresh con rotación y detección de reuso
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Cliente o BFF
+  participant AS as auth-server
+  C->>AS: POST /oauth2/token grant_type=refresh_token con grt1 token
+  AS->>AS: UPDATE usedAt WHERE hash AND usedAt IS NULL, atómico
+  alt token no usado
+    AS-->>C: nuevo access_token y nuevo refresh_token de la misma familia
+  else token ya usado
+    AS->>AS: revoca la familia entera y la sesión
+    AS-->>C: 400 invalid_grant
+  end
+```
+
+- El refresh es opaco: `grt1_` más 32 bytes en base64url. En la base solo está `HMAC(SK("refresh", v), token)`.
+- Cada uso consume el token y emite otro de la misma familia. El consumo es una sola sentencia atómica: si afecta 0 filas es reuso, y se revoca toda la familia y la sesión (ningún access token ligado sigue vivo). Queda auditado como `REFRESH_REUSED_FAMILY_REVOKED`.
+- Vencen por TTL absoluto de la sesión o por inactividad. Los vencidos se conservan `PURGE_REFRESH_RETENTION_SECONDS` (7 días por defecto) para detectar reuso tardío antes de purgarse.
+- El scope solo puede reducirse. Si el token quedó ligado por DPoP, la prueba debe ser de la misma clave.
+- **BFF**: con un cliente `cookieSession` el refresh va **solo** en la cookie `__Secure-gdn_rt` (con `refresh_token` en el cuerpo responde `invalid_request`, `REFRESH_COOKIE_REQUIRED`) y exige `X-CSRF-Token` y `Origin` **antes** de consumirlo, para que un pedido cross-site no pueda quemarlo.
+- `POST /oauth2/revoke` con `token` revoca un refresh (autenticado como cliente confidencial; responde `200 {}` aunque el token no exista).
+
+---
+
+## 5.8 Usuarios externos: federación OIDC, LDAP y verificador remoto
+
+Las fuentes de identidad se configuran por tenant (`IdentitySource`, ver [04b](04b-api-administracion.md)). Todas terminan en `finishLogin`: sesión, cookie SSO y consentimiento o `resume`.
+
+### Federación OIDC
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as Navegador
+  participant LUI as login-ui
+  participant AS as auth-server
+  participant IdP as IdP externo
+  LUI->>AS: POST /v1/interactions/:id/federate con sourceId
+  AS->>AS: crea FederationTransaction con state, verificador PKCE y nonce cifrados GEE-1
+  AS-->>LUI: next redirect con redirectUrl del IdP
+  LUI->>U: navega al authorization_endpoint del IdP
+  U->>IdP: login en el IdP
+  IdP->>U: 302 a /v1/federation/callback con code y state
+  U->>AS: GET /v1/federation/callback
+  AS->>IdP: canje del código con PKCE
+  AS->>AS: valida id_token: JWKS, iss, aud, azp, exp, iat, nonce
+  AS->>AS: JIT por reglas, política MFA federada
+  AS-->>U: Set-Cookie SSO y 302 a login-ui o a resume
+```
+
+- El `state` es de un solo uso (marca atómica `usedAt`) y vence en 600 s. Toda falla vuelve a login-ui con `error=federation_failed`; el texto del IdP nunca sale.
+- El `id_token` se valida con la JWKS del IdP (estática o `jwksUri` dentro de `OUTBOUND_ALLOWED_HOSTS`), con algoritmos `RS256`, `ES256` o `EdDSA`. El email solo habilita el JIT si viene `email_verified`, salvo que la fuente declare `trustUnverifiedEmail`.
+- **JIT (aprovisionamiento)**: si el usuario no está vinculado, el ruleset de la fuente (allow/deny por email o dominio con `equals`, `suffix`, `glob`, `regex` RE2) decide. Nunca se vincula a una cuenta existente por coincidencia de email (anti toma de cuenta); el conflicto se rechaza y se audita. El alta crea usuario y membresía en una transacción.
+- **MFA federada**: `federatedMfaPolicy` por fuente: `require_local_mfa` (por defecto) o `trust_idp_amr`; solo con confianza explícita **y** un `amr` fuerte del IdP se omite el factor local.
+- El callback no lleva CSRF ni Origin: la protección es el `state` ligado a la interacción.
+
+### LDAP
+
+Sin redirecciones: el usuario ingresa email y contraseña en el mismo formulario (`POST /v1/interactions/:id/login`). El servidor hace bind de servicio, busca **exactamente una** entrada (filtro de igualdad escapado, sin inyección), hace bind con la contraseña del usuario y aprovisiona por JIT con un id estable (`entryUUID` por defecto). Config de la fuente: `url`, `baseDn`, `bindDn`, `loginAttribute` (`mail`), `subjectAttribute`, `emailAttribute`, `nameAttribute`, `startTls`. Una contraseña vacía nunca se manda al servidor LDAP. El destino debe estar en `OUTBOUND_ALLOWED_HOSTS` y va detrás de un circuit breaker.
+
+### Verificador remoto
+
+Para integradores que guardian no aloja: sus usuarios y contraseñas siguen en su sistema.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant LUI as login-ui
+  participant AS as auth-server
+  participant RV as Verificador del integrador
+  LUI->>AS: POST /v1/interactions/:id/login
+  AS->>RV: POST url con tenant, email, password y Authorization GRS1-HMAC-SHA256 kid gdn
+  RV->>RV: verifica firma, skew y nonce
+  RV-->>AS: 200 con subject y claims, firmado kid rv, header x-gdn-request-nonce igual al nonce del pedido
+  AS->>AS: verifica la firma de la respuesta, JIT y reglas
+  AS-->>LUI: siguiente paso
+```
+
+- Las dos claves salen de HKDF del secreto compartido (32 bytes o más, GEE-1 en reposo) con `info` distinta por dirección: la firma de un sentido no vale en el otro. Una respuesta sin firma válida, fuera de skew o sin el nonce correcto se rechaza. `4xx` del integrador significa credenciales rechazadas.
+- Timeout, tope de tamaño, allowlist de hosts y circuit breaker salen de `OUTBOUND_*` (fallo cerrado). Contrato completo en [REMOTE-VERIFIER](../../spec/REMOTE-VERIFIER.md).
+
+---
+
+## 5.9 MFA
+
+La política es por tenant y por rol (`modo` `off`, `optional` o `required`; el más estricto gana; factores permitidos `totp`, `email`, `sms`, `webauthn`). Tras el primer factor correcto, la interacción queda `pending` con el usuario pendiente; **recién al verificar el segundo factor se crea la sesión**, con `amr` y `acr` reales.
+
+```mermaid
+flowchart TD
+  L[POST /v1/interactions/:id/login ok] --> R{Requisito MFA}
+  R -->|none| F[finishLogin]
+  R -->|challenge: ya tiene factor| M[next = mfa]
+  R -->|enroll: modo required sin factor| E[step = enroll]
+  M --> V[verify, otp/send, webauthn]
+  E --> N[enroll/totp, enroll/otp, enroll/webauthn]
+  V --> F
+  N --> F
+```
+
+Todas las rutas son `POST /v1/interactions/:id/mfa/...` y exigen `X-CSRF-Token` y `Origin`. `GET /v1/interactions/:id/mfa` devuelve el estado: factores usables, si debe enrolar, si hay códigos de recuperación y si es step-up. Los fallos son siempre `401` genérico, sin distinguir código inválido de vencido; tras 5 fallos (`MFA_MAX_ATTEMPTS`) la interacción se cierra y hay que empezar de nuevo.
+
+### TOTP
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant LUI as login-ui
+  participant AS as auth-server
+  LUI->>AS: POST /mfa/enroll/totp
+  AS-->>LUI: factorId, secreto y otpauth una sola vez
+  LUI->>AS: POST /mfa/enroll/totp/confirm con factorId y code
+  AS-->>LUI: next y recoveryCodes una sola vez
+  Note over LUI,AS: en logins siguientes
+  LUI->>AS: POST /mfa/verify con method totp y code
+  AS->>AS: ventana plus minus 1 paso, un paso no se acepta dos veces
+  AS-->>LUI: next resume o consent y Set-Cookie SSO
+```
+
+El secreto se guarda cifrado con GEE-1 (`mfa_factor.secret`). Ver [OTP](../../spec/OTP.md).
+
+### OTP por email o SMS
+
+1. Enrolar: `POST /mfa/enroll/otp` con `{ "type": "email" | "sms", "phone": "..." }` (`phone` solo para SMS) y confirmar con `POST /mfa/enroll/otp/confirm` (`factorId`, `code`).
+2. En el login: `POST /mfa/otp/send` con `{ "factorId": "..." }` (`204`) y luego `POST /mfa/verify` con `{ "method": "otp", "code": "...", "factorId": "..." }`.
+3. El código sale de CSPRNG sin sesgo, vive 300 s, admite 5 intentos, tiene cooldown entre reenvíos y es de un solo uso; en la base solo está su HMAC. Se envía por la cadena de proveedores del canal (SMS: `twilio`, `infobip`, `aws-sns`, `console`; email: `smtp`, `ses`, `sendgrid`, `console`), con failover y circuit breaker, y el ledger guarda el destinatario enmascarado.
+
+### Passkey (WebAuthn)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Navegador
+  participant AS as auth-server
+  B->>AS: POST /mfa/webauthn/options
+  AS-->>B: opciones con challenge de un solo uso, TTL 5 min
+  B->>B: navigator.credentials.get
+  B->>AS: POST /mfa/webauthn/verify con response
+  AS->>AS: verifica firma, origen, rpId y contador
+  AS-->>B: next, amr hwk y mfa, acr 3 con verificación de usuario
+```
+
+- Enrolar: `POST /mfa/enroll/webauthn/options` y `POST /mfa/enroll/webauthn/verify` (`response`, `label`).
+- **Passkey como primer factor**: si el tenant tiene `passkeyLogin`, en el paso `login` se ofrece `POST /v1/interactions/:id/passkey/options` y `POST /v1/interactions/:id/passkey/verify` (credencial descubrible), sin contraseña.
+- El usuario autenticado también administra sus factores en "Mi cuenta" (`/v1/me/factors/...`, ver [04a](04a-api-publica.md)).
+
+### Códigos de recuperación
+
+Diez códigos `XXXXX-XXXXX` de un solo uso (Argon2id en reposo), mostrados una sola vez al enrolar o con `POST /v1/me/recovery-codes` (regenerar invalida los anteriores). Se usan con `POST /mfa/verify` y `{ "method": "recovery", "code": "..." }`. Agregan `amr: rec`, pero **no** `mfa` salvo que la política del tenant tenga `recoveryCountsAsMfa`; por eso no alcanzan para un `acr` alto.
+
+### Niveles de garantía
+
+| `acr`                | Significa                                           | `amr` típico                |
+| -------------------- | --------------------------------------------------- | --------------------------- |
+| `urn:guardian:acr:1` | Un factor                                           | `pwd`                       |
+| `urn:guardian:acr:2` | Contraseña más segundo factor                       | `pwd`, `otp` o `sms`, `mfa` |
+| `urn:guardian:acr:3` | Contraseña más WebAuthn con verificación de usuario | `pwd`, `hwk`, `mfa`         |
+
+El `acr` **lo deriva el servidor** de los `amr` cumplidos; el cliente nunca lo elige.
+
+---
+
+## 5.10 Step-up
+
+Un endpoint puede exigir un `acr` mínimo y una autenticación reciente (`max_age`). Si el token no alcanza, responde:
+
+```http
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Bearer error="insufficient_user_authentication", error_description="A different authentication level or a more recent authentication is required", acr_values="urn:guardian:acr:2", max_age="900"
+```
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant SPA as SPA o cliente
+  participant AS as auth-server
+  participant LUI as login-ui
+  SPA->>AS: PUT /v1/admin/platform/login-policy con token de acr 1
+  AS-->>SPA: 401 insufficient_user_authentication con acr_values y max_age
+  SPA->>AS: GET /v1/bff/login con acr_values y max_age
+  AS->>AS: la sesión SSO no alcanza el acr, abre interacción de step-up
+  AS-->>LUI: 302 a /stepup con interaction_id
+  LUI->>AS: POST /mfa/verify
+  AS-->>SPA: nuevos tokens con acr 2 y auth_time reciente
+  SPA->>AS: repite el PUT
+  AS-->>SPA: 200
+```
+
+- En la API de administración, `@StepUp({ acr: ACR_MFA, maxAge: 900 })` protege (entre otras) las políticas de login, los proveedores de notificación (crear y cambiar), las fuentes de identidad, la creación y cambio de tenants, y las master keys. Un token sin `acr` o sin `auth_time` no cumple (fallo cerrado).
+- El cliente reautentica con `/oauth2/authorize` (o `/v1/bff/login`) enviando `acr_values` y `max_age`. En `authorize`, si el `acr` de la sesión SSO no alcanza y la política puede dar más, se abre una interacción en `/stepup` con el usuario pendiente. Con `prompt=none` el resultado es `login_required`.
+- Quien aprueba una rotación o retiro de master key también necesita step-up reciente (ver [5.14](#514-rotación-de-master-key-y-de-kek)).
+
+---
+
+## 5.11 M2M: API keys GAK-1 y requests firmados GRS-1
+
+Un consumidor (`ApiClient`) puede autenticarse con cuatro modos, habilitados por cliente (`allowedAuthModes`): `basic`, `api_key`, `client_credentials` y `signed`. El modo se infiere de la forma de la credencial; presentar más de una a la vez es ambiguo y se rechaza. Todo rechazo es `401` genérico (el código estable va a la auditoría).
+
+| Modo                 | Cómo viaja                                                                                                                                    |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `basic`              | `Authorization: Basic base64(client_id:gcs1_...)` en cada request                                                                             |
+| `api_key`            | `x-api-key: gdn_live_<kid>_<secret>_<crc>` (el prefijo y el entorno salen de `API_KEY_PREFIX` y `API_KEY_ENV`)                                |
+| `client_credentials` | `Authorization: Bearer <JWT>` obtenido en [5.5](#55-client-credentials)                                                                       |
+| `signed`             | `Authorization: GRS1-HMAC-SHA256 kid=...,ts=...,nonce=...,headers=host;content-type,sig=...` (o `GRS1-ES256`, `GRS1-ED25519`, `GRS1-MLDSA65`) |
+
+### API key GAK-1
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Consumidor
+  participant AS as auth-server o tu API con guardian
+  Note over AS: alta por API o consola, la key se muestra una sola vez
+  C->>AS: GET /v1/client/whoami con x-api-key
+  AS->>AS: formato, CRC, prefijo, env, lookup de kid, estado, expiración, versión de master key
+  AS->>AS: recalcula el secreto y compara en tiempo constante, gracia de la generación anterior
+  AS->>AS: IP allowlist, rate limit y scopes
+  AS-->>C: clientId, tenantId, mode, scopes, profile
+```
+
+El secreto no se guarda: se recalcula con `SK("apikey", v, [tenant, client, gen])`. Al regenerar, la generación anterior sigue válida hasta `graceUntil` (0 por defecto). La validación se corta en el primer fallo (`BAD_FORMAT`, `BAD_CRC`, `KID_NOT_FOUND`, `KEY_REVOKED`, `KEY_EXPIRED`, `GENERATION_EXPIRED`, etc.); el cliente solo ve `401`.
+
+### Request firmado GRS-1
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Consumidor
+  participant AS as auth-server
+  participant N as Store de nonces
+  C->>C: arma el canonical GRS1, método, ruta, query ordenada, headers, ts, nonce, hash del cuerpo
+  C->>AS: request con Authorization GRS1-... y firma
+  AS->>AS: parsea, kid registrado y esquema igual al registrado
+  AS->>AS: skew ts, canonical y firma en tiempo constante
+  AS->>AS: política: IP, rate limit
+  AS->>N: SET NX de kid y nonce con TTL 2 veces el skew
+  alt nonce nuevo
+    AS-->>C: 200
+  else nonce repetido
+    AS-->>C: 401 genérico
+  else store caído
+    AS-->>C: 503, falla cerrado
+  end
+```
+
+- Primero se verifica la firma y **recién después** se consume el nonce: una firma inválida nunca quema nonces ajenos. El skew por defecto es `GRS_SKEW_SECONDS` (300). El esquema del header debe coincidir con el algoritmo registrado para el `kid` (nunca se toma del request).
+- Para una credencial GAK-1, el cliente deriva `K_sig` con HKDF a partir del `secret` de su key (nunca expone el secreto); con GAK-1A usa su clave privada ES256, Ed25519 o ML-DSA-65 (`private_key_jwt` o GRS asimétrico).
+- Los webhooks salientes del auth-server también se firman con GRS-1 HMAC (`SK("webhook", ...)`, compartida con el receptor al registrar el endpoint).
+
+### Revocaciones y verificación delegada
+
+Un resource server (autenticado como API Client con los scopes `credentials:read` o `credentials:verify`) se mantiene al día con:
+
+| Ruta                                                 | Uso                                                                                                                                                                                                  |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/credentials/status?kid=` o `?clientId=`     | Estado vigente (`active`, `suspended`, `revoked`, `expired`). `400` si pasás los dos o ninguno; lo ajeno es `404`.                                                                                   |
+| `GET /v1/credentials/revocations?since=<seq>&limit=` | Feed de polling: `{ events, nextSince }`.                                                                                                                                                            |
+| `GET /v1/credentials/revocations/stream`             | Push SSE de cada evento. Se reanuda con `Last-Event-ID` o `?since`; el servidor lo corta cada 15 minutos y el validador reconecta. Latido cada `SSE_HEARTBEAT_SECONDS`.                              |
+| `POST /v1/credentials/verify`                        | Verificación delegada (`credentials:verify`): responde `{"active":true,...,"cache_ttl":n}` o `{"active":false}` sin distinguir causas; `400` si el pedido está mal formado, `429` con `Retry-After`. |
+
+Los eventos son `credential.revoked`, `credential.rotated`, `secret.rotated`, `client.suspended`, `client.revoked`, `client.deleted` y `client.updated`, sin secretos (solo `clientId`, `kid` y un motivo). Con Redis se difunden entre réplicas; sin Redis, cada pod ve los suyos y el polling cubre el resto. Las cachés de verificación positiva (hasta `CLIENT_CACHE_SECONDS`, máx. 60 s) se invalidan con este feed. Si no usás SSE, `POST /oauth2/introspect` es la alternativa para tokens. Ver [CREDENTIAL-VERIFY](../../spec/CREDENTIAL-VERIFY.md).
+
+---
+
+## 5.12 Captcha
+
+El motor propio emite desafíos, los verifica en el servidor y entrega un token GCT-1 de un solo uso que tu backend canjea con `siteverify` (compatible con Turnstile).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant W as Widget en tu página
+  participant AS as auth-server captcha
+  participant B as Tu backend
+  W->>AS: POST /captcha/v1/issue con sitekey, host, action
+  AS->>AS: puntaje de riesgo, elige el escalón de la escalera
+  AS-->>W: challenge sellado, kind, level, params
+  W->>W: resuelve pow, arithmetic, riddle o slider
+  W->>AS: POST /captcha/v1/solve con sitekey, challenge, answer, hp
+  AS->>AS: verifica la respuesta en el servidor, un intento por desafío
+  AS-->>W: ticket de 60 s
+  W->>AS: POST /captcha/v1/redeem con sitekey y ticket
+  AS-->>W: token gct1 y expiresAt
+  W->>B: envía el formulario con el token
+  B->>AS: POST /captcha/v1/siteverify con secret, response, remoteip
+  AS->>AS: verifica MAC, sitio, host, IP y consume el cid
+  AS-->>B: success, hostname, action, challenge_ts
+```
+
+- Todas las rutas son públicas, tienen rate limit propio y responden errores genéricos. `issue` valida que `host` esté entre los hosts permitidos del sitio; `solve` y `redeem` son de un solo intento y un solo uso; `siteverify` autentica con la secreta del sitio (`secret`) y acepta `application/x-www-form-urlencoded` o JSON (`secret`, `response`, `remoteip`, `idempotency_key`). La respuesta incluye `success`, `challenge_ts`, `hostname`, `error-codes`, `action` y `cdata`.
+- `GET /captcha/v1/api.js` sirve el script del widget (API estilo Turnstile: `render`, `reset`, `getResponse`, `remove`) y `GET /captcha/v1/frame` el iframe aislado, con `frame-ancestors` armado con los hosts del sitio (nunca `*`). `GET /v1/tenants/:slug/captcha` entrega la configuración pública del tenant.
+- **Escalera de riesgo por sitio.** Puntaje de 0 a 100 = fallos recientes de la IP (`perFailure` por fallo, en Redis o en la base) más reputación opcional de IP o ASN más señales (honeypot y timing, siempre activos). Cada `minScore` escala al siguiente tipo. Por defecto: `pow` desde 0, `arithmetic` desde 35, `slider` desde 65; `riddle` usa el banco de preguntas del sitio. El último escalón puede ser `gateway`.
+- **Modo gateway.** Delega en `turnstile`, `hcaptcha` o `recaptcha` (sitekey pública en la config, secreta cifrada en la base). Si el proveedor no responde, solo se cae al motor local si el sitio tiene `failover: true`; si no, rechaza (fallo cerrado).
+- **GCT-1.** El token ata sitio, host, acción y, si `bindIp` está activo, la IP real (solo `ipH`, HMAC con fecha). TTL por defecto 300 s, máximo 600. El `cid` se consume con un insert único: un segundo canje da `REPLAYED_CID`. La IP real sale únicamente de `TRUSTED_PROXIES`.
+- **Enforcement en login/registro/reset.** Si el tenant tiene un sitio activo con `login`, `register` o `reset` en `enforcedActions`, los endpoints marcados con `@RequireCaptcha` exigen el token en el header `X-Captcha-Token`. En el login el CSRF se valida **antes** que el captcha, para no quemar el token por un CSRF vencido. Sin token válido: `403`.
+- **Rotación de claves del sitio**: sitekey y secreta rotan con período de gracia desde la API de administración (ver [04b](04b-api-administracion.md)).
+
+---
+
+## 5.13 Maker-checker
+
+Doble control opcional para cambios sensibles. Se activa globalmente con `MAKER_CHECKER_ENABLED=true` o por tenant (`settings.makerChecker.enabled`). Las acciones soportadas son `tenant.create`, `role.assign`, `permission.grant`, `notification-provider.create`, `notification-provider.update`, `master-key.rotate` y `master-key.retire`. Las dos últimas pasan **siempre** por maker-checker, con el interruptor que sea.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant M as Maker
+  participant AS as auth-server
+  participant K as Checker otra persona
+  M->>AS: operación sensible, por ejemplo asignar un rol de admin
+  AS->>AS: crea MakerCheckerRequest pending con el payload y TTL
+  AS-->>M: 202 con el id del pedido
+  K->>AS: GET /v1/admin/tenants/:tenantId/maker-checker
+  AS-->>K: pedidos pendientes
+  K->>AS: POST .../maker-checker/:requestId/approve con reason
+  AS->>AS: el checker no es el maker, decisión atómica, step-up si es master key
+  AS->>AS: ejecuta la acción con el payload original y revalida
+  AS-->>K: pedido approved
+```
+
+- `GET /v1/admin/tenants/:tenantId/maker-checker` requiere `maker-checker:read`; `POST .../:requestId/approve` y `.../reject` requieren `maker-checker:approve`, con `{ "reason": "..." }` opcional.
+- Errores: `404` si el pedido no existe o es de otro tenant; `409` si ya no está pendiente, venció (`MAKER_CHECKER_TTL_SECONDS`, 86400 por defecto), si el checker es el maker o si lo ganó otro checker. Aprobar una rotación o un retiro de master key exige además `acr` 2 y `auth_time` de hasta 900 s en el checker.
+- Queda auditado: `maker-checker.submit`, `maker-checker.approve` y `maker-checker.reject`. El job de purga marca como `expired` los pedidos vencidos.
+
+---
+
+## 5.14 Rotación de master key y de KEK
+
+La master key (ROOT) es la raíz de toda la derivación GKD-1. Con `MASTER_KEY_PROVIDER=env`, `file` o `pkcs11` se rota fuera de la API (ver los capítulos de instalación y de operación de esta guía). Con `db`, las ROOT viven en `master_key_version` cifradas con AES-256-GCM (AAD `guardian:root:v<n>`) bajo una **KEK** que nunca está en la base, y se rotan por API.
+
+### Rotación de ROOT con proveedor `db`
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant M as Maker con MFA
+  participant AS as auth-server
+  participant K as Checker con MFA
+  participant JOB as Job de re-cifrado
+  M->>AS: POST /v1/admin/master-keys
+  AS->>AS: genera ROOT nueva, la envuelve con la KEK, versión pending, y crea el pedido
+  AS-->>M: 202 con requestId, version y kcv
+  K->>AS: POST /v1/admin/tenants/:tenantId/maker-checker/:requestId/approve
+  AS->>AS: nueva versión active, la anterior pasa a verify-only
+  Note over AS: las réplicas toman la versión nueva en MASTER_KEY_RELOAD_SECONDS
+  M->>AS: POST /v1/admin/master-keys/:version/retire con la versión verify-only
+  AS-->>M: 202 con requestId
+  K->>AS: approve del retiro
+  AS->>JOB: re-cifra lo cifrado con esa versión
+  JOB-->>AS: sin credenciales vivas atadas, versión retired
+  M->>AS: POST /v1/admin/master-keys/verify
+  AS-->>M: items con version, state, kcv y ok
+```
+
+- Permisos: `master-keys:rotate`, `master-keys:retire`, `master-keys:verify`, `master-keys:read` (`GET /v1/admin/master-keys`). Rotar, verificar y retirar exigen step-up (`acr` 2, `auth_time` de hasta 900 s). Ninguna respuesta devuelve material de clave: solo versión, estado y KCV.
+- Estados: `pending` (a lo sumo una), `active`, `verify-only` (valida pero no firma ni cifra), `retired`. Una credencial atada a una versión `retired` deja de validar.
+- Retirar solo vale sobre `verify-only`. El re-cifrado también se puede disparar como tarea: `node dist/cli/maintenance.js master-keys-reencrypt` (y `master-keys-sync`).
+- Al arrancar se descifra cada ROOT y se verifica su KCV; si algo falla, el arranque falla cerrado. Con la base vacía, la v1 se crea solo si `GUARDIAN_MASTER_KEY_BOOTSTRAP=true`.
+
+### Rotación de KEK
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant OP as Operador
+  participant FS as Secretos o KMS
+  participant CLI as guardian-kek-rewrap
+  participant DB as Base de datos
+  OP->>FS: monta la KEK nueva junto a la vieja, GUARDIAN_KEK_FILES con 1:/ruta,2:/ruta
+  OP->>CLI: guardian-kek-rewrap --dry-run
+  CLI->>DB: lee las ROOT y simula, sin cambios
+  CLI-->>OP: informe de versiones a re-cifrar
+  OP->>CLI: guardian-kek-rewrap --to-kek 2
+  CLI->>DB: una transacción: descifra con la KEK de origen, verifica KCV, re-cifra con la destino
+  CLI-->>OP: rewrapped, unchanged, escrowRewrapped
+  OP->>FS: retira la KEK vieja y reinicia los pods
+```
+
+- Uso: `guardian-kek-rewrap [--to-kek <n>] [--dry-run]`. Necesita las dos KEK montadas (`GUARDIAN_KEK_FILES`, o `GUARDIAN_KEK_V<n>` fuera de producción salvo `MASTER_KEY_ALLOW_ENV_IN_PRODUCTION`) y `GUARDIAN_DATABASE_URL`. Es todo o nada (una transacción con compare-and-set por fila) e incluye versiones `pending` y `retired`. Solo escribe versiones y conteos. Sin `--to-kek` usa la KEK más nueva.
+- Migrar de `env` a `db`: `guardian-master-key-import` (ver [docs/MIGRATION-MASTER-KEY-DB.md](../MIGRATION-MASTER-KEY-DB.md)).
+
+---
+
+## 5.15 Rotación de claves de firma
+
+Las claves de firma de tokens (`ES256` por defecto, `RS256` con `SIGNING_ALG`) rotan solas cada `SIGNING_KEY_ROTATION_DAYS` (30), revisadas cada `SIGNING_ROTATION_CHECK_SECONDS`, si `SIGNING_ROTATION_ENABLED=true`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> active: primera clave del sistema
+  [*] --> pending: pre-publicación en la JWKS
+  pending --> active: tras 2 veces JWKS_CACHE_SECONDS y llegada la hora
+  active --> retired: en la misma transacción
+  retired --> [*]: vence su último token
+```
+
+- La clave siguiente se genera y se publica en la JWKS como `pending` **al menos 2 x `JWKS_CACHE_SECONDS`** antes de activarse, para que los verificadores con caché ya la conozcan. Nunca se firma con una `pending` ni con una `retired`.
+- La retirada permanece en la JWKS hasta `retiredAt` más el TTL máximo del token más el skew. A lo sumo hay una `active` y una `pending`; la rotación corre bajo advisory lock y es idempotente (varias réplicas no la duplican). Cambiar `SIGNING_ALG` fuerza la rotación.
+- La privada vive solo como bloque GKB-1 (`sign`, no exportable). Los verificadores no hacen nada: leen `GET /.well-known/jwks.json` y respetan `JWKS_CACHE_SECONDS`.
+
+---
+
+## 5.16 Auditoría y verificación de cadenas
+
+Hay dos registros append-only que se complementan.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant OP as Operación
+  participant AS as auth-server
+  participant DB as PostgreSQL
+  participant SCH as Job de anclaje
+  OP->>AS: acción de seguridad o cambio de configuración
+  AS->>DB: audit_event con hash encadenado por ámbito, MAC con clave derivada de la master key
+  AS->>DB: transacción con set_config guardian.actor, motivo y trace
+  DB->>DB: trigger fn_guardian_data_audit escribe data_audit_log con diff y cadenas
+  SCH->>DB: cada GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS escribe la cabeza de data_audit_log en audit_event
+  OP->>AS: POST /v1/admin/tenants/:tenantId/audit/verify
+  AS-->>OP: ok, longitud y cabeza, o el código del primer fallo
+  OP->>AS: POST /v1/admin/platform/data-audit/verify
+  AS-->>OP: recorre las dos cadenas y los anclajes
+```
+
+- **`audit_event`** (eventos de seguridad): cadena por ámbito (`tenant:<publicId>` o `scope:global`). Cada evento sella `prev`, `seq`, `at`, actor, acción, recurso, resultado y motivo con `HMAC(SK("audit-chain", v, [scope]), canon)`. Los eventos nuevos usan `ac2` y suman un `code` del catálogo cerrado, el `trace_id` y un `detail` tipado y validado; los viejos `ac1` verifican igual. Un trigger de base impide `UPDATE` y `DELETE`. `GET /v1/admin/tenants/:tenantId/audit` (`audit:read`) filtra por código, actor, rango y `traceId`; con `includeData=true` suma los cambios de datos de la traza (requiere además `data-audit:read`). `POST .../audit/verify` (`audit:verify`) recorre la cadena del tenant y deja su propio evento `admin.audit.verify`.
+- **`data_audit_log`** (cambios de datos): lo escribe el trigger `fn_guardian_data_audit()` en toda tabla con la columna `change_signature`. Guarda `old_data` y `new_data` sin secretos (se excluyen las columnas de `data_audit_redaction` y las que terminan en `_hash`, `_block`, `_encrypted` o empiezan con `secret`), la versión (`aud_version`) y una cadena por registro verificable sin clave. El actor, el motivo, el trace, la IP y el user agent llegan por `set_config('guardian.*', ..., true)` dentro de la misma transacción; sin contexto, el actor es `system:<application_name>`. `GET /v1/admin/tenants/:tenantId/data-audit` (`data-audit:read`) filtra por tabla, registro, actor y rango.
+- **Anclaje.** Un job (`GUARDIAN_DATA_AUDIT_ANCHOR_ENABLED`, cada `GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS`, 300 por defecto) escribe la cabeza de `data_audit_log` (`seq` y `row_hash`) como evento `data_audit.anchor` en la cadena global, sellada con la clave derivada de la master key. Quien tenga acceso de escritura a la base no puede rehacer el anclaje sin esa clave. También se puede disparar como CronJob: `node dist/cli/maintenance.js data-audit-anchor`.
+- **Verificación.** `POST /v1/admin/platform/data-audit/verify` (`data-audit:verify`) recorre las cadenas de `audit_event`, la cadena global de `data_audit_log` y los anclajes, y responde `ok` con conteos y la cabeza, o el primer punto de ruptura.
+- **Retención.** Solo la purga puede borrar de `data_audit_log` (un prefijo contiguo, con el rol de sesión `guardian.purge`), pasados `GUARDIAN_DATA_AUDIT_RETENTION_DAYS` (365 por defecto).
+
+Más sobre qué mirar y cada cuánto, ver el capítulo de operación de esta guía.
+
+---
+
+## 5.17 Enlaces útiles
+
+- Especificaciones normativas y vectores: [`spec/`](../../spec/README.md).
+- Modelo de seguridad y de amenazas: [SECURITY-MODEL](../SECURITY-MODEL.md) y [THREAT-MODEL](../THREAT-MODEL.md).
+- Cómo usar estos flujos desde tu código: [9. Librerías Node](09-librerias-node.md), [8. Librerías Java](08-librerias-java.md) y [10. Modos de integración](10-modos-de-integracion.md).

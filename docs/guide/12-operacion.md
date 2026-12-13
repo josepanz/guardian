@@ -1,0 +1,263 @@
+# 12. Operación
+
+Este capítulo reúne lo que hace falta para operar el `auth-server` día a día: monitoreo, rotaciones, auditoría, retención, backups y diagnóstico. Complementa a [OPERATIONS.md](../OPERATIONS.md) (runbook con ceremonia y "key filtrada") y a [SECURITY-MODEL.md](../SECURITY-MODEL.md). La instalación está en [01-instalacion](01-instalacion.md); las variables, en [03-configuracion](03-configuracion.md); los endpoints, en [04b-api-administracion](04b-api-administracion.md).
+
+## 12.1 Qué guarda estado
+
+| Pieza                               | Contiene                                                                                              | Si se pierde                                         |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| PostgreSQL                          | Todo lo persistente (tenants, usuarios, hashes de credenciales, claves de firma envueltas, auditoría) | Restaurar del backup. Sin base no hay servicio       |
+| Master key (ROOT)                   | Raíz de derivación y de los envoltorios GKB-1/GEE-1                                                   | Irrecuperable sin custodia: la base queda inservible |
+| KEK (solo `MASTER_KEY_PROVIDER=db`) | Clave que cifra las ROOT guardadas en la base                                                         | Sin ella no se abren las ROOT de la base             |
+| Redis (opcional)                    | Rate limit compartido, feed de revocaciones, contadores de captcha                                    | Sin estado crítico: degrada a memoria por pod        |
+
+## 12.2 Monitoreo
+
+### Health checks
+
+Son públicos, no pasan por el rate limit y no devuelven detalles internos.
+
+| Endpoint            | Qué comprueba                                                               | Respuesta                                |
+| ------------------- | --------------------------------------------------------------------------- | ---------------------------------------- |
+| `GET /health/live`  | Que el proceso responde (no toca dependencias)                              | `200 {"status":"ok"}`                    |
+| `GET /health/ready` | Base (`SELECT 1`), clave de firma activa y Redis (solo si está configurado) | `200` o `503`, `Cache-Control: no-store` |
+
+```json
+{ "status": "ok", "checks": { "database": "up", "signingKey": "up", "redis": "memory" } }
+```
+
+`redis` vale `up`, `down` o `memory` (sin `GUARDIAN_REDIS_URL`: el server usa memoria por pod). `ready` es falso si `database` o `signingKey` están `down`, o si `redis` está `down`. Usá `live` para el `livenessProbe` y `ready` para el `readinessProbe` y para los chequeos de despliegue.
+
+### Logs
+
+- Salen en JSON por stdout, sin PII ni secretos. `LOG_LEVEL` admite `debug`, `info`, `warn` y `error` (por defecto `info`).
+- El `traceId` que recibe el cliente en un error correlaciona con el log del server y con los eventos de auditoría (`GET /v1/admin/tenants/:tenantId/audit?traceId=...`).
+- En el arranque se emiten warnings que conviene revisar tras cada despliegue: variables legadas (`DATABASE_URL`, `REDIS_URL`) en uso, `Redis no configurado: se usa memoria por pod`, `GUARDIAN_MASTER_KEY_BOOTSTRAP=true` (apagar tras el primer arranque) y modos `open`/`shadow` elegidos explícitamente.
+- La línea `Master keys cargadas: v1=verify-only(kcv ..) v2=active(kcv ..)` muestra versión, estado y KCV de cada ROOT: compararla con el acta de la ceremonia.
+
+### OpenTelemetry
+
+Con `OTEL_ENABLED=true` (obligatorio también `OTEL_EXPORTER_OTLP_ENDPOINT`, si no el arranque falla) el server exporta trazas OTLP por HTTP. `OTEL_SERVICE_NAME` (por defecto `guardian-auth-server`) identifica el servicio.
+
+### Qué alertar
+
+| Señal                                                             | Umbral sugerido                             | Por qué                                               |
+| ----------------------------------------------------------------- | ------------------------------------------- | ----------------------------------------------------- |
+| `/health/ready` en 503                                            | 2 fallos consecutivos                       | Base, clave de firma o Redis caídos                   |
+| Pods reiniciando                                                  | más de 2 en 10 min                          | ConfigError o falla de KCV al arrancar                |
+| 401/403 de `/oauth2/token`                                        | pico sobre la línea base                    | Credenciales rotadas sin actualizar, o ataque         |
+| 429                                                               | sostenido                                   | Rate limit o bloqueo por IP activo                    |
+| `POST .../audit/verify` o `.../data-audit/verify` con `ok: false` | cualquiera                                  | Posible manipulación de la auditoría: incidente       |
+| Edad de la clave de firma activa                                  | mayor a `SIGNING_KEY_ROTATION_DAYS` + 1 día | La rotación automática no está corriendo              |
+| CronJob `guardian-purge` fallido                                  | 1 ejecución                                 | Las tablas efímeras crecen                            |
+| HPA en el máximo                                                  | sostenido                                   | Revisar primero Argon2id (CPU) antes de subir el tope |
+
+## 12.3 Rotaciones
+
+```mermaid
+flowchart LR
+  subgraph auto [Automáticas]
+    S[Claves de firma<br/>cada SIGNING_KEY_ROTATION_DAYS]
+  end
+  subgraph manual [Con procedimiento]
+    M[Master key<br/>anual o ante incidente]
+    K[KEK<br/>anual o baja de custodio]
+    C[Credenciales M2M<br/>por política o filtración]
+    W[Sitekey y secreta de captcha<br/>por política o abuso]
+  end
+  M -->|provider db| R[re-cifrado de lo envuelto]
+  K --> RW[guardian-kek-rewrap]
+```
+
+### Claves de firma (JWKS)
+
+Automática (`SIGNING_ROTATION_ENABLED=true` por defecto): la clave siguiente se pre-publica como `pending` en la JWKS y recién después se activa; la anterior queda publicada hasta que vencen los tokens que firmó. Un advisory lock evita rotaciones dobles entre réplicas.
+
+```bash
+curl -s https://auth.example.com/.well-known/jwks.json   # activa y, durante la rotación, la pendiente
+```
+
+Variables: `SIGNING_ALG` (`ES256` o `RS256`), `SIGNING_KEY_ROTATION_DAYS` (1 a 365, por defecto 30), `SIGNING_ROTATION_CHECK_SECONDS` (60 a 86400, por defecto 3600). Los adapters cachean la JWKS (`JWKS_CACHE_SECONDS`): dejá pasar un ciclo antes de retirar la anterior. No hay endpoint de rotación manual; el procedimiento de emergencia está en [OPERATIONS.md](../OPERATIONS.md) (sección 6).
+
+### Master key
+
+Con `env`/`file`: ceremonia (Shamir o XOR con `guardian-keyceremony`), cargar la versión nueva junto a la vieja, reiniciar y dejar que el CronJob `guardian-master-keys-retire` (`maintenance.js master-keys-sync`) refleje los estados. Pasos completos en [OPERATIONS.md](../OPERATIONS.md) (sección 3).
+
+Con `db` todo se hace por API, con permisos de plataforma, step-up MFA (ventana de 900 s) y maker-checker:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant A as Operador (maker)
+  participant S as auth-server
+  participant B as Segunda persona (checker)
+  A->>S: POST /v1/admin/master-keys (master-keys:rotate)
+  S-->>A: 202 requestId, version, kcv (ROOT nueva, pending)
+  B->>S: POST /v1/admin/tenants/:tenantId/maker-checker/:requestId/approve
+  S->>S: pending pasa a active, la anterior queda verify-only
+  A->>S: POST /v1/admin/master-keys/verify
+  S-->>A: KCV recalculado vs guardado vs memoria
+  A->>S: POST /v1/admin/master-keys/1/retire (master-keys:retire)
+  S-->>A: 202 (422 MASTER_KEY_IN_USE si hay material atado)
+  B->>S: POST .../maker-checker/:requestId/approve
+  S->>S: job de re-cifrado y marca retired
+```
+
+| Acción                                | Endpoint                                     | Permiso              |
+| ------------------------------------- | -------------------------------------------- | -------------------- |
+| Listar versiones                      | `GET /v1/admin/master-keys`                  | `master-keys:read`   |
+| Rotar                                 | `POST /v1/admin/master-keys`                 | `master-keys:rotate` |
+| Verificar (`{"version": n}` opcional) | `POST /v1/admin/master-keys/verify`          | `master-keys:verify` |
+| Retirar una `verify-only`             | `POST /v1/admin/master-keys/:version/retire` | `master-keys:retire` |
+
+El retiro responde 422 `MASTER_KEY_IN_USE` con el recuento por tabla si quedan secretos de cliente, API credentials, sitios de captcha, tokens, códigos o sesiones vivos atados a esa versión: dejalos vencer, rotalos o dalos de baja y reintentá. Para lanzar el re-cifrado a mano: `node dist/cli/maintenance.js master-keys-reencrypt`.
+
+### KEK (provider `db`)
+
+1. Montar la KEK nueva junto a la vieja: `GUARDIAN_KEK_FILES=1:/run/secrets/kek_v1,2:/run/secrets/kek_v2` (hex de 32 bytes por archivo) y reiniciar o esperar la relectura (`MASTER_KEY_RELOAD_SECONDS`, 5 a 3600, por defecto 30).
+2. Ensayo y ejecución del re-cifrado de todas las ROOT, en una sola transacción:
+
+```bash
+node dist/cli/kek-rewrap.js --to-kek 2 --dry-run
+node dist/cli/kek-rewrap.js --to-kek 2        # alias: guardian-kek-rewrap
+```
+
+3. Retirar la KEK vieja del entorno solo cuando ningún backup la necesite.
+
+`GUARDIAN_KEK_V<n>` es solo para desarrollo: en producción se rechaza salvo `MASTER_KEY_ALLOW_ENV_IN_PRODUCTION=true`.
+
+### Credenciales M2M
+
+Rutas bajo `/v1/admin/tenants/:tenantId/api-clients`:
+
+| Acción                                                                 | Ruta                                      |
+| ---------------------------------------------------------------------- | ----------------------------------------- |
+| Regenerar el secreto (`basic`, `client_secret_*`), con gracia opcional | `POST /:clientId/secret/regenerate`       |
+| Listar credenciales                                                    | `GET /:clientId/credentials`              |
+| Emitir una credencial                                                  | `POST /:clientId/credentials`             |
+| Rotar una credencial                                                   | `POST /:clientId/credentials/:kid/rotate` |
+| Revocar una credencial                                                 | `POST /:clientId/credentials/:kid/revoke` |
+
+El secreto se muestra una sola vez. La revocación se propaga a los validadores por SSE y por el feed de polling (retención del feed: `CREDENTIAL_EVENT_RETENTION_SECONDS`, 3600 a 2592000, por defecto 604800).
+
+### Sitekey y secreta de captcha
+
+`POST /v1/admin/tenants/:tenantId/captcha-sites/:siteId/rotate-secret` y `.../rotate-sitekey`. Usá el período de gracia solo si no hay abuso activo.
+
+## 12.4 Auditoría y verificación de cadenas
+
+Hay dos registros append-only y encadenados:
+
+| Registro         | Qué guarda                                                                                                                | Consulta                                                                                                                                                                             | Verificación                                                      |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| `audit_event`    | Eventos de seguridad (login, MFA, tokens, credenciales, master key, maker-checker) con código, `traceId` y detalle tipado | `GET /v1/admin/tenants/:tenantId/audit` (`audit:read`; filtros por código, actor, rango y `traceId`; `includeData=true` suma los cambios de datos y exige también `data-audit:read`) | `POST /v1/admin/tenants/:tenantId/audit/verify` (`audit:verify`)  |
+| `data_audit_log` | Cada alta, cambio o baja de las tablas de configuración, con `old_data`/`new_data` redactados                             | `GET /v1/admin/tenants/:tenantId/data-audit` (`data-audit:read`; filtros `table`, `recordId`, `actor`, `from`, `to`, `before`, `limit` hasta 100)                                    | `POST /v1/admin/platform/data-audit/verify` (`data-audit:verify`) |
+
+```mermaid
+flowchart LR
+  T[Trigger fn_guardian_data_audit] --> L[(data_audit_log<br/>cadena global + cadena por registro)]
+  L -->|cada GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS| J[job de anclaje]
+  J -->|cabeza sellada con HMAC<br/>de clave derivada de la master key| E[(audit_event<br/>cadena de hashes)]
+  V[POST data-audit/verify] --> L
+  V --> E
+```
+
+- El anclaje sale del servidor cada `GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS` (60 a 86400, por defecto 300) si `GUARDIAN_DATA_AUDIT_ANCHOR_ENABLED=true`. Para forzarlo, por ejemplo desde un CronJob: `node dist/cli/maintenance.js data-audit-anchor`.
+- Quién cambia viaja en la transacción: el actor sale del token, y el motivo del encabezado opcional `X-Change-Reason` (hasta 200 caracteres). Sin contexto, el actor es `system:<application_name>`.
+- Un resultado `ok: false` en cualquiera de las verificaciones se trata como manipulación: runbook de [OPERATIONS.md](../OPERATIONS.md) (sección 6). La cadena de `audit_event` acepta eventos `v1` y `v2` mezclados.
+- Para ocultar una columna más de `old_data`/`new_data`, insertar en `data_audit_redaction (table_name, column_name)`.
+
+Verificación periódica sugerida (diaria):
+
+```bash
+curl -fsS -X POST https://auth.example.com/v1/admin/platform/data-audit/verify \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+## 12.5 Retención y purga
+
+El job de purga corre en el server (`PURGE_ENABLED`, por defecto `true`) o, en Kubernetes, como CronJob `guardian-purge` (`17 * * * *`) con `PURGE_ENABLED=false` en los pods. Usa un advisory lock: solo un proceso purga a la vez. A mano: `node dist/cli/maintenance.js purge`.
+
+| Qué                                       | Variable                             | Rango          | Defecto |
+| ----------------------------------------- | ------------------------------------ | -------------- | ------- |
+| Frecuencia de la purga                    | `PURGE_INTERVAL_SECONDS`             | 60 a 86400     | 3600    |
+| Refresh tokens vencidos (retención extra) | `PURGE_REFRESH_RETENTION_SECONDS`    | 0 a 2592000    | 604800  |
+| `data_audit_log`                          | `GUARDIAN_DATA_AUDIT_RETENTION_DAYS` | 1 a 36500      | 365     |
+| Eventos de credenciales (feed)            | `CREDENTIAL_EVENT_RETENTION_SECONDS` | 3600 a 2592000 | 604800  |
+| Métricas horarias de captcha              | `CAPTCHA_METRICS_RETENTION_DAYS`     | 1 a 365        | 30      |
+
+La purga elimina además filas vencidas de jti, PAR, interacciones OAuth, códigos de autorización, tokens de usuario, transacciones de federación, sesiones SSO, tokens revocados, redenciones y fallos de captcha y bloqueos por IP. La única excepción al append-only de `data_audit_log` es esta purga por retención, que recorta el prefijo más viejo. La purga no toca `audit_event`.
+
+## 12.6 Backups y restauración
+
+**Respaldar:** PostgreSQL (`pg_dump --format=custom` diario, más WAL/PITR si el proveedor lo ofrece; sugerencia 7 diarios, 4 semanales, 6 mensuales), la configuración en git y los manifiestos de secretos. Redis no se respalda. Objetivos sugeridos: RPO 24 h (1 h con PITR), RTO 2 h.
+
+**Regla de oro:** la base y el material que abre la base nunca viajan juntos.
+
+| Provider       | Qué hace falta además del dump                                                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env` / `file` | Las ROOT (por shares, ver ceremonia) de la versión que usa el backup                                                                              |
+| `db`           | La **KEK** con la versión (`kek_version`) con la que se envolvieron las ROOT. Conservar las KEK viejas mientras exista un backup que las necesite |
+
+Restauración:
+
+```mermaid
+flowchart TD
+  A[Base limpia + pg_restore] --> B[Reunir quórum y reconstruir ROOT o KEK]
+  B --> C[Verificar KCV contra el acta]
+  C --> D[Desplegar overlay con esa master key]
+  D --> E[Job de migraciones: prisma migrate deploy]
+  E --> F{GET /health/ready}
+  F -->|200| G[Reaplicar revocaciones posteriores al backup]
+  F -->|503| H[Ver troubleshooting]
+```
+
+Tras restaurar, los tokens emitidos después del backup se invalidan y lo revocado después del backup vuelve a estar vigente: reaplicá las revocaciones o rotá las credenciales afectadas. Probá la restauración al menos cada trimestre en un ambiente aparte.
+
+## 12.7 Troubleshooting
+
+```mermaid
+flowchart TD
+  S[Síntoma] --> Q1{El pod arranca?}
+  Q1 -->|no| C1[Leer el log: ConfigError o error de master key]
+  Q1 -->|si| Q2{/health/ready?}
+  Q2 -->|503| C2[Ver checks: database, signingKey, redis]
+  Q2 -->|200| Q3{Qué código devuelve?}
+  Q3 -->|401| C3[Credencial, firma o token vencido]
+  Q3 -->|403| C4[Falta permiso o step-up]
+  Q3 -->|429| C5[Rate limit o bloqueo por IP]
+```
+
+| Síntoma                                                                    | Causa probable                                                                                 | Solución                                                                                                                                      |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Arranque falla con `Configuración inválida: ...` (`ConfigError`)           | Variable fuera de rango o ausente. El mensaje lista nombres, nunca valores                     | Corregir las variables listadas ([03-configuracion](03-configuracion.md))                                                                     |
+| `MASTER_KEY_PROVIDER=env no se permite en producción`                      | Provider `env` en `NODE_ENV=production`                                                        | Usar `file`, `pkcs11` o `db`; o `MASTER_KEY_ALLOW_ENV_IN_PRODUCTION=true` bajo tu responsabilidad                                             |
+| `MASTER_KEY_PROVIDER=db requiere GUARDIAN_KEK_FILES o GUARDIAN_KEK_V<n>`   | Falta la KEK                                                                                   | Montar el archivo y definir `GUARDIAN_KEK_FILES`                                                                                              |
+| `GUARDIAN_KEK_V<n> no se permite en producción`                            | KEK por variable en producción                                                                 | Pasar a `GUARDIAN_KEK_FILES`                                                                                                                  |
+| `ISSUER_URL es obligatoria en producción` / `debe ser https en producción` | Falta o es http                                                                                | Definirla con https (también `LOGIN_UI_URL` y `ADMIN_CONSOLE_URL`)                                                                            |
+| Arranque falla con `MASTER_KEY_KCV_MISMATCH`                               | KEK equivocada o ROOT distinta de la guardada                                                  | Montar la KEK/ROOT correcta; comparar con el acta. No forzar                                                                                  |
+| Arranque falla con `MASTER_KEY_NOT_WRAPPED` o `MASTER_KEY_MISSING`         | Fila sin ROOT envuelta o versión ausente                                                       | Importar con `master-key-import.js` o restaurar el backup correcto ([migración env a db](../MIGRATION-MASTER-KEY-DB.md))                      |
+| Base vacía con provider `db` y el arranque falla                           | No hay versión y el bootstrap está apagado                                                     | Primer arranque con `GUARDIAN_MASTER_KEY_BOOTSTRAP=true`; apagarlo después                                                                    |
+| `/health/ready` 503 con `signingKey: down`                                 | Sin clave de firma activa (base nueva o restaurada)                                            | Verificar migraciones y esperar el chequeo de rotación; revisar logs                                                                          |
+| `/health/ready` 503 con `redis: down`                                      | `GUARDIAN_REDIS_URL` configurada pero inalcanzable                                             | Restablecer Redis, o quitar la variable para usar memoria por pod                                                                             |
+| Warning `Redis no configurado: se usa memoria por pod`                     | Sin `GUARDIAN_REDIS_URL`                                                                       | Esperado en un solo pod; con varias réplicas los límites y contadores no se comparten                                                         |
+| 401 en `/oauth2/token` con `invalid_client`                                | `client_id` o secreto incorrecto, secreto rotado, cliente suspendido o vencido                 | Regenerar o rotar la credencial; revisar `status` y `expiresAt`                                                                               |
+| 400 `invalid_grant`                                                        | Código usado dos veces, vencido (`AUTH_CODE_TTL_SECONDS`) o `code_verifier` incorrecto         | Reintentar el flujo completo                                                                                                                  |
+| 401 con `insufficient_user_authentication`                                 | El endpoint exige `acr` o `max_age` mayores                                                    | Repetir el login con MFA (step-up)                                                                                                            |
+| 403 en la API de administración                                            | Falta el permiso `recurso:acción` del endpoint                                                 | Asignar el rol o permiso; el 404 equivale a "no existe o no es tuyo"                                                                          |
+| 429 con `Retry-After`                                                      | Rate limit (`THROTTLE_LIMIT`, `FORM_THROTTLE_LIMIT`) o bloqueo progresivo por IP (`IP_LOCKED`) | Esperar `Retry-After`; revisar `TRUSTED_PROXIES`: si la IP real no se toma de `X-Forwarded-For`, todos los usuarios comparten la IP del proxy |
+| Usuario bloqueado                                                          | Superó `maxFailedAttempts` (política del tenant o `LOGIN_MAX_FAILED_ATTEMPTS`)                 | Esperar `lockoutSeconds`, o ajustar la política (`PUT .../login-policy`)                                                                      |
+| Errores CORS en el navegador                                               | Origen fuera de `CORS_ALLOWED_ORIGINS`                                                         | Agregarlo (`esquema://host[:puerto]`, sin path)                                                                                               |
+| Fuente web no carga                                                        | Origen fuera de `GUARDIAN_BRANDING_FONT_ORIGINS` o del CSP de la UI                            | Agregarlo a ambos (`GUARDIAN_CSP_FONT_ORIGINS`)                                                                                               |
+| Los validadores aceptan tokens viejos                                      | Caché de JWKS                                                                                  | Esperar `JWKS_CACHE_SECONDS`                                                                                                                  |
+| `audit/verify` con `ok: false`                                             | Manipulación o restauración parcial                                                            | Tratar como incidente ([OPERATIONS.md](../OPERATIONS.md), sección 6)                                                                          |
+| Retiro de master key 422 `MASTER_KEY_IN_USE`                               | Material vivo atado a esa versión                                                              | Dejar vencer, rotar o dar de baja y reintentar                                                                                                |
+| El job de purga no avanza                                                  | Otro proceso tiene el advisory lock, o falla el CronJob                                        | Ver `kubectl -n guardian-<env> logs job/<nombre>`                                                                                             |
+
+Comprobaciones tras cada despliegue:
+
+```bash
+kubectl -n guardian-prod get pods,hpa,pdb
+kubectl -n guardian-prod logs job/guardian-migrate
+curl -fsS https://auth.example.com/health/ready
+```

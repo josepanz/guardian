@@ -1,0 +1,339 @@
+# 3. Configuración
+
+Este capítulo lista **todas** las variables de entorno que lee guardian, con su default, rango y efecto, y aclara qué se configura por panel o API en lugar de entorno. La fuente de verdad es el código: `node/apps/auth-server/src/core/config/` (`env.schema.ts`, `mfa-notify.schema.ts`, `captcha.schema.ts`, `login-limits.ts`) y `deploy/docker/nginx/` para las imágenes de UI.
+
+Ver también: [instalación](01-instalacion.md), [base de datos](02-base-de-datos.md), [operación](12-operacion.md) y [theming](07-theming.md).
+
+## 3.1 Cómo se valida la configuración
+
+El auth-server valida el entorno **una sola vez al arrancar** (Joi, `parseEnv`). Si algo es inválido, el proceso termina con un `ConfigError` que lista los **nombres** de las variables inválidas, nunca sus valores (fail-fast, falla cerrado). Las variables desconocidas se ignoran.
+
+Convenciones:
+
+- Booleanos: `true` / `false`.
+- Listas: separadas por coma (`a,b,c`), con espacios tolerados.
+- "Prod" en la última columna indica la regla en `NODE_ENV=production`.
+- Los valores marcados como **secreto** no deben ir en un ConfigMap: usá un Secret de Kubernetes o un gestor de secretos.
+
+```mermaid
+flowchart LR
+  A[Proceso arranca] --> B[applyLegacyEnv: DATABASE_URL y REDIS_URL como fallback]
+  B --> C[Joi: tipos, rangos y defaults]
+  C -->|inválido| X[ConfigError: lista nombres, sale con error]
+  C --> D[Reglas cruzadas: provider de master key, https en prod, CIDR, origenes]
+  D -->|problemas| X
+  D --> E[AppConfig tipada + warnings de arranque]
+  E --> F[Servidor listo]
+```
+
+## 3.2 Precedencia
+
+Para lo que es configurable en ambos lados, rige **base de datos → entorno → default**: el valor guardado por API gana; si no hay o no valida, rige la variable de entorno (que sigue siendo el default).
+
+```mermaid
+flowchart TD
+  Q[Valor efectivo de loginPolicy] --> DB{¿hay valor guardado y valida?}
+  DB -->|sí| V1[Usa el de la base]
+  DB -->|no| ENV{¿variable de entorno definida?}
+  ENV -->|sí| V2[Usa la variable]
+  ENV -->|no| V3[Default del env.schema]
+```
+
+La configuración de base se cachea con TTL corto (30 s) y se invalida en el cambio; con Redis la invalidación es compartida, sin Redis es memoria por pod (otra réplica puede ver el valor viejo hasta 30 s).
+
+## 3.3 Núcleo, red y base de datos
+
+| Variable                | Default                 | Rango / valores                              | Efecto                                                                                                                     | Prod                             |
+| ----------------------- | ----------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `NODE_ENV`              | `development`           | `development`, `test`, `production`          | Activa las reglas de producción (https, provider de master key, HSTS).                                                     | `production`                     |
+| `LOG_LEVEL`             | `info`                  | `debug`, `info`, `warn`, `error`             | Nivel del log JSON estructurado (sin PII ni secretos).                                                                     | `info` o `warn`                  |
+| `HOST`                  | `0.0.0.0`               | texto                                        | Interfaz de escucha.                                                                                                       | -                                |
+| `PORT`                  | `3000`                  | puerto válido (1-65535)                      | Puerto HTTP.                                                                                                               | -                                |
+| `ISSUER_URL`            | `http://localhost:3000` | URL http(s) sin query ni fragmento           | Claim `iss` y base de los endpoints publicados. Se normaliza sin `/` final.                                                | **Obligatoria**, https           |
+| `GUARDIAN_DATABASE_URL` | (obligatoria)           | URL `postgres://` o `postgresql://`          | Conexión a PostgreSQL (secreto). Esquema y usuario: [02-base-de-datos.md](02-base-de-datos.md).                            | Obligatoria                      |
+| `DATABASE_URL`          | -                       | igual que la anterior                        | **Deprecada**: fallback si `GUARDIAN_DATABASE_URL` falta o está vacía. Emite warning de deprecación al arrancar.           | Migrar a la propia               |
+| `GUARDIAN_REDIS_URL`    | vacío                   | URL `redis://` o `rediss://`, o vacío        | Redis para rate limit, caché y SSE compartidos entre réplicas (secreto). Sin Redis: memoria por pod, con warning.          | Recomendada con más de 1 réplica |
+| `REDIS_URL`             | -                       | igual que la anterior                        | **Deprecada**: fallback de `GUARDIAN_REDIS_URL`, con warning.                                                              | Migrar a la propia               |
+| `BODY_LIMIT_BYTES`      | `102400`                | 1024 a 10485760                              | Tamaño máximo del cuerpo de un request.                                                                                    | -                                |
+| `TRUSTED_PROXIES`       | vacío                   | lista de IP o CIDR (IPv4 e IPv6)             | Proxies de los que se acepta `X-Forwarded-For` para la IP real (rate limit, `allowedIps`). Vacío: no se confía en ninguno. | Definirla si hay ingress         |
+| `CORS_ALLOWED_ORIGINS`  | vacío                   | lista de `esquema://host[:puerto]`, sin path | Orígenes CORS permitidos. Vacío rechaza todo origen cruzado (warning).                                                     | Lista exacta, sin comodines      |
+| `THROTTLE_TTL_SECONDS`  | `60`                    | 1 a 3600                                     | Ventana del rate limit general.                                                                                            | -                                |
+| `THROTTLE_LIMIT`        | `120`                   | 1 a 100000                                   | Requests por ventana y por IP, en endpoints generales.                                                                     | -                                |
+| `FORM_THROTTLE_LIMIT`   | `10`                    | 1 a 10000                                    | Límite más estricto para formularios de autenticación.                                                                     | -                                |
+
+## 3.4 UIs hospedadas y OAuth
+
+| Variable                       | Default                                      | Rango / valores                       | Efecto                                                                                         | Prod                            |
+| ------------------------------ | -------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------- |
+| `LOGIN_UI_URL`                 | `http://localhost:5174`                      | URL http(s) sin query ni fragmento    | Dónde redirige `/oauth2/authorize` para las pantallas de login. Base de los enlaces de email.  | **Obligatoria**, https          |
+| `ADMIN_CONSOLE_URL`            | `http://localhost:5175` (solo fuera de prod) | solo origen (sin path/query), o vacío | Origen de la admin-console (BFF same-origin) para redirect y CORS.                             | https; sin valor no hay consola |
+| `INTERACTION_TTL_SECONDS`      | `600`                                        | 60 a 3600                             | Vida de la interacción de login pendiente.                                                     | -                               |
+| `AUTH_CODE_TTL_SECONDS`        | `60`                                         | 10 a 300                              | Vida del authorization code.                                                                   | -                               |
+| `PAR_TTL_SECONDS`              | `90`                                         | 10 a 600                              | Vida del `request_uri` de PAR (RFC 9126).                                                      | -                               |
+| `DPOP_MAX_AGE_SECONDS`         | `60`                                         | 10 a 300                              | Antigüedad máxima aceptada de una prueba DPoP.                                                 | -                               |
+| `CLIENT_ASSERTION_MAX_SECONDS` | `300`                                        | 30 a 600                              | Vida máxima de un `client_assertion` (`private_key_jwt`).                                      | -                               |
+| `COOKIE_SAME_SITE`             | `Strict`                                     | `Strict`, `Lax`                       | `SameSite` de las cookies de sesión. `Lax` solo si la UI vive en otro sitio.                   | `Strict` si es posible          |
+| `SSO_ENABLED`                  | `true`                                       | boolean                               | Sesión de navegador (SSO). Apagada: `prompt=none` siempre responde `login_required` (warning). | -                               |
+| `SSO_TTL_SECONDS`              | `28800`                                      | 300 a 2592000                         | Vida de la sesión SSO.                                                                         | -                               |
+| `ADMIN_API_AUDIENCE`           | `<ISSUER_URL>/v1/admin`                      | texto, hasta 512                      | Audiencia esperada para la API de administración.                                              | -                               |
+| `SELF_API_AUDIENCE`            | `<ISSUER_URL>/v1/me`                         | texto, hasta 512                      | Audiencia de la API de autoservicio.                                                           | -                               |
+| `CLIENT_API_AUDIENCE`          | `<ISSUER_URL>/v1/client`                     | texto, hasta 512                      | Audiencia de la API cliente (M2M).                                                             | -                               |
+
+## 3.5 Master key y firma de tokens
+
+Hay cuatro providers de master key (`MASTER_KEY_PROVIDER`). El bootstrap está en [01-instalacion.md](01-instalacion.md) y la jerarquía KEK, ROOT y claves derivadas en [SECURITY-MODEL](../SECURITY-MODEL.md).
+
+| Provider | Dónde están las ROOT                    | Variables que exige                        | Prod                                                                                      |
+| -------- | --------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `env`    | Variables `GUARDIAN_ROOT_V<n>`          | al menos una `GUARDIAN_ROOT_V<n>`          | Prohibido salvo `MASTER_KEY_ALLOW_ENV_IN_PRODUCTION=true`                                 |
+| `file`   | Archivos montados                       | `MASTER_KEY_FILES`                         | Permitido                                                                                 |
+| `pkcs11` | HSM (declarado, **sin implementación**) | -                                          | `load()` falla con `NOT_IMPLEMENTED`                                                      |
+| `db`     | Base, cifradas con una KEK externa      | `GUARDIAN_KEK_FILES` o `GUARDIAN_KEK_V<n>` | KEK en variables prohibida salvo `MASTER_KEY_ALLOW_ENV_IN_PRODUCTION=true`; usar archivos |
+
+| Variable                             | Default                                         | Rango / valores                                                       | Efecto                                                                                                                                                          | Prod                                         |
+| ------------------------------------ | ----------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `MASTER_KEY_PROVIDER`                | `env`                                           | `env`, `file`, `pkcs11`, `db`                                         | Elige el provider.                                                                                                                                              | `file` o `db`                                |
+| `MASTER_KEY_ALLOW_ENV_IN_PRODUCTION` | `false`                                         | boolean                                                               | Permite `env` (y la KEK en variables del provider `db`) en producción. Solo para entornos de prueba o transitorios.                                             | `false`                                      |
+| `GUARDIAN_ROOT_V<n>`                 | -                                               | hex de 64 o más caracteres; `n` entero >= 1 sin ceros a la izquierda  | ROOT de la versión `n` (provider `env`). Secreto. Ejemplo: `GUARDIAN_ROOT_V1`.                                                                                  | No usar                                      |
+| `GUARDIAN_ROOT_STATES`               | mayor versión `active`, las demás `verify-only` | `1:verify-only,2:active` (estados `active`, `verify-only`, `retired`) | Estado por versión para el provider `env`. Solo desarrollo (warning).                                                                                           | No usar                                      |
+| `MASTER_KEY_FILES`                   | vacío                                           | `1:/ruta/a,2:/ruta/b`                                                 | Archivo por versión (provider `file`). Formato inválido hace fallar el arranque.                                                                                | Obligatoria con `file`                       |
+| `GUARDIAN_KEK_V<n>`                  | -                                               | hex de exactamente 64 caracteres                                      | KEK de la versión `n` (provider `db`). Secreto. Solo desarrollo.                                                                                                | Prohibida (salvo override)                   |
+| `GUARDIAN_KEK_FILES`                 | vacío                                           | `1:/ruta/a,2:/ruta/b`                                                 | Archivo de KEK por versión (provider `db`). Montá el archivo desde un Secret; la KEK nunca va en la base.                                                       | Obligatoria con `db` (o `GUARDIAN_KEK_V<n>`) |
+| `GUARDIAN_MASTER_KEY_BOOTSTRAP`      | `false`                                         | boolean                                                               | Con provider `db` y base sin ninguna versión, crea la v1 en el primer arranque. Apagarla después (warning mientras esté en `true`). Sin ella, base vacía falla. | `true` solo en el primer arranque            |
+| `MASTER_KEY_RELOAD_SECONDS`          | `30`                                            | 5 a 3600                                                              | Cada cuánto el servidor relee estados de versiones (retiros, rotaciones).                                                                                       | -                                            |
+| `SIGNING_ALG`                        | `ES256`                                         | `ES256`, `RS256`                                                      | Algoritmo de las claves de firma de tokens.                                                                                                                     | `ES256`                                      |
+| `SIGNING_ROTATION_ENABLED`           | `true`                                          | boolean                                                               | Rotación automática de claves de firma. Apagada: warning.                                                                                                       | `true`                                       |
+| `SIGNING_KEY_ROTATION_DAYS`          | `30`                                            | 1 a 365                                                               | Edad a la que se rota la clave de firma.                                                                                                                        | -                                            |
+| `SIGNING_ROTATION_CHECK_SECONDS`     | `3600`                                          | 60 a 86400                                                            | Frecuencia del chequeo de rotación.                                                                                                                             | -                                            |
+| `ACCESS_TOKEN_MAX_TTL_SECONDS`       | `900`                                           | 300 a 900                                                             | Tope de vida del access token (el cliente puede pedir menos, nunca más).                                                                                        | -                                            |
+| `CLOCK_SKEW_SECONDS`                 | `60`                                            | 0 a 300                                                               | Tolerancia de reloj al validar `exp`, `nbf`, `iat`.                                                                                                             | -                                            |
+| `JWKS_CACHE_SECONDS`                 | `300`                                           | 0 a 86400                                                             | `Cache-Control: max-age` de `/.well-known/jwks.json`.                                                                                                           | -                                            |
+
+## 3.6 Política de login (default de entorno)
+
+Estos valores son el **default**; se pueden sobrescribir por API (ver 3.14). Los rangos son los mismos para entorno y API (`LOGIN_LIMITS`).
+
+| Variable                       | Default | Rango      | Efecto                                                                      |
+| ------------------------------ | ------- | ---------- | --------------------------------------------------------------------------- |
+| `LOGIN_MAX_FAILED_ATTEMPTS`    | `5`     | 3 a 50     | Fallos consecutivos de una cuenta antes del bloqueo.                        |
+| `LOGIN_LOCKOUT_SECONDS`        | `30`    | 5 a 3600   | Bloqueo inicial de la cuenta; crece con backoff exponencial.                |
+| `LOGIN_LOCKOUT_MAX_SECONDS`    | `3600`  | 30 a 86400 | Tope del backoff de la cuenta.                                              |
+| `LOGIN_IP_MAX_FAILED_ATTEMPTS` | `20`    | 3 a 1000   | Fallos desde una IP dentro de la ventana antes de bloquearla.               |
+| `LOGIN_IP_LOCKOUT_SECONDS`     | `60`    | 5 a 3600   | Bloqueo inicial por IP.                                                     |
+| `LOGIN_IP_LOCKOUT_MAX_SECONDS` | `3600`  | 30 a 86400 | Tope del backoff por IP.                                                    |
+| `LOGIN_IP_WINDOW_SECONDS`      | `900`   | 60 a 86400 | Ventana de conteo de fallos por IP (solo entorno; no se configura por API). |
+
+## 3.7 Contraseñas y tokens de usuario
+
+| Variable                         | Default                                | Rango / valores | Efecto                                                                                                | Prod              |
+| -------------------------------- | -------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------- | ----------------- |
+| `PASSWORD_MAX_AGE_DAYS`          | `0`                                    | 0 a 3650        | Vencimiento de contraseñas en días. `0`: no vencen.                                                   | Según política    |
+| `HIBP_ENABLED`                   | `false`                                | boolean         | Rechaza contraseñas filtradas consultando un servicio externo con k-anonymity (warning al activarla). | -                 |
+| `HIBP_API_URL`                   | `https://api.pwnedpasswords.com/range` | URL http(s)     | Endpoint del servicio de rangos.                                                                      | https obligatorio |
+| `EMAIL_VERIFICATION_TTL_SECONDS` | `86400`                                | 300 a 604800    | Vida del enlace de verificación de email.                                                             | -                 |
+| `PASSWORD_RESET_TTL_SECONDS`     | `1800`                                 | 300 a 86400     | Vida del enlace de reseteo de contraseña.                                                             | -                 |
+
+## 3.8 MFA y WebAuthn
+
+| Variable               | Default                    | Rango / valores               | Efecto                                                                     |
+| ---------------------- | -------------------------- | ----------------------------- | -------------------------------------------------------------------------- |
+| `MFA_DEFAULT_MODE`     | `optional`                 | `required`, `optional`, `off` | Política MFA por defecto; el tenant y sus roles la afinan por API (3.14).  |
+| `MFA_ISSUER_NAME`      | `guardian`                 | hasta 64                      | Nombre del emisor que ve el usuario en su app TOTP.                        |
+| `WEBAUTHN_RP_ID`       | hostname de `LOGIN_UI_URL` | dominio, hasta 253            | Relying Party ID de passkeys. Cambiarlo invalida las passkeys registradas. |
+| `WEBAUTHN_RP_NAME`     | `guardian`                 | hasta 64                      | Nombre visible de la RP.                                                   |
+| `WEBAUTHN_ORIGINS`     | origen de `LOGIN_UI_URL`   | lista de orígenes, hasta 2048 | Orígenes aceptados en las ceremonias WebAuthn.                             |
+| `OTP_COOLDOWN_SECONDS` | `60`                       | 5 a 3600                      | Espera mínima entre reenvíos de OTP por SMS o email.                       |
+
+## 3.9 Notificaciones (default de entorno)
+
+Si en la base hay proveedores activos del canal, ganan sobre estas variables (ver 3.14). Un proveedor solo se arma si tiene su configuración mínima. **`NOTIFY_EMAIL_FROM` es obligatoria** si hay `SMTP_HOST`, `SES_REGION` o `SENDGRID_API_KEY`.
+
+| Variable                       | Default     | Rango / valores                                    | Efecto                                                                                 |
+| ------------------------------ | ----------- | -------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `NOTIFY_SMS_PROVIDERS`         | sin definir | lista de `twilio`, `infobip`, `aws-sns`, `console` | Cadena de failover de SMS, en orden. Un nombre desconocido falla el arranque.          |
+| `NOTIFY_EMAIL_PROVIDERS`       | sin definir | lista de `smtp`, `ses`, `sendgrid`, `console`      | Cadena de failover de email, en orden.                                                 |
+| `NOTIFY_DEFAULT_PHONE_PREFIX`  | sin definir | `+` y 1 a 4 dígitos (`^\+[1-9][0-9]{0,3}$`)        | Prefijo que se antepone a teléfonos sin código de país. Sin valor no se asume ninguno. |
+| `NOTIFY_DEFAULT_LOCALE`        | `es`        | `es`, `en`                                         | Idioma por defecto de plantillas.                                                      |
+| `NOTIFY_EMAIL_FROM`            | sin definir | hasta 254                                          | Remitente de los emails.                                                               |
+| `NOTIFY_PROVIDER_TIMEOUT_MS`   | `5000`      | 500 a 30000                                        | Timeout por intento a un proveedor.                                                    |
+| `NOTIFY_BREAKER_ERROR_PERCENT` | `50`        | 1 a 100                                            | Circuit breaker: porcentaje de error que abre el circuito.                             |
+| `NOTIFY_BREAKER_VOLUME`        | `5`         | 1 a 1000                                           | Circuit breaker: mínimo de requests antes de evaluar.                                  |
+| `NOTIFY_BREAKER_RESET_MS`      | `30000`     | 100 a 3600000                                      | Circuit breaker: espera antes de reintentar un proveedor abierto.                      |
+| `TWILIO_ACCOUNT_SID`           | sin definir | hasta 64                                           | Twilio (requiere las tres: SID, token y `TWILIO_FROM`).                                |
+| `TWILIO_AUTH_TOKEN`            | sin definir | hasta 128                                          | Secreto de Twilio.                                                                     |
+| `TWILIO_FROM`                  | sin definir | hasta 32                                           | Remitente de Twilio.                                                                   |
+| `INFOBIP_BASE_URL`             | sin definir | URL válida                                         | Infobip (requiere base URL y API key).                                                 |
+| `INFOBIP_API_KEY`              | sin definir | hasta 256                                          | Secreto de Infobip.                                                                    |
+| `INFOBIP_FROM`                 | sin definir | hasta 32                                           | Remitente de Infobip.                                                                  |
+| `AWS_SNS_REGION`               | sin definir | hasta 32                                           | Región de AWS SNS (credenciales por la cadena estándar del SDK).                       |
+| `AWS_SNS_SENDER_ID`            | sin definir | hasta 11                                           | Sender ID alfanumérico de SNS.                                                         |
+| `SMTP_HOST`                    | sin definir | hasta 253                                          | Servidor SMTP.                                                                         |
+| `SMTP_PORT`                    | `587`       | puerto válido                                      | Puerto SMTP.                                                                           |
+| `SMTP_SECURE`                  | `false`     | boolean                                            | TLS implícito (típico en el puerto 465).                                               |
+| `SMTP_USER`                    | sin definir | hasta 254                                          | Usuario SMTP.                                                                          |
+| `SMTP_PASSWORD`                | sin definir | hasta 256                                          | Secreto SMTP.                                                                          |
+| `SES_REGION`                   | sin definir | hasta 32                                           | Región de Amazon SES (credenciales por la cadena estándar del SDK).                    |
+| `SENDGRID_API_KEY`             | sin definir | hasta 256                                          | Secreto de SendGrid.                                                                   |
+
+En producción, sin ningún proveedor real configurado (ni en base ni en entorno) el canal falla cerrado; `console` es solo para desarrollo.
+
+## 3.10 Captcha
+
+| Variable                         | Default | Rango       | Efecto                                                          |
+| -------------------------------- | ------- | ----------- | --------------------------------------------------------------- |
+| `CAPTCHA_TOKEN_TTL_SECONDS`      | `300`   | 30 a 600    | Vida del token GCT-1 emitido al resolver el desafío.            |
+| `CAPTCHA_CHALLENGE_TTL_SECONDS`  | `180`   | 30 a 600    | Vida de un desafío pendiente.                                   |
+| `CAPTCHA_SECRET_GRACE_SECONDS`   | `86400` | 0 a 2592000 | Gracia del secreto de sitio anterior tras rotarlo.              |
+| `CAPTCHA_SITEKEY_GRACE_SECONDS`  | `86400` | 0 a 2592000 | Gracia de la sitekey anterior tras rotarla.                     |
+| `CAPTCHA_FAILURE_WINDOW_SECONDS` | `900`   | 60 a 86400  | Ventana de fallos recientes que alimenta la escalera de riesgo. |
+| `CAPTCHA_METRICS_RETENTION_DAYS` | `30`    | 1 a 365     | Retención de métricas por hora.                                 |
+| `CAPTCHA_ISSUE_RATE_LIMIT`       | `30`    | 1 a 100000  | Límite de pedidos de desafío (rate limit del endpoint).         |
+| `CAPTCHA_REDEEM_RATE_LIMIT`      | `60`    | 1 a 100000  | Límite de resoluciones de desafío.                              |
+| `CAPTCHA_SITEVERIFY_RATE_LIMIT`  | `300`   | 1 a 100000  | Límite de llamadas a `siteverify`.                              |
+
+## 3.11 Purga, auditoría de datos y retención
+
+| Variable                                      | Default  | Rango / valores | Efecto                                                                                                             |
+| --------------------------------------------- | -------- | --------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `PURGE_ENABLED`                               | `true`   | boolean         | Purga periódica en el propio pod. Con CronJob de mantenimiento, ponerla en `false` (warning).                      |
+| `PURGE_INTERVAL_SECONDS`                      | `3600`   | 60 a 86400      | Intervalo de la purga interna.                                                                                     |
+| `PURGE_REFRESH_RETENTION_SECONDS`             | `604800` | 0 a 2592000     | Cuánto se conservan refresh tokens vencidos o rotados antes de borrarlos.                                          |
+| `GUARDIAN_DATA_AUDIT_RETENTION_DAYS`          | `365`    | 1 a 36500       | Retención de `data_audit_log`; la purga es la única excepción al append-only.                                      |
+| `GUARDIAN_DATA_AUDIT_ANCHOR_ENABLED`          | `true`   | boolean         | Job que ancla la cabeza de `data_audit_log` en la cadena `audit_event` (HMAC con clave derivada de la master key). |
+| `GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS` | `300`    | 60 a 86400      | Frecuencia del anclaje.                                                                                            |
+| `CREDENTIAL_EVENT_RETENTION_SECONDS`          | `604800` | 3600 a 2592000  | Retención de eventos del feed de revocaciones de credenciales.                                                     |
+
+## 3.12 M2M, API clients y llamadas salientes
+
+| Variable                            | Default  | Rango / valores                          | Efecto                                                                                                     |
+| ----------------------------------- | -------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `GRS_SKEW_SECONDS`                  | `300`    | 1 a 300                                  | Tolerancia de reloj de timestamps GRS-1 entrantes.                                                         |
+| `CLIENT_CACHE_SECONDS`              | `60`     | 1 a 60                                   | Caché de verificación positiva de credenciales M2M (se invalida por el feed de revocaciones).              |
+| `API_KEY_PREFIX`                    | `gdn`    | 2 a 8 letras minúsculas (`^[a-z]{2,8}$`) | Prefijo de las API keys GAK-1 emitidas.                                                                    |
+| `API_KEY_ENV`                       | `live`   | 2 a 8 minúsculas o dígitos               | Etiqueta de entorno dentro de la API key (p. ej. `live`, `test`).                                          |
+| `SSE_HEARTBEAT_SECONDS`             | `20`     | 5 a 60                                   | Latido del stream SSE de revocaciones.                                                                     |
+| `MAKER_CHECKER_ENABLED`             | `false`  | boolean                                  | Default de plataforma del flujo maker-checker; un tenant lo puede fijar distinto (3.14).                   |
+| `MAKER_CHECKER_TTL_SECONDS`         | `86400`  | 300 a 2592000                            | Vida de una solicitud pendiente de aprobación.                                                             |
+| `OUTBOUND_ALLOWED_HOSTS`            | vacío    | lista de `host` o `host:puerto`          | Allowlist de hosts a los que el servidor puede llamar (remote verifier, webhooks, IdP). Defensa anti-SSRF. |
+| `OUTBOUND_TIMEOUT_MS`               | `5000`   | 500 a 30000                              | Timeout de llamadas salientes.                                                                             |
+| `OUTBOUND_MAX_RESPONSE_BYTES`       | `262144` | 1024 a 5242880                           | Tope de tamaño de respuesta saliente.                                                                      |
+| `OUTBOUND_BREAKER_FAILURES`         | `5`      | 1 a 100                                  | Fallos seguidos que abren el circuit breaker de un destino.                                                |
+| `OUTBOUND_BREAKER_COOLDOWN_SECONDS` | `30`     | 1 a 3600                                 | Espera antes de reintentar un destino abierto.                                                             |
+
+## 3.13 Branding y telemetría
+
+| Variable                         | Default                | Rango / valores                  | Efecto                                                                                                                   |
+| -------------------------------- | ---------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `GUARDIAN_BRANDING_FONT_ORIGINS` | vacío                  | lista de `https://host[:puerto]` | Orígenes permitidos para `fontCssUrl` del branding por API. Debe ir alineada con `GUARDIAN_CSP_STYLE_ORIGINS` de las UI. |
+| `OTEL_ENABLED`                   | `false`                | boolean                          | Activa OpenTelemetry. Exige `OTEL_EXPORTER_OTLP_ENDPOINT`.                                                               |
+| `OTEL_SERVICE_NAME`              | `guardian-auth-server` | texto                            | Nombre del servicio en las trazas.                                                                                       |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`    | vacío                  | URL http(s)                      | Colector OTLP/HTTP.                                                                                                      |
+
+## 3.14 Qué se configura por panel o API en lugar de entorno
+
+Estas áreas viven en la base. Todas exigen un permiso explícito, quedan auditadas (`data_audit_log` y `audit_event`) y están en la admin-console. El detalle de request y respuesta está en [04b-api-administracion.md](04b-api-administracion.md).
+
+| Qué                              | Endpoints                                                                                                                                                  | Permiso                                              | Precedencia / nota                                                                                                                                      |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Política de login de la cuenta   | `GET/PUT /v1/admin/tenants/:tenantId/login-policy`                                                                                                         | `login-policy:read`, `login-policy:update`           | Base (por tenant) → `LOGIN_MAX_FAILED_ATTEMPTS`, `LOGIN_LOCKOUT_SECONDS`, `LOGIN_LOCKOUT_MAX_SECONDS`.                                                  |
+| Política de login por IP         | `GET/PUT /v1/admin/platform/login-policy`                                                                                                                  | `platform-settings:read`, `platform-settings:update` | Base (clave `login.ip-policy`) → `LOGIN_IP_*`. `LOGIN_IP_WINDOW_SECONDS` solo por entorno.                                                              |
+| Proveedores de notificación      | CRUD en `/v1/admin/notification-providers`, `PATCH …/:providerId/status`, `POST …/:providerId/test`; vista `GET /v1/admin/tenants/:tenantId/notifications` | ver 04b                                              | Activos de la base por prioridad → cadena `NOTIFY_*_PROVIDERS` y credenciales de entorno. Secretos solo de escritura (`secretConfigured`).              |
+| Branding de tenant               | `GET/PUT /v1/admin/tenants/:tenantId/branding`; lectura pública `GET /v1/tenants/:slug/branding`                                                           | `branding:read`, `branding:update`                   | Tokens, `screens.<screenId>` y textos. Fuentes limitadas por `GUARDIAN_BRANDING_FONT_ORIGINS`. Ver [07-theming.md](07-theming.md).                      |
+| Branding de plataforma           | `PUT /v1/admin/platform/branding`; lectura pública `GET /v1/platform/branding`                                                                             | `platform-settings:update`                           | Lo usa la admin-console.                                                                                                                                |
+| Política MFA y login con passkey | `PATCH /v1/admin/tenants/:tenantId` con `mfa` y `passkeyLogin`                                                                                             | actualización de tenants                             | `mfa` por tenant y por rol → `MFA_DEFAULT_MODE`. `passkeyLogin` apagado por defecto.                                                                    |
+| Maker-checker                    | Listado, aprobación y rechazo de solicitudes en la API de administración                                                                                   | ver 04b                                              | `Tenant.settings.makerChecker.enabled` → `MAKER_CHECKER_ENABLED`. El valor por tenant vive en `Tenant.settings`; no hay endpoint dedicado para fijarlo. |
+| Sitios de captcha                | `/v1/admin/tenants/:tenantId/captcha-sites` (alta, `PATCH`, `rotate-secret`, `rotate-sitekey`, `metrics`, `restore`, `DELETE`)                             | ver 04b                                              | Tipo de desafío, escalera de riesgo, hostnames y proxies de confianza son por sitio; los tiempos globales son `CAPTCHA_*`.                              |
+| Master keys                      | `GET/POST /v1/admin/master-keys`, `POST …/verify`, `POST …/:version/retire`                                                                                | ver 04b; maker-checker y step-up                     | Solo el provider `db` rota por API; con `env`/`file` las ROOT se gestionan fuera.                                                                       |
+| Entidades de configuración       | tenants, usuarios, roles, permisos, clientes, perfiles, fuentes de identidad, consumers, `trusted_issuer`, webhooks                                        | por recurso                                          | Borrado lógico, `PATCH status` y `restore`; `?includeDeleted=true` con permiso de auditoría.                                                            |
+
+Lo que **solo** se configura por entorno: URL de base y Redis, issuer y URL de UI, provider y material de master key, algoritmo y rotación de firma, TTL de grants, throttling general, límites y allowlist de salida, retención y anclaje de auditoría de datos, telemetría y todo el bloque de captcha global.
+
+## 3.15 Imágenes login-ui y admin-console
+
+Las dos imágenes usan nginx sin privilegios (puerto `8080`, usuario 101, raíz de solo lectura). El entrypoint valida y renderiza la CSP y `/theme/config.json` al arrancar. Cada origen debe ser `https://host[:puerto]` exacto: sin comodines, rutas, `data:`, `http:` ni comillas, hasta 20 por variable. Un valor inválido hace `exit 1` y el contenedor no arranca. Ver [07-theming.md](07-theming.md).
+
+| Variable                     | Default                             | Rango / valores                       | Efecto                                                                                                 |
+| ---------------------------- | ----------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `AUTH_SERVER_UPSTREAM`       | `http://auth-server:3000`           | URL del auth-server                   | Destino del proxy same-origin para `/oauth2`, `/v1`, `/captcha` y `/.well-known` (patrón BFF).         |
+| `GUARDIAN_CSP_FONT_ORIGINS`  | vacío                               | orígenes https separados por espacios | Se suman a `font-src` (que siempre incluye `'self'`).                                                  |
+| `GUARDIAN_CSP_STYLE_ORIGINS` | vacío                               | ídem                                  | Se suman a `style-src`; además se publican en `/theme/config.json` como `fontOrigins` para el cliente. |
+| `GUARDIAN_CSP_IMG_ORIGINS`   | vacío                               | ídem                                  | Se suman a `img-src` (`'self' data:` más estos): logos y favicon del branding.                         |
+| `GUARDIAN_CSP_FRAME_SRC`     | `'self'` (en la imagen de login-ui) | fuentes CSP, con comillas simples     | `frame-src`; para embeber el widget de captcha servido desde otro origen.                              |
+
+Variables derivadas que calcula el entrypoint (no se definen a mano): `GUARDIAN_CSP_FONT_SRC`, `GUARDIAN_CSP_STYLE_SRC`, `GUARDIAN_CSP_IMG_SRC` y `GUARDIAN_THEME_FONT_ORIGINS_JSON`.
+
+## 3.16 CLI
+
+Se ejecutan desde la imagen del auth-server con la misma configuración que el servidor.
+
+| Comando                                              | Variables que necesita                                                                           | Efecto                                                                                                                  |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `node dist/cli/maintenance.js purge`                 | configuración del servidor                                                                       | Purga de filas vencidas, con advisory lock (un solo pod purga). Pensado para CronJob.                                   |
+| `node dist/cli/maintenance.js data-audit-anchor`     | ídem                                                                                             | Ancla la cabeza de `data_audit_log` en `audit_event`.                                                                   |
+| `node dist/cli/maintenance.js master-keys-sync`      | ídem                                                                                             | Refleja en la base los estados de master key (retiros).                                                                 |
+| `node dist/cli/maintenance.js master-keys-reencrypt` | ídem                                                                                             | Lleva lo cifrado a la versión activa; imprime conteos.                                                                  |
+| `guardian-kek-rewrap [--to-kek <n>] [--dry-run]`     | `GUARDIAN_DATABASE_URL`, KEK vieja y nueva (`GUARDIAN_KEK_FILES` o `GUARDIAN_KEK_V<n>`)          | Re-cifra todas las ROOT con la KEK nueva en una transacción. Salida: JSON con conteos.                                  |
+| `guardian-master-key-import [--dry-run]`             | entorno actual (`MASTER_KEY_PROVIDER` `env` o `file` con sus ROOT), KEK, `GUARDIAN_DATABASE_URL` | Migra las ROOT de `env`/`file` a la base (provider `db`). Ver [MIGRATION-MASTER-KEY-DB](../MIGRATION-MASTER-KEY-DB.md). |
+
+Ninguno escribe material de clave en el log.
+
+## 3.17 Ejemplos de `.env`
+
+Desarrollo local (valores de ejemplo, nunca los reutilices):
+
+```env
+NODE_ENV=development
+GUARDIAN_DATABASE_URL=postgresql://guardian:change-me@localhost:5432/guardian?schema=guardian
+GUARDIAN_REDIS_URL=redis://localhost:6379
+ISSUER_URL=http://localhost:3000
+LOGIN_UI_URL=http://localhost:5174
+ADMIN_CONSOLE_URL=http://localhost:5175
+CORS_ALLOWED_ORIGINS=http://localhost:5174,http://localhost:5175
+MASTER_KEY_PROVIDER=env
+GUARDIAN_ROOT_V1=<64 o más caracteres hex generados con CSPRNG>
+NOTIFY_SMS_PROVIDERS=console
+NOTIFY_EMAIL_PROVIDERS=console
+NOTIFY_EMAIL_FROM=no-reply@example.com
+```
+
+Producción (provider `db` con KEK en archivo; la URL de base y la KEK llegan por Secret):
+
+```env
+NODE_ENV=production
+ISSUER_URL=https://auth.example.com
+LOGIN_UI_URL=https://login.example.com
+ADMIN_CONSOLE_URL=https://admin.example.com
+CORS_ALLOWED_ORIGINS=https://app.example.com
+TRUSTED_PROXIES=10.0.0.0/8
+GUARDIAN_DATABASE_URL=postgresql://guardian_app:<secreto>@db.example.com:5432/guardian?schema=guardian
+GUARDIAN_REDIS_URL=rediss://redis.example.com:6380
+MASTER_KEY_PROVIDER=db
+GUARDIAN_KEK_FILES=1:/run/secrets/guardian-kek-v1
+GUARDIAN_MASTER_KEY_BOOTSTRAP=true   # solo el primer arranque; luego false
+PURGE_ENABLED=false                  # la purga corre en el CronJob
+MAKER_CHECKER_ENABLED=true
+OUTBOUND_ALLOWED_HOSTS=idp.example.org
+NOTIFY_EMAIL_PROVIDERS=smtp
+SMTP_HOST=smtp.example.com
+NOTIFY_EMAIL_FROM=no-reply@example.com
+WEBAUTHN_RP_ID=example.com
+```
+
+Imágenes de UI con fuentes y logo propios:
+
+```env
+GUARDIAN_CSP_STYLE_ORIGINS=https://fonts.example.com
+GUARDIAN_CSP_FONT_ORIGINS=https://fonts.example.org
+GUARDIAN_CSP_IMG_ORIGINS=https://cdn.example.com
+```
+
+## 3.18 Checklist de configuración en producción
+
+- `NODE_ENV=production`, `ISSUER_URL`, `LOGIN_UI_URL` y `ADMIN_CONSOLE_URL` en https.
+- `MASTER_KEY_PROVIDER` en `file` o `db`; KEK por archivo, no por variable.
+- `GUARDIAN_MASTER_KEY_BOOTSTRAP` apagada tras el primer arranque.
+- `GUARDIAN_REDIS_URL` definida si hay más de una réplica.
+- `CORS_ALLOWED_ORIGINS` y `TRUSTED_PROXIES` explícitos.
+- Un proveedor real de SMS o email (no `console`).
+- `HIBP_API_URL` en https si `HIBP_ENABLED=true`.
+- `OTEL_EXPORTER_OTLP_ENDPOINT` si `OTEL_ENABLED=true`.
