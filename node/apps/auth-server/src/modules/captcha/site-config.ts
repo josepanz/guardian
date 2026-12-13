@@ -1,6 +1,6 @@
 // Configuración por sitio. Patrón: parser tolerante para lo que sale de la base (JSON no
 // confiable: valores inválidos caen al default seguro) y validador estricto para lo que entra por
-// la API de administración (lista de problemas, nunca valores). Las respuestas del banco de
+// la API de administración (lista de códigos de problema `sección.detalle`, nunca valores). Las respuestas del banco de
 // adivinanzas entran en claro solo al validar y se guardan como HMAC (`sealRiddle`).
 import {
   ACTION_RE,
@@ -133,19 +133,59 @@ export type ConfigResult =
 
 export type RiddleSealer = (riddleId: string, normalizedAnswer: string) => string;
 
-function validateRiddles(
+/** Referencia opaca posicional (`r1`..`rN`) de una respuesta dentro de `answerMacs`. */
+export const answerRefs = (count: number): string[] =>
+  Array.from({ length: count }, (_, i) => `r${String(i + 1)}`);
+
+/** MACs conservados por `keepAnswers`; `undefined` si hay un problema (ya registrado). */
+function resolveKeepAnswers(
+  keep: unknown,
+  existing: RiddleEntry | undefined,
+  problems: string[],
+): string[] | undefined {
+  if (keep === undefined) return [];
+  if (!Array.isArray(keep) || keep.length > 10 || !keep.every((k) => typeof k === "string")) {
+    problems.push("riddles.keepList");
+    return undefined;
+  }
+  if (existing === undefined) {
+    problems.push("riddles.keepNew");
+    return undefined;
+  }
+  const out: string[] = [];
+  for (const ref of keep) {
+    const mac = /^r[1-9]\d{0,1}$/.test(ref)
+      ? existing.answerMacs[Number(ref.slice(1)) - 1]
+      : undefined;
+    if (mac === undefined) {
+      problems.push("riddles.keepRef");
+      return undefined;
+    }
+    out.push(mac);
+  }
+  return out;
+}
+
+/**
+ * Semántica de reemplazo de lista: lo que llega ES el banco nuevo (las preguntas no enviadas se
+ * eliminan). Para un `id` que ya existe en `base`, `answers` ausente conserva sus `answerMacs`
+ * (los prompts siempre se reemplazan). `answers` solo reemplaza todas; `keepAnswers` (refs `rN`) más
+ * `answers` conserva esas y suma las nuevas. El total es de 1 a 10. Un `id` nuevo exige `answers`.
+ */
+export function validateRiddles(
   raw: unknown,
   seal: RiddleSealer,
   problems: string[],
+  base: readonly RiddleEntry[] = [],
 ): readonly RiddleEntry[] {
   if (!Array.isArray(raw) || raw.length > 50) {
-    problems.push("riddles: se espera una lista de hasta 50 entradas");
+    problems.push("riddles.list");
     return [];
   }
   const out: RiddleEntry[] = [];
   for (const item of raw as unknown[]) {
     if (!isRecord(item) || typeof item.id !== "string" || !RIDDLE_ID_RE.test(item.id)) {
-      problems.push("riddles: id inválido");
+      problems.push("riddles.id");
       continue;
     }
     const prompts: Record<string, string> = {};
@@ -159,21 +199,37 @@ function validateRiddles(
         prompts[lang] = text;
       }
     }
-    const answers = Array.isArray(item.answers)
-      ? (item.answers as unknown[]).filter((a): a is string => typeof a === "string")
-      : [];
-    const normalized = [...new Set(answers.map(normalizeAnswer).filter((a) => a !== ""))];
-    if (Object.keys(prompts).length === 0 || normalized.length === 0 || normalized.length > 10) {
-      problems.push("riddles: cada entrada exige prompts por idioma y de 1 a 10 respuestas");
+    if (Object.keys(prompts).length === 0) {
+      problems.push("riddles.prompts");
       continue;
     }
-    out.push({
-      id: item.id,
-      prompts,
-      answerMacs: normalized.map((a) => seal(item.id as string, a)),
-    });
+    const id = item.id;
+    const existing = base.find((r) => r.id === id);
+    if (item.answers === undefined && item.keepAnswers === undefined) {
+      if (existing === undefined) {
+        problems.push("riddles.newNeedsAnswers");
+        continue;
+      }
+      out.push({ id, prompts, answerMacs: existing.answerMacs });
+      continue;
+    }
+    const kept = resolveKeepAnswers(item.keepAnswers, existing, problems);
+    if (kept === undefined) continue;
+    const fresh =
+      item.answers === undefined
+        ? []
+        : Array.isArray(item.answers)
+          ? (item.answers as unknown[]).filter((a): a is string => typeof a === "string")
+          : [];
+    const normalized = [...new Set(fresh.map(normalizeAnswer).filter((a) => a !== ""))];
+    const macs = [...new Set([...kept, ...normalized.map((a) => seal(id, a))])];
+    if (macs.length === 0 || macs.length > 10) {
+      problems.push("riddles.answersCount");
+      continue;
+    }
+    out.push({ id, prompts, answerMacs: macs });
   }
-  if (new Set(out.map((r) => r.id)).size !== out.length) problems.push("riddles: ids repetidos");
+  if (new Set(out.map((r) => r.id)).size !== out.length) problems.push("riddles.duplicateIds");
   return out;
 }
 
@@ -186,22 +242,22 @@ export function validateSiteConfigInput(
   seal: RiddleSealer,
   base: SiteConfig = DEFAULT_CONFIG,
 ): ConfigResult {
-  if (!isRecord(raw)) return { ok: false, problems: ["config: se espera un objeto"] };
+  if (!isRecord(raw)) return { ok: false, problems: ["config.object"] };
   const problems: string[] = [];
   let ladder = base.ladder;
   if (raw.ladder !== undefined) {
     const parsed = parseLadder(raw.ladder);
-    if (parsed === undefined) problems.push("ladder: escalones inválidos (el primero en 0)");
+    if (parsed === undefined) problems.push("ladder.invalid");
     else ladder = parsed;
   }
   let gateway = base.gateway;
   if (raw.gateway !== undefined) {
     const parsed = parseGateway(raw.gateway);
-    if (parsed === undefined) problems.push("gateway: proveedor, siteKey y failover obligatorios");
+    if (parsed === undefined) problems.push("gateway.invalid");
     else gateway = parsed;
   }
   if (ladder.some((s) => s.kind === "gateway") && gateway === undefined) {
-    problems.push("ladder: el escalón gateway requiere la sección gateway");
+    problems.push("ladder.gatewayRequired");
   }
   const enforced = raw.enforcedActions ?? base.enforcedActions;
   const actions =
@@ -209,22 +265,23 @@ export function validateSiteConfigInput(
     (enforced as unknown[]).every((a) => typeof a === "string" && ACTION_RE.test(a))
       ? (enforced as string[])
       : undefined;
-  if (actions === undefined) problems.push("enforcedActions: acciones inválidas");
+  if (actions === undefined) problems.push("enforcedActions.invalid");
   const riddles =
-    raw.riddles === undefined ? base.riddles : validateRiddles(raw.riddles, seal, problems);
+    raw.riddles === undefined
+      ? base.riddles
+      : validateRiddles(raw.riddles, seal, problems, base.riddles);
   const pow = raw.powBits === undefined ? base.powBits : parsePowBits(raw.powBits, problems);
   const bindIp = raw.bindIp ?? base.bindIp;
-  if (typeof bindIp !== "boolean") problems.push("bindIp: se espera booleano");
+  if (typeof bindIp !== "boolean") problems.push("bindIp.invalid");
   const slider = raw.slider === undefined ? base.slider : parseSlider(raw.slider, problems);
   const minSolveMs =
     raw.minSolveMs === undefined ? base.minSolveMs : parseMinSolve(raw.minSolveMs, problems);
   const perFailure = isRecord(raw.scoring) ? int(raw.scoring.perFailure, 1, 100) : undefined;
   if (raw.scoring !== undefined && perFailure === undefined) {
-    problems.push("scoring.perFailure: entero entre 1 y 100");
+    problems.push("scoring.perFailure");
   }
   const locale = raw.defaultLocale ?? base.defaultLocale;
-  if (typeof locale !== "string" || !LOCALE_RE.test(locale))
-    problems.push("defaultLocale inválido");
+  if (typeof locale !== "string" || !LOCALE_RE.test(locale)) problems.push("defaultLocale.invalid");
   if (
     problems.length > 0 ||
     actions === undefined ||
@@ -253,7 +310,7 @@ function parsePowBits(raw: unknown, problems: string[]): SiteConfig["powBits"] {
   const min = int(o.min, 1, 24);
   const max = int(o.max, 1, 24);
   if (min === undefined || max === undefined || max < min) {
-    problems.push("powBits: min y max entre 1 y 24, con max >= min");
+    problems.push("powBits.invalid");
     return DEFAULT_CONFIG.powBits;
   }
   return { min, max };
@@ -264,7 +321,7 @@ function parseSlider(raw: unknown, problems: string[]): SiteConfig["slider"] {
   const tolerancePx = int(o.tolerancePx, 1, 50);
   const trackWidth = int(o.trackWidth, 120, 600);
   if (tolerancePx === undefined || trackWidth === undefined) {
-    problems.push("slider: tolerancePx (1..50) y trackWidth (120..600)");
+    problems.push("slider.invalid");
     return DEFAULT_CONFIG.slider;
   }
   return { tolerancePx, trackWidth };
@@ -276,7 +333,7 @@ function parseMinSolve(raw: unknown, problems: string[]): SiteConfig["minSolveMs
   for (const kind of LOCAL_KINDS) {
     if (o[kind] === undefined) continue;
     const v = int(o[kind], 0, 60_000);
-    if (v === undefined) problems.push(`minSolveMs.${kind}: entero entre 0 y 60000`);
+    if (v === undefined) problems.push(`minSolveMs.${kind}`);
     else out[kind] = v;
   }
   return out;

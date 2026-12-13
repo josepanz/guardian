@@ -10,7 +10,11 @@ import {
   Logger,
 } from "@nestjs/common";
 import type { Request, Response } from "express";
-import { PolicyViolationException, RateLimitedException } from "../http/problem.exceptions";
+import {
+  PolicyViolationException,
+  PreconditionFailedException,
+  RateLimitedException,
+} from "../http/problem.exceptions";
 import { currentTraceId } from "../http/request-context";
 import { OAuthError, oauthErrorDescription } from "../oauth/oauth-error";
 
@@ -21,6 +25,7 @@ const TITLES: Readonly<Record<number, string>> = {
   404: "No encontrado",
   405: "Método no permitido",
   409: "Conflicto",
+  412: "Precondición fallida",
   413: "Cuerpo demasiado grande",
   415: "Tipo de contenido no soportado",
   422: "Entidad no procesable",
@@ -100,7 +105,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const extensions =
       exception instanceof PolicyViolationException
         ? { code: exception.code, reasons: exception.reasons }
-        : {};
+        : exception instanceof PreconditionFailedException
+          ? { code: exception.code }
+          : {};
     if (req.path.startsWith("/oauth2/")) {
       res
         .status(status)

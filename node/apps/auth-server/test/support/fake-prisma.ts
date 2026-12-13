@@ -3,6 +3,7 @@
 // advisory lock). Patrón: fake con la misma forma — los tests ejercitan el código real de los
 // repositorios y servicios, no mocks por método.
 import { randomUUID } from "node:crypto";
+import { currentAuditContext } from "../../src/core/prisma/audit-context";
 import type { PrismaService } from "../../src/core/prisma/prisma.service";
 
 type Row = Record<string, unknown> & { id?: string };
@@ -154,6 +155,8 @@ class Table {
     private readonly uniques: readonly (readonly string[])[] = [],
     private readonly onCreate?: (row: Row) => void,
     private readonly defaults: () => Row = () => ({}),
+    /** Emula el trigger de auditoría: corre después de cada update (`aud_version`, `changed_reason`). */
+    private readonly onUpdate?: (row: Row) => void,
   ) {}
 
   findFirst(args?: { where?: Record<string, unknown>; orderBy?: unknown }): Promise<Row | null> {
@@ -207,12 +210,16 @@ class Table {
     const row = this.rows.find((r) => matches(r, args.where));
     if (row === undefined) return Promise.reject(new Error("not found"));
     applyData(row, args.data);
+    this.onUpdate?.(row);
     return Promise.resolve(row);
   }
 
   updateMany(args: { where: Record<string, unknown>; data: Row }): Promise<{ count: number }> {
     const hit = this.rows.filter((r) => matches(r, args.where));
-    for (const r of hit) applyData(r, args.data);
+    for (const r of hit) {
+      applyData(r, args.data);
+      this.onUpdate?.(r);
+    }
     return Promise.resolve({ count: hit.length });
   }
 
@@ -539,7 +546,13 @@ export class FakePrisma {
       gatewaySecret: null,
       config: {},
       deletedAt: null,
+      audVersion: 1,
+      changedReason: null,
     }),
+    (row) => {
+      row.audVersion = Number(row.audVersion ?? 1) + 1;
+      row.changedReason = currentAuditContext()?.reason ?? null;
+    },
   );
   /** `cid` es la clave primaria: la unicidad hace el canje atómico, como en PostgreSQL. */
   readonly captchaRedemption = new Table([["cid"]]);
