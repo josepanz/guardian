@@ -153,7 +153,9 @@ export function createRemoteProfileVerifier(
       const doc: unknown = await res.json();
       const keys = isJsonObject(doc) ? doc.keys : undefined;
       if (Array.isArray(keys)) {
-        cached = keys.filter((k): k is ProfileJwk => typeof k === "object" && k !== null);
+        cached = (keys as unknown[]).filter(
+          (k): k is ProfileJwk => typeof k === "object" && k !== null && !Array.isArray(k),
+        );
         fetchedAt = clock();
       }
     } catch {

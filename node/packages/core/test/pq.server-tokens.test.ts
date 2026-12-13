@@ -21,12 +21,12 @@ const FIXTURE = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../../../../spec/vectors/pq/cross/auth-server.json",
 );
-const fx = rec(JSON.parse(readFileSync(FIXTURE, "utf8")), "fixture");
-const issuer = str(fx.issuer, "issuer");
-const audience = str(fx.audience, "audience");
+const fx = rec(JSON.parse(readFileSync(FIXTURE, "utf8")));
+const issuer = str(fx.issuer);
+const audience = str(fx.audience);
 const now = Number(fx.now);
-const keys = arr(rec(fx.jwks, "jwks").keys, "keys") as unknown as ProfileJwk[];
-const tokens = arr(fx.tokens, "tokens").map((t) => rec(t, "token"));
+const keys = arr(rec(fx.jwks).keys) as unknown as ProfileJwk[];
+const tokens = arr(fx.tokens).map((t) => rec(t));
 const byProfile = (p: string): Record<string, unknown> => {
   const t = tokens.find((x) => x.profile === p);
   if (t === undefined) throw new Error(`falta el token ${p}`);
@@ -42,14 +42,14 @@ describe("tokens del auth-server verificados por el core Node", () => {
       pq: ["ML-DSA-65"],
     };
     for (const t of tokens) {
-      const profile = str(t.profile, "profile");
-      const at = verifyTokenProfile({ ...opts, token: str(t.access_token, "at"), profile });
+      const profile = str(t.profile);
+      const at = verifyTokenProfile({ ...opts, token: str(t.access_token), profile });
       expect(at.algorithms).toEqual(expected[profile]);
       expect(at.claims.client_id).toBe(t.client_id);
       // el ID token no lleva nbf ni jti: se verifica la firma bajo el perfil (los claims los valida
       // el cliente OIDC)
       const id = verifyJws({
-        token: str(t.id_token, "id"),
+        token: str(t.id_token),
         profile,
         keys: jwksVerifyKeys(keys),
       });
@@ -58,7 +58,7 @@ describe("tokens del auth-server verificados por el core Node", () => {
   });
 
   it("hybrid lo acepta un verificador clásico (ignora pqs) y el estricto clásico del core", () => {
-    const token = str(byProfile("hybrid").access_token, "at");
+    const token = str(byProfile("hybrid").access_token);
     expect(verifyTokenProfile({ ...opts, token, profile: "classic" }).algorithms).toEqual([
       "ES256",
     ]);
@@ -68,8 +68,8 @@ describe("tokens del auth-server verificados por el core Node", () => {
   });
 
   it("fallo cerrado: classic no pasa por hybrid ni pq, y pq no pasa por classic", () => {
-    const classic = str(byProfile("classic").access_token, "at");
-    const pq = str(byProfile("pq").access_token, "at");
+    const classic = str(byProfile("classic").access_token);
+    const pq = str(byProfile("pq").access_token);
     for (const profile of ["hybrid", "pq"]) {
       expect(() => verifyTokenProfile({ ...opts, token: classic, profile })).toThrow(
         expect.objectContaining({ code: "PQ_SIGNATURE_MISSING" }) as Error,
@@ -84,7 +84,7 @@ describe("tokens del auth-server verificados por el core Node", () => {
   });
 
   it("rechaza vencido, audiencia ajena y una firma alterada", () => {
-    const token = str(byProfile("hybrid").access_token, "at");
+    const token = str(byProfile("hybrid").access_token);
     expect(() =>
       verifyTokenProfile({ ...opts, token, profile: "hybrid", now: now + 100_000 }),
     ).toThrow(expect.objectContaining({ code: "EXPIRED" }) as Error);
@@ -98,7 +98,7 @@ describe("tokens del auth-server verificados por el core Node", () => {
     ).toThrow(expect.objectContaining({ code: "BAD_AUDIENCE" }) as Error);
     const flipped = `${token.slice(0, -4)}${token.endsWith("AAAA") ? "BBBB" : "AAAA"}`;
     expect(() => verifyTokenProfile({ ...opts, token: flipped, profile: "hybrid" })).toThrow();
-    const pqTok = str(byProfile("pq").access_token, "at");
+    const pqTok = str(byProfile("pq").access_token);
     const mid = Math.floor(pqTok.length / 2);
     const bad = `${pqTok.slice(0, mid)}${pqTok[mid] === "A" ? "B" : "A"}${pqTok.slice(mid + 1)}`;
     expect(() => verifyTokenProfile({ ...opts, token: bad, profile: "pq" })).toThrow();
@@ -138,19 +138,15 @@ describe("verificador remoto por perfil (JWKS con claves AKP)", () => {
   it("verifica hybrid y pq contra la JWKS remota y cachea (una sola descarga)", async () => {
     const before = hits;
     const hybrid = make("hybrid");
-    const out = await hybrid(str(byProfile("hybrid").access_token, "at"));
+    const out = await hybrid(str(byProfile("hybrid").access_token));
     expect(out.algorithms).toEqual(["ES256", "ML-DSA-65"]);
-    await hybrid(str(byProfile("hybrid").access_token, "at"));
+    await hybrid(str(byProfile("hybrid").access_token));
     expect(hits - before).toBe(1);
-    expect((await make("pq")(str(byProfile("pq").access_token, "at"))).algorithms).toEqual([
-      "ML-DSA-65",
-    ]);
+    expect((await make("pq")(str(byProfile("pq").access_token))).algorithms).toEqual(["ML-DSA-65"]);
   });
 
   it("fallo cerrado: perfil que el token no cumple, https obligatorio y JWKS caída", async () => {
-    await expect(
-      make("hybrid")(str(byProfile("classic").access_token, "at")),
-    ).rejects.toMatchObject({
+    await expect(make("hybrid")(str(byProfile("classic").access_token))).rejects.toMatchObject({
       code: "PQ_SIGNATURE_MISSING",
     });
     expect(() =>
@@ -163,7 +159,7 @@ describe("verificador remoto por perfil (JWKS con claves AKP)", () => {
     ).toThrow(expect.objectContaining({ code: "INSECURE_JWKS_URI" }) as Error);
     served = "no es una jwks";
     const cold = make("pq");
-    await expect(cold(str(byProfile("pq").access_token, "at"))).rejects.toMatchObject({
+    await expect(cold(str(byProfile("pq").access_token))).rejects.toMatchObject({
       code: "JWKS_UNAVAILABLE",
     });
     served = { keys };
