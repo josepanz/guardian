@@ -256,6 +256,11 @@ public class GuardianAutoConfiguration {
             "guardian.confirmation.dpop: store de jti en memoria; no apto para varios nodos");
         store = new MemoryNonceStore();
       }
+      if (store == null) {
+        LOG.warning(
+            "guardian.confirmation.dpop.enabled=true pero no hay un bean NonceStore ni"
+                + " dpop.memory-store=true: los tokens con cnf (DPoP) se rechazan (fallo cerrado)");
+      }
       if (store != null) {
         final String base = c.getDpop().getPublicBaseUrl();
         dpop =
