@@ -16,12 +16,15 @@ flowchart TD
   C -->|Secreto o clave asimétrica del cliente| CC[5.5 Client credentials]
   C -->|API key GAK-1 o firma de request| M2M[5.11 M2M GAK y GRS]
   C -->|Tengo un JWT de otro emisor| TE[5.6 Token exchange y jwt-bearer]
+  A -->|Un dispositivo sin navegador: TV, consola, CLI| DEV[5.17 Device grant]
   AC --> MFA[5.9 MFA y 5.10 Step-up]
   BFF --> MFA
   AC --> FED[5.8 Usuarios externos: OIDC, LDAP, verificador remoto]
   BFF --> FED
   AC --> REF[5.7 Refresh con rotación]
   BFF --> REF
+  AC --> PQ[5.18 Perfiles de firma: classic, hybrid, pq]
+  DEV --> PQ
 ```
 
 Los cambios sensibles de administración pasan por [maker-checker](#513-maker-checker) y todo queda en la [auditoría](#516-auditoría-y-verificación-de-cadenas).
@@ -38,6 +41,7 @@ Guardian no inventa primitivas: son construcciones sobre HKDF, HMAC-SHA256, AES-
 | GEE-1             | Cifrado en reposo AES-256-GCM ligado a la columna y a la fila (AAD), con la versión de la master key en el blob.                                                          | [GEE-1](../../spec/GEE-1.md)                         |
 | GCT-1             | Token de captcha firmado, de un solo uso, ligado a sitio, host, acción e IP (hash con fecha).                                                                             | [GCT-1](../../spec/GCT-1.md)                         |
 | GKB-1             | Bloque que guarda claves privadas con uso y exportabilidad restringidos.                                                                                                  | [GKB-1](../../spec/GKB-1.md)                         |
+| PQ-PROFILES       | Perfiles `classic`, `hybrid` y `pq`: firma de tokens con ES256, ES256 + ML-DSA-65 o ML-DSA-65 (FIPS 204), claves `AKP` y sobres GHE-1.                                    | [PQ-PROFILES](../../spec/PQ-PROFILES.md)             |
 | TOKENS            | JWT `at+jwt`, refresh `grt1_`, cookies BFF, CSRF y CORS.                                                                                                                  | [TOKENS](../../spec/TOKENS.md)                       |
 | OTP               | HOTP, TOTP, OTP por email o SMS y códigos de recuperación.                                                                                                                | [OTP](../../spec/OTP.md)                             |
 | AUDIT-CHAIN       | Cadena de auditoría con MAC encadenado por ámbito.                                                                                                                        | [AUDIT-CHAIN](../../spec/AUDIT-CHAIN.md)             |
@@ -642,7 +646,8 @@ stateDiagram-v2
 
 - La clave siguiente se genera y se publica en la JWKS como `pending` **al menos 2 x `JWKS_CACHE_SECONDS`** antes de activarse, para que los verificadores con caché ya la conozcan. Nunca se firma con una `pending` ni con una `retired`.
 - La retirada permanece en la JWKS hasta `retiredAt` más el TTL máximo del token más el skew. A lo sumo hay una `active` y una `pending`; la rotación corre bajo advisory lock y es idempotente (varias réplicas no la duplican). Cambiar `SIGNING_ALG` fuerza la rotación.
-- La privada vive solo como bloque GKB-1 (`sign`, no exportable). Los verificadores no hacen nada: leen `GET /.well-known/jwks.json` y respetan `JWKS_CACHE_SECONDS`.
+- Hay **dos familias** de claves, cada una con su `active` y su `pending`: la clásica (ES256 o RS256) y la post-cuántica (ML-DSA-65, publicada como JWK `AKP`). La PQ se crea al configurar el primer perfil `hybrid` o `pq` (tenant o cliente) y desde entonces rota con la misma regla; un despliegue `classic` nunca la tiene ni publica `AKP`. Rotar a pedido admite `{ "family": "pq" }`. Ver [5.18](#518-perfiles-de-firma-de-tokens-classic-hybrid-y-pq).
+- La privada vive solo como bloque GKB-1 (`sign`, no exportable); la PQ es la semilla de 32 bytes. Los verificadores no hacen nada: leen `GET /.well-known/jwks.json` y respetan `JWKS_CACHE_SECONDS`.
 - **A pedido:** `POST /v1/admin/signing-keys/rotate` (202, step-up) pre-publica ya la clave siguiente y el job la activa pasado el margen; `POST /v1/admin/signing-keys/:kid/retire` cancela una pendiente o corta la publicación de una retirada (la activa no se retira). Una sola pendiente a la vez. Ver [4b, sección 20](04b-api-administracion.md).
 
 ---
@@ -679,7 +684,87 @@ Más sobre qué mirar y cada cuánto, ver el capítulo de operación de esta gu�
 
 ---
 
-## 5.17 Enlaces útiles
+## 5.17 Device authorization grant (RFC 8628)
+
+Para un dispositivo que no tiene navegador o cuya entrada es incómoda (TV, consola, CLI, IoT): el aparato muestra un código corto y la persona lo ingresa en su teléfono o computadora, donde sí puede iniciar sesión. El grant es `urn:ietf:params:oauth:grant-type:device_code` y se **habilita por cliente** (en sus `grantTypes`).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant D as Dispositivo (cliente)
+  participant AS as auth-server
+  actor U as Persona
+  participant UI as login-ui (/device)
+  D->>AS: POST /oauth2/device_authorization client_id, scope
+  AS->>AS: genera device_code y user_code, guarda solo sus HMAC
+  AS-->>D: device_code, user_code WDJB-MJHT, verification_uri, expires_in, interval
+  D->>U: muestra el código y la URL (o un QR con verification_uri_complete)
+  loop cada interval segundos
+    D->>AS: POST /oauth2/token grant_type=device_code, device_code
+    AS-->>D: 400 authorization_pending, o slow_down si consulta antes (el intervalo sube 5 s)
+  end
+  U->>UI: abre /device e ingresa el código
+  UI->>AS: POST /v1/device/verify userCode
+  AS->>AS: normaliza, límite por IP, consume el user_code (un solo ingreso)
+  AS-->>UI: interactionId
+  UI->>AS: login, MFA y consentimiento obligatorio (interacción normal)
+  AS->>AS: aprueba la autorización con la sesión del usuario (o access_denied si rechaza)
+  AS-->>UI: redirect a /device?result=approved
+  D->>AS: POST /oauth2/token grant_type=device_code, device_code
+  AS->>AS: canje atómico, un solo uso
+  AS-->>D: access_token, refresh_token, id_token
+```
+
+1. **Habilitar.** El cliente lleva `urn:ietf:params:oauth:grant-type:device_code` en `grantTypes` (público o confidencial; sin redirect URIs). Sin eso, `/oauth2/device_authorization` y el canje responden `unauthorized_client`.
+2. **Pedir los códigos.** `POST /oauth2/device_authorization`. El `user_code` usa 8 consonantes sin ambigüedad (`BCDFGHJKLMNPQRSTVWXZ`) y se acepta en minúsculas y sin guion. Vida: `DEVICE_CODE_TTL_SECONDS` (900); intervalo inicial: `DEVICE_POLL_INTERVAL_SECONDS` (5).
+3. **Polling.** Consultar `/oauth2/token` cada `interval` segundos. `slow_down` sube el intervalo 5 segundos (hay que usar el nuevo); `authorization_pending` es lo normal mientras la persona termina; `expired_token` y `access_denied` cierran el flujo.
+4. **La persona.** Ingresa el código en la pantalla `device` de login-ui. El servidor lo consume en el acto (no se puede ingresar dos veces), abre una interacción de login con MFA si corresponde y **siempre** pide consentimiento, aclarando que se autoriza un dispositivo.
+5. **Protecciones.** Límite de intentos por IP con bloqueo progresivo (los códigos erróneos suman; bloqueada, ni el código correcto sirve), el mismo 404 para inexistente, vencido o usado, rate limit del endpoint, `device_code` y `user_code` solo como HMAC y un único canje atómico. Todo se audita (`DEVICE_AUTHORIZATION_STARTED`, `DEVICE_AUTHORIZATION_APPROVED`, `DEVICE_AUTHORIZATION_DENIED`, `DEVICE_USER_CODE_LOCKED`).
+6. **Tokens.** El canje entrega lo mismo que `authorization_code`: access token (firmado según el [perfil](#518-perfiles-de-firma-de-tokens-classic-hybrid-y-pq) del cliente), `refresh_token` si el cliente lo tiene habilitado e `id_token` con `openid`. Cerrar la sesión del usuario los invalida.
+
+Los endpoints están en [4a](04a-api-publica.md#post-oauth2device_authorization) y la pantalla en [6](06-pantallas.md).
+
+---
+
+## 5.18 Perfiles de firma de tokens: classic, hybrid y pq
+
+Qué firma emite el servidor se decide por **perfil**, por tenant y por cliente (el cliente gana; por defecto `classic`). La criptografía post-cuántica es nueva (FIPS 204 se estandarizó en 2024 y el JOSE de ML-DSA sigue en draft): `classic` es el default, `hybrid` es lo recomendado para datos de larga vida y `pq` es explícito.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant AS as auth-server
+  participant K as Claves (GKB-1)
+  participant C as Cliente
+  participant API as Tu API
+  AS->>K: perfil hybrid: desenvuelve la clave ES256 y la semilla ML-DSA-65 (uso sign)
+  AS->>AS: pqs = ML-DSA-65.Sign(header sin pqs, payload), contexto vacío
+  AS->>AS: firma = ES256(header con pqs, payload)
+  AS-->>C: JWS compacto con header (alg ES256, kid, typ, pqk, pqs), payload y firma ES256
+  C->>API: Authorization Bearer
+  API->>AS: GET /.well-known/jwks.json (claves EC y AKP, con caché)
+  API->>API: perfil hybrid: ES256 y ML-DSA-65 deben verificar, y si falta una se rechaza
+```
+
+| Perfil    | Forma del token                                                          | Lo exige el verificador                                     |
+| --------- | ------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| `classic` | JWS compacto ES256                                                       | ES256                                                       |
+| `hybrid`  | JWS compacto ES256 con las firmas ES256 y ML-DSA-65 (`pqs` en el header) | ES256 **y** ML-DSA-65 (un verificador clásico valida ES256) |
+| `pq`      | JWS compacto `alg: "ML-DSA-65"`                                          | ML-DSA-65                                                   |
+
+1. **Claves.** La familia PQ (ML-DSA-65) vive en GKB-1 como la clásica (la semilla de 32 bytes, `usage sign`, no exportable), rota en dos tiempos y se publica en la JWKS como `AKP`. Se crea sola al configurar el primer perfil no clásico y se administra en la pantalla de claves de firma de admin-console ([6](06-pantallas.md)).
+2. **Configurar.** `tokenProfile` en el tenant (`PATCH /v1/admin/tenants/:id`) y en el cliente (`POST|PATCH .../clients`); el del cliente pisa el del tenant. Ver [04b](04b-api-administracion.md).
+3. **Fallo cerrado.** Un verificador en perfil `pq` exige la firma ML-DSA-65; en `hybrid` exige las dos. El perfil lo fija la **política del verificador**, no el token: quitar la firma PQ de un token `hybrid` lo invalida (ES256 cubre el header con `pqs`) y un ES256 pelado no pasa un verificador `hybrid`. El propio servidor aplica el perfil del cliente del token en introspección y userinfo.
+4. **Compatibilidad.** Un API que solo conoce lo clásico sigue validando los tokens `hybrid` por su ES256; los `pq` no. Un despliegue sin perfiles PQ no cambia en nada: no hay claves `AKP` ni tokens más grandes.
+5. **Tamaños.** `hybrid` ≈ 6 KB y `pq` ≈ 4,5 KB en `Authorization`: subí los límites de cabeceras de gateways y proxies (las librerías aceptan hasta 16 KB). Los clientes de sesión BFF quedan en `classic` (cookie de 4 KB). `hybrid` firma ES256 con la clave clásica (`SIGNING_ALG=ES256`).
+6. **Verificar en tu API.** Node: `jwtCredential({ ..., profile: "hybrid" })` ([9](09-librerias-node.md)). Java: propiedad `guardian.profile` o `BearerCredentialVerifier` con `PqProfile` ([8](08-librerias-java.md)). Ambas leen la JWKS con claves `AKP`.
+7. **Cambiar de perfil** invalida los access tokens vigentes del cliente o del tenant (duran a lo sumo 15 minutos).
+
+La especificación normativa (formatos, códigos de error, contexto de ML-DSA y vectores) está en [PQ-PROFILES](../../spec/PQ-PROFILES.md); el test cruzado con tokens emitidos por el servidor y verificados por el core Node y por el core Java está en `spec/vectors/pq/cross/auth-server.json`.
+
+---
+
+## 5.19 Enlaces útiles
 
 - Especificaciones normativas y vectores: [`spec/`](../../spec/README.md).
 - Modelo de seguridad y de amenazas: [SECURITY-MODEL](../SECURITY-MODEL.md) y [THREAT-MODEL](../THREAT-MODEL.md).

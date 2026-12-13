@@ -316,6 +316,26 @@ Opciones de `createRemoteJwksVerifier` (`RemoteJwksOptions`):
 
 Errores típicos: `EXPIRED`, `UNKNOWN_KID`, `INVALID_SIGNATURE`, `JWKS_UNAVAILABLE` (se traduce a 503), `INVALID_TOKEN`.
 
+**Tokens `hybrid` y `pq` (perfil del verificador).** El auth-server puede firmar con ES256 + ML-DSA-65 (`hybrid`) o ML-DSA-65 (`pq`) según el perfil del cliente ([5.18](05-flujos.md#518-perfiles-de-firma-de-tokens-classic-hybrid-y-pq)). `jose` no conoce ML-DSA, así que para esos perfiles el core trae `createRemoteProfileVerifier` (mismas opciones de caché y HTTP que `RemoteJwksOptions`, más `profile`) y `verifyTokenProfile` (la versión pura, con una JWKS ya cargada). Leen la JWKS con claves `EC` y `AKP` y exigen **todas** las firmas del perfil: `hybrid` pide ES256 y ML-DSA-65; `pq`, ML-DSA-65. Un token al que le falta una se rechaza (`PQ_SIGNATURE_MISSING` o `CLASSIC_SIGNATURE_MISSING`), el `typ` debe ser `at+jwt` (`BAD_TYP`) y después se validan los claims como en `verifyAccessTokenStrict`. Solo se acepta la forma compacta. El perfil lo fija tu política, no el token.
+
+```ts
+import { createRemoteProfileVerifier } from "@josepanz/guardian-core";
+
+const verify = createRemoteProfileVerifier({
+  jwksUri: "https://auth.example.com/.well-known/jwks.json",
+  issuer: "https://auth.example.com",
+  audience: "https://api.example.com",
+  profile: "hybrid",
+});
+
+export async function algorithmsOf(token: string): Promise<readonly string[]> {
+  const verified = await verify(token);
+  return verified.algorithms; // ["ES256", "ML-DSA-65"]
+}
+```
+
+En los adapters alcanza con `profile` en `jwtCredential` (default `classic`): `jwtCredential({ jwksUri, issuer, audience, profile: "hybrid" })`. Un API que solo conoce lo clásico sigue validando los tokens `hybrid` por su ES256 (con `jwtCredential` sin `profile`); los `pq` los rechaza. El límite de longitud del Bearer es de 16384 caracteres (un `hybrid` pesa ≈ 6 KB).
+
 ```ts
 import { createRemoteJwksVerifier } from "@josepanz/guardian-core";
 
@@ -555,6 +575,8 @@ const verified = verifyJws({
 console.log(verified.algorithms); // ["ES256", "ML-DSA-65"]
 ```
 
+Los **access tokens del auth-server** bajo estos perfiles se verifican con `verifyTokenProfile` y `createRemoteProfileVerifier` (ver [9.3.7](#937-jwt-jwks-y-verificación-de-access-tokens)): arman las claves desde la JWKS (`EC` y `AKP`), exigen las firmas del perfil y validan los claims. `jwksVerifyKeys(jwks)` da el resolvedor de claves para `verifyJws`.
+
 El caso paso a paso del perfil híbrido está en [11-casos.md](11-casos.md).
 
 ### 9.3.14 CLI `guardian-keyceremony`
@@ -581,15 +603,15 @@ Es el motor que usan los adapters: `CredentialExtractor` (lee la credencial del 
 
 Credenciales disponibles (se registran en `credentials`, una por tipo; el tipo es el valor para `accept`):
 
-| Fábrica                                                        | Tipo (`accept`) | Cómo viaja                | Opciones principales                                                                                               |
-| -------------------------------------------------------------- | --------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `jwtCredential(opts)`                                          | `bearer`        | `Authorization: Bearer`   | `RemoteJwksOptions` (9.3.7), `permissionsClaim?` (default `permissions`), `confirmation?` (DPoP/mTLS)              |
-| `introspectionCredential(opts)`                                | `bearer`        | `Authorization: Bearer`   | `introspectionUrl`, `clientAuth`, `issuer?`, `audience?`, `cacheTtlSeconds?` (default 30, máx 60), `confirmation?` |
-| `apiKeyCredential(opts)`                                       | `api_key`       | `x-api-key`               | `ring`, `statusUrl`, `validatorAuth`, `prefix?` (`gdn`), `header?`, `cacheTtlSeconds?`                             |
-| `basicCredential(opts)`                                        | `basic`         | `Authorization: Basic`    | `ring`, `directory` (`ClientSecretDirectory`), `cacheTtlSeconds?`                                                  |
-| `grsCredential(opts)`                                          | `grs1`          | `Authorization: GRS1-...` | `keys` (resolver por `kid`), `store` (`NonceStore`), `describe?` (scopes y tenant por `kid`), `skewSeconds?`       |
-| `remoteApiKeyCredential(client, { prefix?, header? })`         | `api_key`       | `x-api-key`               | Delega en el auth-server (`RemoteCredentialClient`)                                                                |
-| `remoteBasicCredential(client)`, `remoteGrsCredential(client)` | `basic`, `grs1` | igual                     | Delegan en el auth-server                                                                                          |
+| Fábrica                                                        | Tipo (`accept`) | Cómo viaja                | Opciones principales                                                                                                                                       |
+| -------------------------------------------------------------- | --------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `jwtCredential(opts)`                                          | `bearer`        | `Authorization: Bearer`   | `RemoteJwksOptions` (9.3.7), `permissionsClaim?` (default `permissions`), `confirmation?` (DPoP/mTLS), `profile?` (`classic` por defecto, `hybrid` o `pq`) |
+| `introspectionCredential(opts)`                                | `bearer`        | `Authorization: Bearer`   | `introspectionUrl`, `clientAuth`, `issuer?`, `audience?`, `cacheTtlSeconds?` (default 30, máx 60), `confirmation?`                                         |
+| `apiKeyCredential(opts)`                                       | `api_key`       | `x-api-key`               | `ring`, `statusUrl`, `validatorAuth`, `prefix?` (`gdn`), `header?`, `cacheTtlSeconds?`                                                                     |
+| `basicCredential(opts)`                                        | `basic`         | `Authorization: Basic`    | `ring`, `directory` (`ClientSecretDirectory`), `cacheTtlSeconds?`                                                                                          |
+| `grsCredential(opts)`                                          | `grs1`          | `Authorization: GRS1-...` | `keys` (resolver por `kid`), `store` (`NonceStore`), `describe?` (scopes y tenant por `kid`), `skewSeconds?`                                               |
+| `remoteApiKeyCredential(client, { prefix?, header? })`         | `api_key`       | `x-api-key`               | Delega en el auth-server (`RemoteCredentialClient`)                                                                                                        |
+| `remoteBasicCredential(client)`, `remoteGrsCredential(client)` | `basic`, `grs1` | igual                     | Delegan en el auth-server                                                                                                                                  |
 
 Usá **un** verificador por tipo (`jwtCredential` o `introspectionCredential`, no ambos: los dos son `bearer`). Las opciones HTTP comunes (`fetch`, `timeoutMs`, `allowInsecureHttp`) valen para todas las que llaman a la red.
 

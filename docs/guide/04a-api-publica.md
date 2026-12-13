@@ -9,12 +9,14 @@ En los ejemplos, `https://auth.example.com` es el `ISSUER_URL`. No hay prefijo g
 ```mermaid
 flowchart LR
   RP["Aplicación cliente / BFF"] -->|authorize, token, par, introspect, revoke| OAUTH["/oauth2/*"]
+  DEV["Dispositivo sin navegador"] -->|device_authorization, token con device_code| OAUTH
   RP -->|discovery, JWKS| DISC["/.well-known/*"]
   RP -->|userinfo| UI["/userinfo"]
   SPA["SPA con BFF"] -->|login, callback| BFF["/v1/bff/*"]
   SPA -->|csrf| SES["/v1/session/csrf"]
   SPA -->|perfil, factores, sesiones| ME["/v1/me/*"]
   LUI["login-ui"] -->|login, MFA, passkey, consent| INT["/v1/interactions/:id/*"]
+  LUI -->|código del dispositivo| DVER["/v1/device/verify"]
   LUI -->|registro, reset| ACC["/v1/tenants/:slug/*"]
   LUI -->|branding, política de captcha| PUB["branding y captcha del tenant"]
   IDP["IdP externo"] -->|redirect| FED["/v1/federation/callback"]
@@ -45,6 +47,8 @@ La columna **Auth** usa estos términos:
 | POST      | `/oauth2/introspect`                                                | Cliente OAuth confidencial                         |
 | POST      | `/oauth2/revoke`                                                    | Cliente OAuth                                      |
 | POST      | `/oauth2/par`                                                       | Cliente OAuth                                      |
+| POST      | `/oauth2/device_authorization`                                      | Cliente OAuth (con el grant habilitado)            |
+| POST      | `/v1/device/verify`                                                 | Origin                                             |
 | GET       | `/oauth2/logout`                                                    | Pública (`id_token_hint`)                          |
 | POST      | `/oauth2/logout`                                                    | Cookie BFF + CSRF + Origin                         |
 | GET, POST | `/userinfo`                                                         | Access token (Bearer, DPoP o cookie BFF)           |
@@ -180,6 +184,7 @@ curl -s https://auth.example.com/.well-known/openid-configuration
   "introspection_endpoint": "https://auth.example.com/oauth2/introspect",
   "revocation_endpoint": "https://auth.example.com/oauth2/revoke",
   "pushed_authorization_request_endpoint": "https://auth.example.com/oauth2/par",
+  "device_authorization_endpoint": "https://auth.example.com/oauth2/device_authorization",
   "userinfo_endpoint": "https://auth.example.com/userinfo",
   "end_session_endpoint": "https://auth.example.com/oauth2/logout",
   "response_types_supported": ["code"],
@@ -189,7 +194,8 @@ curl -s https://auth.example.com/.well-known/openid-configuration
     "client_credentials",
     "refresh_token",
     "urn:ietf:params:oauth:grant-type:token-exchange",
-    "urn:ietf:params:oauth:grant-type:jwt-bearer"
+    "urn:ietf:params:oauth:grant-type:jwt-bearer",
+    "urn:ietf:params:oauth:grant-type:device_code"
   ],
   "token_endpoint_auth_methods_supported": [
     "none",
@@ -207,6 +213,8 @@ curl -s https://auth.example.com/.well-known/openid-configuration
   "id_token_signing_alg_values_supported": ["ES256"]
 }
 ```
+
+`id_token_signing_alg_values_supported` lista lo que la JWKS publica: con algún tenant o cliente en perfil `hybrid` o `pq` suma `ML-DSA-65` (ver [Perfil de firma de los tokens](#perfil-de-firma-de-los-tokens)). `device_authorization_endpoint` y el grant `device_code` se anuncian siempre; cada cliente lo habilita en sus `grantTypes`.
 
 (Se omitieron por brevedad los campos de algoritmos de firma de autenticación de cliente, los métodos de introspección y revocación, y `claims_supported`.) Errores: ninguno propio; 429 por rate limit.
 
@@ -233,6 +241,20 @@ curl -s https://auth.example.com/.well-known/jwks.json
   ]
 }
 ```
+
+Con un perfil `hybrid` o `pq` en uso, la JWKS suma una clave `AKP` (ML-DSA-65, draft JOSE para ML-DSA) junto a la `EC`. Solo lleva la parte pública (`pub`, 1952 bytes en `b64u`); la privada es una semilla de 32 bytes que vive solo como bloque GKB-1:
+
+```json
+{
+  "kty": "AKP",
+  "alg": "ML-DSA-65",
+  "use": "sig",
+  "kid": "k-pq-2026-12-01",
+  "pub": "..."
+}
+```
+
+Un despliegue que solo usa `classic` (el default) **nunca** publica claves `AKP`. Las claves PQ rotan igual que las clásicas (pre-publicación en dos tiempos). Un verificador que no conoce `AKP` debe ignorarla: `jose` lo hace, y el core Java y los adapters de esta versión también (ver [8](08-librerias-java.md) y [9](09-librerias-node.md)).
 
 ---
 
@@ -312,6 +334,7 @@ Por grant:
 | `client_credentials`                              | `scope`, `resource`/`audience`                                                                                                                                                              | Solo clientes confidenciales (`unauthorized_client` si no). `sub` = `client_id`                                                                                                                                                    |
 | `refresh_token`                                   | `refresh_token`, `scope` (opcional; no puede ampliarse: `invalid_scope`)                                                                                                                    | Rotación con detección de reúso: reutilizar uno viejo revoca la familia. En un cliente `cookieSession` el token viene de la cookie, se exige `X-CSRF-Token` y `Origin`, y mandar `refresh_token` en el cuerpo da `invalid_request` |
 | `urn:ietf:params:oauth:grant-type:token-exchange` | `subject_token`, `subject_token_type` (`urn:ietf:params:oauth:token-type:access_token` o `:jwt`), `requested_token_type` (solo access_token), `scope`, `resource`/`audience`, `actor_token` | Solo confidenciales. El subject puede ser un token propio o de un `trusted_issuer` registrado; emite un token con `act` (delegación). El scope no puede ampliarse                                                                  |
+| `urn:ietf:params:oauth:grant-type:device_code`    | `device_code` (obligatorio), `client_id` (y la autenticación del cliente si es confidencial)                                                                                                | RFC 8628: `authorization_pending`, `slow_down`, `expired_token` y `access_denied` (todos 400); un solo canje. Ver [POST /oauth2/device_authorization](#post-oauth2device_authorization)                                            |
 | `urn:ietf:params:oauth:grant-type:jwt-bearer`     | `assertion`, `scope`, `resource`/`audience`                                                                                                                                                 | Solo confidenciales. La aserción se valida contra un `trusted_issuer`; el `jti` es de un solo uso (reúso: `invalid_grant`)                                                                                                         |
 
 ```bash
@@ -338,7 +361,73 @@ curl -s https://auth.example.com/oauth2/token -u "svc-gateway:gcs1_EXAMPLE_NOT_A
   -d audience=https://api.example.com
 ```
 
-Errores: `invalid_request` (falta `grant_type` u otro obligatorio, 400), `unsupported_grant_type` (400), `invalid_client` (401), `unauthorized_client` (400), `invalid_grant` (400), `invalid_scope` (400), `invalid_target` (400), `invalid_dpop_proof` (400), 429.
+Errores: `invalid_request` (falta `grant_type` u otro obligatorio, 400), `unsupported_grant_type` (400), `invalid_client` (401), `unauthorized_client` (400), `invalid_grant` (400), `invalid_scope` (400), `invalid_target` (400), `invalid_dpop_proof` (400), y solo con `device_code`: `authorization_pending`, `slow_down`, `expired_token` y `access_denied` (400), 429.
+
+#### Perfil de firma de los tokens
+
+El access token y el ID token se firman según el **perfil** del cliente (o, si no tiene, el del tenant; por defecto `classic`). Es el registro de `spec/PQ-PROFILES.md`:
+
+| Perfil    | Access token (`typ: at+jwt`) e ID token                                                                  | Se verifica con                                   |
+| --------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `classic` | JWS compacto ES256                                                                                       | Cualquier librería JOSE                           |
+| `hybrid`  | JWS compacto ES256 con `pqk` y `pqs` (firma ML-DSA-65) en el header; un verificador clásico valida ES256 | ES256 **y** ML-DSA-65 si el verificador conoce PQ |
+| `pq`      | JWS compacto con `alg: "ML-DSA-65"`                                                                      | ML-DSA-65 (el verificador debe conocerlo)         |
+
+- Un token `hybrid` pesa ≈ 6 KB y uno `pq` ≈ 4,5 KB: revisá el límite de cabeceras de tus proxies (el servidor y las librerías aceptan `Authorization` de hasta 16 KB).
+- **Fallo cerrado:** `pq` exige un verificador PQ y `hybrid` exige las dos firmas cuando el verificador conoce PQ. El servidor verifica sus propios tokens (introspección, userinfo) con el perfil del cliente del token: un ES256 pelado contra un cliente `hybrid` o `pq` no es un token activo.
+- Cambiar el perfil de un cliente o tenant invalida sus access tokens vigentes (duran a lo sumo 15 minutos): hay que volver a emitir.
+- Los clientes de sesión BFF (`cookieSession`) quedan en `classic`: un token PQ no entra en la cookie de 4 KB.
+- `hybrid` firma ES256 con la clave clásica: exige `SIGNING_ALG=ES256`.
+- Cómo se configura: [04b, perfil de firma](04b-api-administracion.md). Cómo se verifica en tu API: [9](09-librerias-node.md) y [8](08-librerias-java.md).
+
+### POST /oauth2/device_authorization
+
+Device authorization grant (RFC 8628) para dispositivos sin navegador o con entrada limitada (TV, consola, CLI). El cliente se autentica como en `/oauth2/token` (un cliente público manda solo `client_id`) y **debe tener habilitado** el grant `urn:ietf:params:oauth:grant-type:device_code` en sus `grantTypes` (`unauthorized_client` si no). Cuerpo (form): `scope` y `resource`/`audience` opcionales, acotados a lo registrado en el cliente (`invalid_scope`, `invalid_target`).
+
+```bash
+curl -s https://auth.example.com/oauth2/device_authorization -d client_id=tv-demo -d scope="openid reports:read"
+```
+
+```json
+{
+  "device_code": "EXAMPLE_DEVICE_CODE_43_CHARS_OPAQUE_SECRET",
+  "user_code": "WDJB-MJHT",
+  "verification_uri": "https://login.example.com/device",
+  "verification_uri_complete": "https://login.example.com/device?user_code=WDJB-MJHT",
+  "expires_in": 900,
+  "interval": 5
+}
+```
+
+- `device_code`: secreto de 256 bits para el polling; en la base solo queda su HMAC.
+- `user_code`: 8 caracteres del alfabeto `BCDFGHJKLMNPQRSTVWXZ` (sin vocales, dígitos ni letras confundibles), que se muestra como `WDJB-MJHT` y se acepta en minúsculas y sin guiones. También se guarda solo como HMAC.
+- `verification_uri` es la pantalla `device` de login-ui; `verification_uri_complete` trae el código precargado (para un QR).
+- `expires_in` sale de `DEVICE_CODE_TTL_SECONDS` (900) e `interval` de `DEVICE_POLL_INTERVAL_SECONDS` (5).
+- Con `Cache-Control: no-store`. Rate limit por IP (`FORM_THROTTLE_LIMIT`). Todo queda auditado (`DEVICE_AUTHORIZATION_STARTED`).
+
+**Polling** (`POST /oauth2/token`, `grant_type=urn:ietf:params:oauth:grant-type:device_code`):
+
+| Respuesta                                   | Cuándo                                                                                                                              |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 400 `authorization_pending`                 | La persona todavía no terminó. Seguir consultando cada `interval` segundos.                                                         |
+| 400 `slow_down`                             | Se consultó antes del intervalo: el servidor lo sube 5 segundos (y lo recuerda). Usar el intervalo nuevo.                           |
+| 400 `access_denied`                         | La persona rechazó la autorización.                                                                                                 |
+| 400 `expired_token`                         | Pasó `expires_in`. Empezar de nuevo.                                                                                                |
+| 400 `invalid_grant`                         | `device_code` desconocido, de otro cliente o ya canjeado (un solo canje, atómico).                                                  |
+| 200 con los tokens de la sesión del usuario | Aprobado. El mismo cuerpo que `authorization_code`: access token, `refresh_token` si el cliente lo tiene y `id_token` con `openid`. |
+
+### POST /v1/device/verify
+
+La consume la pantalla `device` de login-ui. Cuerpo JSON: `{ "userCode": "wdjb mjht" }`. Exige `Origin` (o `Sec-Fetch-Site`) de las UIs propias; no hay CSRF porque todavía no hay interacción. Normaliza el código (mayúsculas, sin espacios, guiones ni guiones bajos) y, si es válido, abre una interacción de login: responde `200 { "interactionId": "..." }` y la UI navega a `/login?interaction_id=…`. Esa interacción sigue el flujo normal (contraseña, MFA, passkey, federación) y **siempre** termina en consentimiento (no hay SSO ni consentimiento previo que valga); `GET /v1/interactions/:id` devuelve `device: true` para que la pantalla lo aclare. Al terminar, el `resume` no emite un código: aprueba la autorización y vuelve a `/device?result=approved` (o `/device?error=access_denied` si la persona rechazó).
+
+Protecciones (RFC 8628 §5):
+
+- **Un solo ingreso:** el `user_code` se consume al ingresarlo; un segundo ingreso (aunque sea el mismo usuario) da 404.
+- **Límite de intentos por IP:** cada código inexistente, vencido, mal formado o ya usado suma al bloqueo progresivo por IP (los mismos `LOGIN_IP_*`: por defecto 20 fallos en 15 minutos y luego bloqueo con backoff); bloqueada, responde 429 con `Retry-After` incluso con el código correcto (`DEVICE_USER_CODE_LOCKED`).
+- **Anti-enumeración:** inexistente, vencido, ya usado, de un cliente sin el grant o de un tenant inactivo dan el mismo 404.
+- Rate limit por IP (`FORM_THROTTLE_LIMIT`) y vida corta del código (`DEVICE_CODE_TTL_SECONDS`).
+
+Errores: 400 (cuerpo inválido), 403 (`Origin`), 404, 429.
 
 ### POST /oauth2/introspect
 
@@ -435,11 +524,12 @@ curl -s https://auth.example.com/v1/interactions/INTERACTION_ID
   "scopes": ["openid", "profile"],
   "federation": [{ "id": "src_EXAMPLE", "name": "IdP corporativo" }],
   "passkeyLogin": true,
+  "device": false,
   "csrfToken": "v1.xxxxx"
 }
 ```
 
-`step` es `login`, `mfa`, `enroll` o `consent`. `federation` son los botones "continuar con…" (fuentes `oidc_federation` habilitadas). Error: 404.
+`device` es `true` en la interacción de un dispositivo (device grant): la pantalla de consentimiento lo aclara. `step` es `login`, `mfa`, `enroll` o `consent`. `federation` son los botones "continuar con…" (fuentes `oidc_federation` habilitadas). Error: 404.
 
 ### POST /v1/interactions/:id/login
 

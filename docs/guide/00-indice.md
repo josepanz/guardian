@@ -102,4 +102,4 @@ flowchart LR
 - Los ejemplos usan solo `example.com` y `example.org`; los secretos de ejemplo son falsos.
 - Los fragmentos TypeScript de esta guía se compilan en la CI (test `docs-examples`): si una librería cambia de firma y la guía queda atrás, el build falla. Los fragmentos que no pueden compilar solos se marcan como `nocheck` en el código fuente del markdown.
 - Los ejemplos ejecutables completos están en [`examples/`](../../examples/).
-- Cuando algo que el plan original mencionaba no existe en el código, la guía lo dice (por ejemplo, el perfil de firma post-cuántico del servidor o el device grant, que llegan en otras sub-oleadas, y PKCS#11, que es roadmap con un error de arranque claro).
+- Cuando algo que el plan original mencionaba no existe en el código, la guía lo dice (por ejemplo, PKCS#11, que es roadmap con un error de arranque claro).

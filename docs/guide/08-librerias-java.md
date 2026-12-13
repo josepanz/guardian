@@ -6,14 +6,14 @@ Este capítulo explica cómo usar las librerías Java de guardian (`io.github.jo
 - **Fallo cerrado:** ningún módulo deja pasar una request por una configuración ausente. Con `guardian.enabled=true` y ningún modo configurado, una aplicación Spring **no arranca**; un `GuardianFilter` exige credencial en toda ruta que no declares pública.
 - **Resumen de módulos:**
 
-| Módulo | Para qué sirve | Bytecode |
-| --- | --- | --- |
-| `guardian-core` | Algoritmos (GKD-1, GAK-1, GRS-1, GEE-1, GCT-1, OTP, tokens, PQ) y el pipeline de credenciales. Sin dependencias de framework. | Java 8 |
-| `guardian-servlet-javax` | `GuardianFilter` para `javax.servlet` (Tomcat 9, Jetty 9, Boot 2 sin starter). | Java 8 |
-| `guardian-servlet-jakarta` | `GuardianFilter` para `jakarta.servlet` (Tomcat 10+, Jetty 11+). | Java 11 |
-| `guardian-spring-boot2-starter` | Autoconfiguración para Spring Boot 2.7 + Spring Security 5.7. | Java 8 |
-| `guardian-spring-boot3-starter` | Autoconfiguración para Spring Boot 3.x + Spring Security 6. | Java 17 |
-| `guardian-client` | Autenticación saliente: API key, Basic, Bearer, client credentials, firma GRS-1. | Java 8 |
+| Módulo                          | Para qué sirve                                                                                                                | Bytecode |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `guardian-core`                 | Algoritmos (GKD-1, GAK-1, GRS-1, GEE-1, GCT-1, OTP, tokens, PQ) y el pipeline de credenciales. Sin dependencias de framework. | Java 8   |
+| `guardian-servlet-javax`        | `GuardianFilter` para `javax.servlet` (Tomcat 9, Jetty 9, Boot 2 sin starter).                                                | Java 8   |
+| `guardian-servlet-jakarta`      | `GuardianFilter` para `jakarta.servlet` (Tomcat 10+, Jetty 11+).                                                              | Java 11  |
+| `guardian-spring-boot2-starter` | Autoconfiguración para Spring Boot 2.7 + Spring Security 5.7.                                                                 | Java 8   |
+| `guardian-spring-boot3-starter` | Autoconfiguración para Spring Boot 3.x + Spring Security 6.                                                                   | Java 17  |
+| `guardian-client`               | Autenticación saliente: API key, Basic, Bearer, client credentials, firma GRS-1.                                              | Java 8   |
 
 Contenido:
 
@@ -36,13 +36,13 @@ Contenido:
 
 "Sí" significa que la matriz de CI (`testJdkMatrix`) ejecuta los tests del módulo en ese JDK. "Sin matriz" significa que el módulo se compila con bytecode compatible pero la CI no lo prueba en ese JDK. "No" significa que no es posible por requisitos del framework.
 
-| Java | Spring Boot 2.7 (`javax`) | Spring Boot 3.x (`jakarta`) | Servlet `javax` | Servlet `jakarta` | core y client |
-| --- | --- | --- | --- | --- | --- |
-| 8 | Sí | No (Boot 3 exige 17) | Sí | No (el filtro es bytecode 11) | Sí |
-| 11 | Sí | No | Sí | Sí | Sí |
-| 17 | Sí | Sí | Sí | Sí | Sí |
-| 18 (no LTS) | Sin matriz | Sí | Sin matriz | Sí | Sí |
-| 21 | Sin matriz | Sí | Sin matriz | Sí | Sí |
+| Java        | Spring Boot 2.7 (`javax`) | Spring Boot 3.x (`jakarta`) | Servlet `javax` | Servlet `jakarta`             | core y client |
+| ----------- | ------------------------- | --------------------------- | --------------- | ----------------------------- | ------------- |
+| 8           | Sí                        | No (Boot 3 exige 17)        | Sí              | No (el filtro es bytecode 11) | Sí            |
+| 11          | Sí                        | No                          | Sí              | Sí                            | Sí            |
+| 17          | Sí                        | Sí                          | Sí              | Sí                            | Sí            |
+| 18 (no LTS) | Sin matriz                | Sí                          | Sin matriz      | Sí                            | Sí            |
+| 21          | Sin matriz                | Sí                          | Sin matriz      | Sí                            | Sí            |
 
 Reglas que salen de la matriz:
 
@@ -180,14 +180,14 @@ En CI, leé las credenciales del entorno en lugar de `gradle.properties`: `provi
 
 Reemplazá solo el `artifactId` (y la versión `1.1.0`):
 
-| Escenario | `artifactId` |
-| --- | --- |
-| Spring Boot 3.x | `guardian-spring-boot3-starter` |
-| Spring Boot 2.7 | `guardian-spring-boot2-starter` |
-| Servlet `jakarta` | `guardian-servlet-jakarta` |
-| Servlet `javax` | `guardian-servlet-javax` |
-| Java plano / primitivas | `guardian-core` |
-| Cliente saliente | `guardian-client` (se suma al anterior) |
+| Escenario               | `artifactId`                            |
+| ----------------------- | --------------------------------------- |
+| Spring Boot 3.x         | `guardian-spring-boot3-starter`         |
+| Spring Boot 2.7         | `guardian-spring-boot2-starter`         |
+| Servlet `jakarta`       | `guardian-servlet-jakarta`              |
+| Servlet `javax`         | `guardian-servlet-javax`                |
+| Java plano / primitivas | `guardian-core`                         |
+| Cliente saliente        | `guardian-client` (se suma al anterior) |
 
 ### 5. Desarrollo local sin publicar
 
@@ -201,13 +201,13 @@ Eso deja `0.0.0-SNAPSHOT` en `~/.m2`. En Gradle agregá `mavenLocal()` antes de 
 
 ### Errores comunes de instalación
 
-| Síntoma | Causa | Solución |
-| --- | --- | --- |
-| `401 Unauthorized` o `Could not transfer artifact` | Falta el token, o es de otro usuario. | Revisá que el `server` de Maven tenga usuario y token; en Gradle, que `guardianUser` y `guardianToken` existan (con `orNull` un valor ausente falla recién al resolver). |
-| `403 Forbidden` | El token no tiene `read:packages` o el usuario no ve el repositorio. | Generá un token clásico con ese scope. |
-| Maven ignora el repositorio | El `id` del `<repository>` no coincide con el `<server>`. | Usá `guardian` en los dos. |
-| `404` al resolver la dependencia | La versión no existe o falta `repositories`. | Verificá la versión publicada y que el bloque `maven { ... }` esté en `repositories` del proyecto (no solo en `buildscript`). |
-| `Could not find ... 0.0.0-SNAPSHOT` | No corriste `publishToMavenLocal` o falta `mavenLocal()`. | Ver el punto 5. |
+| Síntoma                                            | Causa                                                                | Solución                                                                                                                                                                 |
+| -------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `401 Unauthorized` o `Could not transfer artifact` | Falta el token, o es de otro usuario.                                | Revisá que el `server` de Maven tenga usuario y token; en Gradle, que `guardianUser` y `guardianToken` existan (con `orNull` un valor ausente falla recién al resolver). |
+| `403 Forbidden`                                    | El token no tiene `read:packages` o el usuario no ve el repositorio. | Generá un token clásico con ese scope.                                                                                                                                   |
+| Maven ignora el repositorio                        | El `id` del `<repository>` no coincide con el `<server>`.            | Usá `guardian` en los dos.                                                                                                                                               |
+| `404` al resolver la dependencia                   | La versión no existe o falta `repositories`.                         | Verificá la versión publicada y que el bloque `maven { ... }` esté en `repositories` del proyecto (no solo en `buildscript`).                                            |
+| `Could not find ... 0.0.0-SNAPSHOT`                | No corriste `publishToMavenLocal` o falta `mavenLocal()`.            | Ver el punto 5.                                                                                                                                                          |
 
 ---
 
@@ -223,13 +223,13 @@ Reglas del pipeline: sin credencial, `NO_CREDENTIALS`; con **más de una** crede
 
 ### Qué verificador usa cada tipo
 
-| Tipo | Cabecera | Verificador | Dónde se verifica |
-| --- | --- | --- | --- |
-| `bearer` (JWT) | `Authorization: Bearer <jwt>` | `BearerCredentialVerifier` con `RemoteJwkSource` | Local, contra la JWKS del auth-server (caché). |
-| `bearer` (opaco) | `Authorization: Bearer <token>` | `BearerCredentialVerifier` con `IntrospectionClient` | RFC 7662 en el auth-server. |
-| `api_key` (GAK-1) | `x-api-key` (configurable) | `RemoteCredentialVerifier.apiKey` (default) o `ApiKeyCredentialVerifier` (modo local) | Auth-server (`credentials/verify`) o local con master key + `credentials/status`. |
-| `basic` (`gcs1_`) | `Authorization: Basic base64(client_id:secreto)` | `RemoteCredentialVerifier.basic` (default) o `BasicCredentialVerifier` | Auth-server o local con `ClientSecretRegistry`. |
-| `grs1` | `Authorization: GRS1-<esquema> kid=...,ts=...,nonce=...,headers=...,sig=...` | `RemoteCredentialVerifier.grs1` (default) o `Grs1CredentialVerifier` | Auth-server o local con `Grs1KeyRegistry` + `NonceStore`. |
+| Tipo              | Cabecera                                                                     | Verificador                                                                           | Dónde se verifica                                                                 |
+| ----------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `bearer` (JWT)    | `Authorization: Bearer <jwt>`                                                | `BearerCredentialVerifier` con `RemoteJwkSource`                                      | Local, contra la JWKS del auth-server (caché).                                    |
+| `bearer` (opaco)  | `Authorization: Bearer <token>`                                              | `BearerCredentialVerifier` con `IntrospectionClient`                                  | RFC 7662 en el auth-server.                                                       |
+| `api_key` (GAK-1) | `x-api-key` (configurable)                                                   | `RemoteCredentialVerifier.apiKey` (default) o `ApiKeyCredentialVerifier` (modo local) | Auth-server (`credentials/verify`) o local con master key + `credentials/status`. |
+| `basic` (`gcs1_`) | `Authorization: Basic base64(client_id:secreto)`                             | `RemoteCredentialVerifier.basic` (default) o `BasicCredentialVerifier`                | Auth-server o local con `ClientSecretRegistry`.                                   |
+| `grs1`            | `Authorization: GRS1-<esquema> kid=...,ts=...,nonce=...,headers=...,sig=...` | `RemoteCredentialVerifier.grs1` (default) o `Grs1CredentialVerifier`                  | Auth-server o local con `Grs1KeyRegistry` + `NonceStore`.                         |
 
 ### Flujo del filtro
 
@@ -300,33 +300,55 @@ Sin propiedades ni variables propias: todo se inyecta por constructores. El úni
 
 ### Paquetes y clases principales
 
-| Paquete (`io.github.josepanz.guardian.core.`) | Clases clave | Para qué |
-| --- | --- | --- |
-| `gkd` | `Gkd1`, `Keyring`, `Purpose`, `VersionState`, `MasterKeyProvider` (`EnvMasterKeyProvider`, `FileMasterKeyProvider`, `Pkcs11MasterKeyProvider`) | Master keys versionadas y claves derivadas por propósito y contexto. |
-| `token` | `AccessTokenSigner`, `AccessTokenVerifier`, `AccessTokenClaims`, `RefreshTokens`, `Csrf`, `Cookies`, `OriginPolicy` | JWT ES256, refresh opacos, CSRF de doble envío, cookies, política de origen. |
-| `gak` | `Gak1`, `GeneratedApiKey`, `ApiKeyValidator`, `ApiKeyRecord` | API keys derivadas y rotables. |
-| `grs` | `Grs1`, `Grs1Key`, `Grs1Request`, `Grs1Verifier`, `NonceStore`, `MemoryNonceStore` | Firma de requests con anti-replay (HMAC, ES256, Ed25519, ML-DSA-65). |
-| `pipeline` | `CredentialPipeline`, `Extractors`, `BearerCredentialVerifier`, `ApiKeyCredentialVerifier`, `BasicCredentialVerifier`, `Grs1CredentialVerifier`, `Principal`, `Permissions`, `StepUp` | Pipeline extractor → verificador → resolver. |
-| `credverify`, `feed`, `status` | `RemoteCredentialClient`, `RemoteCredentialVerifier`, `RevocationFeed`, `CredentialStatusClient` | Verificación remota de credenciales e invalidación por revocaciones. |
-| `jwks`, `introspection`, `http` | `RemoteJwkSource`, `IntrospectionClient`, `HttpTransport`, `UrlConnectionTransport` | Descarga de JWKS, introspección RFC 7662, transporte HTTP sin dependencias. |
-| `pq` | `PqProfile`, `HybridJws`, `MlDsa65`, `XWing`, `MlKem`, `Ghe1`, `PqPolicy` | Perfiles `classic`, `hybrid` y `pq`. |
-| `gee`, `gct`, `gkb`, `otp`, `password`, `captcha`, `confirm` | `Gee1`, `Gct1`, `Gkb1`, `Totp`, `Hotp`, `Argon2id`, `CaptchaSiteverifyClient`, `Dpop`, `Confirmation` | Cifrado con contexto, captcha, key blocks, OTP, contraseñas, DPoP y mTLS. |
+| Paquete (`io.github.josepanz.guardian.core.`)                | Clases clave                                                                                                                                                                          | Para qué                                                                                                                                                                      |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gkd`                                                        | `Gkd1`, `Keyring`, `Purpose`, `VersionState`, `MasterKeyProvider` (`EnvMasterKeyProvider`, `FileMasterKeyProvider`, `Pkcs11MasterKeyProvider`)                                        | Master keys versionadas y claves derivadas por propósito y contexto.                                                                                                          |
+| `token`                                                      | `AccessTokenSigner`, `AccessTokenVerifier`, `AccessTokenClaims`, `RefreshTokens`, `Csrf`, `Cookies`, `OriginPolicy`                                                                   | JWT ES256, refresh opacos, CSRF de doble envío, cookies, política de origen.                                                                                                  |
+| `gak`                                                        | `Gak1`, `GeneratedApiKey`, `ApiKeyValidator`, `ApiKeyRecord`                                                                                                                          | API keys derivadas y rotables.                                                                                                                                                |
+| `grs`                                                        | `Grs1`, `Grs1Key`, `Grs1Request`, `Grs1Verifier`, `NonceStore`, `MemoryNonceStore`                                                                                                    | Firma de requests con anti-replay (HMAC, ES256, Ed25519, ML-DSA-65).                                                                                                          |
+| `pipeline`                                                   | `CredentialPipeline`, `Extractors`, `BearerCredentialVerifier`, `ApiKeyCredentialVerifier`, `BasicCredentialVerifier`, `Grs1CredentialVerifier`, `Principal`, `Permissions`, `StepUp` | Pipeline extractor → verificador → resolver.                                                                                                                                  |
+| `credverify`, `feed`, `status`                               | `RemoteCredentialClient`, `RemoteCredentialVerifier`, `RevocationFeed`, `CredentialStatusClient`                                                                                      | Verificación remota de credenciales e invalidación por revocaciones.                                                                                                          |
+| `jwks`, `introspection`, `http`                              | `RemoteJwkSource`, `IntrospectionClient`, `HttpTransport`, `UrlConnectionTransport`                                                                                                   | Descarga de JWKS, introspección RFC 7662, transporte HTTP sin dependencias.                                                                                                   |
+| `pq`                                                         | `PqProfile`, `HybridJws`, `MlDsa65`, `XWing`, `MlKem`, `Ghe1`, `PqPolicy`                                                                                                             | Perfiles `classic`, `hybrid` y `pq`.                                                                                                                                          |
+| `token`                                                      | `ProfileAccessTokenVerifier` (además de `AccessTokenVerifier`, `AccessTokenSigner`)                                                                                                   | Verifica access tokens del auth-server bajo un perfil `hybrid` o `pq`: firmas del perfil con `HybridJws`, claves `EC` y `AKP` de la JWKS y después los claims de TOKENS §1.1. |
+| `gee`, `gct`, `gkb`, `otp`, `password`, `captcha`, `confirm` | `Gee1`, `Gct1`, `Gkb1`, `Totp`, `Hotp`, `Argon2id`, `CaptchaSiteverifyClient`, `Dpop`, `Confirmation`                                                                                 | Cifrado con contexto, captcha, key blocks, OTP, contraseñas, DPoP y mTLS.                                                                                                     |
 
 ### Interfaces que implementás (SPI)
 
-| Interfaz | Método | Cuándo |
-| --- | --- | --- |
-| `CredentialExtractor` | `Credential extract(CredentialRequest r)` | Un tipo de credencial propio. |
-| `CredentialVerifier` | `String type()` y `VerifiedCredential verify(Credential c, long now)` | Verificar ese tipo. |
-| `PrincipalResolver` | `Principal resolve(VerifiedCredential v)` | Mapear claims propios a scopes y permisos. |
-| `ClientSecretRegistry` | `ClientSecretRecord find(String clientId)` | Modo local de Basic. Debe hacer el mismo trabajo exista o no el cliente. |
-| `Grs1KeyRegistry` | `Grs1Identity find(String kid)` | Modo local de GRS-1. |
-| `NonceStore` | `boolean putIfAbsent(String key, long ttlSeconds)` | Anti-replay; en producción, un store compartido (Redis `SET NX PX`). Si no responde, debe lanzar: el verificador falla cerrado con `STORE_UNAVAILABLE`. |
-| `ApiKeyValidator.Registry` | `ApiKeyRecord find(String kid)` | Validar API keys GAK-1 con tu propia base. |
-| `MasterKeyProvider` | `String name()` y `byte[] load(long version)` | De dónde sale la master key. |
-| `HttpTransport` | `HttpReply execute(method, url, headers, body)` | Cambiar el transporte HTTP. |
+| Interfaz                   | Método                                                                | Cuándo                                                                                                                                                  |
+| -------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CredentialExtractor`      | `Credential extract(CredentialRequest r)`                             | Un tipo de credencial propio.                                                                                                                           |
+| `CredentialVerifier`       | `String type()` y `VerifiedCredential verify(Credential c, long now)` | Verificar ese tipo.                                                                                                                                     |
+| `PrincipalResolver`        | `Principal resolve(VerifiedCredential v)`                             | Mapear claims propios a scopes y permisos.                                                                                                              |
+| `ClientSecretRegistry`     | `ClientSecretRecord find(String clientId)`                            | Modo local de Basic. Debe hacer el mismo trabajo exista o no el cliente.                                                                                |
+| `Grs1KeyRegistry`          | `Grs1Identity find(String kid)`                                       | Modo local de GRS-1.                                                                                                                                    |
+| `NonceStore`               | `boolean putIfAbsent(String key, long ttlSeconds)`                    | Anti-replay; en producción, un store compartido (Redis `SET NX PX`). Si no responde, debe lanzar: el verificador falla cerrado con `STORE_UNAVAILABLE`. |
+| `ApiKeyValidator.Registry` | `ApiKeyRecord find(String kid)`                                       | Validar API keys GAK-1 con tu propia base.                                                                                                              |
+| `MasterKeyProvider`        | `String name()` y `byte[] load(long version)`                         | De dónde sale la master key.                                                                                                                            |
+| `HttpTransport`            | `HttpReply execute(method, url, headers, body)`                       | Cambiar el transporte HTTP.                                                                                                                             |
 
 El ejemplo completo de uso solo del core está en el [caso 6](#caso-6-solo-guardian-core-sin-auth-server).
+
+### Verificar tokens `hybrid` y `pq` del auth-server
+
+Con un cliente en perfil `hybrid` o `pq` ([5.18](05-flujos.md#518-perfiles-de-firma-de-tokens-classic-hybrid-y-pq)) el access token lleva ML-DSA-65 y la JWKS publica claves `AKP`, que nimbus no conoce. `RemoteJwkSource` parsea la JWKS clave por clave: las `AKP` no tiran abajo el documento (las clásicas siguen llegando como `JWKSet` con `keysFor`) y quedan disponibles como JSON con `rawKeysFor(kid, pqk)`, que se refresca ante un `kid` o `pqk` desconocido. Para exigir las firmas del perfil, pasá el perfil al verificador de Bearer; con `classic` (el default) todo sigue igual.
+
+```java
+import io.github.josepanz.guardian.core.jwks.RemoteJwkSource;
+import io.github.josepanz.guardian.core.pipeline.BearerCredentialVerifier;
+import io.github.josepanz.guardian.core.pq.PqProfile;
+
+// jwks: el RemoteJwkSource de siempre; el perfil debe coincidir con el del cliente en el auth-server
+BearerCredentialVerifier bearer =
+    new BearerCredentialVerifier(
+        jwks, "https://auth.example.com", "https://api.example.com", 0, null, null, PqProfile.HYBRID);
+```
+
+- `HYBRID` exige ES256 **y** ML-DSA-65 (la firma PQ va en el header `pqs`); `PQ`, ML-DSA-65. Un token al que le falta una firma del perfil se rechaza (`PQ_SIGNATURE_MISSING`, `CLASSIC_SIGNATURE_MISSING`); el `typ` debe ser `at+jwt`. El perfil lo fija tu política, no el token.
+- `ProfileAccessTokenVerifier(profile, rawKeys, issuer, audience, leeway).verify(token, now)` es la pieza pura (sin red), con los mismos claims que `AccessTokenVerifier`.
+- En los starters de Spring, la propiedad `guardian.profile` (`classic`, `hybrid` o `pq`) hace lo mismo.
+- El límite de longitud del Bearer sube a 16384 caracteres (un token `hybrid` pesa ≈ 6 KB): revisá el límite de cabeceras del contenedor (Tomcat: `maxHttpHeaderSize`).
+- El test `AuthServerTokensTest` carga tokens reales emitidos por el servidor (`spec/vectors/pq/cross/auth-server.json`) y los verifica con los tres perfiles.
 
 ### Errores comunes de guardian-core
 
@@ -440,115 +462,116 @@ Con Gradle (Groovy DSL) es lo mismo con `implementation '...'` y `sourceCompatib
 
 La autoconfiguración (`GuardianAutoConfiguration`, `GuardianSecurityAutoConfiguration`, `GuardianMvcAutoConfiguration`, registradas en `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`) crea estos beans. Los marcados con (*) se pueden reemplazar declarando un bean propio del mismo tipo (`@ConditionalOnMissingBean`).
 
-| Bean | Se crea cuando | Efecto |
-| --- | --- | --- |
-| `HttpTransport` (*) | siempre | `UrlConnectionTransport` con timeouts de 5 s y tope de 1 MiB; respeta `guardian.allow-insecure-http`. |
-| `PrincipalResolver` (*) | siempre | `DefaultPrincipalResolver`. |
-| `Clock` (*) | siempre | `Clock.systemUTC()`. |
-| `Keyring` (*) | hay `guardian.master-keys` | Master keys para el modo local. |
-| `RemoteJwkSource` (*) | `guardian.jwks.uri` | Caché de la JWKS. |
-| `IntrospectionClient` (*) | `guardian.introspection.endpoint` | Tokens opacos (RFC 7662). |
-| `RemoteCredentialClient` (*) | modo `remote` y `guardian.credentials.verify-url` | Cliente de `credentials/verify` (sin redirecciones, tope de 256 KiB). |
-| Tres `CredentialVerifier` remotos | ídem | `api_key`, `basic` y `grs1` verificados en el auth-server. |
-| `RevocationFeed` | `guardian.credentials.feed.enabled=true` | Feed de revocaciones que invalida la caché. Se arranca y se cierra con el contexto. |
-| `CredentialVerifier` de Bearer | hay JWKS o introspección | JWT y/o tokens opacos; con DPoP/mTLS si están configurados. |
-| `CredentialPipeline` (*) | siempre; **falla el arranque si no hay ningún verificador** | Registra extractores según los verificadores presentes. |
-| `GuardianAuthoritiesConverter`, `GuardianAuthenticationProvider`, `GuardianAuthenticationEntryPoint`, `GuardianAuthenticationFilter`, `guardianAuthz` (*) | Spring Security en el classpath | Authorities `SCOPE_*` y `PERM_*`; respuestas 401 y 503; helper `@guardianAuthz`. |
-| `SecurityFilterChain` (*) | **no definiste otra** | Stateless, CSRF desactivado, `anyRequest().authenticated()`, y `public-paths` abiertas. |
-| `@EnableMethodSecurity` | `guardian.security.method-security` (default `true`) | Habilita `@PreAuthorize`. |
-| `StepUpInterceptor` | Spring MVC | Aplica `@RequireStepUp`. |
-| `CaptchaSiteverifyClient` (*) | `guardian.captcha.siteverify-url` **y** `guardian.captcha.secret` | Cliente de `siteverify`. |
-| `CaptchaInterceptor` | Spring MVC (siempre) | Aplica `@RequireCaptcha`; sin cliente de captcha, `503`. |
+| Bean                                                                                                                                                      | Se crea cuando                                                    | Efecto                                                                                                |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `HttpTransport` (*)                                                                                                                                       | siempre                                                           | `UrlConnectionTransport` con timeouts de 5 s y tope de 1 MiB; respeta `guardian.allow-insecure-http`. |
+| `PrincipalResolver` (*)                                                                                                                                   | siempre                                                           | `DefaultPrincipalResolver`.                                                                           |
+| `Clock` (*)                                                                                                                                               | siempre                                                           | `Clock.systemUTC()`.                                                                                  |
+| `Keyring` (*)                                                                                                                                             | hay `guardian.master-keys`                                        | Master keys para el modo local.                                                                       |
+| `RemoteJwkSource` (*)                                                                                                                                     | `guardian.jwks.uri`                                               | Caché de la JWKS.                                                                                     |
+| `IntrospectionClient` (*)                                                                                                                                 | `guardian.introspection.endpoint`                                 | Tokens opacos (RFC 7662).                                                                             |
+| `RemoteCredentialClient` (*)                                                                                                                              | modo `remote` y `guardian.credentials.verify-url`                 | Cliente de `credentials/verify` (sin redirecciones, tope de 256 KiB).                                 |
+| Tres `CredentialVerifier` remotos                                                                                                                         | ídem                                                              | `api_key`, `basic` y `grs1` verificados en el auth-server.                                            |
+| `RevocationFeed`                                                                                                                                          | `guardian.credentials.feed.enabled=true`                          | Feed de revocaciones que invalida la caché. Se arranca y se cierra con el contexto.                   |
+| `CredentialVerifier` de Bearer                                                                                                                            | hay JWKS o introspección                                          | JWT y/o tokens opacos; con DPoP/mTLS si están configurados.                                           |
+| `CredentialPipeline` (*)                                                                                                                                  | siempre; **falla el arranque si no hay ningún verificador**       | Registra extractores según los verificadores presentes.                                               |
+| `GuardianAuthoritiesConverter`, `GuardianAuthenticationProvider`, `GuardianAuthenticationEntryPoint`, `GuardianAuthenticationFilter`, `guardianAuthz` (*) | Spring Security en el classpath                                   | Authorities `SCOPE_*` y `PERM_*`; respuestas 401 y 503; helper `@guardianAuthz`.                      |
+| `SecurityFilterChain` (*)                                                                                                                                 | **no definiste otra**                                             | Stateless, CSRF desactivado, `anyRequest().authenticated()`, y `public-paths` abiertas.               |
+| `@EnableMethodSecurity`                                                                                                                                   | `guardian.security.method-security` (default `true`)              | Habilita `@PreAuthorize`.                                                                             |
+| `StepUpInterceptor`                                                                                                                                       | Spring MVC                                                        | Aplica `@RequireStepUp`.                                                                              |
+| `CaptchaSiteverifyClient` (*)                                                                                                                             | `guardian.captcha.siteverify-url` **y** `guardian.captcha.secret` | Cliente de `siteverify`.                                                                              |
+| `CaptchaInterceptor`                                                                                                                                      | Spring MVC (siempre)                                              | Aplica `@RequireCaptcha`; sin cliente de captcha, `503`.                                              |
 
 ### Propiedades `guardian.*`
 
-Las propiedades las define `GuardianProperties` (`@ConfigurationProperties(prefix = "guardian")`) y son **idénticas en Boot 2.7 y Boot 3**. Los secretos se cargan por variable de entorno o gestor de secretos, nunca en el repositorio. Spring Boot hace *relaxed binding*: `GUARDIAN_JWKS_URI` equivale a `guardian.jwks.uri`.
+Las propiedades las define `GuardianProperties` (`@ConfigurationProperties(prefix = "guardian")`) y son **idénticas en Boot 2.7 y Boot 3**. Los secretos se cargan por variable de entorno o gestor de secretos, nunca en el repositorio. Spring Boot hace _relaxed binding_: `GUARDIAN_JWKS_URI` equivale a `guardian.jwks.uri`.
 
 **Generales**
 
-| Propiedad | Default | Efecto |
-| --- | --- | --- |
-| `guardian.enabled` | `true` | Interruptor general. Con `true` y ningún modo configurado, el arranque falla (fallo cerrado). Con `false` no se registra nada. |
-| `guardian.issuer` | — | `iss` esperado. Obligatorio con JWKS. |
-| `guardian.audience` | — | `aud` esperada. Obligatoria con JWKS. |
-| `guardian.leeway-seconds` | `0` | Tolerancia de reloj para `exp`, `nbf` e `iat`. |
-| `guardian.allow-insecure-http` | `false` | Permite `http` hacia hosts que no son loopback. Solo desarrollo. |
-| `guardian.max-body-bytes` | `1048576` | Tope del cuerpo que se lee para verificar firmas GRS-1; si se excede, `413`. |
+| Propiedad                      | Default   | Efecto                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `guardian.enabled`             | `true`    | Interruptor general. Con `true` y ningún modo configurado, el arranque falla (fallo cerrado). Con `false` no se registra nada.                                                                                                                                                                                                        |
+| `guardian.issuer`              | —         | `iss` esperado. Obligatorio con JWKS.                                                                                                                                                                                                                                                                                                 |
+| `guardian.audience`            | —         | `aud` esperada. Obligatoria con JWKS.                                                                                                                                                                                                                                                                                                 |
+| `guardian.leeway-seconds`      | `0`       | Tolerancia de reloj para `exp`, `nbf` e `iat`.                                                                                                                                                                                                                                                                                        |
+| `guardian.profile`             | `classic` | Perfil criptográfico del verificador de JWT: `classic` (ES256), `hybrid` (ES256 **y** ML-DSA-65) o `pq` (ML-DSA-65). Un token al que le falta una firma del perfil se rechaza (fallo cerrado). Debe coincidir con el perfil del cliente en el auth-server ([5.18](05-flujos.md#518-perfiles-de-firma-de-tokens-classic-hybrid-y-pq)). |
+| `guardian.allow-insecure-http` | `false`   | Permite `http` hacia hosts que no son loopback. Solo desarrollo.                                                                                                                                                                                                                                                                      |
+| `guardian.max-body-bytes`      | `1048576` | Tope del cuerpo que se lee para verificar firmas GRS-1; si se excede, `413`.                                                                                                                                                                                                                                                          |
 
 **Tokens (JWT y opacos)**
 
-| Propiedad | Default | Efecto |
-| --- | --- | --- |
-| `guardian.jwks.uri` | — | URL de `/.well-known/jwks.json`. Activa la verificación de JWT. |
-| `guardian.jwks.ttl-seconds` | `300` | Vida de la caché de la JWKS. |
-| `guardian.jwks.cooldown-seconds` | `30` | Separación mínima entre descargas (limita el impacto de `kid` desconocidos). |
-| `guardian.introspection.endpoint` | — | URL de `/oauth2/introspect`. Activa los tokens opacos. |
-| `guardian.introspection.client-id` | — | Cliente confidencial que consulta. |
-| `guardian.introspection.client-secret` | — | Secreto de ese cliente. |
-| `guardian.introspection.cache-seconds` | `30` | Vida máxima de una respuesta activa en caché. |
+| Propiedad                              | Default | Efecto                                                                       |
+| -------------------------------------- | ------- | ---------------------------------------------------------------------------- |
+| `guardian.jwks.uri`                    | —       | URL de `/.well-known/jwks.json`. Activa la verificación de JWT.              |
+| `guardian.jwks.ttl-seconds`            | `300`   | Vida de la caché de la JWKS.                                                 |
+| `guardian.jwks.cooldown-seconds`       | `30`    | Separación mínima entre descargas (limita el impacto de `kid` desconocidos). |
+| `guardian.introspection.endpoint`      | —       | URL de `/oauth2/introspect`. Activa los tokens opacos.                       |
+| `guardian.introspection.client-id`     | —       | Cliente confidencial que consulta.                                           |
+| `guardian.introspection.client-secret` | —       | Secreto de ese cliente.                                                      |
+| `guardian.introspection.cache-seconds` | `30`    | Vida máxima de una respuesta activa en caché.                                |
 
 **Tokens ligados a una clave (`cnf`)**
 
 > **DPoP necesita un store de `jti`.** `dpop.enabled` es `true` por defecto, pero solo opera si hay un bean `NonceStore` compartido o `dpop.memory-store=true` (un solo nodo). Sin store, los tokens con `cnf` se rechazan (fallo cerrado) y el arranque registra un warning.
 
-| Propiedad | Default | Efecto |
-| --- | --- | --- |
-| `guardian.confirmation.dpop.enabled` | `true` | Habilita DPoP (RFC 9449), pero **solo se activa si hay un store de `jti`**: un bean `NonceStore` o `memory-store=true`. Sin eso, los tokens con `cnf` se rechazan (`UNSUPPORTED_BINDING`). |
-| `guardian.confirmation.dpop.memory-store` | `false` | Store de `jti` en memoria. Solo un nodo; emite una advertencia. |
-| `guardian.confirmation.dpop.max-age-seconds` | `60` | Antigüedad máxima y tolerancia a futuro del `iat` de la prueba. |
-| `guardian.confirmation.dpop.public-base-url` | — | Base pública (por ejemplo `https://api.example.com`) para comparar `htu` detrás de un proxy. |
-| `guardian.confirmation.mtls.enabled` | `false` | Habilita mTLS (RFC 8705): compara `x5t#S256` con el thumbprint del bean `MtlsThumbprintProvider` o, si no hay, con el certificado que valida el contenedor. |
+| Propiedad                                    | Default | Efecto                                                                                                                                                                                     |
+| -------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `guardian.confirmation.dpop.enabled`         | `true`  | Habilita DPoP (RFC 9449), pero **solo se activa si hay un store de `jti`**: un bean `NonceStore` o `memory-store=true`. Sin eso, los tokens con `cnf` se rechazan (`UNSUPPORTED_BINDING`). |
+| `guardian.confirmation.dpop.memory-store`    | `false` | Store de `jti` en memoria. Solo un nodo; emite una advertencia.                                                                                                                            |
+| `guardian.confirmation.dpop.max-age-seconds` | `60`    | Antigüedad máxima y tolerancia a futuro del `iat` de la prueba.                                                                                                                            |
+| `guardian.confirmation.dpop.public-base-url` | —       | Base pública (por ejemplo `https://api.example.com`) para comparar `htu` detrás de un proxy.                                                                                               |
+| `guardian.confirmation.mtls.enabled`         | `false` | Habilita mTLS (RFC 8705): compara `x5t#S256` con el thumbprint del bean `MtlsThumbprintProvider` o, si no hay, con el certificado que valida el contenedor.                                |
 
 **Credenciales de API Clients: modo remoto (default)**
 
-| Propiedad | Default | Efecto |
-| --- | --- | --- |
-| `guardian.credentials.mode` | `remote` | `remote`: el auth-server verifica `api_key`, `basic` y `grs1`; el servicio no conoce secretos. `local`: baja latencia, con master keys y registros propios. Otro valor hace fallar el arranque. |
-| `guardian.credentials.verify-url` | — | URL de `POST /v1/credentials/verify`. Sin ella, en modo remoto no hay verificadores. |
-| `guardian.credentials.validator-client-id` | — | API Client de **este servicio** con scope `credentials:verify`. |
-| `guardian.credentials.validator-client-secret` | — | Su secreto. |
-| `guardian.credentials.cache-seconds` | `60` | Caché positiva de `api_key` y `basic`. Tope 60. `0` la desactiva. `grs1` nunca se cachea. |
-| `guardian.credentials.feed.enabled` | `false` | Activa el feed de revocaciones. Exige modo remoto y `verify-url` (las URL se derivan de ella). Usa el validador (scope `credentials:read`). |
-| `guardian.credentials.feed.url` | `<verify-url sin /verify>/revocations` | URL de polling. |
-| `guardian.credentials.feed.stream-url` | `<url del feed>/stream` | URL del push SSE. |
-| `guardian.credentials.feed.stream-enabled` | `true` | `false` deja solo polling. |
-| `guardian.credentials.feed.poll-interval-seconds` | `5` | Intervalo de polling mientras el stream no está conectado. |
+| Propiedad                                         | Default                                | Efecto                                                                                                                                                                                          |
+| ------------------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `guardian.credentials.mode`                       | `remote`                               | `remote`: el auth-server verifica `api_key`, `basic` y `grs1`; el servicio no conoce secretos. `local`: baja latencia, con master keys y registros propios. Otro valor hace fallar el arranque. |
+| `guardian.credentials.verify-url`                 | —                                      | URL de `POST /v1/credentials/verify`. Sin ella, en modo remoto no hay verificadores.                                                                                                            |
+| `guardian.credentials.validator-client-id`        | —                                      | API Client de **este servicio** con scope `credentials:verify`.                                                                                                                                 |
+| `guardian.credentials.validator-client-secret`    | —                                      | Su secreto.                                                                                                                                                                                     |
+| `guardian.credentials.cache-seconds`              | `60`                                   | Caché positiva de `api_key` y `basic`. Tope 60. `0` la desactiva. `grs1` nunca se cachea.                                                                                                       |
+| `guardian.credentials.feed.enabled`               | `false`                                | Activa el feed de revocaciones. Exige modo remoto y `verify-url` (las URL se derivan de ella). Usa el validador (scope `credentials:read`).                                                     |
+| `guardian.credentials.feed.url`                   | `<verify-url sin /verify>/revocations` | URL de polling.                                                                                                                                                                                 |
+| `guardian.credentials.feed.stream-url`            | `<url del feed>/stream`                | URL del push SSE.                                                                                                                                                                               |
+| `guardian.credentials.feed.stream-enabled`        | `true`                                 | `false` deja solo polling.                                                                                                                                                                      |
+| `guardian.credentials.feed.poll-interval-seconds` | `5`                                    | Intervalo de polling mientras el stream no está conectado.                                                                                                                                      |
 
 **API keys y prefijo (aplican a los dos modos)**
 
-| Propiedad | Default | Efecto |
-| --- | --- | --- |
-| `guardian.api-key.prefix` | `gdn` | Prefijo esperado de las keys (`[a-z]{2,8}`); una key con otro prefijo se rechaza antes de llamar al auth-server. |
-| `guardian.api-key.header` | `x-api-key` | Header que trae la key. |
+| Propiedad                 | Default     | Efecto                                                                                                           |
+| ------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------- |
+| `guardian.api-key.prefix` | `gdn`       | Prefijo esperado de las keys (`[a-z]{2,8}`); una key con otro prefijo se rechaza antes de llamar al auth-server. |
+| `guardian.api-key.header` | `x-api-key` | Header que trae la key.                                                                                          |
 
 **Modo local (`guardian.credentials.mode=local`)**
 
-| Propiedad | Default | Efecto |
-| --- | --- | --- |
-| `guardian.master-keys[].version` | — | Número de versión de la master key. |
-| `guardian.master-keys[].root-base64` | — | Raíz de 32 bytes en base64. Solo por entorno o gestor de secretos. |
-| `guardian.master-keys[].state` | `verify-only` | `active` o `verify-only`. |
-| `guardian.api-key.enabled` | `false` | Valida API keys GAK-1 derivadas con la master key y `credentials/status`. Exige `master-keys`, `tenant` y `status-url`. **En modo remoto hace fallar el arranque.** |
-| `guardian.api-key.env` | — | Entorno esperado (`live`, `test`...); vacío para no exigirlo. |
-| `guardian.api-key.tenant` | — | Tenant con el que se derivaron las keys. |
-| `guardian.api-key.status-url` | — | URL de `/v1/credentials/status`. |
-| `guardian.api-key.cache-seconds` | `60` | Caché positiva (máximo 60). |
-| `guardian.api-key.validator-client-id` / `validator-client-secret` | — | Cliente con scope `credentials:read`. |
-| `guardian.grs1.enabled` | `false` | Verifica firmas GRS-1 localmente. Exige beans `Grs1KeyRegistry` y `NonceStore` (o `memory-nonce-store`). En modo remoto hace fallar el arranque. |
-| `guardian.grs1.skew-seconds` | `300` | Tolerancia de reloj de `ts`. |
-| `guardian.grs1.memory-nonce-store` | `false` | Store de nonces en memoria. Solo un nodo; emite una advertencia. |
+| Propiedad                                                          | Default       | Efecto                                                                                                                                                              |
+| ------------------------------------------------------------------ | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `guardian.master-keys[].version`                                   | —             | Número de versión de la master key.                                                                                                                                 |
+| `guardian.master-keys[].root-base64`                               | —             | Raíz de 32 bytes en base64. Solo por entorno o gestor de secretos.                                                                                                  |
+| `guardian.master-keys[].state`                                     | `verify-only` | `active` o `verify-only`.                                                                                                                                           |
+| `guardian.api-key.enabled`                                         | `false`       | Valida API keys GAK-1 derivadas con la master key y `credentials/status`. Exige `master-keys`, `tenant` y `status-url`. **En modo remoto hace fallar el arranque.** |
+| `guardian.api-key.env`                                             | —             | Entorno esperado (`live`, `test`...); vacío para no exigirlo.                                                                                                       |
+| `guardian.api-key.tenant`                                          | —             | Tenant con el que se derivaron las keys.                                                                                                                            |
+| `guardian.api-key.status-url`                                      | —             | URL de `/v1/credentials/status`.                                                                                                                                    |
+| `guardian.api-key.cache-seconds`                                   | `60`          | Caché positiva (máximo 60).                                                                                                                                         |
+| `guardian.api-key.validator-client-id` / `validator-client-secret` | —             | Cliente con scope `credentials:read`.                                                                                                                               |
+| `guardian.grs1.enabled`                                            | `false`       | Verifica firmas GRS-1 localmente. Exige beans `Grs1KeyRegistry` y `NonceStore` (o `memory-nonce-store`). En modo remoto hace fallar el arranque.                    |
+| `guardian.grs1.skew-seconds`                                       | `300`         | Tolerancia de reloj de `ts`.                                                                                                                                        |
+| `guardian.grs1.memory-nonce-store`                                 | `false`       | Store de nonces en memoria. Solo un nodo; emite una advertencia.                                                                                                    |
 
 Además, `Basic` en modo local se activa solo si hay un bean `Keyring` (por `master-keys`) **y** un bean `ClientSecretRegistry` tuyo.
 
 **Captcha y seguridad**
 
-| Propiedad | Default | Efecto |
-| --- | --- | --- |
-| `guardian.captcha.siteverify-url` | — | URL de `siteverify` (compatible con Turnstile). |
-| `guardian.captcha.secret` | — | Secreta del sitio. Sin `siteverify-url` **y** `secret`, un handler con `@RequireCaptcha` responde `503` (fallo cerrado). |
-| `guardian.captcha.header` | `x-captcha-token` | Header con el token del widget. |
-| `guardian.security.public-paths` | vacío | Rutas Ant sin credencial (`/actuator/health`). |
-| `guardian.security.method-security` | `true` | Habilita `@PreAuthorize`. |
+| Propiedad                           | Default           | Efecto                                                                                                                   |
+| ----------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `guardian.captcha.siteverify-url`   | —                 | URL de `siteverify` (compatible con Turnstile).                                                                          |
+| `guardian.captcha.secret`           | —                 | Secreta del sitio. Sin `siteverify-url` **y** `secret`, un handler con `@RequireCaptcha` responde `503` (fallo cerrado). |
+| `guardian.captcha.header`           | `x-captcha-token` | Header con el token del widget.                                                                                          |
+| `guardian.security.public-paths`    | vacío             | Rutas Ant sin credencial (`/actuator/health`).                                                                           |
+| `guardian.security.method-security` | `true`            | Habilita `@PreAuthorize`.                                                                                                |
 
 ### Ejemplo completo de punta a punta
 
@@ -655,12 +678,12 @@ public class Application {
 
 Qué pasa con cada endpoint:
 
-| Endpoint | Credencial | Resultado |
-| --- | --- | --- |
-| `GET /items` | JWT con scope `items:read` | `200`; sin token, `401`; con token sin el scope, `403`. |
-| `GET /exports` | API key GAK-1 (`x-api-key`) con scope `exports:read`, verificada en el auth-server | `200`; key revocada o inexistente, `401`. |
-| `GET /me` | Cualquiera válida | `200` con el principal resuelto. |
-| `GET /transfers` | JWT con permiso `transfers:create` y `acr` 2 reciente | Si el `acr` no alcanza o la autenticación es vieja: `401` con `WWW-Authenticate` (RFC 9470). |
+| Endpoint         | Credencial                                                                         | Resultado                                                                                    |
+| ---------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `GET /items`     | JWT con scope `items:read`                                                         | `200`; sin token, `401`; con token sin el scope, `403`.                                      |
+| `GET /exports`   | API key GAK-1 (`x-api-key`) con scope `exports:read`, verificada en el auth-server | `200`; key revocada o inexistente, `401`.                                                    |
+| `GET /me`        | Cualquiera válida                                                                  | `200` con el principal resuelto.                                                             |
+| `GET /transfers` | JWT con permiso `transfers:create` y `acr` 2 reciente                              | Si el `acr` no alcanza o la autenticación es vieja: `401` con `WWW-Authenticate` (RFC 9470). |
 
 Para probarlo, un token del auth-server (client credentials) y `curl`:
 
@@ -688,12 +711,12 @@ El provider convierte permisos y scopes del `Principal` en authorities de Spring
 
 Respuestas de rechazo del starter:
 
-| Situación | Estado | Cuerpo |
-| --- | --- | --- |
-| Credencial ausente, ambigua o inválida | `401`, `WWW-Authenticate: Bearer` | `{"error":"unauthorized"}` |
-| Emisor o store de nonces caído | `503` | `{"error":"service_unavailable"}` |
-| Cuerpo GRS-1 mayor a `max-body-bytes` | `413` | — |
-| Autenticado pero sin la authority | `403` | (el de Spring Security) |
+| Situación                              | Estado                            | Cuerpo                            |
+| -------------------------------------- | --------------------------------- | --------------------------------- |
+| Credencial ausente, ambigua o inválida | `401`, `WWW-Authenticate: Bearer` | `{"error":"unauthorized"}`        |
+| Emisor o store de nonces caído         | `503`                             | `{"error":"service_unavailable"}` |
+| Cuerpo GRS-1 mayor a `max-body-bytes`  | `413`                             | —                                 |
+| Autenticado pero sin la authority      | `403`                             | (el de Spring Security)           |
 
 ### Extender el pipeline
 
@@ -747,22 +770,22 @@ public class CustomChainConfig {
 
 ### Errores comunes de Spring Boot 3
 
-| Síntoma | Causa | Solución |
-| --- | --- | --- |
-| La aplicación no arranca: "guardian está habilitado pero no hay ningún modo configurado" | Ni `jwks.uri`, ni `introspection.endpoint`, ni `credentials.verify-url` (modo remoto), ni modo local. | Configurá un modo, o `guardian.enabled=false` si realmente no querés protección. |
-| No arranca: "`guardian.api-key.enabled` solo aplica con `mode=local`" (o `grs1.enabled`) | Mezcla de modos. | En modo remoto quitá `api-key.enabled` y `grs1.enabled`; el prefijo y el header sí aplican. |
-| No arranca: "`feed.enabled` exige el modo remoto con `verify-url`" | Feed sin `verify-url`. | Configurá `verify-url` y `validator-*`. |
-| No arranca: "falta client-id o client-secret del cliente confidencial" | `validator-client-id` o `validator-client-secret` sin definir (variable de entorno vacía). | Cargá las dos variables. |
-| `401` con un JWT correcto | `issuer` o `audience` no coinciden con `iss` y `aud` del token; la JWKS no declara `alg`/`kid`; reloj desfasado. | Comparalos con el token decodificado; ajustá `leeway-seconds` (0 a 60 recomendado). |
-| `401` con `x-api-key` y `Authorization` a la vez | Dos credenciales en la request: `AMBIGUOUS_CREDENTIALS`. | Mandá una sola. |
-| `401` con un token `DPoP`/`cnf` | No hay store de `jti`. | Un bean `NonceStore` compartido, o `confirmation.dpop.memory-store=true` con un solo nodo. |
-| `403` con un permiso comodín | `hasAuthority` es exacto. | Usá `@guardianAuthz`. |
-| `503` | El auth-server (JWKS, `credentials/verify`, introspección) o el store de nonces no responde. Se rechaza siempre, nunca se acepta (sin *stale-if-error*). | Revisá conectividad; la caché positiva de credenciales dura como máximo 60 s. |
-| Error `INSECURE_URL` | URL `http` que no es loopback. | Usá `https`; `allow-insecure-http` solo en desarrollo. |
-| `@RequireCaptcha` responde `503` `captcha_not_configured` | Faltan `captcha.siteverify-url` o `captcha.secret`: el starter falla cerrado y rechaza el handler anotado. | Configurá las dos propiedades. |
-| `@PreAuthorize` no se aplica | `guardian.security.method-security=false` o tu propia configuración. | Dejá el default `true`. |
-| Un endpoint público da `401` | `anyRequest().authenticated()`. | Agregalo a `guardian.security.public-paths` (patrones Ant). |
-| Con varios pods fallan DPoP o GRS-1 | `memory-store` o `memory-nonce-store` son por nodo. | Un `NonceStore` compartido (Redis `SET NX PX`). |
+| Síntoma                                                                                  | Causa                                                                                                                                                    | Solución                                                                                    |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| La aplicación no arranca: "guardian está habilitado pero no hay ningún modo configurado" | Ni `jwks.uri`, ni `introspection.endpoint`, ni `credentials.verify-url` (modo remoto), ni modo local.                                                    | Configurá un modo, o `guardian.enabled=false` si realmente no querés protección.            |
+| No arranca: "`guardian.api-key.enabled` solo aplica con `mode=local`" (o `grs1.enabled`) | Mezcla de modos.                                                                                                                                         | En modo remoto quitá `api-key.enabled` y `grs1.enabled`; el prefijo y el header sí aplican. |
+| No arranca: "`feed.enabled` exige el modo remoto con `verify-url`"                       | Feed sin `verify-url`.                                                                                                                                   | Configurá `verify-url` y `validator-*`.                                                     |
+| No arranca: "falta client-id o client-secret del cliente confidencial"                   | `validator-client-id` o `validator-client-secret` sin definir (variable de entorno vacía).                                                               | Cargá las dos variables.                                                                    |
+| `401` con un JWT correcto                                                                | `issuer` o `audience` no coinciden con `iss` y `aud` del token; la JWKS no declara `alg`/`kid`; reloj desfasado.                                         | Comparalos con el token decodificado; ajustá `leeway-seconds` (0 a 60 recomendado).         |
+| `401` con `x-api-key` y `Authorization` a la vez                                         | Dos credenciales en la request: `AMBIGUOUS_CREDENTIALS`.                                                                                                 | Mandá una sola.                                                                             |
+| `401` con un token `DPoP`/`cnf`                                                          | No hay store de `jti`.                                                                                                                                   | Un bean `NonceStore` compartido, o `confirmation.dpop.memory-store=true` con un solo nodo.  |
+| `403` con un permiso comodín                                                             | `hasAuthority` es exacto.                                                                                                                                | Usá `@guardianAuthz`.                                                                       |
+| `503`                                                                                    | El auth-server (JWKS, `credentials/verify`, introspección) o el store de nonces no responde. Se rechaza siempre, nunca se acepta (sin _stale-if-error_). | Revisá conectividad; la caché positiva de credenciales dura como máximo 60 s.               |
+| Error `INSECURE_URL`                                                                     | URL `http` que no es loopback.                                                                                                                           | Usá `https`; `allow-insecure-http` solo en desarrollo.                                      |
+| `@RequireCaptcha` responde `503` `captcha_not_configured`                                | Faltan `captcha.siteverify-url` o `captcha.secret`: el starter falla cerrado y rechaza el handler anotado.                                               | Configurá las dos propiedades.                                                              |
+| `@PreAuthorize` no se aplica                                                             | `guardian.security.method-security=false` o tu propia configuración.                                                                                     | Dejá el default `true`.                                                                     |
+| Un endpoint público da `401`                                                             | `anyRequest().authenticated()`.                                                                                                                          | Agregalo a `guardian.security.public-paths` (patrones Ant).                                 |
+| Con varios pods fallan DPoP o GRS-1                                                      | `memory-store` o `memory-nonce-store` son por nodo.                                                                                                      | Un `NonceStore` compartido (Redis `SET NX PX`).                                             |
 
 ---
 
@@ -900,14 +923,14 @@ Compilar y correr (Java 8 u 11):
 
 ### Diferencias respecto de Boot 3
 
-| Tema | Boot 2.7 | Boot 3.x |
-| --- | --- | --- |
-| Paquete del starter | `io.github.josepanz.guardian.spring.boot2` | `io.github.josepanz.guardian.spring.boot3` |
-| Servlet | `javax.servlet` (arrastra `guardian-servlet-javax`) | `jakarta.servlet` (arrastra `guardian-servlet-jakarta`) |
-| Java mínimo | 8 | 17 |
-| Seguridad de métodos | `@EnableGlobalMethodSecurity(prePostEnabled = true)` | `@EnableMethodSecurity` |
-| Cadena por defecto | `authorizeRequests()` + `antMatchers` | `authorizeHttpRequests` + `requestMatchers` |
-| Si definís tu `SecurityFilterChain` | Enganchá `GuardianAuthenticationFilter` y `GuardianAuthenticationEntryPoint` con `addFilterBefore(..., UsernamePasswordAuthenticationFilter.class)` | Ídem |
+| Tema                                | Boot 2.7                                                                                                                                            | Boot 3.x                                                |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Paquete del starter                 | `io.github.josepanz.guardian.spring.boot2`                                                                                                          | `io.github.josepanz.guardian.spring.boot3`              |
+| Servlet                             | `javax.servlet` (arrastra `guardian-servlet-javax`)                                                                                                 | `jakarta.servlet` (arrastra `guardian-servlet-jakarta`) |
+| Java mínimo                         | 8                                                                                                                                                   | 17                                                      |
+| Seguridad de métodos                | `@EnableGlobalMethodSecurity(prePostEnabled = true)`                                                                                                | `@EnableMethodSecurity`                                 |
+| Cadena por defecto                  | `authorizeRequests()` + `antMatchers`                                                                                                               | `authorizeHttpRequests` + `requestMatchers`             |
+| Si definís tu `SecurityFilterChain` | Enganchá `GuardianAuthenticationFilter` y `GuardianAuthenticationEntryPoint` con `addFilterBefore(..., UsernamePasswordAuthenticationFilter.class)` | Ídem                                                    |
 
 ### Errores comunes (propios de Boot 2.7)
 
@@ -924,10 +947,10 @@ Compilar y correr (Java 8 u 11):
 
 Cuando tu aplicación corre en un contenedor servlet **sin Spring Boot** (Tomcat o Jetty, embebidos o desplegados, o un servlet propio) o con Spring pero sin querer el starter. `GuardianFilter` ejecuta el pipeline, aplica reglas por ruta (scopes, permisos, step-up) y falla cerrado.
 
-| Módulo | Paquete | Contenedor | Java |
-| --- | --- | --- | --- |
-| `guardian-servlet-javax` | `io.github.josepanz.guardian.servlet.javax` | Tomcat 9, Jetty 9, Boot 2 sin starter | 8+ |
-| `guardian-servlet-jakarta` | `io.github.josepanz.guardian.servlet.jakarta` | Tomcat 10+, Jetty 11+ | 11+ |
+| Módulo                     | Paquete                                       | Contenedor                            | Java |
+| -------------------------- | --------------------------------------------- | ------------------------------------- | ---- |
+| `guardian-servlet-javax`   | `io.github.josepanz.guardian.servlet.javax`   | Tomcat 9, Jetty 9, Boot 2 sin starter | 8+   |
+| `guardian-servlet-jakarta` | `io.github.josepanz.guardian.servlet.jakarta` | Tomcat 10+, Jetty 11+                 | 11+  |
 
 Las dos API son **idénticas**; solo cambia el paquete y el tipo de `HttpServletRequest`. Ambos traen `guardian-core`; la API servlet la aporta tu contenedor.
 
@@ -950,25 +973,25 @@ implementation("io.github.josepanz.guardian:guardian-servlet-jakarta:1.1.0")
 
 `GuardianFilter.builder(pipeline)` devuelve un `Builder`. El filtro es inmutable una vez construido.
 
-| Método | Default | Efecto |
-| --- | --- | --- |
-| `builder(CredentialPipeline)` | obligatorio | El pipeline (extractores, verificadores, resolver). `null` lanza `IllegalArgumentException`. |
-| `publicPath(String pattern)` | ninguna ruta pública | Ruta sin credencial. `"/x/**"` cubre el prefijo (y `/x` exacta); cualquier otro valor es coincidencia **exacta**. El patrón se compara sin el *context path*. |
-| `require(pattern, scopes, permissions, minAcr, maxAgeSeconds)` | sin reglas | Exige **todos** los scopes y permisos listados (con comodines), un `acr` mínimo (`urn:guardian:acr:N`, o `null`) y una antigüedad máxima de la autenticación en segundos (`Long` o `null`). **Gana la primera regla que coincide.** Una ruta sin regla solo exige credencial válida. |
-| `maxBodyBytes(int)` | `1048576` | Tope del cuerpo que se lee para GRS-1; si se excede, `413`. |
-| `clock(Clock)` | `Clock.systemUTC()` | Reloj (tests). |
-| `build()` | — | Construye el filtro. |
+| Método                                                         | Default              | Efecto                                                                                                                                                                                                                                                                               |
+| -------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `builder(CredentialPipeline)`                                  | obligatorio          | El pipeline (extractores, verificadores, resolver). `null` lanza `IllegalArgumentException`.                                                                                                                                                                                         |
+| `publicPath(String pattern)`                                   | ninguna ruta pública | Ruta sin credencial. `"/x/**"` cubre el prefijo (y `/x` exacta); cualquier otro valor es coincidencia **exacta**. El patrón se compara sin el _context path_.                                                                                                                        |
+| `require(pattern, scopes, permissions, minAcr, maxAgeSeconds)` | sin reglas           | Exige **todos** los scopes y permisos listados (con comodines), un `acr` mínimo (`urn:guardian:acr:N`, o `null`) y una antigüedad máxima de la autenticación en segundos (`Long` o `null`). **Gana la primera regla que coincide.** Una ruta sin regla solo exige credencial válida. |
+| `maxBodyBytes(int)`                                            | `1048576`            | Tope del cuerpo que se lee para GRS-1; si se excede, `413`.                                                                                                                                                                                                                          |
+| `clock(Clock)`                                                 | `Clock.systemUTC()`  | Reloj (tests).                                                                                                                                                                                                                                                                       |
+| `build()`                                                      | —                    | Construye el filtro.                                                                                                                                                                                                                                                                 |
 
 Respuestas del filtro (cuerpo JSON `{"error":"..."}`, siempre con `Cache-Control: no-store`):
 
-| Situación | Estado | `error` | Header |
-| --- | --- | --- | --- |
-| Sin credencial, ambigua o inválida | `401` | `unauthorized` | `WWW-Authenticate: Bearer` |
-| Faltan scopes o permisos de la regla | `403` | `forbidden` | — |
-| Step-up insuficiente | `401` | `insufficient_user_authentication` | `WWW-Authenticate` con el desafío RFC 9470 |
-| Emisor o store de nonces caído | `503` | `service_unavailable` | — |
-| Cuerpo GRS-1 demasiado grande | `413` | `payload_too_large` | — |
-| Error inesperado | `500` | `server_error` | — |
+| Situación                            | Estado | `error`                            | Header                                     |
+| ------------------------------------ | ------ | ---------------------------------- | ------------------------------------------ |
+| Sin credencial, ambigua o inválida   | `401`  | `unauthorized`                     | `WWW-Authenticate: Bearer`                 |
+| Faltan scopes o permisos de la regla | `403`  | `forbidden`                        | —                                          |
+| Step-up insuficiente                 | `401`  | `insufficient_user_authentication` | `WWW-Authenticate` con el desafío RFC 9470 |
+| Emisor o store de nonces caído       | `503`  | `service_unavailable`              | —                                          |
+| Cuerpo GRS-1 demasiado grande        | `413`  | `payload_too_large`                | —                                          |
+| Error inesperado                     | `500`  | `server_error`                     | —                                          |
 
 Con éxito, el filtro:
 
@@ -1273,15 +1296,15 @@ El listener se declara en el `web.xml` con `<listener><listener-class>...</liste
 
 ### Errores comunes del filtro servlet
 
-| Síntoma | Causa | Solución |
-| --- | --- | --- |
-| `NoClassDefFoundError: javax/servlet/...` (o `jakarta/...`) | Módulo servlet que no corresponde al contenedor. | Tomcat 9 y anteriores: `javax`; Tomcat 10+: `jakarta`. |
-| Todo da `401`, incluso `/health` | No declaraste `publicPath("/health")`. | Fallo cerrado: toda ruta no pública exige credencial. |
-| La regla no se aplica | El patrón no coincide (los patrones exactos no son prefijos) o otra regla anterior ya coincidió. | Usá `"/items/**"` para el prefijo; poné las reglas más específicas primero. |
-| Con la aplicación desplegada bajo `/app`, la regla de `/items/**` no coincide | El patrón se compara contra la ruta **sin** el *context path*. | Escribí el patrón sin `/app`. |
-| Un scope comodín `items:*` no alcanza | `Permissions` solo cubre el mismo recurso (`items:*` cubre `items:read`, no `orders:read`) y nunca hay un comodín total. | Pedí al emisor el scope del recurso correcto. |
-| `500 server_error` | Excepción inesperada (no de credencial) en el pipeline o un verificador propio. | Mirá el log (`SEVERE`, solo la clase de la excepción). |
-| `GuardianFilter solo soporta HTTP` | Registraste el filtro en un contenedor no HTTP. | Solo request/response HTTP. |
+| Síntoma                                                                       | Causa                                                                                                                    | Solución                                                                    |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `NoClassDefFoundError: javax/servlet/...` (o `jakarta/...`)                   | Módulo servlet que no corresponde al contenedor.                                                                         | Tomcat 9 y anteriores: `javax`; Tomcat 10+: `jakarta`.                      |
+| Todo da `401`, incluso `/health`                                              | No declaraste `publicPath("/health")`.                                                                                   | Fallo cerrado: toda ruta no pública exige credencial.                       |
+| La regla no se aplica                                                         | El patrón no coincide (los patrones exactos no son prefijos) o otra regla anterior ya coincidió.                         | Usá `"/items/**"` para el prefijo; poné las reglas más específicas primero. |
+| Con la aplicación desplegada bajo `/app`, la regla de `/items/**` no coincide | El patrón se compara contra la ruta **sin** el _context path_.                                                           | Escribí el patrón sin `/app`.                                               |
+| Un scope comodín `items:*` no alcanza                                         | `Permissions` solo cubre el mismo recurso (`items:*` cubre `items:read`, no `orders:read`) y nunca hay un comodín total. | Pedí al emisor el scope del recurso correcto.                               |
+| `500 server_error`                                                            | Excepción inesperada (no de credencial) en el pipeline o un verificador propio.                                          | Mirá el log (`SEVERE`, solo la clase de la excepción).                      |
+| `GuardianFilter solo soporta HTTP`                                            | Registraste el filtro en un contenedor no HTTP.                                                                          | Solo request/response HTTP.                                                 |
 
 ---
 
@@ -1309,25 +1332,25 @@ implementation("io.github.josepanz.guardian:guardian-client:1.1.0")
 
 Cada estrategia decora la request saliente (`OutboundRequest`, con headers sin distinguir mayúsculas).
 
-| Estrategia | Constructor | Qué agrega | Renovable |
-| --- | --- | --- | --- |
-| `NoAuth` | `new NoAuth()` | Nada (endpoints públicos). | No |
-| `ApiKeyAuth` | `(byte[] key)` o `(String header, byte[] key)` | La key GAK-1 en un header (default `x-api-key`). | No |
-| `BasicAuth` | `(String clientId, byte[] secret)` | `Authorization: Basic base64(client_id:secreto)` con el secreto `gcs1_...`. | No |
-| `BearerAuth` | `(Supplier<String> token)` | `Authorization: Bearer <token>`; el proveedor se invoca en cada request. | No |
-| `ClientCredentialsAuth` | `(HttpTransport, URI tokenEndpoint, String clientId, byte[] secret, String scope, Clock, long refreshSkewSeconds)` | Pide un token en `/oauth2/token` (grant `client_credentials`, `client_secret_basic`), lo cachea y lo renueva `refreshSkewSeconds` antes de vencer (a lo sumo la mitad de su vida). Renovación **single-flight**: con muchos hilos y el token vencido, una sola llamada. Un fallo no se cachea. | Sí |
-| `Grs1Auth` | `(String kid, Grs1Key key, String... extraSignedHeaders)` o `(kid, key, Clock, extraSignedHeaders)` | `Authorization: GRS1-<esquema> kid=...,ts=...,nonce=...,headers=...,sig=...`. Firma `host` más los headers extra que indiques (en minúscula) y el hash del cuerpo. | Sí |
-| `CompositeAuth` | `(AuthStrategy... parts)` | Aplica varias en orden. Las que firman (GRS-1) van **al final**, para que la firma cubra los headers agregados antes. | Si alguna lo es |
+| Estrategia              | Constructor                                                                                                        | Qué agrega                                                                                                                                                                                                                                                                                     | Renovable       |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| `NoAuth`                | `new NoAuth()`                                                                                                     | Nada (endpoints públicos).                                                                                                                                                                                                                                                                     | No              |
+| `ApiKeyAuth`            | `(byte[] key)` o `(String header, byte[] key)`                                                                     | La key GAK-1 en un header (default `x-api-key`).                                                                                                                                                                                                                                               | No              |
+| `BasicAuth`             | `(String clientId, byte[] secret)`                                                                                 | `Authorization: Basic base64(client_id:secreto)` con el secreto `gcs1_...`.                                                                                                                                                                                                                    | No              |
+| `BearerAuth`            | `(Supplier<String> token)`                                                                                         | `Authorization: Bearer <token>`; el proveedor se invoca en cada request.                                                                                                                                                                                                                       | No              |
+| `ClientCredentialsAuth` | `(HttpTransport, URI tokenEndpoint, String clientId, byte[] secret, String scope, Clock, long refreshSkewSeconds)` | Pide un token en `/oauth2/token` (grant `client_credentials`, `client_secret_basic`), lo cachea y lo renueva `refreshSkewSeconds` antes de vencer (a lo sumo la mitad de su vida). Renovación **single-flight**: con muchos hilos y el token vencido, una sola llamada. Un fallo no se cachea. | Sí              |
+| `Grs1Auth`              | `(String kid, Grs1Key key, String... extraSignedHeaders)` o `(kid, key, Clock, extraSignedHeaders)`                | `Authorization: GRS1-<esquema> kid=...,ts=...,nonce=...,headers=...,sig=...`. Firma `host` más los headers extra que indiques (en minúscula) y el hash del cuerpo.                                                                                                                             | Sí              |
+| `CompositeAuth`         | `(AuthStrategy... parts)`                                                                                          | Aplica varias en orden. Las que firman (GRS-1) van **al final**, para que la firma cubra los headers agregados antes.                                                                                                                                                                          | Si alguna lo es |
 
 La interfaz también define `invalidate()` (descarta lo cacheado), `refreshable()` y `needsBody()` (true para GRS-1: el cuerpo entra en la firma).
 
 ### Clientes HTTP
 
-| Clase | Uso |
-| --- | --- |
-| `GuardianHttpClient(HttpTransport, AuthStrategy)` o `(AuthStrategy)` | `get(URI)` y `send(method, uri, headers, body)`. Aplica la estrategia a cada request y, ante un `401` con estrategia renovable, **invalida y reintenta una vez**. Devuelve `HttpReply` (`status()`, `headers()`, `body()`). |
-| `GuardianOkHttpInterceptor(AuthStrategy)` | Interceptor de OkHttp. Lee el cuerpo solo si la estrategia lo necesita (GRS-1) y reintenta una vez ante `401` con estrategia renovable. |
-| `UrlConnectionTransport(connectMs, readMs, maxBytes, allowInsecureHttp)` | Transporte base: sin redirecciones; rechaza `http` fuera de loopback salvo `allowInsecureHttp=true` (solo desarrollo). |
+| Clase                                                                    | Uso                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GuardianHttpClient(HttpTransport, AuthStrategy)` o `(AuthStrategy)`     | `get(URI)` y `send(method, uri, headers, body)`. Aplica la estrategia a cada request y, ante un `401` con estrategia renovable, **invalida y reintenta una vez**. Devuelve `HttpReply` (`status()`, `headers()`, `body()`). |
+| `GuardianOkHttpInterceptor(AuthStrategy)`                                | Interceptor de OkHttp. Lee el cuerpo solo si la estrategia lo necesita (GRS-1) y reintenta una vez ante `401` con estrategia renovable.                                                                                     |
+| `UrlConnectionTransport(connectMs, readMs, maxBytes, allowInsecureHttp)` | Transporte base: sin redirecciones; rechaza `http` fuera de loopback salvo `allowInsecureHttp=true` (solo desarrollo).                                                                                                      |
 
 ### Ejemplo completo: client credentials
 
@@ -1452,15 +1475,15 @@ sequenceDiagram
 
 ### Errores comunes del cliente
 
-| Síntoma | Causa | Solución |
-| --- | --- | --- |
-| `GuardianException: TOKEN_REQUEST_FAILED` | El endpoint de token no devolvió `200` con `access_token`, `token_type: bearer` y `expires_in` numérico. | Revisá `tokenEndpoint`, cliente, secreto y scopes. El detalle (`HTTP 401`, `respuesta inválida`) sale en el mensaje. |
-| `INSECURE_URL` | `http` hacia un host que no es loopback. | `https`; el cuarto argumento de `UrlConnectionTransport` solo en desarrollo. |
-| `401` con GRS-1 firmado | El `host` firmado no es el que envía el cliente HTTP: **no escribas el puerto por defecto (80/443) en la URL**. Reloj desfasado (`TS_OUT_OF_SKEW`) o nonce repetido. | URL sin el puerto por defecto; reloj sincronizado (NTP); `Grs1Auth` firma otra vez en cada reintento. |
-| La firma GRS-1 no cubre `content-type` | Solo se firman `host` y los headers que pasás. | `new Grs1Auth(kid, key, "content-type")` y mandá siempre ese header. |
-| Con OkHttp, la firma no coincide | OkHttp agrega `Content-Type` después de los interceptores de aplicación; el interceptor lo anticipa si el cuerpo lo declara. | Usá el interceptor de aplicación (`addInterceptor`), no el de red. |
-| Secretos en logs | — | `toString()` de las estrategias enmascara las credenciales; no loguees los `byte[]`. |
-| Secreto como `String` en el código | — | Leelo del entorno o de un gestor y pasalo como `byte[]`. |
+| Síntoma                                   | Causa                                                                                                                                                                | Solución                                                                                                             |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `GuardianException: TOKEN_REQUEST_FAILED` | El endpoint de token no devolvió `200` con `access_token`, `token_type: bearer` y `expires_in` numérico.                                                             | Revisá `tokenEndpoint`, cliente, secreto y scopes. El detalle (`HTTP 401`, `respuesta inválida`) sale en el mensaje. |
+| `INSECURE_URL`                            | `http` hacia un host que no es loopback.                                                                                                                             | `https`; el cuarto argumento de `UrlConnectionTransport` solo en desarrollo.                                         |
+| `401` con GRS-1 firmado                   | El `host` firmado no es el que envía el cliente HTTP: **no escribas el puerto por defecto (80/443) en la URL**. Reloj desfasado (`TS_OUT_OF_SKEW`) o nonce repetido. | URL sin el puerto por defecto; reloj sincronizado (NTP); `Grs1Auth` firma otra vez en cada reintento.                |
+| La firma GRS-1 no cubre `content-type`    | Solo se firman `host` y los headers que pasás.                                                                                                                       | `new Grs1Auth(kid, key, "content-type")` y mandá siempre ese header.                                                 |
+| Con OkHttp, la firma no coincide          | OkHttp agrega `Content-Type` después de los interceptores de aplicación; el interceptor lo anticipa si el cuerpo lo declara.                                         | Usá el interceptor de aplicación (`addInterceptor`), no el de red.                                                   |
+| Secretos en logs                          | —                                                                                                                                                                    | `toString()` de las estrategias enmascara las credenciales; no loguees los `byte[]`.                                 |
+| Secreto como `String` en el código        | —                                                                                                                                                                    | Leelo del entorno o de un gestor y pasalo como `byte[]`.                                                             |
 
 ---
 
@@ -1470,11 +1493,11 @@ sequenceDiagram
 
 M2M (machine to machine) es la comunicación entre servicios sin usuario. En guardian hay **tres mecanismos** para que un servicio se identifique ante otro; el servicio que **expone** los acepta con el mismo starter o filtro y el que **consume** los presenta con `guardian-client`.
 
-| Mecanismo | La credencial | Cuándo conviene | Lado cliente (`guardian-client`) | Lado servidor |
-| --- | --- | --- | --- | --- |
-| **API key GAK-1** | Una key `gdn_<env>_<kid>_<secreto>_<crc>` en `x-api-key` | Integraciones simples, terceros, scripts. Rotable (con gracia) y revocable. | `ApiKeyAuth` | `api_key`: verificada en el auth-server (default) o local |
-| **Client credentials** | JWT de acceso (`Authorization: Bearer`) emitido por el auth-server | Servicio a servicio dentro de tu plataforma; scopes por cliente; vida corta. | `ClientCredentialsAuth` | `bearer`: verificación local contra la JWKS |
-| **Firma GRS-1** | Request firmado (`Authorization: GRS1-...`): HMAC, ES256, Ed25519 o ML-DSA-65 | Integridad del request y no repudio; ningún secreto viaja; anti-replay con nonce. | `Grs1Auth` | `grs1`: verificada en el auth-server (default) o local |
+| Mecanismo              | La credencial                                                                 | Cuándo conviene                                                                   | Lado cliente (`guardian-client`) | Lado servidor                                             |
+| ---------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------- | --------------------------------------------------------- |
+| **API key GAK-1**      | Una key `gdn_<env>_<kid>_<secreto>_<crc>` en `x-api-key`                      | Integraciones simples, terceros, scripts. Rotable (con gracia) y revocable.       | `ApiKeyAuth`                     | `api_key`: verificada en el auth-server (default) o local |
+| **Client credentials** | JWT de acceso (`Authorization: Bearer`) emitido por el auth-server            | Servicio a servicio dentro de tu plataforma; scopes por cliente; vida corta.      | `ClientCredentialsAuth`          | `bearer`: verificación local contra la JWKS               |
+| **Firma GRS-1**        | Request firmado (`Authorization: GRS1-...`): HMAC, ES256, Ed25519 o ML-DSA-65 | Integridad del request y no repudio; ningún secreto viaja; anti-replay con nonce. | `Grs1Auth`                       | `grs1`: verificada en el auth-server (default) o local    |
 
 El cliente Basic (`BasicAuth` con un secreto `gcs1_`) existe para clientes que no pueden hacer OAuth; prefiere los tres anteriores.
 
@@ -1837,14 +1860,14 @@ public class LocalModeConfig {
 
 ### Errores comunes en M2M
 
-| Síntoma | Causa | Solución |
-| --- | --- | --- |
-| `401` con API key válida | Prefijo distinto de `guardian.api-key.prefix`; header distinto; la key llega junto a otra credencial (`AMBIGUOUS_CREDENTIALS`). | Alineá prefijo y header; mandá una sola credencial. |
-| `503` en el servicio expuesto | `credentials/verify` no responde, o el validador recibe `401/403/429`. | Revisá `validator-client-id/secret` y los scopes del validador. |
-| Una key revocada sigue funcionando unos segundos | Caché positiva (máximo 60 s). | Activá `guardian.credentials.feed.enabled=true` para invalidación inmediata. |
-| `401` en el cliente tras rotar el secreto | Token cacheado con el secreto viejo. | `auth.invalidate()` o esperá el reintento automático ante `401`. |
-| GRS-1: `TS_OUT_OF_SKEW` o `REPLAYED_NONCE` | Reloj desfasado más de `skew-seconds` (300) o request reenviado idéntico. | NTP en ambos lados; cada request firma con un nonce nuevo (lo hace `Grs1Auth`). |
-| GRS-1 con varios pods en modo local | `memory-nonce-store` es por nodo. | `NonceStore` compartido. |
+| Síntoma                                          | Causa                                                                                                                           | Solución                                                                        |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `401` con API key válida                         | Prefijo distinto de `guardian.api-key.prefix`; header distinto; la key llega junto a otra credencial (`AMBIGUOUS_CREDENTIALS`). | Alineá prefijo y header; mandá una sola credencial.                             |
+| `503` en el servicio expuesto                    | `credentials/verify` no responde, o el validador recibe `401/403/429`.                                                          | Revisá `validator-client-id/secret` y los scopes del validador.                 |
+| Una key revocada sigue funcionando unos segundos | Caché positiva (máximo 60 s).                                                                                                   | Activá `guardian.credentials.feed.enabled=true` para invalidación inmediata.    |
+| `401` en el cliente tras rotar el secreto        | Token cacheado con el secreto viejo.                                                                                            | `auth.invalidate()` o esperá el reintento automático ante `401`.                |
+| GRS-1: `TS_OUT_OF_SKEW` o `REPLAYED_NONCE`       | Reloj desfasado más de `skew-seconds` (300) o request reenviado idéntico.                                                       | NTP en ambos lados; cada request firma con un nonce nuevo (lo hace `Grs1Auth`). |
+| GRS-1 con varios pods en modo local              | `memory-nonce-store` es por nodo.                                                                                               | `NonceStore` compartido.                                                        |
 
 ---
 
@@ -2321,14 +2344,14 @@ public final class CoreOnlyMain {
 
 Qué hace cada bloque y qué tenés que reemplazar:
 
-| Bloque | Qué ilustra | En producción |
-| --- | --- | --- |
-| Master key | `EnvMasterKeyProvider("GUARDIAN_ROOT", env).load(1)` lee `GUARDIAN_ROOT_V1` (hex de 32 bytes o más); el `Keyring` guarda versiones con estado. | `FileMasterKeyProvider` o `Pkcs11MasterKeyProvider`; nunca la clave en el repositorio. Rotá agregando una versión `active` y pasando la anterior a `verify-only`. |
-| GKD-1 | `keyring.deriveForIssue(Purpose.CSRF, 1, "tenant:acme")`: una clave por propósito y contexto; contextos distintos dan claves distintas. | Los propósitos son una lista cerrada (`Purpose`): `kek`, `apikey`, `apikey-lookup`, `refresh`, `captcha`, `csrf`, `otp`, `webhook`, `session`, `audit-chain`. |
-| JWT y pipeline | `AccessTokenSigner(ecKey).sign(claims)` y `AccessTokenVerifier(jwks, iss, aud, leeway).verify(token, now)`. El token exige `iss`, `aud`, `sub`, `jti`, `exp`, `iat`, `nbf`, `tid` y `client_id`; la clave debe declarar `kid` y `alg` (`ES256`). El `InMemoryJwtVerifier` y el `CredentialPipeline` del ejemplo resuelven el `Principal` con scopes y permisos. | La clave privada EC P-256 la generás, custodiás y rotás vos; publicá las públicas (JWKS) para los verificadores. |
-| GAK-1 | `Gak1.generate(...)` deriva la key sin guardar el secreto; `ApiKeyValidator` la valida contra tu `Registry` (`ApiKeyRecord`: kid, entorno, versión de master key, tenant, cliente, generación, estado, vencimientos). | Tu `Registry` consulta tu base (con caché de 60 s como máximo, sin *stale-if-error* para keys revocadas). Rotá con `Gak1.reissue` (mismo `kid`, `generation + 1`, con gracia). |
-| GRS-1 | `Grs1.sign` y `Grs1Verifier` con una clave HMAC derivada (`Grs1.webhookKey`) y anti-replay con `NonceStore`. | `NonceStore` compartido (Redis `SET NX PX`); `MemoryNonceStore` solo para un nodo. |
-| PQ híbrido | `HybridJws.signJson` con ES256 y ML-DSA-65; `verify(..., PqProfile.HYBRID, resolver)` exige **las dos** firmas. | El perfil lo fijás vos por tenant o cliente con `PqPolicy`; ML-DSA-65 y X-Wing están implementados en el core (en Java con BouncyCastle). |
+| Bloque         | Qué ilustra                                                                                                                                                                                                                                                                                                                                                     | En producción                                                                                                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Master key     | `EnvMasterKeyProvider("GUARDIAN_ROOT", env).load(1)` lee `GUARDIAN_ROOT_V1` (hex de 32 bytes o más); el `Keyring` guarda versiones con estado.                                                                                                                                                                                                                  | `FileMasterKeyProvider` o `Pkcs11MasterKeyProvider`; nunca la clave en el repositorio. Rotá agregando una versión `active` y pasando la anterior a `verify-only`.              |
+| GKD-1          | `keyring.deriveForIssue(Purpose.CSRF, 1, "tenant:acme")`: una clave por propósito y contexto; contextos distintos dan claves distintas.                                                                                                                                                                                                                         | Los propósitos son una lista cerrada (`Purpose`): `kek`, `apikey`, `apikey-lookup`, `refresh`, `captcha`, `csrf`, `otp`, `webhook`, `session`, `audit-chain`.                  |
+| JWT y pipeline | `AccessTokenSigner(ecKey).sign(claims)` y `AccessTokenVerifier(jwks, iss, aud, leeway).verify(token, now)`. El token exige `iss`, `aud`, `sub`, `jti`, `exp`, `iat`, `nbf`, `tid` y `client_id`; la clave debe declarar `kid` y `alg` (`ES256`). El `InMemoryJwtVerifier` y el `CredentialPipeline` del ejemplo resuelven el `Principal` con scopes y permisos. | La clave privada EC P-256 la generás, custodiás y rotás vos; publicá las públicas (JWKS) para los verificadores.                                                               |
+| GAK-1          | `Gak1.generate(...)` deriva la key sin guardar el secreto; `ApiKeyValidator` la valida contra tu `Registry` (`ApiKeyRecord`: kid, entorno, versión de master key, tenant, cliente, generación, estado, vencimientos).                                                                                                                                           | Tu `Registry` consulta tu base (con caché de 60 s como máximo, sin _stale-if-error_ para keys revocadas). Rotá con `Gak1.reissue` (mismo `kid`, `generation + 1`, con gracia). |
+| GRS-1          | `Grs1.sign` y `Grs1Verifier` con una clave HMAC derivada (`Grs1.webhookKey`) y anti-replay con `NonceStore`.                                                                                                                                                                                                                                                    | `NonceStore` compartido (Redis `SET NX PX`); `MemoryNonceStore` solo para un nodo.                                                                                             |
+| PQ híbrido     | `HybridJws.signJson` con ES256 y ML-DSA-65; `verify(..., PqProfile.HYBRID, resolver)` exige **las dos** firmas.                                                                                                                                                                                                                                                 | El perfil lo fijás vos por tenant o cliente con `PqPolicy`; ML-DSA-65 y X-Wing están implementados en el core (en Java con BouncyCastle).                                      |
 
 Para exponerlo como servicio sin auth-server, el `CredentialPipeline` del ejemplo usa `Extractors.bearer()` y un `CredentialVerifier` propio (`InMemoryJwtVerifier`) que valida con `AccessTokenVerifier` y un `JWKSet` en memoria. Es el mismo contrato que usan los verificadores estándar: lo podés pasar a `GuardianFilter.builder(pipeline)` (servlet) o declararlo como bean en el starter. Si tus roles viven en tu base, implementá un `PrincipalResolver` que los traduzca a scopes y permisos. (`BearerCredentialVerifier` es la opción cuando la JWKS se sirve por URL; necesita una `RemoteJwkSource`.)
 

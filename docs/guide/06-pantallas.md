@@ -31,19 +31,20 @@ flowchart LR
 
 Es una SPA React servida por nginx. El estado vive en la URL: el `interaction_id` (opaco, de 16 a 128 caracteres `[A-Za-z0-9_-]`) llega por query desde el auth-server, que redirige a `LOGIN_UI_URL` cuando `/oauth2/authorize` necesita autenticar al usuario (ver [3. Configuración](03-configuracion.md)). El router es una tabla cerrada: cualquier ruta que no esté abajo muestra la pantalla de error.
 
-| Ruta                      | Pantalla               | `screenId`                                        |
-| ------------------------- | ---------------------- | ------------------------------------------------- |
-| `/` y `/login`            | Inicio de sesión       | `login` (y `passkey`, `captcha-widget` dentro)    |
-| `/register`               | Registro               | `login`                                           |
-| `/verify-email`           | Verificación de correo | `login`                                           |
-| `/reset`                  | Restablecer contraseña | `recovery`                                        |
-| `/mfa`                    | Segundo factor         | `mfa`                                             |
-| `/mfa/enroll`             | Alta de un factor      | `mfa`                                             |
-| `/stepup`                 | Reautenticación        | `mfa` (mismo componente que `/mfa`, con `stepUp`) |
-| `/consent`                | Consentimiento         | `consent`                                         |
-| `/account`                | Mi cuenta              | `account`                                         |
-| `/logout`                 | Cierre de sesión       | `logout`                                          |
-| `/error` y cualquier otra | Error genérico         | `error`                                           |
+| Ruta                      | Pantalla                 | `screenId`                                        |
+| ------------------------- | ------------------------ | ------------------------------------------------- |
+| `/` y `/login`            | Inicio de sesión         | `login` (y `passkey`, `captcha-widget` dentro)    |
+| `/register`               | Registro                 | `login`                                           |
+| `/verify-email`           | Verificación de correo   | `login`                                           |
+| `/reset`                  | Restablecer contraseña   | `recovery`                                        |
+| `/mfa`                    | Segundo factor           | `mfa`                                             |
+| `/mfa/enroll`             | Alta de un factor        | `mfa`                                             |
+| `/stepup`                 | Reautenticación          | `mfa` (mismo componente que `/mfa`, con `stepUp`) |
+| `/consent`                | Consentimiento           | `consent`                                         |
+| `/account`                | Mi cuenta                | `account`                                         |
+| `/logout`                 | Cierre de sesión         | `logout`                                          |
+| `/device`                 | Código de un dispositivo | `device`                                          |
+| `/error` y cualquier otra | Error genérico           | `error`                                           |
 
 Textos personalizables en todas las pantallas de login-ui (por idioma `es`/`en`, hasta 200 caracteres): `loginTitle`, `loginSubtitle`, `consentTitle` y `footer`. El resto de los textos sale de los diccionarios de la app. Tokens: los de la tabla de `docs/THEMING.md` (paleta, `radius`, `spacing`, `shadow`, `buttonStyle`, `logoPosition`, `logoUrl`, fuente).
 
@@ -176,6 +177,21 @@ sequenceDiagram
 }
 ```
 
+### Conectar un dispositivo (`/device`) — `device`
+
+- **Qué hace:** pantalla del device grant (RFC 8628): la persona ingresa el código que muestra su dispositivo (TV, consola, CLI). Con `?user_code=WDJB-MJHT` el campo viene precargado (es el `verification_uri_complete`, pensado para un QR). Si el código es válido, navega a `/login?interaction_id=…` y la persona inicia sesión (con MFA si corresponde) y **siempre** confirma en `/consent`, que en este caso aclara que se autoriza un dispositivo. Al volver, `/device?result=approved` dice "ya podés volver a tu dispositivo" y `/device?error=access_denied` confirma el rechazo.
+- **Errores:** mensajes genéricos (código inválido, vencido o ya usado; demasiados intentos; error). Nunca refleja el código tipeado.
+- **Endpoints:** `POST /v1/device/verify { userCode }` (sin CSRF: todavía no hay interacción; exige `Origin`), después los de la interacción normal. El dispositivo usa `POST /oauth2/device_authorization` y `POST /oauth2/token` ([5.17](05-flujos.md#517-device-authorization-grant-rfc-8628)).
+- **Habilitación:** por cliente, con el grant `urn:ietf:params:oauth:grant-type:device_code` (en admin-console, "Clientes OAuth").
+- **Personalizable:** `screens.device` (tokens y `texts`) y `footer`; el título y los textos de la pantalla salen del diccionario `es`/`en`.
+
+```css
+[data-gd-screen="device"] input[name="userCode"] {
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+}
+```
+
 ### Mi cuenta (`/account`) — `account`
 
 - **Qué hace:** sobre la sesión BFF (cookie, con CSRF), muestra el perfil (`gd-profile`), los factores (alta y baja), los códigos de recuperación restantes y su regeneración, las sesiones activas (revocar una u "todas las demás") y el cambio de contraseña. Las operaciones sensibles pueden responder `401` con `insufficient_user_authentication`; la pantalla ofrece reautenticar.
@@ -230,7 +246,7 @@ Resumen de la sesión (`gd-profile`): cuenta, tenant de origen, tenant sobre el 
 
 ### Tenants — `admin-tenants`
 
-Alta (`slug`, `name`), edición, activar/suspender (`PATCH`), eliminación lógica y restauración. Permisos de escritura: `tenants:create`, `tenants:update`, `tenants:delete`. Endpoints: `GET|POST /v1/admin/tenants`, `PATCH|DELETE /v1/admin/tenants/:id`, `POST /v1/admin/tenants/:id/restore`.
+Alta (`slug`, `name`), edición (nombre, estado, MFA, passkey y **perfil de firma de tokens**: `classic`, `hybrid` o `pq`, con el aviso de que cambiarlo invalida los access tokens vigentes), activar/suspender (`PATCH`), eliminación lógica y restauración. Permisos de escritura: `tenants:create`, `tenants:update`, `tenants:delete`. Endpoints: `GET|POST /v1/admin/tenants`, `PATCH|DELETE /v1/admin/tenants/:id`, `POST /v1/admin/tenants/:id/restore`.
 
 ### Usuarios — `admin-users`
 
@@ -246,7 +262,7 @@ API clients (los 4 modos: `basic`, `api_key`, `client_credentials`, `signed`), p
 
 ### Clientes OAuth — `admin-oauth-clients`
 
-Clientes OAuth registrados del tenant (distintos de los API clients de "Clients"): alta con nombre, tipo (público o confidencial), método de autenticación, **grants** de una allowlist (`implicit` y `password` no existen) y **redirect URIs exactas**, una por línea (sin comodines; `https` en producción), orígenes CORS, scopes y audiencias. En cada fila: activar o inactivar, **Credenciales de <nombre>** (rotar el secreto con período de gracia, agregar y retirar claves públicas de `private_key_jwt`), borrar y restaurar. **El secreto se muestra una sola vez** (bloque `gd-secret`, "Secreto del cliente" o "Secreto nuevo"). Restaurar deja el cliente suspendido y sin credenciales. Permisos: `clients:create|update|delete`; crear, cambiar y rotar exigen step-up. Endpoints bajo `/v1/admin/tenants/:tenantId/clients` ([4b, sección 17](04b-api-administracion.md)).
+Clientes OAuth registrados del tenant (distintos de los API clients de "Clients"): alta con nombre, tipo (público o confidencial), método de autenticación, **grants** de una allowlist (`implicit` y `password` no existen; el device grant se habilita acá), **perfil de firma de tokens** (hereda el del tenant, `classic`, `hybrid` o `pq`) y **redirect URIs exactas**, una por línea (sin comodines; `https` en producción), orígenes CORS, scopes y audiencias. En cada fila: activar o inactivar, **Credenciales de <nombre>** (rotar el secreto con período de gracia, agregar y retirar claves públicas de `private_key_jwt`), borrar y restaurar. **El secreto se muestra una sola vez** (bloque `gd-secret`, "Secreto del cliente" o "Secreto nuevo"). Restaurar deja el cliente suspendido y sin credenciales. Permisos: `clients:create|update|delete`; crear, cambiar y rotar exigen step-up. Endpoints bajo `/v1/admin/tenants/:tenantId/clients` ([4b, sección 17](04b-api-administracion.md)).
 
 ### Emisores de confianza — `admin-trusted-issuers`
 
@@ -258,7 +274,7 @@ Endpoints de webhook del tenant: nombre, URL `https` (el host debe estar en la a
 
 ### Claves de firma — `admin-signing-keys`
 
-Las claves de la JWKS con su estado (activa, pendiente, retirada) y si se publican. **Rotar** pre-publica la clave siguiente y se activa pasado el margen de la caché de la JWKS; **Retirar** cancela una pendiente o corta ya la publicación de una retirada. La activa no se retira. Nunca muestra material privado. Permisos de plataforma `signing-keys:read|rotate|retire`; rotar y retirar piden step-up. Endpoints `/v1/admin/signing-keys` ([4b, sección 20](04b-api-administracion.md)).
+Las claves de la JWKS con su estado (activa, pendiente, retirada) y si se publican, con su algoritmo (`ES256`, `RS256` o `ML-DSA-65`). Hay dos botones de rotación, uno por familia: **Rotar clave de firma** (clásica) y **Rotar clave post-cuántica (ML-DSA-65)**, que existe solo cuando algún tenant o cliente usa `hybrid` o `pq` y que, si todavía no hay ninguna, crea la primera. **Rotar** pre-publica la clave siguiente y se activa pasado el margen de la caché de la JWKS; **Retirar** cancela una pendiente o corta ya la publicación de una retirada. La activa no se retira. Nunca muestra material privado. Permisos de plataforma `signing-keys:read|rotate|retire`; rotar y retirar piden step-up. Endpoints `/v1/admin/signing-keys` ([4b, sección 20](04b-api-administracion.md)).
 
 ### Mantenimiento — `admin-maintenance`
 

@@ -916,7 +916,7 @@ Lo que la guía documentó como "no existe" y que el alcance de guardian promete
 - [x] Oleada 14c — master key versionada en base (KEK externa)
 - [x] Oleada 14d — admin-console, login-ui, tema montable y personalización por pantalla
 - [x] Oleada 14e — guía de implementación completa y PDF (el capítulo de librerías Java, `08-librerias-java.md`, lo aporta otra rama)
-- [ ] Oleada 14f — cierre de brechas: administración restante, mapeo de roles, perfiles de firma PQ, device grant y seed
+- [x] Oleada 14f — cierre de brechas: administración restante, mapeo de roles, perfiles de firma PQ, device grant y seed
 - [ ] Cierre 14 (Opus) — release 1.1.0
 
 Orden y paralelismo:
