@@ -42,7 +42,10 @@ describe("sesión", () => {
 
   it("muestra quién sos y los permisos; el menú solo tiene lo que podés ver", async () => {
     mount("/", () => undefined, { permissions: ["users:read", "audit:read"] });
-    expect(await screen.findByRole("heading", { level: 1, name: "Inicio" })).toHaveFocus();
+    const heading = await screen.findByRole("heading", { level: 1, name: "Inicio" });
+    await waitFor(() => {
+      expect(heading).toHaveFocus();
+    });
     expect(screen.getAllByText("admin@example.com").length).toBeGreaterThan(0);
     const nav = screen.getByRole("navigation", { name: "Secciones" });
     expect(

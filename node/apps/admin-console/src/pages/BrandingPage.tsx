@@ -35,6 +35,16 @@ import { ActionStatus, Alert, Check, Field, Section, Select } from "../component
 import { useAction } from "../hooks/useAction";
 import { useSession } from "../state/session";
 
+/** URL de imagen segura para la vista previa: solo https, normalizada por el parser de URL. */
+function safeHttpsUrl(raw: string): string | undefined {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 type Target = "tenant" | "platform";
 
 const SHADOWS = [
@@ -265,13 +275,11 @@ function Preview(props: {
     });
   }, [draft, screen, scheme]);
   const own = screen === "" ? "" : (draft.screens[screen]?.logoUrl ?? "");
-  const logo = own === "" ? draft.logoUrl : own;
+  const logo = safeHttpsUrl(own === "" ? draft.logoUrl : own);
   return (
     <div ref={ref} className="gd-preview" data-gd-screen="preview" aria-label="Vista previa">
       <div className="gd-card">
-        {logo.startsWith("https://") && (
-          <img className="gd-logo" src={logo} alt="Logo de la vista previa" />
-        )}
+        {logo !== undefined && <img className="gd-logo" src={logo} alt="Logo de la vista previa" />}
         <h2 className="gd-title">Título de ejemplo</h2>
         <p>Así se verán los textos, los campos y los botones.</p>
         <div className="gd-field">
