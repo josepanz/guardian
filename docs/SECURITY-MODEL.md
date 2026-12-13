@@ -101,6 +101,16 @@ flowchart TD
 - **La auditoría sobrevive al retiro (escrow de verificación).** Los eventos de `audit_event` sellados con la versión N, y los anclajes de `data_audit_log` (que viven en esa misma cadena), se verifican con una clave derivada de N. Al retirar N con el provider `db`, en la misma transacción se deriva con GKD-1 **solo** `K("audit-chain", N)` (nunca la ROOT) y se guarda en `master_key_audit_escrow(version, purpose, wrapped_key, kek_version, kcv)`, envuelta con la KEK (AES-256-GCM, AAD `gkesc1 ‖ LP(versión) ‖ LP(propósito)`) y con columnas estándar; `wrapped_key` está redactada del log de datos. El verificador usa el anillo si la versión está viva y, si no, el escrow, y solo para `validate` de `audit-chain`: esa clave no emite, no deriva otros propósitos ni descifra nada. `guardian-kek-rewrap` re-envuelve el escrow en la misma transacción que las ROOT. Un escrow que no abre con la KEK o con KCV distinto impide el arranque (fallo cerrado).
 - **Con `env`/`file` no hay escrow.** Una versión marcada `retired` deja de verificar lo sellado con ella (`VERSION_RETIRED`). Si hace falta conservar la verificación hay que mantenerla `verify-only` (o migrar a `db` antes de retirarla).
 
+### Otras decisiones de la 1.1
+
+- **Device grant (RFC 8628):** habilitado por cliente; `device_code` y `user_code` solo como HMAC, un único canje atómico, límite por IP con bloqueo progresivo y consentimiento siempre obligatorio. Ver [`ARCHITECTURE.md`](ARCHITECTURE.md) (sección 8).
+- **Perfiles de firma `classic`, `hybrid` y `pq`:** por tenant y cliente; el perfil lo fija el verificador y falla cerrado (`spec/PQ-PROFILES.md`).
+- **Mapeo de atributos a roles y claims:** nunca asigna roles privilegiados ni de sistema; los claims salen de `GUARDIAN_MAPPED_CLAIMS_ALLOWED` y se resincronizan en cada login.
+- **Borrado lógico:** las entidades de configuración se marcan con `deleted_at` y se restauran; los índices únicos son parciales.
+- **Branding, CSP y `custom.css`:** el branding por API se valida y se aplica por CSSOM; la CSP se arma por entorno con orígenes exactos y el `custom.css` lo monta el operador del despliegue.
+- **Proveedores de notificación en base:** secretos en GKB-1, de solo escritura y re-cifrados al retirar una versión de master key.
+- **Seed:** `guardian-seed` crea el tenant de plataforma y el primer administrador sin contraseña por defecto y exige confirmación en producción.
+
 ## 5. Verificación continua
 
 - **Tests por capa:** unitarios y de vectores (`core`), e2e sin base (`auth-server`, con el fake de Prisma), integración contra PostgreSQL y Redis reales (job `integration`), UIs con jsdom y Playwright sobre la pila real (login, Mi cuenta, passkey con autenticador virtual, consola).
