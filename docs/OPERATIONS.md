@@ -24,7 +24,7 @@ docker compose --profile full down -v         # baja todo y borra el volumen de 
 ```
 
 - `migrate` corre una vez (`prisma migrate deploy`) y el server arranca solo si terminó bien (`service_completed_successfully`). Las migraciones **nunca** corren en el arranque del server.
-- Datos demo: `pnpm --filter @josepanz/guardian-auth-server db:seed` desde `node/` con `DATABASE_URL` apuntando a la base. El seed usa una contraseña de admin de desarrollo que avisa por stderr: definir `SEED_ADMIN_PASSWORD`.
+- Datos demo: `pnpm --filter @josepanz/guardian-auth-server db:seed` desde `node/` con `GUARDIAN_DATABASE_URL` apuntando a la base. El seed usa una contraseña de admin de desarrollo que avisa por stderr: definir `SEED_ADMIN_PASSWORD`.
 - Mailpit recibe los correos en `http://127.0.0.1:8025`.
 - El runtime es distroless no-root con filesystem de solo lectura. Para depurar, usar `--build-arg RUNTIME_IMAGE=node:24.24.0-alpine` (alpine, usuario no-root) en un build aparte.
 
@@ -39,7 +39,7 @@ kubectl -n guardian-qa rollout status deploy/guardian-auth-server
 ```
 
 - Overlays: `dev` (1 réplica, master key por env), `qa` (2) y `prod` (3, master key como **archivo** montado desde el Secret `guardian-master-keys`, `MASTER_KEY_PROVIDER=file`).
-- Los secretos (`guardian-secrets`: `DATABASE_URL`, `REDIS_URL`; `guardian-master-keys` en prod) vienen de ExternalSecrets/Vault: ver `deploy/k8s/base/externalsecret.example.yaml` (comentado). Nunca en el repo.
+- Los secretos (`guardian-secrets`: `GUARDIAN_DATABASE_URL`, `GUARDIAN_REDIS_URL`; `guardian-master-keys` en prod) vienen de ExternalSecrets/Vault: ver `deploy/k8s/base/externalsecret.example.yaml` (comentado). Nunca en el repo.
 - Orden de un despliegue: migraciones (Job) → auth-server (rolling, `maxUnavailable: 0`) → UIs. Las migraciones deben ser compatibles hacia atrás con la versión anterior del server (expand/contract), porque durante el rolling conviven las dos.
 - CronJobs: `guardian-purge` (purga de filas vencidas, cada hora) y `guardian-master-keys-retire` (refleja en la base el estado de las master keys, diario). Los pods del server tienen `PURGE_ENABLED=false`.
 - Los tags de imagen los fija el pipeline (`deploy.yml` o `ci/gitlab/deploy.yml`) sobre las marcas `# guardian-*` de cada overlay. **Nunca `latest`**; prod exige un tag explícito. El deploy se omite sin fallar si no existe `KUBE_CONFIG_B64`.
@@ -99,13 +99,13 @@ Automática y sin ventana de fallo (`SigningKeysService`): la clave siguiente se
 
 Clasificar primero qué se filtró y aplicar la fila correspondiente. Medir siempre desde la detección: **contener primero, investigar después**.
 
-| Qué se filtró                                                    | Acción inmediata                                                                                                                                                                                                                                          |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| API key / secreto de un client (GAK-1, `gcs1_`)                  | Revocar la credencial (`POST /v1/admin/tenants/:t/api-clients/:id/credentials/:kid/revoke`). El push SSE avisa a los validadores en menos de 2 s y el feed de polling cubre a los que se perdieron el evento. Emitir una nueva con rotación y gracia cero |
-| Secreto de captcha o sitekey                                     | Rotar la secreta o la sitekey del sitio (con gracia solo si no hay abuso activo)                                                                                                                                                                          |
-| Credenciales de un proveedor (SMS, email, SMTP) o `DATABASE_URL` | Rotarlas en el proveedor primero y luego actualizar el Secret; reiniciar                                                                                                                                                                                  |
-| Clave privada de firma                                           | Pasos 1 a 6 de abajo                                                                                                                                                                                                                                      |
-| Master key (ROOT)                                                | Pasos de abajo y ceremonia completa (sección 3) con retiro inmediato de la versión comprometida                                                                                                                                                           |
+| Qué se filtró                                                             | Acción inmediata                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API key / secreto de un client (GAK-1, `gcs1_`)                           | Revocar la credencial (`POST /v1/admin/tenants/:t/api-clients/:id/credentials/:kid/revoke`). El push SSE avisa a los validadores en menos de 2 s y el feed de polling cubre a los que se perdieron el evento. Emitir una nueva con rotación y gracia cero |
+| Secreto de captcha o sitekey                                              | Rotar la secreta o la sitekey del sitio (con gracia solo si no hay abuso activo)                                                                                                                                                                          |
+| Credenciales de un proveedor (SMS, email, SMTP) o `GUARDIAN_DATABASE_URL` | Rotarlas en el proveedor primero y luego actualizar el Secret; reiniciar                                                                                                                                                                                  |
+| Clave privada de firma                                                    | Pasos 1 a 6 de abajo                                                                                                                                                                                                                                      |
+| Master key (ROOT)                                                         | Pasos de abajo y ceremonia completa (sección 3) con retiro inmediato de la versión comprometida                                                                                                                                                           |
 
 **Clave de firma o master key filtrada:**
 

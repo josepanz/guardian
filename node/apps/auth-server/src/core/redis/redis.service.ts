@@ -1,4 +1,4 @@
-// Redis OPCIONAL. Patrón: null object con fallback explícito — sin `REDIS_URL` el servicio expone
+// Redis OPCIONAL. Patrón: null object con fallback explícito — sin `GUARDIAN_REDIS_URL` el servicio expone
 // `client = undefined` y los consumidores usan memoria por pod; el warning se emite al arrancar
 // (el rate limit deja de ser consistente entre réplicas). Con URL, falla cerrado si no conecta.
 import { Inject, Injectable, Logger, type OnModuleDestroy } from "@nestjs/common";

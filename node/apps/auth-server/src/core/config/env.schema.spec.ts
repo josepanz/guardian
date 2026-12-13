@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { ConfigError, KNOWN_ENV_VARS, parseEnv } from "./env.schema";
 
 const BASE = {
-  DATABASE_URL: "postgresql://u:p@localhost:5432/db",
+  GUARDIAN_DATABASE_URL: "postgresql://u:p@localhost:5432/db",
   GUARDIAN_ROOT_V1: "ab".repeat(32),
 };
 
@@ -20,12 +20,43 @@ describe("parseEnv", () => {
     expect(c.telemetry.enabled).toBe(false);
   });
 
-  it("exige DATABASE_URL", () => {
+  it("acepta DATABASE_URL y REDIS_URL como fallback deprecado", () => {
+    const c = parseEnv({
+      GUARDIAN_ROOT_V1: BASE.GUARDIAN_ROOT_V1,
+      DATABASE_URL: "postgresql://legacy:p@localhost:5432/legacy",
+      REDIS_URL: "redis://legacy:6379",
+    });
+    expect(c.databaseUrl).toBe("postgresql://legacy:p@localhost:5432/legacy");
+    expect(c.redisUrl).toBe("redis://legacy:6379");
+    expect(c.deprecatedEnvVars).toEqual(["DATABASE_URL", "REDIS_URL"]);
+  });
+
+  it("la variable con prefijo gana sobre la legada y no emite deprecación", () => {
+    const c = parseEnv({
+      ...BASE,
+      DATABASE_URL: "postgresql://legacy:p@localhost:5432/legacy",
+      GUARDIAN_REDIS_URL: "redis://own:6379",
+      REDIS_URL: "redis://legacy:6379",
+    });
+    expect(c.databaseUrl).toBe(BASE.GUARDIAN_DATABASE_URL);
+    expect(c.redisUrl).toBe("redis://own:6379");
+    expect(c.deprecatedEnvVars).toEqual([]);
+  });
+
+  it("una legada vacía no cuenta como definida", () => {
+    expect(() => parseEnv({ GUARDIAN_ROOT_V1: BASE.GUARDIAN_ROOT_V1, DATABASE_URL: "" })).toThrow(
+      ConfigError,
+    );
+  });
+
+  it("exige GUARDIAN_DATABASE_URL", () => {
     expect(() => parseEnv({ GUARDIAN_ROOT_V1: BASE.GUARDIAN_ROOT_V1 })).toThrow(ConfigError);
   });
 
   it("exige al menos una master key con el provider env", () => {
-    expect(() => parseEnv({ DATABASE_URL: BASE.DATABASE_URL })).toThrow(/GUARDIAN_ROOT_V/);
+    expect(() => parseEnv({ GUARDIAN_DATABASE_URL: BASE.GUARDIAN_DATABASE_URL })).toThrow(
+      /GUARDIAN_ROOT_V/,
+    );
   });
 
   it("rechaza una master key corta", () => {
@@ -80,7 +111,7 @@ describe("parseEnv", () => {
   });
 
   it("valida el provider file", () => {
-    const base = { DATABASE_URL: BASE.DATABASE_URL, MASTER_KEY_PROVIDER: "file" };
+    const base = { GUARDIAN_DATABASE_URL: BASE.GUARDIAN_DATABASE_URL, MASTER_KEY_PROVIDER: "file" };
     expect(() => parseEnv(base)).toThrow(/MASTER_KEY_FILES/);
     expect(() => parseEnv({ ...base, MASTER_KEY_FILES: "basura" })).toThrow(/MASTER_KEY_FILES/);
     const c = parseEnv({ ...base, MASTER_KEY_FILES: "1:/run/secrets/a,2:/run/secrets/b" });
@@ -122,9 +153,9 @@ describe("parseEnv", () => {
     expect(c.telemetry.enabled).toBe(true);
   });
 
-  it("trata REDIS_URL vacía como no configurada", () => {
-    expect(parseEnv({ ...BASE, REDIS_URL: "" }).redisUrl).toBeUndefined();
-    expect(parseEnv({ ...BASE, REDIS_URL: "redis://localhost:6379" }).redisUrl).toBe(
+  it("trata GUARDIAN_REDIS_URL vacía como no configurada", () => {
+    expect(parseEnv({ ...BASE, GUARDIAN_REDIS_URL: "" }).redisUrl).toBeUndefined();
+    expect(parseEnv({ ...BASE, GUARDIAN_REDIS_URL: "redis://localhost:6379" }).redisUrl).toBe(
       "redis://localhost:6379",
     );
   });

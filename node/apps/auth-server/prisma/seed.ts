@@ -26,7 +26,10 @@ async function main(): Promise<void> {
   const settings = resolveSeedSettings(readProcessEnv());
   for (const w of settings.warnings) process.stderr.write(`AVISO: ${w}\n`);
   const passwordHash = await hashPassword(settings.adminPassword);
-  const prisma = new PrismaClient();
+  const env = readProcessEnv();
+  // GUARDIAN_DATABASE_URL (schema.prisma) con fallback legado a DATABASE_URL.
+  const legacyUrl = env.GUARDIAN_DATABASE_URL ? undefined : env.DATABASE_URL;
+  const prisma = new PrismaClient(legacyUrl ? { datasourceUrl: legacyUrl } : undefined);
   try {
     await prisma.$transaction(
       async (tx) => {

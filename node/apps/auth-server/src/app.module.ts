@@ -1,5 +1,5 @@
 // Composición raíz. Capas: api -> modules -> core, más common. Throttling global como APP_GUARD
-// (el almacén es Redis si hay REDIS_URL; si no, memoria por pod con warning al arrancar).
+// (el almacén es Redis si hay GUARDIAN_REDIS_URL; si no, memoria por pod con warning al arrancar).
 import { Module } from "@nestjs/common";
 import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";

@@ -17,7 +17,7 @@ Con Docker (perfiles `core` y `full`): ver el [README raíz](../../../README.md#
 Sin Docker, desde `node/` y con un PostgreSQL propio:
 
 ```bash
-cp apps/auth-server/.env.template apps/auth-server/.env   # completar DATABASE_URL, ISSUER_URL y la master key
+cp apps/auth-server/.env.template apps/auth-server/.env   # completar GUARDIAN_DATABASE_URL, ISSUER_URL y la master key
 pnpm install
 pnpm --filter @josepanz/guardian-auth-server build
 pnpm --filter @josepanz/guardian-auth-server exec prisma migrate deploy
@@ -51,7 +51,7 @@ La plantilla completa y comentada es [`.env.template`](.env.template) y la valid
 | Grupo                | Variables                                                                                                                                                           |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Proceso              | `NODE_ENV`, `LOG_LEVEL`, `HOST`, `PORT`, `ISSUER_URL` (https en producción)                                                                                         |
-| Datos                | `DATABASE_URL` (obligatoria), `REDIS_URL` (opcional; sin ella el rate limit es por pod)                                                                             |
+| Datos                | `GUARDIAN_DATABASE_URL` (obligatoria), `GUARDIAN_REDIS_URL` (opcional; sin ella el rate limit es por pod)                                                           |
 | HTTP                 | `BODY_LIMIT_BYTES`, `TRUSTED_PROXIES`, `CORS_ALLOWED_ORIGINS`, `THROTTLE_TTL_SECONDS`, `THROTTLE_LIMIT`                                                             |
 | Master key (GKD-1)   | `MASTER_KEY_PROVIDER` (`env`, `file`, `pkcs11`), `MASTER_KEY_FILES`, `GUARDIAN_ROOT_V1`, `GUARDIAN_ROOT_STATES`                                                     |
 | Firma de tokens      | `SIGNING_ALG` (`ES256` o `RS256`), `SIGNING_KEY_ROTATION_DAYS`, `ACCESS_TOKEN_MAX_TTL_SECONDS`, `JWKS_CACHE_SECONDS`                                                |

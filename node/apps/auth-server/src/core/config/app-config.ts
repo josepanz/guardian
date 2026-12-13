@@ -16,6 +16,8 @@ export interface AppConfig {
   readonly databaseUrl: string;
   /** Sin URL, Redis es opcional: rate limit en memoria por pod (con warning al arrancar). */
   readonly redisUrl: string | undefined;
+  /** Variables legadas (`DATABASE_URL`, `REDIS_URL`) usadas como fallback; se avisa al arrancar. */
+  readonly deprecatedEnvVars: readonly string[];
   readonly http: {
     readonly host: string;
     readonly port: number;
