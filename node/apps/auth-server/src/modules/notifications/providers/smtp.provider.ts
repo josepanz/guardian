@@ -23,6 +23,7 @@ export class SmtpEmailProvider implements NotificationProvider {
       to: message.to,
       subject: message.subject,
       text: message.text,
+      ...(message.html === undefined ? {} : { html: message.html }),
     });
   }
 

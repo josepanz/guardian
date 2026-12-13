@@ -25,7 +25,12 @@ import {
   missingProviderMessage,
 } from "./provider-registry";
 import { maskRecipient, normalizePhone } from "./recipient";
-import { projectNotificationTexts } from "../tenants/branding-schema";
+import {
+  projectBrandingDoc,
+  projectNotificationTexts,
+  resolveScreen,
+} from "../tenants/branding-schema";
+import { renderEmailHtml } from "./email-html";
 import { settingsSection } from "../tenants/tenant-settings";
 import { applyTenantTexts, renderTemplate, resolveLocale } from "./templates";
 
@@ -139,11 +144,20 @@ export class NotificationService
       this.logger.warn(`template=${notification.template} to=${masked} destino inválido`);
       return false;
     }
-    const { subject, text } = applyTenantTexts(
-      renderTemplate(notification.template, locale, notification.vars),
-      notification.channel,
-      projectNotificationTexts(settingsSection(tenant?.settings, "branding"), locale),
-    );
+    const base = renderTemplate(notification.template, locale, notification.vars);
+    const branding = settingsSection(tenant?.settings, "branding");
+    const tenantTexts = projectNotificationTexts(branding, locale);
+    const { subject, text } = applyTenantTexts(base, notification.channel, tenantTexts);
+    const html =
+      notification.channel === "email"
+        ? renderEmailHtml({
+            subject,
+            body: base.text,
+            header: tenantTexts?.emailHeader,
+            footer: tenantTexts?.emailFooter,
+            tokens: resolveScreen(projectBrandingDoc(branding, { fontOrigins: [] }), "email"),
+          })
+        : undefined;
     const { sender } = await this.senderFor(notification.channel);
     if (sender === undefined) {
       // Producción sin proveedores (la base los desactivó después del arranque): fallo cerrado.
@@ -158,6 +172,7 @@ export class NotificationService
       to,
       subject,
       text,
+      ...(html === undefined ? {} : { html }),
       notification,
     });
     await this.ledger(notification, tenant, locale, masked, result.attempts);

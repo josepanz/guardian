@@ -10,6 +10,8 @@ export interface OutboundMessage {
   /** Solo email. */
   readonly subject: string;
   readonly text: string;
+  /** Solo email: alternativa HTML con la plantilla del tenant (`screens.email`). */
+  readonly html?: string | undefined;
   /** La notificación original (el adaptador `console` la guarda para los tests). */
   readonly notification: Notification;
 }
