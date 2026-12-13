@@ -1,5 +1,6 @@
 # CI de despliegue: hadolint, docker compose config, kustomize de los 3 overlays y build de las 4 imagenes;
-# ademas levanta el stack con compose (perfil full) y espera los healthchecks (humo extremo a extremo).
+# ademas levanta el stack con compose (perfil full), espera los healthchecks (humo extremo a extremo) y corre
+# `guardian-seed` dentro de la imagen distroless (perfil seed), dos veces para probar que es idempotente.
 name: ci-deploy
 
 on:
@@ -90,6 +91,19 @@ jobs:
           curl -fsS http://127.0.0.1:5174/.well-known/jwks.json | head -c 120
           curl -fsSI http://127.0.0.1:5174/ | grep -i '^content-security-policy'
           docker compose run --rm --no-deps --entrypoint /nodejs/bin/node auth-server dist/cli/maintenance.js purge
+      - name: Seed ejecutado DENTRO de la imagen (distroless, perfil seed); la segunda corrida es idempotente
+        env:
+          # Placeholders de CI (no son credenciales reales): el seed no tiene contrasena por defecto.
+          GUARDIAN_SEED_ADMIN_EMAIL: admin@example.com
+          GUARDIAN_SEED_ADMIN_PASSWORD: ci-only-placeholder-0001
+        run: |
+          docker compose --profile seed run --rm seed | tee /tmp/seed1.json
+          grep -q '"msg":"Seed aplicado"' /tmp/seed1.json
+          grep -q '"tenant":"created"' /tmp/seed1.json
+          docker compose --profile seed run --rm seed | tee /tmp/seed2.json
+          grep -q '"tenant":"exists"' /tmp/seed2.json
+          grep -q '"admin":"exists"' /tmp/seed2.json
+          ! grep -q 'ci-only-placeholder' /tmp/seed1.json /tmp/seed2.json
       - name: Logs si falla
         if: failure()
         run: docker compose --profile full logs --no-color --tail 100
