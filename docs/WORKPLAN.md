@@ -834,8 +834,19 @@ Todo es compatible hacia atrás: lo que hoy sale de variables de entorno sigue f
      - captcha propio en un formulario;
      - federación con un IdP externo;
      - perfil post-cuántico híbrido.
-  10. **Operación:** monitoreo, rotaciones (master key, KEK, firmas, credenciales), auditoría y verificación de cadenas, retención, backups y troubleshooting.
-  11. **Migración 1.0 → 1.1.**
+  10. **Modos de integración**, con árbol de decisión en Mermaid y ejemplo completo Node y Java de cada uno:
+      - todo en guardian;
+      - usuarios en el sistema propio vía `remote_verifier`, `ldap` u `oidc_federation`, con reglas que traducen atributos a roles o claims;
+      - IdP propio vía `trusted_issuer` + token exchange;
+      - solo librerías, sin auth-server: firma y verificación de tokens, GKD, GAK, GRS, BFF, CSRF, captcha y PQ, con usuarios y roles 100% propios.
+  11. **Base de datos:**
+      - base propia;
+      - misma base con esquema propio (`?schema=guardian`, la recomendada para compartir servidor);
+      - mismo esquema (desaconsejado, por choque de nombres);
+      - usuario de base dedicado con permisos mínimos y comandos de migración.
+      - Se agrega un test de integración que corre migraciones y la suite contra `?schema=guardian`.
+  12. **Operación:** monitoreo, rotaciones (master key, KEK, firmas, credenciales), auditoría y verificación de cadenas, retención, backups y troubleshooting.
+  13. **Migración 1.0 → 1.1.**
 - **PDF:** `scripts/build-guide-pdf.mjs` convierte `docs/guide/*.md` en `docs/guide/guardian-guia-de-implementacion.pdf`. Usa Playwright Chromium (devDependency existente) con los Mermaid renderizados, índice, numeración y estilos de impresión. El PDF se commitea, y un job de CI verifica que se regenera sin error.
 - **Verificación:**
   - Los ejemplos de código salen de `examples/` o se compilan/ejecutan en un test (`docs-examples`), para que no queden desactualizados.
