@@ -10,8 +10,8 @@ guardian {
 dependencies {
     api(project(":guardian-core"))
     // La API del contenedor nunca es transitiva: la aporta Tomcat/Jetty del consumidor.
-    compileOnly("jakarta.servlet:jakarta.servlet-api:5.0.0")
+    compileOnly("jakarta.servlet:jakarta.servlet-api:6.1.0")
 
-    testImplementation("jakarta.servlet:jakarta.servlet-api:5.0.0")
+    testImplementation("jakarta.servlet:jakarta.servlet-api:6.1.0")
     testImplementation("org.eclipse.jetty:jetty-servlet:11.0.24")
 }
