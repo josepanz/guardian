@@ -47,6 +47,7 @@ public class GuardianProperties {
   private final Grs1 grs1 = new Grs1();
   private final Captcha captcha = new Captcha();
   private final Security security = new Security();
+  private final EmailRules emailRules = new EmailRules();
   private List<MasterKey> masterKeys = new ArrayList<MasterKey>();
 
   /**
@@ -665,11 +666,131 @@ public class GuardianProperties {
     return security;
   }
 
+  public EmailRules getEmailRules() {
+    return emailRules;
+  }
+
   public List<MasterKey> getMasterKeys() {
     return masterKeys;
   }
 
   public void setMasterKeys(List<MasterKey> masterKeys) {
     this.masterKeys = masterKeys;
+  }
+
+  /**
+   * Reglas de email de guardian ({@code POST /v1/email-rules/evaluate}). Se activa con {@code
+   * guardian.email-rules.base-url}; el API Client necesita el scope {@code email-rules:evaluate}.
+   */
+  public static class EmailRules {
+    /** URL base de guardian (https; p. ej. {@code https://auth.example.com}). */
+    private String baseUrl;
+
+    /** API Client (auth Basic) con scope {@code email-rules:evaluate}. */
+    private String clientId;
+
+    /** Secreto del API Client. */
+    private String clientSecret;
+
+    /** {@code off}, {@code shadow} (evalúa y registra, nunca bloquea) o {@code enforce}. */
+    private String mode = "enforce";
+
+    /** {@code closed} (bloquea) u {@code open} (permite) si el servicio no responde. */
+    private String failMode = "closed";
+
+    /** TTL máximo de un allow en caché, en segundos. */
+    private long allowTtlSeconds = 300;
+
+    /** TTL máximo de un deny en caché, en segundos. */
+    private long denyTtlSeconds = 60;
+
+    /** Segundos extra tras vencer en que una entrada se sirve si el servicio falla. */
+    private long staleSeconds = 3600;
+
+    /** Tope de entradas de la caché. */
+    private int maxEntries = 10000;
+
+    /** Timeout de cada consulta, en milisegundos. */
+    private long timeoutMs = 2000;
+
+    public String getBaseUrl() {
+      return baseUrl;
+    }
+
+    public void setBaseUrl(String baseUrl) {
+      this.baseUrl = baseUrl;
+    }
+
+    public String getClientId() {
+      return clientId;
+    }
+
+    public void setClientId(String clientId) {
+      this.clientId = clientId;
+    }
+
+    public String getClientSecret() {
+      return clientSecret;
+    }
+
+    public void setClientSecret(String clientSecret) {
+      this.clientSecret = clientSecret;
+    }
+
+    public String getMode() {
+      return mode;
+    }
+
+    public void setMode(String mode) {
+      this.mode = mode;
+    }
+
+    public String getFailMode() {
+      return failMode;
+    }
+
+    public void setFailMode(String failMode) {
+      this.failMode = failMode;
+    }
+
+    public long getAllowTtlSeconds() {
+      return allowTtlSeconds;
+    }
+
+    public void setAllowTtlSeconds(long allowTtlSeconds) {
+      this.allowTtlSeconds = allowTtlSeconds;
+    }
+
+    public long getDenyTtlSeconds() {
+      return denyTtlSeconds;
+    }
+
+    public void setDenyTtlSeconds(long denyTtlSeconds) {
+      this.denyTtlSeconds = denyTtlSeconds;
+    }
+
+    public long getStaleSeconds() {
+      return staleSeconds;
+    }
+
+    public void setStaleSeconds(long staleSeconds) {
+      this.staleSeconds = staleSeconds;
+    }
+
+    public int getMaxEntries() {
+      return maxEntries;
+    }
+
+    public void setMaxEntries(int maxEntries) {
+      this.maxEntries = maxEntries;
+    }
+
+    public long getTimeoutMs() {
+      return timeoutMs;
+    }
+
+    public void setTimeoutMs(long timeoutMs) {
+      this.timeoutMs = timeoutMs;
+    }
   }
 }
