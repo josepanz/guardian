@@ -45,12 +45,17 @@ test("inicia sesión por el BFF y no deja tokens en el navegador accesibles a JS
     "api-clients:*",
   );
   const view = await page.evaluate(() => ({
-    local: window.localStorage.length,
+    // Solo preferencias de la consola (idioma y tutoriales vistos), nunca tokens ni datos de sesión.
+    local: Object.keys(window.localStorage).filter(
+      (k) => k !== "gd-admin-lang" && k !== "gd-admin-tours:v1",
+    ),
+    localValues: Object.values(window.localStorage).join("\n"),
     session: window.sessionStorage.length,
     cookie: document.cookie,
     html: document.documentElement.outerHTML,
   }));
-  expect(view.local).toBe(0);
+  expect(view.local).toEqual([]);
+  expect(view.localValues).not.toMatch(/eyJ|gdn_|gcs|gak/);
   expect(view.session).toBe(0);
   expect(view.cookie).not.toMatch(/gdn_(at|rt)/);
   expect(view.html).not.toMatch(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/); // ningún JWT en el DOM
