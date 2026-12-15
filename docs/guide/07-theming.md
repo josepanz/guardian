@@ -2,6 +2,8 @@
 
 Guía práctica para que `login-ui`, `admin-console`, el widget de captcha y las notificaciones se vean como tu producto, **sin reconstruir imágenes y sin debilitar la CSP**. La referencia normativa (tokens, catálogo de `screenId`, variables CSS, clases estables y versionado) es [`docs/THEMING.md`](../THEMING.md): este capítulo no la repite, la usa. Las pantallas y sus `screenId` están en [6. Pantallas](06-pantallas.md).
 
+> **Ayudas y tutoriales de la consola.** Los tutoriales guiados y las ayudas contextuales de admin-console usan clases `gd-*` estables nuevas (`gd-tour-overlay`, `gd-tour-spot`, `gd-tour-popover`, `gd-tour-title`, `gd-tour-progress`, `gd-infotip`, `gd-infotip-button`, `gd-infotip-text`, `gd-label-row`; ver [`docs/THEMING.md`](../THEMING.md), sección 5). Se estilan con `custom.css` como el resto. Las variables `--gd-tour-*` las escribe el JavaScript con CSSOM para posicionar el popover: no las definas en `custom.css`.
+
 ## 7.1 Las tres capas
 
 ```mermaid

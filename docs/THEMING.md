@@ -39,7 +39,7 @@ El documento completo reemplaza al anterior en cada `PUT`; un campo ausente usa 
 
 Los valores por defecto (claro y oscuro) viven en `styles.css` de cada app; un token ausente **limpia** la variable para que valga el CSS por defecto.
 
-> **Idiomas de la consola.** Los textos de admin-console no se personalizan por branding: vienen de diccionarios `es`/`en`/`pt` y el usuario elige idioma con el selector del encabezado (`?lang=`, `localStorage` `gd-admin-lang`, navegador; ver `docs/guide/06-pantallas.md`, sección 6.2). El selector usa las clases `gd-field`, `gd-lang` y `gd-select`, estilables como el resto.
+> **Idiomas de la consola.** Los textos de admin-console no se personalizan por branding: vienen de diccionarios `es`/`en`/`pt` y el usuario elige idioma con el selector del encabezado (`?lang=`, `localStorage` `gd-admin-lang`, navegador; ver `docs/guide/06-pantallas.md`, sección 6.2). El selector usa las clases `gd-field`, `gd-lang` y `gd-select`, estilables como el resto. Además del idioma, la consola guarda los flags booleanos de "tutorial ya visto" en `gd-admin-tours:v1`.
 
 ## 3. Catálogo de pantallas (`screenId`)
 
@@ -81,7 +81,9 @@ Las variables inline que pone el branding **ganan** a las del CSS por defecto; p
 
 **login-ui** (raíz `.gd-page`): `gd-page`, `gd-skip-link`, `gd-card`, `gd-card--wide`, `gd-logo`, `gd-title`, `gd-footer`, `gd-field`, `gd-input`, `gd-field-error`, `gd-button`, `gd-button--secondary`, `gd-actions`, `gd-links`, `gd-alert`, `gd-alert-region`, `gd-notice`, `gd-hint`, `gd-muted`, `gd-federation`, `gd-passkey`, `gd-captcha`, `gd-methods`, `gd-qr`, `gd-recovery-codes`, `gd-list`, `gd-profile`, `gd-scopes`, `gd-stepup`.
 
-**admin-console** (raíz `.gd-shell`): `gd-shell`, `gd-topbar`, `gd-who`, `gd-nav`, `gd-main`, `gd-skip-link`, `gd-title`, `gd-card`, `gd-logo`, `gd-table`, `gd-field`, `gd-input`, `gd-select`, `gd-check`, `gd-button`, `gd-button--secondary`, `gd-button--danger`, `gd-actions`, `gd-row-actions`, `gd-confirm`, `gd-filters`, `gd-chips`, `gd-alert`, `gd-alert-region`, `gd-alert-inline`, `gd-notice`, `gd-hint`, `gd-stepup`, `gd-secret`, `gd-secret-row`, `gd-profile`, `gd-branding`, `gd-preview`, `gd-diff`.
+**admin-console** (raíz `.gd-shell`): `gd-shell`, `gd-topbar`, `gd-who`, `gd-nav`, `gd-main`, `gd-skip-link`, `gd-title`, `gd-card`, `gd-logo`, `gd-table`, `gd-field`, `gd-input`, `gd-select`, `gd-check`, `gd-button`, `gd-button--secondary`, `gd-button--danger`, `gd-actions`, `gd-row-actions`, `gd-confirm`, `gd-filters`, `gd-chips`, `gd-alert`, `gd-alert-region`, `gd-alert-inline`, `gd-notice`, `gd-hint`, `gd-stepup`, `gd-secret`, `gd-secret-row`, `gd-profile`, `gd-branding`, `gd-preview`, `gd-diff`, `gd-label-row`, `gd-infotip`, `gd-infotip-button`, `gd-infotip-text`, `gd-tour-overlay`, `gd-tour-spot`, `gd-tour-popover`, `gd-tour-title`, `gd-tour-progress`.
+
+Los tutoriales de la consola posicionan el resaltado y el popover con las variables `--gd-tour-top`, `--gd-tour-left` y `--gd-tour-spot-top|left|width|height`, que escribe el JavaScript por CSSOM (la CSP no admite estilos en línea): se pueden leer en `custom.css`, no definir. Cambio compatible (clases nuevas).
 
 Selector típico: `[data-gd-screen="login"] .gd-button`.
 

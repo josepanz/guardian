@@ -79,6 +79,7 @@ La columna **Auth** usa estos términos:
 | GET       | `/v1/bff/callback`                                                  | Pública (cookie `__Host-gdn_bff` + `state`)        |
 | GET       | `/v1/session/csrf`                                                  | Cookie de acceso BFF                               |
 | GET       | `/v1/me`                                                            | Self-service                                       |
+| PATCH     | `/v1/me`                                                            | Self-service                                       |
 | POST      | `/v1/me/factors/totp`, `/v1/me/factors/totp/confirm`                | Self-service                                       |
 | POST      | `/v1/me/factors/otp`, `/v1/me/factors/otp/confirm`                  | Self-service                                       |
 | POST      | `/v1/me/factors/webauthn/options`, `/v1/me/factors/webauthn/verify` | Self-service                                       |
@@ -550,7 +551,35 @@ Respuesta `200`, el siguiente paso (y `Set-Cookie` SSO si el login se cerró):
 { "next": "mfa" }
 ```
 
-`next` es `mfa`, `consent`, `resume` (con `resumeUrl`) o `redirect` (con `redirectUrl`). Errores: 400 (validación), 403 (CSRF, Origin o captcha), 404, 429. Credenciales incorrectas, cuenta bloqueada o inexistente dan la misma respuesta genérica.
+`next` es `mfa`, `notice`, `consent`, `resume` (con `resumeUrl`) o `redirect` (con `redirectUrl`). `notice` aparece **solo después de una autenticación exitosa** (también tras el segundo factor, la passkey o la federación) y solo si hay un aviso no bloqueante que mostrar (contraseña por vencer, nombre faltante); ver `GET /v1/interactions/:id/notices`. Errores: 400 (validación), 403 (CSRF, Origin o captcha), 404, 429. Credenciales incorrectas, cuenta bloqueada o inexistente dan la misma respuesta genérica.
+
+### GET /v1/interactions/:id/notices
+
+Avisos **no bloqueantes** del usuario que acaba de autenticarse en esta interacción, y el paso al que seguir con "Más tarde". Solo existe con la interacción ya autenticada: antes de eso (o con un id inexistente o vencido) responde **404**, así que nada sobre el estado de una cuenta se revela a quien no se autenticó. Rate limit estricto. Sin CSRF (es una lectura).
+
+```bash
+curl -s https://auth.example.com/v1/interactions/INTERACTION_ID/notices
+```
+
+```json
+{
+  "passwordExpiresAt": "2026-03-11T12:00:00.000Z",
+  "passwordDaysRemaining": 10,
+  "passwordExpiryWarning": true,
+  "missingName": false,
+  "continue": { "next": "consent" }
+}
+```
+
+| Campo                   | Significado                                                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `passwordExpiresAt`     | Vencimiento de la contraseña local (ISO 8601). Ausente si las contraseñas no vencen o la cuenta no tiene contraseña local (federada, LDAP). |
+| `passwordDaysRemaining` | Días enteros que quedan (redondeo hacia arriba, mínimo 0). Acompaña a `passwordExpiresAt`.                                                  |
+| `passwordExpiryWarning` | `true` si `PASSWORD_EXPIRY_WARNING_DAYS` > 0 y quedan esos días o menos.                                                                    |
+| `missingName`           | `true` si el usuario no tiene nombre para mostrar.                                                                                          |
+| `continue`              | El paso que sigue si el usuario elige "Más tarde": `{ "next": "consent" }` o `{ "next": "resume", "resumeUrl": "..." }`.                    |
+
+"Más tarde" no cambia nada en el servidor: la UI simplemente sigue `continue`. El aviso no se muestra al reutilizar una sesión SSO ni en un step-up (no son un inicio de sesión nuevo).
 
 ### POST /v1/interactions/:id/passkey/options y /passkey/verify
 
@@ -674,6 +703,7 @@ WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values="u
 | Método y ruta                          | Cuerpo                                     | Respuesta                                                |
 | -------------------------------------- | ------------------------------------------ | -------------------------------------------------------- |
 | GET `/v1/me`                           | n/a                                        | Perfil (abajo)                                           |
+| PATCH `/v1/me`                         | `{displayName}` (1 a 100 caracteres)       | `{displayName}` (normalizado)                            |
 | POST `/v1/me/factors/totp`             | n/a                                        | `{factorId, otpauthUri, secret}`                         |
 | POST `/v1/me/factors/totp/confirm`     | `{factorId, code}`                         | `{recoveryCodes?}`                                       |
 | POST `/v1/me/factors/otp`              | `{type: "email"\|"sms", phone?}`           | `{factorId, destination}`                                |
@@ -698,6 +728,10 @@ curl -s https://auth.example.com/v1/me -H "Authorization: Bearer EXAMPLE_ACCESS_
   "displayName": "Ana",
   "emailVerified": true,
   "hasPassword": true,
+  "passwordExpiresAt": "2026-03-11T12:00:00.000Z",
+  "passwordDaysRemaining": 10,
+  "passwordExpiryWarning": true,
+  "missingName": false,
   "tenant": { "id": "ten_EXAMPLE", "slug": "acme", "name": "Acme" },
   "permissions": ["orders:read"],
   "session": { "id": "ses_EXAMPLE", "acr": "urn:guardian:acr:2", "authTime": 1790000000 },
@@ -710,6 +744,23 @@ curl -s https://auth.example.com/v1/me -H "Authorization: Bearer EXAMPLE_ACCESS_
   }
 }
 ```
+
+Vencimiento de la contraseña: `passwordExpiresAt` y `passwordDaysRemaining` aparecen solo si `PASSWORD_MAX_AGE_DAYS` > 0 y la cuenta tiene contraseña local; `passwordExpiryWarning` es `true` cuando además `PASSWORD_EXPIRY_WARNING_DAYS` > 0 y quedan esos días o menos (es lo que usa "Mi cuenta" para su banner). `missingName` es `true` si `displayName` es nulo o está en blanco.
+
+#### PATCH /v1/me: editar el nombre
+
+Autoservicio del **nombre para mostrar**; el email **no** se edita desde acá (un campo desconocido, como `email`, da 400: `forbidNonWhitelisted`). Rate limit estricto; no exige step-up (no es una operación sensible).
+
+```bash
+curl -s -X PATCH https://auth.example.com/v1/me \
+  -H "Authorization: Bearer EXAMPLE_ACCESS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"displayName":"  Ana   María  O'"'"'Neil-Pérez "}'
+# {"displayName":"Ana María O'Neil-Pérez"}
+```
+
+El valor se normaliza (NFC, recorte y colapso de espacios) y se valida: de 1 a 100 caracteres, que empiecen con letra o número y contengan solo letras, marcas, números, espacios y `. , ' ’ _ -`. Sin caracteres de control, sin `<` `>` ni símbolos: da **400** si no cumple. El cambio queda auditado como `me.profile.update` (éxito o `DISPLAY_NAME_INVALID`) y en la auditoría de datos (la tabla `user` ya tiene el trigger).
+
+> **JIT y nombre editado.** En las cuentas aprovisionadas por JIT (federación, LDAP, verificador remoto), el IdP aporta el nombre **solo al crear la cuenta**: los logins siguientes re-sincronizan los claims mapeados (reglas `map`) pero no `displayName`. Por eso el nombre editado en "Mi cuenta" se conserva. Si en el futuro se re-sincroniza el nombre desde el IdP en cada login, esa edición podría pisarse; hoy no hay un flag para eso porque no hace falta.
 
 Cada elemento de `sessions.items`: `{id, client, createdAt, lastSeenAt, authTime, expiresAt, acr, amr, current}`. Errores: 401 (sin sesión o step-up), 403 (CSRF/Origin), 400 (validación, código incorrecto), 404 (factor o sesión ajena o inexistente), 422 (contraseña nueva que no cumple la política), 429.
 
