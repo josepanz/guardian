@@ -4,7 +4,8 @@
 // del sitio (validado por el servidor al servir el frame; nunca del hash de la URL). Solo acepta
 // mensajes cuyo origen sea ese y cuya fuente sea la ventana padre. Estilos solo por CSSOM (la CSP del
 // frame prohíbe estilos en línea). El campo señuelo (honeypot) viaja como `hp`.
-import { CaptchaApi, type Challenge } from "./api";
+import { CaptchaApi, isWebdriver, type Challenge, type InteractionSignals } from "./api";
+import type { Execution, WidgetMode, WidgetSize } from "./options";
 import { t } from "./i18n";
 import { isTrustedMessage, NAMESPACE, parseParentMessage, type FrameMessage } from "./protocol";
 import { solvePow } from "./pow";
@@ -17,6 +18,10 @@ export interface FrameConfig {
   readonly locale: string;
   /** Tokens de tema ya validados (`theme`, `primary`, `radius`). */
   readonly theme?: ThemeTokens;
+  /** Modo de UI (default `managed`), ejecución (default `render`) y tamaño (default `normal`). */
+  readonly mode?: WidgetMode;
+  readonly execution?: Execution;
+  readonly size?: WidgetSize;
 }
 
 type Style = Partial<Record<string, string>>;
@@ -37,6 +42,18 @@ const BASE_FONT: Style = {
   "font-size": "14px",
 };
 
+const MAX_POINTER_MOVES = 10_000;
+const ERROR_COLOR = "#dc2626";
+
+/** Lo medido en la casilla. `interacted` es `isTrusted` del evento: un evento sintético no cuenta. */
+interface ClickSignals {
+  readonly interacted: boolean;
+  readonly clickDelayMs: number;
+  readonly pointerMoves: number;
+}
+
+type CheckboxState = "idle" | "busy" | "done" | "error";
+
 export class FrameApp {
   private readonly api: CaptchaApi;
   private readonly honeypot: HTMLInputElement;
@@ -45,6 +62,10 @@ export class FrameApp {
   private readonly pal: FramePalette;
   private readonly radius: string;
   private readonly base: Style;
+  private readonly mode: WidgetMode;
+  private readonly execution: Execution;
+  private readonly size: WidgetSize;
+  private lastClick: ClickSignals | undefined;
 
   constructor(
     private readonly root: HTMLElement,
@@ -53,6 +74,9 @@ export class FrameApp {
     base: string,
   ) {
     this.api = new CaptchaApi(base, cfg.sitekey);
+    this.mode = cfg.mode ?? "managed";
+    this.execution = cfg.execution ?? "render";
+    this.size = cfg.size ?? "normal";
     const tokens = cfg.theme ?? {};
     const prefersDark =
       typeof window.matchMedia === "function" &&
@@ -86,69 +110,294 @@ export class FrameApp {
     window.addEventListener("message", (e: MessageEvent<unknown>) => {
       if (!isTrustedMessage(e, this.cfg.parentOrigin, this.parent)) return;
       const msg = parseParentMessage(e.data);
-      if (msg !== undefined) void this.run();
+      if (msg === undefined) return;
+      if (msg.type === "expired") this.showRefresh();
+      else if (msg.type === "reset" && this.execution === "execute") this.idle();
+      else void this.run();
     });
-    void this.run();
+    this.send({ ns: NAMESPACE, type: "ready", mode: this.mode });
+    if (this.execution === "execute") this.idle();
+    else void this.run();
   }
 
   private send(msg: FrameMessage): void {
     this.parent.postMessage(msg, this.cfg.parentOrigin);
   }
 
-  private text(message: string): void {
-    this.box.replaceChildren(el("span", {}, message));
+  private interactive(needed: boolean): void {
+    this.send({ ns: NAMESPACE, type: "interactive", needed });
   }
 
-  async run(): Promise<void> {
+  /** Estado de texto (con spinner si hay trabajo en curso); `invisible` no pinta nada. */
+  private text(message: string, busy = false): void {
+    if (this.mode === "invisible") {
+      this.box.replaceChildren();
+      return;
+    }
+    const row = el("div", { display: "flex", "align-items": "center", gap: "8px" });
+    row.setAttribute("role", "status");
+    if (busy) row.append(this.spinner(16));
+    row.append(el("span", {}, message));
+    this.box.replaceChildren(row);
+  }
+
+  /** Esperando `execute()`: sin trabajo ni ruido. */
+  private idle(): void {
+    this.box.replaceChildren();
+  }
+
+  private spinner(px: number): HTMLElement {
+    const node = el("div", {
+      width: `${String(px)}px`,
+      height: `${String(px)}px`,
+      "box-sizing": "border-box",
+      border: `2px solid ${this.pal.track}`,
+      "border-top-color": this.pal.primary,
+      "border-radius": "50%",
+      "flex-shrink": "0",
+    });
+    node.setAttribute("aria-hidden", "true");
+    // WAAPI (no hojas de estilo): la CSP del frame prohíbe estilos en línea.
+    if (typeof node.animate === "function") {
+      node.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }], {
+        duration: 800,
+        iterations: Infinity,
+      });
+    }
+    return node;
+  }
+
+  /** `again`: la persona ya hizo click en la casilla de error; ese click vale para el reintento. */
+  async run(again?: ClickSignals): Promise<void> {
     if (this.running) return;
     this.running = true;
+    let clicked = again !== undefined;
+    this.lastClick = again;
     try {
-      this.text(t(this.cfg.locale, "verifying"));
-      let challenge = await this.api.issue(
-        this.hostOfParent(),
-        this.cfg.action,
-        this.cfg.locale,
-        this.honeypot.value,
-      );
+      if (again === undefined) this.text(t(this.cfg.locale, "verifying"), true);
+      else this.drawCheckbox("busy");
+      let challenge = await this.issue();
       for (let attempt = 0; attempt < 3; attempt++) {
+        if (challenge.interaction === "click" && this.lastClick === undefined) {
+          // El desafío no arranca hasta el click: la casilla es la puerta del resolvedor.
+          this.lastClick = await this.askClick("idle");
+          clicked = true;
+          this.drawCheckbox("busy");
+        }
+        const solveStart = performance.now();
         const answer = await this.collect(challenge);
+        const solveMs = Math.round(performance.now() - solveStart);
         const res = await this.api.solve(challenge.challenge, answer, this.honeypot.value);
         if (res.success) {
-          const { token, expiresAt } = await this.api.redeem(res.ticket);
-          this.text(t(this.cfg.locale, "done"));
+          const { token, expiresAt } = await this.api.redeem(res.ticket, this.signals(solveMs));
+          if (clicked) this.drawCheckbox("done");
+          else this.text(t(this.cfg.locale, "done"));
+          this.interactive(false);
           this.send({ ns: NAMESPACE, type: "token", token, expiresAt });
           return;
         }
-        challenge =
-          res.next ??
-          (await this.api.issue(
-            this.hostOfParent(),
-            this.cfg.action,
-            this.cfg.locale,
-            this.honeypot.value,
-          ));
+        challenge = res.next ?? (await this.issue());
       }
-      this.fail("failed");
+      this.fail("failed", clicked);
     } catch {
-      this.fail("failed");
+      this.fail("failed", clicked);
     } finally {
       this.running = false;
     }
+  }
+
+  private issue(): Promise<Challenge> {
+    return this.api.issue(
+      this.hostOfParent(),
+      this.cfg.action,
+      this.cfg.locale,
+      this.honeypot.value,
+    );
+  }
+
+  private signals(solveMs: number): InteractionSignals {
+    const click = this.lastClick;
+    return {
+      interacted: click?.interacted ?? false,
+      webdriver: isWebdriver(),
+      solveMs,
+      ...(click === undefined
+        ? {}
+        : { clickDelayMs: click.clickDelayMs, pointerMoves: click.pointerMoves }),
+    };
   }
 
   private hostOfParent(): string {
     return new URL(this.cfg.parentOrigin).hostname;
   }
 
-  private fail(code: string): void {
-    this.text(t(this.cfg.locale, "failed"));
+  /** Falla: con casilla, vuelve a la casilla con el error (otro click reintenta); sin ella, ofrece reintentar. */
+  private fail(code: string, clicked: boolean): void {
     this.send({ ns: NAMESPACE, type: "error", code });
+    this.interactive(true);
+    if (clicked) {
+      void this.askClick("error").then((click) => this.run(click));
+      return;
+    }
+    this.showRetry(t(this.cfg.locale, "failed"));
   }
 
-  private collect(c: Challenge): Promise<unknown> {
+  private showRetry(message: string): void {
+    const button = el(
+      "button",
+      {
+        ...this.base,
+        padding: "4px 10px",
+        margin: "0 0 0 6px",
+        background: this.pal.primary,
+        color: "#ffffff",
+        border: "0",
+        "border-radius": this.radius,
+        cursor: "pointer",
+      },
+      t(this.cfg.locale, "retry"),
+    );
+    button.type = "button";
+    button.addEventListener("click", () => {
+      this.interactive(false);
+      void this.run();
+    });
+    const row = el("div");
+    row.setAttribute("role", "alert");
+    row.append(el("span", {}, message), button);
+    this.box.replaceChildren(row);
+  }
+
+  /** `expired` con `refreshExpired` manual: ofrece verificar de nuevo (el padre ya vació el token). */
+  private showRefresh(): void {
+    this.interactive(true);
+    this.showRetry(t(this.cfg.locale, "expired"));
+  }
+
+  // ------------------------------------------------------------ casilla
+
+  /** Pinta la casilla; devuelve el nodo `role=checkbox` (para foco y eventos). */
+  private drawCheckbox(state: CheckboxState): { box: HTMLElement; wrap: HTMLElement } {
+    const stacked = this.size === "compact";
+    const wrap = el("div", {
+      display: "flex",
+      "flex-direction": stacked ? "column" : "row",
+      "align-items": stacked ? "flex-start" : "center",
+      gap: "10px",
+      cursor: state === "idle" || state === "error" ? "pointer" : "default",
+      "user-select": "none",
+    });
+    const done = state === "done";
+    const box = el("div", {
+      width: "24px",
+      height: "24px",
+      "box-sizing": "border-box",
+      display: "flex",
+      "align-items": "center",
+      "justify-content": "center",
+      "flex-shrink": "0",
+      border: `2px solid ${state === "error" ? ERROR_COLOR : done ? this.pal.primary : this.pal.border}`,
+      background: done ? this.pal.primary : this.pal.track,
+      color: "#ffffff",
+      "border-radius": this.radius,
+      "font-weight": "700",
+    });
+    box.setAttribute("role", "checkbox");
+    box.setAttribute("aria-checked", done ? "true" : "false");
+    box.setAttribute("aria-busy", state === "busy" ? "true" : "false");
+    if (state === "busy") box.setAttribute("aria-disabled", "true");
+    box.tabIndex = state === "busy" || done ? -1 : 0;
+    const labelId = "gdn-label";
+    box.setAttribute("aria-labelledby", labelId);
+    if (state === "busy") box.append(this.spinner(14));
+    if (done) box.textContent = "\u2713";
+    const label = el("span", {}, t(this.cfg.locale, "notRobot"));
+    label.id = labelId;
+    const nodes: HTMLElement[] = [box, label];
+    if (state === "error") {
+      const msg = el(
+        "span",
+        { color: ERROR_COLOR, "font-size": "12px" },
+        t(this.cfg.locale, "retryClick"),
+      );
+      msg.setAttribute("role", "alert");
+      nodes.push(msg);
+    }
+    wrap.append(...nodes);
+    this.box.replaceChildren(wrap);
+    // :focus-visible no se puede dar por hoja de estilo (CSP): se refleja por CSSOM.
+    box.addEventListener("focus", () => {
+      let visible = true;
+      try {
+        visible = box.matches(":focus-visible");
+      } catch {
+        // selector no soportado: se muestra el foco (lo seguro para accesibilidad)
+      }
+      if (visible) {
+        box.style.setProperty("outline", `2px solid ${this.pal.primary}`);
+        box.style.setProperty("outline-offset", "2px");
+      }
+    });
+    box.addEventListener("blur", () => {
+      box.style.removeProperty("outline");
+      box.style.removeProperty("outline-offset");
+    });
+    return { box, wrap };
+  }
+
+  /** Muestra la casilla y espera el click (o Espacio/Enter). Mide retraso y movimientos del puntero. */
+  private askClick(state: "idle" | "error"): Promise<ClickSignals> {
+    this.interactive(true);
+    const { box, wrap } = this.drawCheckbox(state);
+    return new Promise((resolve) => {
+      const shownAt = performance.now();
+      let moves = 0;
+      let settled = false;
+      const onMove = (): void => {
+        if (moves < MAX_POINTER_MOVES) moves += 1;
+      };
+      document.addEventListener("pointermove", onMove);
+      const activate = (e: Event): void => {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener("pointermove", onMove);
+        this.interactive(false);
+        resolve({
+          interacted: e.isTrusted,
+          clickDelayMs: Math.min(600_000, Math.round(performance.now() - shownAt)),
+          pointerMoves: moves,
+        });
+      };
+      wrap.addEventListener("click", activate);
+      box.addEventListener("keydown", (e) => {
+        if (e.key === " " || e.key === "Enter") {
+          e.preventDefault();
+          activate(e);
+        }
+      });
+      if (state === "error") box.focus();
+    });
+  }
+
+  private async collect(c: Challenge): Promise<unknown> {
     switch (c.kind) {
       case "pow":
         return this.collectPow(c);
+      case "bypass":
+        return {};
+      default:
+        // Estos desafíos necesitan a la persona: el iframe debe verse mientras duran.
+        this.interactive(true);
+        try {
+          return await this.collectInteractive(c);
+        } finally {
+          this.interactive(false);
+        }
+    }
+  }
+
+  private collectInteractive(c: Challenge): Promise<unknown> {
+    switch (c.kind) {
       case "arithmetic":
         return this.collectText(
           `${String(c.params.a)} ${String(c.params.op)} ${String(c.params.b)} = ?`,
@@ -157,13 +406,14 @@ export class FrameApp {
         return this.collectText(typeof c.params.prompt === "string" ? c.params.prompt : "");
       case "slider":
         return this.collectSlider(c);
-      case "gateway":
+      default:
         return this.collectGateway(c);
     }
   }
 
   private async collectPow(c: Challenge): Promise<unknown> {
-    this.text(t(this.cfg.locale, "solving"));
+    // Con casilla, el progreso lo muestra la propia casilla (spinner, aria-busy).
+    if (this.lastClick === undefined) this.text(t(this.cfg.locale, "solving"), true);
     const seed = c.params.seed;
     const bits = c.params.bits;
     if (typeof seed !== "string" || typeof bits !== "number") throw new Error("bad-params");

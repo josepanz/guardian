@@ -3,6 +3,7 @@
 // `<input type="hidden">` con el token (`guardian-captcha-response`, y `cf-turnstile-response` en
 // modo compatible) y emite eventos `gdn-captcha-token`, `gdn-captcha-error` y `gdn-captcha-expired`.
 import { CaptchaWidget, type WidgetOptions } from "./controller";
+import { parseFieldName, parseUiOptions } from "./options";
 import { parseThemeTokens } from "./theme";
 
 export const ELEMENT_NAME = "guardian-captcha";
@@ -16,6 +17,14 @@ export class GuardianCaptchaElement extends HTMLElement {
     "theme",
     "primary",
     "radius",
+    "mode",
+    "appearance",
+    "execution",
+    "retry",
+    "retry-interval",
+    "refresh-expired",
+    "size",
+    "response-field-name",
   ];
   private widget: CaptchaWidget | undefined;
   private readonly field = document.createElement("input");
@@ -54,9 +63,22 @@ export class GuardianCaptchaElement extends HTMLElement {
       primary: this.getAttribute("primary"),
       radius: this.getAttribute("radius"),
     });
+    // Opciones de UI: cada una validada contra su conjunto cerrado (lo inválido se descarta).
+    const ui = parseUiOptions({
+      mode: this.getAttribute("mode"),
+      appearance: this.getAttribute("appearance"),
+      execution: this.getAttribute("execution"),
+      retry: this.getAttribute("retry"),
+      retryInterval: this.getAttribute("retry-interval"),
+      refreshExpired: this.getAttribute("refresh-expired"),
+      size: this.getAttribute("size"),
+    });
+    this.field.name =
+      parseFieldName(this.getAttribute("response-field-name")) ?? "guardian-captcha-response";
     const opts: WidgetOptions = {
       sitekey,
       baseUrl,
+      ...ui,
       ...(action === null ? {} : { action }),
       ...(locale === null ? {} : { locale }),
       ...tokens,
@@ -86,6 +108,15 @@ export class GuardianCaptchaElement extends HTMLElement {
   reset(): void {
     this.field.value = "";
     this.widget?.reset();
+  }
+
+  /** Arranca la verificación (atributo `execution="execute"`). */
+  execute(): void {
+    this.widget?.execute();
+  }
+
+  isExpired(): boolean {
+    return this.widget?.isExpired() ?? false;
   }
 }
 
