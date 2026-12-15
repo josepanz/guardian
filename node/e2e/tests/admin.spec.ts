@@ -2,6 +2,7 @@
 // es el de login-ui), cero tokens en JS, y los flujos principales — crear un client y ver su secreto
 // UNA sola vez, comprobar que la credencial emitida funciona, rotarla (la nueva se muestra una vez),
 // ver master keys sin material de clave y verificar la cadena de auditoría. Usa el admin del seed.
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_EMAIL, ADMIN_PASSWORD, fillLogin } from "./helpers";
 
@@ -12,7 +13,22 @@ const SERVER = "http://localhost:3000";
 
 test.use({ baseURL: CONSOLE });
 
+// Los tutoriales arrancan solos la primera vez y su overlay tapa la pantalla: el e2e los da por vistos
+// (mismo formato que `tour-storage.ts`; los ids salen de `tours.ts` para no desincronizarse).
+const TOUR_IDS = [
+  ...readFileSync(
+    new URL("../../apps/admin-console/src/tour/tours.ts", import.meta.url),
+    "utf8",
+  ).matchAll(/^ {2}"?([a-zA-Z-]+)"?: \[/gm),
+].map((m) => m[1]);
+
 async function openConsole(page: Page, path = "/"): Promise<void> {
+  await page.addInitScript((ids: string[]) => {
+    window.localStorage.setItem(
+      "gd-admin-tours:v1",
+      JSON.stringify(Object.fromEntries(ids.map((id) => [id, true]))),
+    );
+  }, TOUR_IDS);
   await page.goto(path);
   await fillLogin(page, ADMIN_EMAIL, ADMIN_PASSWORD);
   await expect(page.getByRole("link", { name: "Clients" })).toBeVisible();
