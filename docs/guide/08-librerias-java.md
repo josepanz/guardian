@@ -1489,6 +1489,113 @@ sequenceDiagram
 
 <a id="m2m-java"></a>
 
+## Reglas de email en Java
+
+`EmailRulesClient` (en `guardian-core`, paquete `io.github.josepanz.guardian.core.emailrules`) consulta [`POST /v1/email-rules/evaluate`](04a-api-publica.md#post-v1email-rulesevaluate) para decidir si un email puede, por ejemplo, registrarse en tu sistema. El API Client necesita el scope `email-rules:evaluate`. Java 8+, sin dependencias nuevas; es seguro entre hilos.
+
+| Comportamiento | Detalle                                                                                                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modo           | `OFF` (no consulta, permite), `SHADOW` (consulta y registra, **nunca bloquea**, ni siquiera por una falla del servicio) o `ENFORCE` (aplica la decisión). Default `ENFORCE`.                      |
+| Fail mode      | Si el servicio no responde y no hay caché: `CLOSED` (default, bloquea) u `OPEN` (permite).                                                                                                        |
+| Caché          | LRU por (ruleset, email): un allow se cachea hasta 300 s y un deny hasta 60 s (el `cacheTtl` del servidor puede acortarlo). Una `version` nueva del ruleset descarta lo cacheado con la anterior. |
+| Stale-if-error | Si el servicio falla, una entrada vencida se sirve hasta 3600 s después (`staleSeconds`; `0` lo desactiva).                                                                                       |
+| Single-flight  | Consultas simultáneas por el mismo (ruleset, email) comparten una sola llamada.                                                                                                                   |
+| Timeout        | 2000 ms por consulta (`timeoutMillis`); vencido cuenta como falla.                                                                                                                                |
+| Errores        | `assertAllowed` lanza `EmailNotAllowedException` (`status()` 422) **genérica**: sin regla ni motivo. El email nunca se escribe en los logs.                                                       |
+
+### Spring Boot 2 y 3: propiedades `guardian.email-rules.*`
+
+Los dos starters registran el bean `EmailRulesClient` solo si está `guardian.email-rules.base-url`, de forma independiente del pipeline de credenciales (sirve también a un servicio que no verifica nada con guardian y por eso puede llevar `guardian.enabled=false`). Fallo cerrado: sin `client-id` o `client-secret`, o con un `mode` o `fail-mode` inválido, el arranque falla.
+
+| Propiedad                                | Default   | Efecto                                                                |
+| ---------------------------------------- | --------- | --------------------------------------------------------------------- |
+| `guardian.email-rules.base-url`          | —         | URL base de guardian (https). Activa el bean.                         |
+| `guardian.email-rules.client-id`         | —         | API Client (Basic) con el scope `email-rules:evaluate`.               |
+| `guardian.email-rules.client-secret`     | —         | Su secreto (variable de entorno o gestor de secretos, nunca el repo). |
+| `guardian.email-rules.mode`              | `enforce` | `off`, `shadow` o `enforce`.                                          |
+| `guardian.email-rules.fail-mode`         | `closed`  | `closed` o `open`.                                                    |
+| `guardian.email-rules.allow-ttl-seconds` | `300`     | TTL máximo de un allow en caché.                                      |
+| `guardian.email-rules.deny-ttl-seconds`  | `60`      | TTL máximo de un deny en caché.                                       |
+| `guardian.email-rules.stale-seconds`     | `3600`    | Cuánto después de vencer se sirve una entrada si el servicio falla.   |
+| `guardian.email-rules.max-entries`       | `10000`   | Tope de la caché.                                                     |
+| `guardian.email-rules.timeout-ms`        | `2000`    | Timeout de conexión, lectura y total de cada consulta.                |
+
+```yaml
+guardian:
+  enabled: false # este servicio no verifica credenciales con guardian, solo valida emails
+  email-rules:
+    base-url: https://auth.example.com
+    client-id: svc-altas
+    client-secret: ${GUARDIAN_EMAIL_RULES_SECRET}
+    mode: shadow # primero observá; pasá a enforce cuando las decisiones te cierren
+    fail-mode: closed
+```
+
+```java
+import io.github.josepanz.guardian.core.emailrules.EmailNotAllowedException;
+import io.github.josepanz.guardian.core.emailrules.EmailRulesClient;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+class AltaController {
+
+  private final EmailRulesClient emailRules;
+  private final UsuarioService usuarios; // tu servicio
+
+  AltaController(EmailRulesClient emailRules, UsuarioService usuarios) {
+    this.emailRules = emailRules;
+    this.usuarios = usuarios;
+  }
+
+  record Alta(String email, String nombre) {} // Java 17; en Java 8 usá una clase
+
+  @PostMapping("/usuarios")
+  @ResponseStatus(HttpStatus.CREATED)
+  void alta(@RequestBody Alta body) {
+    emailRules.assertAllowed("alta-usuarios", body.email()); // 422 si no está permitido
+    usuarios.crear(body.email(), body.nombre());
+  }
+
+  @ExceptionHandler(EmailNotAllowedException.class)
+  @ResponseStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+  java.util.Map<String, String> noPermitido() {
+    return java.util.Collections.singletonMap("error", "email_not_allowed"); // genérico
+  }
+}
+```
+
+### Sin Spring
+
+```java
+import io.github.josepanz.guardian.core.emailrules.*;
+import io.github.josepanz.guardian.core.http.UrlConnectionTransport;
+import java.net.URI;
+import java.util.Base64;
+
+EmailRulesClient emailRules =
+    EmailRulesClient.builder(
+            new UrlConnectionTransport(),
+            URI.create("https://auth.example.com/v1/email-rules/evaluate"),
+            () -> "Basic " + Base64.getEncoder().encodeToString(
+                (System.getenv("GUARDIAN_CLIENT_ID") + ":" + System.getenv("GUARDIAN_CLIENT_SECRET"))
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+        .mode(EmailRulesMode.ENFORCE)
+        .failMode(EmailRulesFailMode.CLOSED)
+        .build();
+
+EmailRulesDecision d = emailRules.evaluate("alta-usuarios", "ana@example.com");
+if (!d.allowed()) {
+  // rechazá el alta con un mensaje genérico (no muestres d.ruleId() ni d.reason())
+}
+```
+
+El cliente usa `Authorization` Basic; para otro esquema (API key, Bearer) pasá un `Supplier<String>` que devuelva el valor del header. Para migrar con seguridad: `shadow` (compará `decisionIsAllow()` con lo que hacías antes y mirá el log, que no incluye emails), después `enforce` con `fail-mode: closed`.
+
 ## M2M en Java
 
 M2M (machine to machine) es la comunicación entre servicios sin usuario. En guardian hay **tres mecanismos** para que un servicio se identifique ante otro; el servicio que **expone** los acepta con el mismo starter o filtro y el que **consume** los presenta con `guardian-client`.

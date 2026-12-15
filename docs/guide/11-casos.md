@@ -2,16 +2,17 @@
 
 Casos paso a paso, de cero a una prueba que falla o pasa. Cada uno indica qué instalar, qué configurar en guardian, el código y cómo comprobar el resultado. Los fragmentos TypeScript son autocontenidos y salen de [`examples/`](../../examples/) o se compilan junto con la guía.
 
-| Caso                                                                         | Qué resuelve                                                                |
-| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| [11.1 SPA React con BFF](#111-spa-react-con-bff)                             | Login de una SPA sin tokens en JavaScript                                   |
-| [11.2 API NestJS protegida](#112-api-nestjs-protegida)                       | Usuarios, clientes máquina y step-up en una API NestJS                      |
-| [11.3 API Express](#113-api-express)                                         | Lo mismo con Express                                                        |
-| [11.4 M2M Node a Node](#114-m2m-node-a-node-client_credentials-y-grs-1)      | Un servicio llama a otro con `client_credentials` o con requests firmadas   |
-| [11.5 Federación con un IdP externo](#115-federación-con-un-idp-externo)     | Login con tu IdP OIDC                                                       |
-| [11.6 Captcha propio en un formulario](#116-captcha-propio-en-un-formulario) | Widget más `siteverify`                                                     |
-| [11.7 Perfil post-cuántico híbrido](#117-perfil-post-cuántico-híbrido)       | Firma y cifrado híbridos con el core                                        |
-| Microservicio Spring Boot que consume y expone M2M                           | En Java: [`08-librerias-java.md#m2m-java`](./08-librerias-java.md#m2m-java) |
+| Caso                                                                                                       | Qué resuelve                                                                |
+| ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| [11.1 SPA React con BFF](#111-spa-react-con-bff)                                                           | Login de una SPA sin tokens en JavaScript                                   |
+| [11.2 API NestJS protegida](#112-api-nestjs-protegida)                                                     | Usuarios, clientes máquina y step-up en una API NestJS                      |
+| [11.3 API Express](#113-api-express)                                                                       | Lo mismo con Express                                                        |
+| [11.4 M2M Node a Node](#114-m2m-node-a-node-client_credentials-y-grs-1)                                    | Un servicio llama a otro con `client_credentials` o con requests firmadas   |
+| [11.5 Federación con un IdP externo](#115-federación-con-un-idp-externo)                                   | Login con tu IdP OIDC                                                       |
+| [11.6 Captcha propio en un formulario](#116-captcha-propio-en-un-formulario)                               | Widget más `siteverify`                                                     |
+| [11.7 Perfil post-cuántico híbrido](#117-perfil-post-cuántico-híbrido)                                     | Firma y cifrado híbridos con el core                                        |
+| [11.8 Validar el email en el alta de usuarios](#118-validar-el-email-en-el-alta-de-usuarios-de-mi-sistema) | Un ruleset de email (allowlist/denylist) que decide quién puede registrarse |
+| Microservicio Spring Boot que consume y expone M2M                                                         | En Java: [`08-librerias-java.md#m2m-java`](./08-librerias-java.md#m2m-java) |
 
 Convenciones de los ejemplos: `$AS` es el origen del auth-server (`https://auth.example.com`), `$T` el id público del tenant, `$ADMIN_TOKEN` un access token de administrador (audiencia `<ISSUER_URL>/v1/admin`) y la audiencia de tu API es `https://api.example.com`. Los endpoints de administración están en [API de administración](./04b-api-administracion.md) y los flujos en [Flujos](./05-flujos.md). Para elegir el modo de integración que corresponde, mirá [Modos de integración](./10-modos-de-integracion.md).
 
@@ -840,3 +841,114 @@ El `Authorization` lleva el esquema `GRS1-MLDSA65` y la firma pesa unos 3,3 KB.
 - La llamada a `/v1/client/whoami` con ML-DSA-65 devuelve 200 con `mode: "signed"`; con un `ts` fuera de skew o un nonce repetido, 401.
 
 Para migrar de `classic` a `hybrid`, el orden seguro es: primero que todos los verificadores acepten `hybrid` (política), después que los emisores empiecen a firmar con dos algoritmos, y recién entonces endurecer a `hybrid` obligatorio. Más contexto en [Modos de integración, modo 4](./10-modos-de-integracion.md#105-modo-4-solo-librerías-sin-auth-server).
+
+## 11.8 Validar el email en el alta de usuarios de mi sistema
+
+**Objetivo:** mi sistema (una API que da de alta usuarios) acepta solo emails de los dominios de la empresa más un par de excepciones, y guardian decide con un **ruleset de email** que administra el equipo de seguridad: sin redesplegar nada, con prueba previa, kill switch y auditoría.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as Usuario
+  participant S as Mi sistema (API de altas)
+  participant G as guardian (/v1/email-rules/evaluate)
+  participant A as Administrador (consola)
+  A->>G: crea el ruleset alta-usuarios, reglas, prueba y activa
+  U->>S: POST /usuarios { email }
+  S->>G: evaluate(alta-usuarios, email) (M2M, scope email-rules:evaluate)
+  G-->>S: { decision, reason, version }
+  alt allow
+    S-->>U: 201
+  else deny
+    S-->>U: 422 email_not_allowed (genérico)
+  end
+```
+
+### Paso 1. Permisos y el cliente M2M
+
+El administrador necesita `email-rules:read` y `email-rules:write` (el rol `admin` ya trae `email-rules:*`). Mi sistema necesita un API Client con el scope `email-rules:evaluate` ([4b, sección 7](04b-api-administracion.md)):
+
+```bash
+curl -sS -X POST "$AS/v1/admin/tenants/$T/api-clients" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"svc-altas","consumerId":"<id del consumer>","allowedAuthModes":["basic"],"scopes":["email-rules:evaluate"]}'
+# guardá el secreto: se muestra una sola vez
+```
+
+### Paso 2. El ruleset y las reglas
+
+```bash
+# allowlist: lo que no coincide con ninguna regla se niega
+curl -sS -X POST "$AS/v1/admin/tenants/$T/email-rulesets" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"code":"alta-usuarios","name":"Alta de usuarios","mode":"allowlist"}'
+
+# 1) los dominios de la empresa (incluye subdominios)
+curl -sS -X POST "$AS/v1/admin/tenants/$T/email-rulesets/alta-usuarios/rules" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"target":"domain","operator":"equals","pattern":"example.com","matchSubdomains":true,"effect":"allow","priority":100}'
+
+# 2) una excepción puntual: un consultor externo, solo hasta fin de año
+curl -sS -X POST "$AS/v1/admin/tenants/$T/email-rulesets/alta-usuarios/rules" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"target":"email","operator":"equals","pattern":"consultor@example.org","effect":"allow","validUntil":"2027-01-01T00:00:00Z"}'
+
+# 3) un bloqueo que gana sobre todo (prioridad menor = se evalúa antes)
+curl -sS -X POST "$AS/v1/admin/tenants/$T/email-rulesets/alta-usuarios/rules" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"target":"email","operator":"glob","pattern":"no-reply@*","effect":"deny","priority":10}'
+```
+
+Lo mismo se hace en la pantalla **Reglas de email** de la consola ([6](06-pantallas.md#reglas-de-email--admin-email-rules)), o por CSV (`rules/import`, primero con `dryRun`).
+
+### Paso 3. Probar antes de publicar
+
+```bash
+curl -sS -X POST "$AS/v1/admin/tenants/$T/email-rulesets/alta-usuarios/test" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"email":"Ana@Mail.Example.COM"}'
+# {"decision":"allow","reason":"rule","ruleId":"...","normalizedEmail":"Ana@mail.example.com","trace":[...]}
+```
+
+La traza muestra regla por regla por qué se decidió así. Con `draftRule` probás una regla nueva **sin guardarla**.
+
+### Paso 4. Mi sistema (NestJS, con el cliente de Node)
+
+```ts
+import { Body, Controller, Module, Post } from "@nestjs/common";
+import { basic, createEmailRulesClient } from "@josepanz/guardian-client";
+import { CheckEmail, EmailRulesModule } from "@josepanz/guardian-nestjs";
+
+const emailRules = createEmailRulesClient({
+  connection: {
+    baseUrl: "https://auth.example.com",
+    auth: basic(process.env.GUARDIAN_CLIENT_ID ?? "", process.env.GUARDIAN_CLIENT_SECRET ?? ""),
+  },
+  mode: "shadow", // semana 1: observar
+  failMode: "closed",
+});
+
+@Controller("usuarios")
+class UsuariosController {
+  @Post()
+  @CheckEmail({ ruleset: "alta-usuarios" })
+  alta(@Body() body: { email: string; nombre: string }) {
+    return { ok: true, email: body.email };
+  }
+}
+
+@Module({
+  imports: [EmailRulesModule.forRoot({ client: emailRules })],
+  controllers: [UsuariosController],
+})
+export class AppModule {}
+```
+
+En Java con Spring Boot es una propiedad (`guardian.email-rules.*`) y `emailRules.assertAllowed("alta-usuarios", email)` ([08, reglas de email en Java](08-librerias-java.md#reglas-de-email-en-java)).
+
+### Paso 5. Salir a producción sin sorpresas
+
+1. **`mode: "shadow"`**: mi sistema consulta y registra la decisión, pero **nunca bloquea**. Compará los logs con lo que aceptaba antes (el log no incluye emails).
+2. Cuando las decisiones cierran, pasá a **`mode: "enforce"`**. `failMode: "closed"` bloquea si guardian no responde y no hay caché; usá `open` solo si preferís disponibilidad a control.
+3. Para cambiar el ruleset a `denylist` conservando el resultado: `PATCH .../email-rulesets/alta-usuarios` con `{"mode":"denylist","invertEffects":true}` (agrega un catch-all).
+4. **Kill switch**: `PATCH .../email-rulesets/alta-usuarios` con `{"status":"suspended"}` hace que guardian responda `allow` con `ruleset-suspended` a las consultas nuevas; lo que mi sistema ya tiene cacheado dura, como mucho, su TTL (60 s un deny). Reactivar es `{"status":"active"}`.
+
+### Comprobar
+
+- `curl` a `/v1/email-rules/evaluate` con el cliente de mi sistema: `ana@example.com` da `allow` (`reason: "rule"`); `x@gmail.example` da `deny` (`reason: "default"`); `no-reply@example.com` da `deny` por la regla de prioridad 10; `no-es-un-email` da `deny` (`malformed`).
+- Con un API Client **sin** el scope: 403. Con un ruleset de otro tenant o inexistente: 404.
+- Cada cambio queda en **Auditoría** (`Regla de email cambiada`, `Reglas de email importadas`) y en la auditoría de datos.

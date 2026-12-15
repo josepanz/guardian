@@ -1018,6 +1018,84 @@ TOKEN=$(curl -s -u "$GUARDIAN_CLIENT_ID:$GUARDIAN_CLIENT_SECRET" \
 curl -i https://api.example.com/v1/orders -H "Authorization: Bearer $TOKEN"
 ```
 
+## 9.6.1 Reglas de email
+
+Valida emails contra un ruleset de guardian ([`POST /v1/email-rules/evaluate`](04a-api-publica.md#post-v1email-rulesevaluate); scope `email-rules:evaluate` en el API Client). La lógica está en `@josepanz/guardian-core` (`EmailRulesClient`), `@josepanz/guardian-client` trae la variante con las credenciales M2M ya armadas, y `@josepanz/guardian-nestjs` y `@josepanz/guardian-express` la integran como guard/decorador y middleware opcionales.
+
+| Opción `EmailRulesClientOptions`    | Default     | Efecto                                                                                                                                               |
+| ----------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `request`                           | obligatoria | Transporte autenticado `(path, init) => Promise<Response>` (por ejemplo `guardianClient.request`).                                                   |
+| `mode`                              | `enforce`   | `off` (no consulta, permite), `shadow` (evalúa y registra, **nunca bloquea**, ni por una falla del servicio) o `enforce`.                            |
+| `failMode`                          | `closed`    | Sin respuesta y sin caché: `closed` bloquea, `open` permite.                                                                                         |
+| `allowTtlSeconds`, `denyTtlSeconds` | 300, 60     | TTL máximo de un allow y de un deny en la caché LRU (el `cacheTtl` del servidor puede acortarlo). Una `version` nueva del ruleset descarta lo viejo. |
+| `staleIfErrorSeconds`               | 3600        | Una entrada vencida se sirve hasta ese tiempo después si el servicio falla (`0` lo desactiva).                                                       |
+| `maxEntries`, `timeoutMs`           | 10000, 2000 | Tope de la caché y timeout por consulta (vencido = falla).                                                                                           |
+| `log`                               | —           | Recibe eventos `shadow`, `error` y `stale` (ruleset, decisión, motivo, origen). **Nunca recibe el email.**                                           |
+
+`evaluate(ruleset, email)` devuelve `{ decision, reason, ruleId?, version, source, allowed }` (`source`: `remote`, `cache`, `stale`, `fail-mode` u `off`) y no lanza por una falla del servicio: aplica `failMode`. **Hacé caso a `allowed`**, no a `decision` (en `shadow` es siempre `true`). `assertAllowed(ruleset, email)` lanza `EmailNotAllowedError` (`code: "EMAIL_NOT_ALLOWED"`, `status: 422`), un error **genérico** que no dice qué regla ni por qué. Las consultas simultáneas por el mismo (ruleset, email) comparten una sola llamada (single-flight).
+
+```ts
+import { basic, createEmailRulesClient } from "@josepanz/guardian-client";
+
+export const emailRules = createEmailRulesClient({
+  connection: {
+    baseUrl: process.env.GUARDIAN_ISSUER ?? "https://auth.example.com",
+    auth: basic(process.env.GUARDIAN_CLIENT_ID ?? "", process.env.GUARDIAN_CLIENT_SECRET ?? ""),
+  },
+  mode: "shadow", // primero observá; pasá a "enforce" cuando las decisiones te cierren
+  failMode: "closed",
+  log: (e) => console.info(JSON.stringify(e)), // sin emails
+});
+
+const r = await emailRules.evaluate("alta-usuarios", "ana@example.com");
+if (!r.allowed) throw new Error("rechazá el alta con un mensaje genérico");
+```
+
+### NestJS
+
+```ts
+import { Body, Controller, Module, Post } from "@nestjs/common";
+import { CheckEmail, EmailRulesModule } from "@josepanz/guardian-nestjs";
+import { emailRules } from "./email-rules";
+
+@Controller("usuarios")
+class UsuariosController {
+  @Post()
+  @CheckEmail({ ruleset: "alta-usuarios" }) // lee body.email; `field: "query.email"` para otra ubicación
+  alta(@Body() body: { email: string; nombre: string }) {
+    return { ok: true, email: body.email };
+  }
+}
+
+@Module({
+  imports: [EmailRulesModule.forRoot({ client: emailRules })],
+  controllers: [UsuariosController],
+})
+export class AppModule {}
+```
+
+El guard **no** es global: se aplica por ruta o clase. Un email no permitido responde `422 {"error":"email_not_allowed"}`; usar el guard sin `@CheckEmail` es un error de configuración (no un pase libre).
+
+### Express
+
+```ts
+import express from "express";
+import { emailRules as emailRulesMiddleware } from "@josepanz/guardian-express";
+import { emailRules } from "./email-rules";
+
+const app = express();
+app.use(express.json());
+app.post(
+  "/usuarios",
+  emailRulesMiddleware({ client: emailRules, ruleset: "alta-usuarios" }), // lee req.body.email
+  (req, res) => {
+    res.status(201).json({ ok: true });
+  },
+);
+```
+
+Un email ausente o que no es string se trata como inválido (el servicio lo rechaza como `malformed`). Para otra ubicación pasá `email: (req) => req.query.email`.
+
 ## 9.7 `@josepanz/guardian-captcha-widget`
 
 **Cuándo usarlo.** Para proteger un formulario con el captcha propio del auth-server (PoW, aritmética, acertijo, slider o gateway a un proveedor externo). El widget corre en un iframe aislado, se comunica por `postMessage` con origen verificado y entrega un token de un solo uso (GCT-1) que tu backend confirma contra `siteverify`. También ofrece una superficie compatible con Turnstile (`createApi`).

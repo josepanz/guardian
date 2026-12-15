@@ -21,6 +21,7 @@ flowchart LR
   LUI -->|branding, política de captcha| PUB["branding y captcha del tenant"]
   IDP["IdP externo"] -->|redirect| FED["/v1/federation/callback"]
   M2M["Consumer M2M / resource server"] -->|whoami, verify, status, revocaciones| CLI["/v1/client, /v1/credentials/*"]
+  M2M -->|evaluate email| EMR["/v1/email-rules/evaluate"]
   WID["Widget de captcha / backend del sitio"] -->|issue, solve, redeem, siteverify| CAP["/captcha/v1/*"]
   ORQ["Orquestador"] -->|live, ready| HEALTH["/health/*"]
 ```
@@ -89,6 +90,7 @@ La columna **Auth** usa estos términos:
 | POST      | `/v1/me/password`                                                   | Self-service                                       |
 | GET       | `/v1/client/whoami`                                                 | API Client                                         |
 | POST      | `/v1/credentials/verify`                                            | API Client, scope `credentials:verify`             |
+| POST      | `/v1/email-rules/evaluate`                                          | API Client, scope `email-rules:evaluate`           |
 | GET       | `/v1/credentials/status`                                            | API Client, scope `credentials:read`               |
 | GET       | `/v1/credentials/revocations`                                       | API Client, scope `credentials:read`               |
 | GET       | `/v1/credentials/revocations/stream`                                | API Client, scope `credentials:read`               |
@@ -771,6 +773,34 @@ curl -s https://auth.example.com/v1/credentials/verify \
 ```
 
 `cache_ttl` es cuánto puede cachear el resultado el resource server (segundos; tope `CLIENT_CACHE_SECONDS`). **Todo rechazo de la credencial es `200 {"active": false}`** (anti-enumeración); 400 solo para un pedido mal formado; 429 con `Retry-After` por el rate limit del cliente verificado o por agotar el presupuesto de rechazos del resource server; 503 si falla el store de nonces. La respuesta lleva `Cache-Control: no-store`.
+
+### POST /v1/email-rules/evaluate
+
+Pregunta si un email está permitido por un **ruleset de email** del tenant del cliente (p. ej. "¿puede registrarse esta dirección en mi sistema?"). Se autentica como API Client (Basic, API key, GRS-1 o Bearer `client_credentials`) con el scope **`email-rules:evaluate`**. El cliente solo ve los rulesets de **su** tenant: uno ajeno, inexistente o borrado es el mismo `404`. Los rulesets se administran en [4b, sección 21](04b-api-administracion.md#21-reglas-de-email-por-tenant) y en la pantalla de [reglas de email](06-pantallas.md#reglas-de-email--admin-email-rules).
+
+Cuerpo (todo campo no listado es 400): `ruleset` (el `code` del ruleset, `^[a-z0-9]+(-[a-z0-9]+)*$`, hasta 64) y `email` (hasta 512 caracteres).
+
+```bash
+curl -s https://auth.example.com/v1/email-rules/evaluate \
+  -u "svc-altas:EXAMPLE_SECRET" -H "Content-Type: application/json" \
+  -d '{"ruleset":"alta-usuarios","email":"Ana.Perez@Example.COM"}'
+```
+
+```json
+{ "decision": "allow", "reason": "rule", "ruleId": "r_EXAMPLE", "version": 7, "cacheTtl": 300 }
+```
+
+| Campo      | Significado                                                                                                                                     |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `decision` | `allow` o `deny`.                                                                                                                               |
+| `reason`   | `rule` (decidió una regla), `default` (ninguna coincidió: rige el default del modo), `malformed` (el email no es válido) o `ruleset-suspended`. |
+| `ruleId`   | Id público de la regla que decidió; solo con `reason: "rule"`. Es para diagnóstico interno: **no se lo muestres al usuario final**.             |
+| `version`  | Sube con cada cambio del ruleset o de sus reglas: usala como clave de caché.                                                                    |
+| `cacheTtl` | Segundos que conviene cachear: 300 si es allow, 60 si es deny, 15 si el ruleset está suspendido.                                                |
+
+**Semántica.** (1) Si el ruleset está **suspendido** es un interruptor de emergencia: responde `allow` con `ruleset-suspended`, sin mirar el email. (2) El email se **normaliza**: recorte de bordes, exactamente un `@`, parte local de 1 a 64 octetos (no se modifica ni se pasa a minúsculas), total de hasta 254, dominio en minúsculas sin punto final, IDN convertido a punycode y sintaxis de hostname con al menos dos etiquetas; si no cumple, `deny` con `malformed`. (3) Candidatas: reglas activas, no borradas y vigentes (`[validFrom, validUntil)`). (4) Orden: prioridad ascendente, a igual prioridad `deny` antes que `allow`, luego id. (5) La **primera coincidencia** decide. (6) Sin coincidencia: `allowlist` niega y `denylist` permite. Las regex corren con RE2 (sin retroceso) y fallan cerrado: una `allow` con regex inválida no habilita nada y una `deny` inválida bloquea.
+
+Errores: 400 (cuerpo mal formado), 401 (credencial ausente o inválida), 403 (falta el scope), 404 (ruleset de otro tenant, inexistente o borrado), 429 (rate limit del cliente, con `Retry-After`: el mismo `rateLimitPerMinute` y `burst` del API Client y el throttler global). La respuesta lleva `Cache-Control: no-store`: el que cachea es el cliente (ver [9.6.1](09-librerias-node.md#961-reglas-de-email) y [Java](08-librerias-java.md#reglas-de-email-en-java)).
 
 ### GET /v1/credentials/status
 

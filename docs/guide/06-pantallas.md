@@ -227,6 +227,7 @@ Hay un tenant operativo seleccionable (los endpoints `/v1/admin/tenants/:tenantI
 | `/oauth-clients`   | Clientes OAuth        | `admin-oauth-clients`   | `clients:read`                |
 | `/trusted-issuers` | Emisores de confianza | `admin-trusted-issuers` | `trusted-issuers:read`        |
 | `/webhooks`        | Webhooks              | `admin-webhooks`        | `webhooks:read`               |
+| `/email-rules`     | Reglas de email       | `admin-email-rules`     | `email-rules:read`            |
 | `/consumers`       | Consumers             | `admin-consumers`       | `consumers:read`              |
 | `/sources`         | Identidades           | `admin-sources`         | `identity-sources:read`       |
 | `/captcha`         | Captcha               | `admin-captcha`         | `captcha:read`                |
@@ -277,6 +278,21 @@ Terceros cuyos JWT guardian acepta en token exchange y jwt-bearer: emisor (`iss`
 ### Webhooks — `admin-webhooks`
 
 Endpoints de webhook del tenant: nombre, URL `https` (el host debe estar en la allowlist de salida) y eventos, uno por línea. **La clave de firma se muestra una sola vez** (`kid` y clave) al crear, al **rotar** (confirmación) y al restaurar (el restore rota la clave). También pausar, activar o inactivar y borrar. Permisos: `webhooks:create|update|delete`; crear y rotar exigen step-up. Endpoints bajo `/v1/admin/tenants/:tenantId/webhooks` ([4b, sección 19](04b-api-administracion.md)).
+
+### Reglas de email — `admin-email-rules`
+
+Rulesets de email del tenant, que otros sistemas consultan por `POST /v1/email-rules/evaluate`. **Listado**: búsqueda por código o nombre, filtros por estado (`activo`/`suspendido`) y modo (allowlist/denylist), versión y cantidad de reglas (activas de total); con `audit:read` también "Incluir eliminados" (restaurar desde la fila). **Crear** pide código (slug), nombre, descripción y modo.
+
+El **detalle** de un ruleset tiene:
+
+- **Estado**: _Suspender_ / _Reactivar_ (el interruptor de emergencia: los sistemas que consultan reciben "permitido" y la pantalla lo avisa), _Cambiar modo_ (un diálogo con la casilla **Conservar el resultado actual**, marcada por defecto: agrega un catch-all `*` con el efecto del default anterior; sin ella, lo que no coincide con ninguna regla pasa a decidirse al revés), _Exportar CSV_ y _Eliminar ruleset_.
+- **Reglas** en orden de evaluación: prioridad, efecto, objetivo (dominio o email), operador, patrón, opciones (distingue mayúsculas, incluye subdominios), vigencia y estado (activa, inactiva, programada, vencida). Las reglas que no cambian ninguna decisión llevan la insignia **[sin efecto]** y el resumen del ruleset cuenta cuántas son. Acciones por regla: editar, activar o desactivar, eliminar (con confirmación) y restaurar (vuelve inactiva).
+- **Formulario de regla** (alta y edición): objetivo, operador, patrón, efecto, prioridad (0 a 100000), distinguir mayúsculas, subdominios (solo dominio con "es igual"/"es distinto"), vigencia, activa y descripción. **Validar patrón** muestra en qué forma se guardará (p. ej. IDN a punycode) o qué campos fallan.
+- **Probar un email**: decisión, motivo, regla que decide, email normalizado, versión y la **traza** regla por regla; con la casilla _Incluir la regla del formulario como borrador_ prueba una regla que todavía no guardaste.
+- **Importar**: desde un CSV (pegado o cargado de un archivo) o desde otro ruleset; **Vista previa** (dry run) con a crear, duplicadas y errores por línea; _Aplicar importación_ solo se habilita sin errores (es todo o nada).
+- **Copiar** el ruleset con otro código, nombre y modo.
+
+Permisos: `email-rules:read` para ver, probar y exportar; `email-rules:write` para todo lo que cambia. Endpoints bajo `/v1/admin/tenants/:tenantId/email-rulesets` ([4b, sección 21](04b-api-administracion.md#21-reglas-de-email-por-tenant)). Textos en es/en/pt; los patrones y descripciones que vienen del servidor se muestran siempre como texto y no hay estilos en línea (CSP).
 
 ### Claves de firma — `admin-signing-keys`
 
