@@ -25,7 +25,9 @@ test("inicia sesión por el BFF y no deja tokens en el navegador accesibles a JS
   await openConsole(page);
   await expect(page.getByRole("heading", { level: 1, name: "Inicio" })).toBeVisible();
   await expect(page.getByText(ADMIN_EMAIL).first()).toBeVisible();
-  await expect(page.getByLabel("Permisos concedidos")).toContainText("api-clients:*");
+  await expect(page.getByLabel("Permisos concedidos", { exact: true })).toContainText(
+    "api-clients:*",
+  );
   const view = await page.evaluate(() => ({
     local: window.localStorage.length,
     session: window.sessionStorage.length,
@@ -47,9 +49,9 @@ test("crear un client: el secreto y la API key se ven una sola vez y funcionan; 
 }) => {
   await openConsole(page, "/clients");
   const name = `e2e-client-${String(Date.now())}`;
-  await page.getByLabel("Nombre del client").fill(name);
-  await page.getByLabel("Consumer").selectOption({ label: "demo-consumer" });
-  await page.getByLabel("basic").check();
+  await page.getByLabel("Nombre del client", { exact: true }).fill(name);
+  await page.getByLabel("Consumer", { exact: true }).selectOption({ label: "demo-consumer" });
+  await page.getByLabel("basic", { exact: true }).check();
   await page.getByLabel(/Scopes/).fill("reports:read");
   await page.getByRole("button", { name: "Crear client" }).click();
 
