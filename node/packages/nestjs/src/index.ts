@@ -8,6 +8,16 @@ export {
   type GuardianModuleOptions,
 } from "./guardian.module.js";
 export { GUARDIAN_PIPELINE } from "./tokens.js";
+export {
+  CheckEmail,
+  EMAIL_RULES_CLIENT,
+  EmailRulesGuard,
+  EmailRulesModule,
+  readEmail,
+  type CheckEmailOptions,
+} from "./email-rules.js";
+export { EmailNotAllowedError, EmailRulesClient } from "@josepanz/guardian-core";
+export type { EmailRulesClientOptions, EmailRulesDecision } from "@josepanz/guardian-core";
 // Credenciales del core, para armar `credentials` sin otra dependencia.
 export {
   GuardianPipeline,

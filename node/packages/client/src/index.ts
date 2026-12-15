@@ -4,3 +4,13 @@ export type { GuardianClientOptions, RequestBody, RequestOptions, RetryOptions }
 export { apiKey, basic, bearer, clientCredentials, composite, grs1, none } from "./strategies.js";
 export type { ClientCredentialsOptions, Grs1Options } from "./strategies.js";
 export type { AuthStrategy, FetchFn, OutgoingRequest } from "./types.js";
+export { createEmailRulesClient } from "./email-rules.js";
+export type { CreateEmailRulesClientOptions } from "./email-rules.js";
+export { EmailNotAllowedError, EmailRulesClient } from "@josepanz/guardian-core";
+export type {
+  EmailRulesClientOptions,
+  EmailRulesDecision,
+  EmailRulesFailMode,
+  EmailRulesLogEvent,
+  EmailRulesMode,
+} from "@josepanz/guardian-core";

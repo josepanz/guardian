@@ -3,6 +3,9 @@
 export { createGuardian, type Alternative, type Guardian } from "./guardian.js";
 export { currentPrincipal, getPrincipal, setPrincipal } from "./principal.js";
 export { deny } from "./respond.js";
+export { emailRules, type EmailRulesMiddlewareOptions } from "./email-rules.js";
+export { EmailNotAllowedError, EmailRulesClient } from "@josepanz/guardian-core";
+export type { EmailRulesClientOptions, EmailRulesDecision } from "@josepanz/guardian-core";
 export {
   GuardianPipeline,
   RemoteCredentialClient,
