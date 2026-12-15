@@ -35,6 +35,13 @@ export {
   remoteBasicCredential,
   remoteGrsCredential,
 } from "@josepanz/guardian-core";
+export {
+  parseAllowedClients,
+  parseGuardianMode,
+  type GuardianLog,
+  type GuardianLogEvent,
+  type GuardianMode,
+} from "@josepanz/guardian-core";
 export type {
   ConfirmationOptions,
   Principal,

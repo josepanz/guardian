@@ -8,15 +8,20 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import {
   AccessError,
-  evaluatePolicy,
+  checkAccess,
   guardianRequestFrom,
   leaf,
+  parseGuardianMode,
+  routeLabel,
+  type GuardianLog,
+  type GuardianMode,
   type GuardianPipeline,
   type Leaf,
   type NodeRequestLike,
@@ -25,17 +30,25 @@ import {
 import {
   ACCEPT_KEY,
   ACR_KEY,
+  ALLOWED_CLIENTS_KEY,
   AUTHENTICATED_KEY,
   IS_PUBLIC_KEY,
+  MODE_KEY,
   PERMISSIONS_KEY,
   POLICY_KEY,
   SCOPES_KEY,
   setPrincipal,
 } from "./decorators.js";
-import { GUARDIAN_PIPELINE } from "./tokens.js";
+import { GUARDIAN_OPTIONS, GUARDIAN_PIPELINE } from "./tokens.js";
 
 interface Res {
   setHeader(name: string, value: string): unknown;
+}
+
+/** Lo que el guard lee de las opciones del módulo (el resto no le interesa). */
+interface GuardOptions {
+  readonly mode?: GuardianMode;
+  readonly log?: GuardianLog;
 }
 
 /** Traduce un `AccessError` del core a la excepción HTTP de Nest (cuerpo genérico). */
@@ -46,12 +59,26 @@ export function toHttpException(e: AccessError, res?: Res): Error {
   return new UnauthorizedException();
 }
 
+/** Plantilla de la ruta (`/orders/:id`) si el framework la expone; evita ids reales en los logs. */
+export function templateOf(req: object): string | undefined {
+  const route = (req as { route?: { path?: unknown } }).route;
+  return typeof route?.path === "string" ? route.path : undefined;
+}
+
 @Injectable()
 export class GuardianGuard implements CanActivate {
+  /** Modo del módulo (default `enforce`); `@AccessMode` lo cambia por clase o método. */
+  private readonly defaultMode: GuardianMode;
+  private readonly log: GuardianLog | undefined;
+
   constructor(
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(GUARDIAN_PIPELINE) private readonly pipeline: GuardianPipeline,
-  ) {}
+    @Optional() @Inject(GUARDIAN_OPTIONS) options?: GuardOptions,
+  ) {
+    this.defaultMode = parseGuardianMode(options?.mode); // inválido: no arranca
+    this.log = options?.log;
+  }
 
   /** Política de la ruta: la explícita (`@Policy`/`anyOf`) o la que arman los decorators simples. */
   private policyOf(context: ExecutionContext): PolicyNode {
@@ -90,13 +117,24 @@ export class GuardianGuard implements CanActivate {
     }
     const http = context.switchToHttp();
     const req = http.getRequest<NodeRequestLike>();
+    const mode =
+      this.reflector.getAllAndOverride<GuardianMode | undefined>(MODE_KEY, targets) ??
+      this.defaultMode;
     try {
-      const principal = await evaluatePolicy(
-        this.pipeline,
-        guardianRequestFrom(req),
-        this.policyOf(context),
-      );
-      setPrincipal(req, principal);
+      const g = guardianRequestFrom(req);
+      const principal = await checkAccess({
+        pipeline: this.pipeline,
+        request: g,
+        policy: this.policyOf(context),
+        mode,
+        allowedClients: this.reflector.getAllAndOverride<readonly string[] | undefined>(
+          ALLOWED_CLIENTS_KEY,
+          targets,
+        ),
+        route: routeLabel(g.method, g.target, templateOf(req)),
+        log: this.log,
+      });
+      if (principal !== undefined) setPrincipal(req, principal);
       return true;
     } catch (e) {
       if (e instanceof AccessError) throw toHttpException(e, http.getResponse<Res>());

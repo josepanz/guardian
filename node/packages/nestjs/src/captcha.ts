@@ -9,31 +9,65 @@ import {
   Inject,
   Injectable,
   Module,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
   UseGuards,
   applyDecorators,
 } from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
 import {
   AccessError,
   captchaTokenOf,
+  checkCaptcha,
   guardianRequestFrom,
+  parseGuardianMode,
+  routeLabel,
   verifyCaptchaSiteverify,
   type CaptchaVerifyOptions,
+  type GuardianLog,
+  type GuardianMode,
   type NodeRequestLike,
 } from "@josepanz/guardian-core";
+import { MODE_KEY } from "./decorators.js";
+import { templateOf } from "./guardian.guard.js";
 
 export const GUARDIAN_CAPTCHA_OPTIONS = Symbol("GUARDIAN_CAPTCHA_OPTIONS");
 
+export interface CaptchaModuleOptions extends CaptchaVerifyOptions {
+  /** `off` | `shadow` | `enforce` (default `enforce`); `@AccessMode()` lo cambia por ruta. */
+  readonly mode?: GuardianMode;
+  /** Destino de los eventos de `shadow` (default: JSON por línea en stderr). */
+  readonly log?: GuardianLog;
+}
+
 @Injectable()
 export class CaptchaGuard implements CanActivate {
-  constructor(@Inject(GUARDIAN_CAPTCHA_OPTIONS) private readonly options: CaptchaVerifyOptions) {}
+  private readonly defaultMode: GuardianMode;
+
+  constructor(
+    @Inject(GUARDIAN_CAPTCHA_OPTIONS) private readonly options: CaptchaModuleOptions,
+    @Optional() @Inject(Reflector) private readonly reflector?: Reflector,
+  ) {
+    this.defaultMode = parseGuardianMode(options.mode); // inválido: no arranca
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<NodeRequestLike>();
     const g = guardianRequestFrom(req);
+    const mode =
+      this.reflector?.getAllAndOverride<GuardianMode | undefined>(MODE_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]) ?? this.defaultMode;
     try {
-      await verifyCaptchaSiteverify(this.options, { token: captchaTokenOf(g), remoteIp: g.ip });
+      await checkCaptcha({
+        mode,
+        route: routeLabel(g.method, g.target, templateOf(req)),
+        log: this.options.log,
+        verify: () =>
+          verifyCaptchaSiteverify(this.options, { token: captchaTokenOf(g), remoteIp: g.ip }),
+      });
       return true;
     } catch (e) {
       if (e instanceof AccessError && e.status === 503) throw new ServiceUnavailableException();
@@ -52,7 +86,7 @@ export class GuardianCaptchaModule {
   /** Marca de instancia: el módulo es un contenedor de Nest, no una utilidad estática. */
   readonly module = "GuardianCaptchaModule";
 
-  static forRoot(options: CaptchaVerifyOptions): DynamicModule {
+  static forRoot(options: CaptchaModuleOptions): DynamicModule {
     return {
       module: GuardianCaptchaModule,
       global: true,
