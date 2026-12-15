@@ -4,6 +4,7 @@
 import { captchaConfig } from "./groups/captcha-config";
 import { branding } from "./groups/branding";
 import { identity } from "./groups/identity";
+import { emailRules } from "./groups/email-rules";
 import { integrations } from "./groups/integrations";
 import { security } from "./groups/security";
 
@@ -45,6 +46,7 @@ export const core = {
   "route.oauth-clients": "Clientes OAuth",
   "route.trusted-issuers": "Emisores de confianza",
   "route.webhooks": "Webhooks",
+  "route.email-rules": "Reglas de email",
   "route.consumers": "Consumers",
   "route.sources": "Identidades",
   "route.captcha": "Captcha",
@@ -98,6 +100,7 @@ export const es = {
   ...integrations.es,
   ...security.es,
   ...captchaConfig.es,
+  ...emailRules.es,
 } as const;
 
 export type MessageKey = keyof typeof es;

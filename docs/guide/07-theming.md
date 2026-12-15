@@ -110,7 +110,7 @@ Los `reasons` son códigos cerrados, **nunca eco del valor enviado**. Los más c
 
 ## 7.3 Overrides por pantalla
 
-El mismo documento admite `screens.<screenId>` con un subconjunto de tokens (`logoUrl`, `palette`, `radius`, `spacing`, `shadow`, `buttonStyle`, `logoPosition`, `texts`). Se mezcla campo a campo sobre el global y se aplica solo en la raíz de esa pantalla. El catálogo de `screenId` está en la versión 3 (`SCREEN_CATALOG_VERSION`): la 3 suma `device`, la pantalla del device grant (`/device`, el ingreso del código de un dispositivo); la del consentimiento de ese flujo sigue siendo `consent`. Un `screenId` nuevo es compatible: sube la versión y nunca se reutiliza. Un `screenId` fuera del catálogo da `422` con `UNKNOWN_SCREEN`.
+El mismo documento admite `screens.<screenId>` con un subconjunto de tokens (`logoUrl`, `palette`, `radius`, `spacing`, `shadow`, `buttonStyle`, `logoPosition`, `texts`). Se mezcla campo a campo sobre el global y se aplica solo en la raíz de esa pantalla. El catálogo de `screenId` está en la versión 4 (`SCREEN_CATALOG_VERSION`): la 3 sumó `device`, la pantalla del device grant (`/device`, el ingreso del código de un dispositivo; la del consentimiento de ese flujo sigue siendo `consent`), y la 4 suma `admin-email-rules`, la pantalla de reglas de email de la consola. Un `screenId` nuevo es compatible: sube la versión y nunca se reutiliza. Un `screenId` fuera del catálogo da `422` con `UNKNOWN_SCREEN`.
 
 ```json
 {

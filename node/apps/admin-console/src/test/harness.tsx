@@ -43,6 +43,7 @@ export const ALL_PERMISSIONS = [
   "clients:*",
   "trusted-issuers:*",
   "webhooks:*",
+  "email-rules:*",
   "signing-keys:*",
   "maintenance:purge",
 ];

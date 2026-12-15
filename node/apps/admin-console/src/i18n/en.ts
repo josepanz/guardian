@@ -3,6 +3,7 @@ import type { core, Messages } from "./es";
 import { captchaConfig } from "./groups/captcha-config";
 import { branding } from "./groups/branding";
 import { identity } from "./groups/identity";
+import { emailRules } from "./groups/email-rules";
 import { integrations } from "./groups/integrations";
 import { security } from "./groups/security";
 
@@ -40,6 +41,7 @@ const coreEn: { readonly [K in keyof typeof core]: string } = {
   "route.oauth-clients": "OAuth clients",
   "route.trusted-issuers": "Trusted issuers",
   "route.webhooks": "Webhooks",
+  "route.email-rules": "Email rules",
   "route.consumers": "Consumers",
   "route.sources": "Identities",
   "route.captcha": "Captcha",
@@ -91,4 +93,5 @@ export const en: Messages = {
   ...integrations.en,
   ...security.en,
   ...captchaConfig.en,
+  ...emailRules.en,
 };
