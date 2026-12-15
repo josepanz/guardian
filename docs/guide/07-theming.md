@@ -315,6 +315,8 @@ El email es HTML con estilos en línea (los clientes de correo ignoran CSS exter
 | `primary` | `#RRGGBB`               | Handle del slider y botón |
 | `radius`  | entero 0 a 24           | Radio de los controles    |
 
+La casilla "No soy un robot" (cuando el sitio la exige) toma los mismos tokens: `primary` colorea el borde de foco, el spinner y el check; `radius` redondea la casilla; `theme` elige la paleta clara u oscura. Como la CSP del iframe prohíbe estilos en línea, todo se aplica por CSSOM, incluido el anillo de foco (`:focus-visible` se evalúa en JS y se refleja como `outline`), y el spinner usa la Web Animations API. No hay clases `gd-*` dentro del iframe: el aspecto se controla con estos tres tokens (y con la opción `size`: `normal`, `compact` o `flexible`).
+
 Dentro de login-ui estos valores salen de `screens.captcha-widget`. Para una UI de captcha totalmente propia usá `@josepanz/guardian-captcha-widget/headless` (`runHeadlessCaptcha`); ver [9. Librerías Node](09-librerias-node.md).
 
 ## 7.9 UI propia con los hooks headless

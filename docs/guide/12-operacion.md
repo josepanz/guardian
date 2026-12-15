@@ -223,6 +223,9 @@ El job de purga corre en el server (`PURGE_ENABLED`, por defecto `true`) o, en K
 | `data_audit_log`                          | `GUARDIAN_DATA_AUDIT_RETENTION_DAYS` | 1 a 36500      | 365     |
 | Eventos de credenciales (feed)            | `CREDENTIAL_EVENT_RETENTION_SECONDS` | 3600 a 2592000 | 604800  |
 | Métricas horarias de captcha              | `CAPTCHA_METRICS_RETENTION_DAYS`     | 1 a 365        | 30      |
+| Eventos de captcha por sitio              | `CAPTCHA_EVENTS_RETENTION_DAYS`      | 1 a 365        | 30      |
+
+Los eventos de captcha (`captcha_event`) se purgan por `ts` con la misma tarea. Se escriben con buffer en memoria (cada 2 s o 200 eventos): ante la caída de un pod se pierde, a lo sumo, ese buffer; no es un registro de auditoría. Si la tabla crece por un ataque, bajá la retención (el borrado es por rango de `ts`, con índice).
 
 La purga elimina además filas vencidas de jti, PAR, interacciones OAuth, códigos de autorización, tokens de usuario, transacciones de federación, sesiones SSO, tokens revocados, redenciones y fallos de captcha y bloqueos por IP. La única excepción al append-only de `data_audit_log` es esta purga por retención, que recorta el prefijo más viejo. La purga no toca `audit_event`.
 

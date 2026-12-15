@@ -1105,7 +1105,7 @@ Un email ausente o que no es string se trata como inválido (el servicio lo rech
 Hay tres formas de consumirlo:
 
 1. **Web component** `<guardian-captcha>` (`defineGuardianCaptcha()`): agrega un `<input type="hidden" name="guardian-captcha-response">` y emite los eventos `gdn-captcha-token`, `gdn-captcha-error` y `gdn-captcha-expired`.
-2. **Adapter React** (`@josepanz/guardian-captcha-widget/react`): componente `GuardianCaptcha`.
+2. **Adapter React** (`@josepanz/guardian-captcha-widget/react`): componente `GuardianCaptcha` (con `ref` expone `execute`, `reset`, `getResponse` e `isExpired`).
 3. **Headless** (`@josepanz/guardian-captcha-widget/headless`): solo la lógica, para UIs propias.
 
 También se sirve como script desde el auth-server (`GET /captcha/v1/api.js`, el bundle `./iife`).
@@ -1125,6 +1125,151 @@ Opciones (`WidgetOptions`; en el web component son atributos):
 | `callback`, `onError`, `onExpired` | funciones               | —                                   | Eventos (en React: `onToken`, `onError`, `onExpired`)     |
 
 Los tokens de tema son los mismos que los del branding; ver [THEMING.md](../THEMING.md). El tema se valida en el widget, en el servidor y en el iframe, y se aplica solo por CSSOM.
+
+### Casilla "No soy un robot", modos y opciones
+
+Si el sitio exige la casilla (`interaction.clickMode`, ver [4b §8](04b-api-administracion.md)), el widget la dibuja en el iframe: `role="checkbox"` con `aria-checked` y `aria-busy`, se activa con click, **Espacio** o **Enter**, muestra foco visible (`:focus-visible`), un spinner mientras resuelve y un check al terminar. El desafío **no arranca hasta el click**. Si falla, vuelve la casilla con el aviso y otro click reintenta. Los textos están en es, en y pt. Mide y envía al canje (`signals`) si el click fue de confianza (`isTrusted`), su retraso, los movimientos del puntero, `navigator.webdriver` y el tiempo de resolución; el servidor las valida por rango y solo las suma al riesgo (ver [4a](04a-api-publica.md#10-captcha)).
+
+Opciones de modo (atributo en el web component; en `render` de la API JS se aceptan en kebab-case como en Turnstile o en camelCase; cada una se valida contra un conjunto cerrado y lo inválido se ignora):
+
+| Opción                                      | Valores                                   | Default                                                                                                      | Efecto                                                                                                                                                                                                                       |
+| ------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`                                      | `managed`, `non_interactive`, `invisible` | del sitio (`widget.mode`)                                                                                    | `managed`: casilla según `clickMode`; `non_interactive`: sin casilla, muestra el estado; `invisible`: sin interfaz, ejecución programática. Si el servidor exige la casilla, **siempre se muestra** (también en `invisible`) |
+| `appearance`                                | `always`, `execute`, `interaction-only`   | `always`                                                                                                     | Cuándo se ve el iframe: siempre; solo tras `execute()`; o solo cuando hace falta la persona (casilla, respuesta, reintento)                                                                                                  |
+| `execution`                                 | `render`, `execute`                       | `render`                                                                                                     | `render` arranca al montar; `execute` espera `execute()`                                                                                                                                                                     |
+| `retry` / `retryInterval`                   | `auto`, `never` / ms 1000 a 60000         | `never` / 8000                                                                                               | `auto` reintenta tras un error (hasta 5 seguidos)                                                                                                                                                                            |
+| `refreshExpired`                            | `auto`, `manual`, `never`                 | `auto`                                                                                                       | `auto` renueva antes de vencer; `manual` avisa (`onExpired`) y ofrece "Verificar de nuevo"; `never` solo avisa                                                                                                               |
+| `size`                                      | `normal`, `compact`, `flexible`           | `normal`                                                                                                     | 320x70, 160x140 o ancho 100 %                                                                                                                                                                                                |
+| `responseFieldName` / `response-field-name` | nombre `^[A-Za-z][A-Za-z0-9_-]{0,63}$`    | web component: `guardian-captcha-response`; `render`: ídem (`cf-turnstile-response` con `?compat=turnstile`) | `<input type="hidden">` con el token dentro de tu formulario                                                                                                                                                                 |
+| `action`                                    | texto                                     | —                                                                                                            | Acción ligada al token                                                                                                                                                                                                       |
+| `cData`                                     | texto                                     | —                                                                                                            | Compatibilidad con Turnstile: se acepta pero **no viaja en el token** (GCT-1 no lleva datos de cliente; `cdata` de `siteverify` queda vacío)                                                                                 |
+
+API JS (`window.guardianCaptcha`, y `window.turnstile` con `?compat=turnstile`): `render(container, params)`, `reset(id?)`, `remove(id?)`, `getResponse(id?)`, `isExpired(id?)` y `execute(id?)` (o `execute(container, params)`, que renderiza y arranca). `data-*` en el contenedor `.guardian-captcha` (`data-mode`, `data-appearance`, `data-retry-interval`...) equivale a los parámetros. El modo compatible con Turnstile sigue igual: los parámetros `sitekey`, `callback`, `error-callback`, `expired-callback`, `action`, `theme` y `language` no cambiaron.
+
+Ejemplos.
+
+React (`execution="execute"`, apariencia de interacción y la API imperativa por `ref`):
+
+```tsx
+import { useRef, useState } from "react";
+import {
+  GuardianCaptcha,
+  type GuardianCaptchaHandle,
+} from "@josepanz/guardian-captcha-widget/react";
+
+export function LoginForm(): React.ReactNode {
+  const captcha = useRef<GuardianCaptchaHandle>(null);
+  const [token, setToken] = useState<string | undefined>(undefined);
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (token === undefined) captcha.current?.execute(); // arranca la verificación al enviar
+      }}
+    >
+      <GuardianCaptcha
+        ref={captcha}
+        sitekey="SITEKEY"
+        baseUrl="https://auth.example.com"
+        action="login"
+        mode="managed"
+        execution="execute"
+        appearance="interaction-only"
+        retry="auto"
+        retryInterval={5000}
+        refreshExpired="manual"
+        size="flexible"
+        responseFieldName="captcha_token"
+        onToken={setToken}
+        onExpired={() => {
+          setToken(undefined);
+        }}
+      />
+      <button type="submit">Entrar</button>
+    </form>
+  );
+}
+```
+
+Next.js (el widget es interactivo, así que va en un componente de cliente; la verificación con la secreta va en el servidor):
+
+```tsx
+// app/login/captcha-field.tsx
+"use client";
+import { GuardianCaptcha } from "@josepanz/guardian-captcha-widget/react";
+
+export function CaptchaField({ onToken }: { onToken: (t: string) => void }): React.ReactNode {
+  return (
+    <GuardianCaptcha
+      sitekey={process.env.NEXT_PUBLIC_GUARDIAN_SITEKEY ?? ""}
+      baseUrl={process.env.NEXT_PUBLIC_GUARDIAN_URL ?? ""}
+      mode="invisible"
+      onToken={onToken}
+    />
+  );
+}
+```
+
+Web component (modo no interactivo, con el campo oculto dentro del formulario):
+
+```html
+<form action="/contact" method="post">
+  <guardian-captcha
+    sitekey="SITEKEY"
+    base-url="https://auth.example.com"
+    mode="non_interactive"
+    size="compact"
+    response-field-name="captcha_token"
+  ></guardian-captcha>
+</form>
+<script type="module">
+  import { defineGuardianCaptcha } from "@josepanz/guardian-captcha-widget";
+  defineGuardianCaptcha();
+  document.addEventListener("gdn-captcha-expired", () =>
+    document.querySelector("guardian-captcha")?.reset(),
+  );
+</script>
+```
+
+Script servido (IIFE) con ejecución programática:
+
+```html
+<script src="https://auth.example.com/captcha/v1/api.js?render=explicit" async></script>
+<div id="captcha"></div>
+<script>
+  window.addEventListener("load", function () {
+    var id = window.guardianCaptcha.render("#captcha", {
+      sitekey: "SITEKEY",
+      mode: "invisible",
+      execution: "execute",
+      "refresh-expired": "never",
+      callback: function (token) {
+        document.getElementById("send").dataset.token = token;
+      },
+    });
+    document.getElementById("send").addEventListener("click", function () {
+      window.guardianCaptcha.execute(id); // dispara la verificación
+    });
+  });
+</script>
+```
+
+Headless: si el servidor exige la casilla (`challenge.interaction === "click"`), tu UI la muestra y `interact` devuelve las señales medidas; sin `interact` el canje no simula una interacción y falla en un sitio que la exige:
+
+```ts
+import { runHeadlessCaptcha } from "@josepanz/guardian-captcha-widget/headless";
+
+declare function showMyCheckbox(): Promise<{ clickDelayMs: number; pointerMoves: number }>;
+
+const result = await runHeadlessCaptcha({
+  sitekey: "SITEKEY",
+  baseUrl: "https://auth.example.com",
+  host: "app.example.com",
+  answer: async () => "",
+  interact: async () => ({ interacted: true, ...(await showMyCheckbox()) }),
+});
+```
 
 ### Ejemplo punta a punta: captcha en un formulario
 

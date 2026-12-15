@@ -189,6 +189,7 @@ En producción, sin ningún proveedor real configurado (ni en base ni en entorno
 | `CAPTCHA_SITEKEY_GRACE_SECONDS`  | `86400` | 0 a 2592000 | Gracia de la sitekey anterior tras rotarla.                     |
 | `CAPTCHA_FAILURE_WINDOW_SECONDS` | `900`   | 60 a 86400  | Ventana de fallos recientes que alimenta la escalera de riesgo. |
 | `CAPTCHA_METRICS_RETENTION_DAYS` | `30`    | 1 a 365     | Retención de métricas por hora.                                 |
+| `CAPTCHA_EVENTS_RETENTION_DAYS`  | `30`    | 1 a 365     | Retención del log de eventos por sitio (`captcha_event`).       |
 | `CAPTCHA_ISSUE_RATE_LIMIT`       | `30`    | 1 a 100000  | Límite de pedidos de desafío (rate limit del endpoint).         |
 | `CAPTCHA_REDEEM_RATE_LIMIT`      | `60`    | 1 a 100000  | Límite de resoluciones de desafío.                              |
 | `CAPTCHA_SITEVERIFY_RATE_LIMIT`  | `300`   | 1 a 100000  | Límite de llamadas a `siteverify`.                              |

@@ -866,7 +866,37 @@ Con Redis, el stream funciona entre réplicas; sin Redis, solo ve eventos de su 
 
 ## 10. Captcha
 
-El widget (`@josepanz/guardian-captcha-widget`, ver [09-librerias-node.md](09-librerias-node.md)) usa `issue`, `solve` y `redeem` desde un iframe aislado; el backend del sitio verifica con `siteverify`. Los flujos están en [05-flujos.md](05-flujos.md). Todos son públicos, con rate limit propio por familia (`issue`, `redeem`, `siteverify`) y errores genéricos. `action` debe cumplir `^[a-z][a-z0-9_-]{0,31}$`.
+El widget (`@josepanz/guardian-captcha-widget`, ver [09-librerias-node.md](09-librerias-node.md)) usa `issue`, `solve` y `redeem` desde un iframe aislado; el backend del sitio verifica con `siteverify`. Los flujos están en [05-flujos.md](05-flujos.md). Todos son públicos, con rate limit propio por familia y errores genéricos. `action` debe cumplir `^[a-z][a-z0-9_-]{0,31}$`.
+
+**Rate limit.** Los cuatro endpoints (`issue`, `solve`, `redeem`, `siteverify`) tienen límite propio por minuto e IP, independiente del límite global y del de formularios: `CAPTCHA_ISSUE_RATE_LIMIT` (`issue`), `CAPTCHA_REDEEM_RATE_LIMIT` (`solve` y `redeem`) y `CAPTCHA_SITEVERIFY_RATE_LIMIT` (`siteverify`); ver [3. Configuración](03-configuracion.md). Además, la escalera de riesgo sube la dificultad con los fallos recientes de esa IP (hash con fecha) y el sitio. No hay un límite adicional por sitio e IP: el límite por IP más la escalera ya lo cubren.
+
+### Flujo completo con la casilla
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant W as Widget (iframe)
+  participant S as auth-server
+  participant B as Backend del sitio
+  W->>S: POST issue (sitekey, host, action)
+  S-->>W: challenge firmado + interaction click|auto (+ kind, params)
+  alt interaction = click
+    W->>W: muestra la casilla; el desafío no arranca hasta el click
+    Note over W: mide retraso del click, movimientos y webdriver
+  end
+  W->>W: resuelve el PoW (o el desafío escalado)
+  W->>S: POST solve (challenge, answer)
+  S-->>W: ticket (el desafío admite un solo intento)
+  W->>S: POST redeem (ticket, signals)
+  alt claim click sin interacted=true, o riesgo de señales >= 100
+    S-->>W: 403 (evento failed: click_required o risk_signals)
+  else canje válido
+    S-->>W: token GCT-1 de un solo uso
+  end
+  W->>B: token (X-Captcha-Token / campo del formulario)
+  B->>S: POST siteverify (secret, response)
+  S-->>B: success + metadata
+```
 
 ### POST /captcha/v1/issue
 
@@ -887,7 +917,7 @@ curl -s https://auth.example.com/captcha/v1/issue -H "Content-Type: application/
 }
 ```
 
-`kind` es el tipo de desafío (`pow`, `arithmetic`, `riddle` o `slider`); `level` es el escalón de la escalera de riesgo. Errores: 400, 404 o respuesta genérica si el sitekey o el host no son válidos, 429.
+`kind` es el tipo de desafío (`pow`, `arithmetic`, `riddle`, `slider`, `gateway` o `bypass`); `level` es el escalón de la escalera de riesgo. `interaction` es `click` si el widget debe mostrar la casilla "No soy un robot" antes de resolver, o `auto` si no (según `interaction.clickMode` del sitio: `never`, `always` o `risk`; con `risk` se exige si el puntaje del escalón alcanza `interaction.riskThreshold` o si el cliente es sospechoso: sin `User-Agent`, `User-Agent` headless o sin `Accept-Language`). Esas dos cabeceras solo se leen para decidir; no se guardan. El desafío firmado registra el requisito (`claim`): el canje sin interacción válida falla. Un sitio suspendido con `onSuspended: bypass` responde `kind: "bypass"` (ver más abajo). Errores: 400, 404 o respuesta genérica si el sitekey o el host no son válidos (también 404 para un sitio suspendido con `onSuspended: reject`), 429.
 
 ### POST /captcha/v1/solve
 
@@ -895,7 +925,19 @@ Cuerpo: `sitekey`, `challenge` (1 a 4096), `answer` (obligatorio; el tipo depend
 
 ### POST /captcha/v1/redeem
 
-Cuerpo: `sitekey`, `ticket` (1 a 4096). Canjea el ticket por el **token de un solo uso** GCT-1 que el formulario manda al backend.
+Cuerpo: `sitekey`, `ticket` (1 a 4096) y `signals?`. Canjea el ticket por el **token de un solo uso** GCT-1 que el formulario manda al backend.
+
+`signals` son las señales de interacción que mide el widget. Se validan por rango en el servidor (un valor fuera de rango o una clave desconocida es **400**) y **no se les cree**: solo suman al puntaje de riesgo, y el timing lo sigue decidiendo el reloj del servidor.
+
+| Señal          | Tipo    | Rango     | Qué es                                                              |
+| -------------- | ------- | --------- | ------------------------------------------------------------------- |
+| `interacted`   | boolean | —         | El click vino de un evento de confianza (`isTrusted`)               |
+| `clickDelayMs` | entero  | 0..600000 | Ms desde que se mostró la casilla hasta el click                    |
+| `pointerMoves` | entero  | 0..10000  | Movimientos del puntero antes del click (tope)                      |
+| `webdriver`    | boolean | —         | `navigator.webdriver === true`                                      |
+| `solveMs`      | entero  | 0..600000 | Ms que tardó el cliente en resolver (para el puntaje, no el timing) |
+
+Reglas del canje: si el desafío exigió click (`interaction: "click"`) y no llega `interacted: true`, responde **403** (evento `failed`, `errorCode: click_required`). Cada señal presente suma su peso de `scoring` (`webdriver`, `clickSkipped`, `clickTooFast` si el click tardó menos de 150 ms, `noPointerMoves`, `solveTooFast` si el cliente declara menos de la mitad del tiempo mínimo humano del tipo; ver [4b §8](04b-api-administracion.md)). Con un puntaje de señales de 100 o más, **403** (`risk_signals`); si alcanza `interaction.riskThreshold` el canje pasa pero esa IP suma un fallo y la próxima emisión escala. El ticket se consume en el intento (un segundo canje es 403).
 
 ```json
 { "token": "EXAMPLE_GCT1_TOKEN", "expiresAt": 1790000300 }
@@ -917,9 +959,12 @@ curl -s https://auth.example.com/captcha/v1/siteverify \
   "hostname": "app.example.com",
   "error-codes": [],
   "action": "login",
-  "cdata": ""
+  "cdata": "",
+  "metadata": { "kind": "pow", "level": 0 }
 }
 ```
+
+`metadata.bypass: true` aparece solo con el token de un sitio suspendido con `onSuspended: bypass` (`kind: "bypass"`). `cdata` queda vacío: el token GCT-1 no lleva datos de cliente.
 
 Un token inválido o ya usado responde `200` con:
 
@@ -931,11 +976,15 @@ Un token inválido o ya usado responde `200` con:
 
 ### GET /captcha/v1/api.js
 
-Script del widget con la API de Turnstile (`render`, `reset`, `getResponse`, `remove`). `Cache-Control: public, max-age=300`, `Cross-Origin-Resource-Policy: cross-origin`. 503 si el bundle no está disponible.
+Script del widget con la API de Turnstile (`render`, `reset`, `getResponse`, `remove`, `isExpired`, `execute`) y las opciones de modo del [capítulo 9](09-librerias-node.md#97-josepanzguardian-captcha-widget). `Cache-Control: public, max-age=300`, `Cross-Origin-Resource-Policy: cross-origin`. 503 si el bundle no está disponible.
 
 ### GET /captcha/v1/frame
 
-Documento HTML del iframe aislado, con `frame-ancestors` armado con los hostnames del sitio (nunca `*`). Query: `sitekey` y `origin` (obligatorios; el hostname de `origin` debe estar entre los permitidos del sitio, si no **404**), `action?`, `locale?`, y tokens de tema `theme` (`light`, `dark` o `auto`), `primary` (`RRGGBB` sin `#`) y `radius` (0 a 24).
+Documento HTML del iframe aislado, con `frame-ancestors` armado con los hostnames del sitio (nunca `*`). Query: `sitekey` y `origin` (obligatorios; el hostname de `origin` debe estar entre los permitidos del sitio, si no **404**), `action?`, `locale?`, y tokens de tema `theme` (`light`, `dark` o `auto`), `primary` (`RRGGBB` sin `#`) y `radius` (0 a 24); más `mode` (`managed`, `non_interactive` o `invisible`; sin él rige `widget.mode` del sitio), `execution` (`render` o `execute`) y `size` (`normal`, `compact` o `flexible`).
+
+### Sitio suspendido (`onSuspended`)
+
+Con `onSuspended: "reject"` (default) un sitio suspendido responde 404 en `issue`, `solve` y `redeem` y deja el evento `rejected-suspended`. Con `"bypass"` es un interruptor de emergencia para incidentes: `issue` devuelve `kind: "bypass"` sin desafío, el widget lo canjea igual (`solve` con `{}`) y `siteverify` responde `success: true` con `metadata.bypass: true`. Un token de bypass solo vale mientras el sitio siga suspendido con esa política; al reactivarlo deja de valer. Es una decisión de seguridad: **nadie se verifica mientras dure**. El cambio de `onSuspended` queda en la auditoría (`CAPTCHA_BYPASS_CHANGED`) y cada bypass en el log de eventos.
 
 ### GET /v1/tenants/:slug/captcha
 
