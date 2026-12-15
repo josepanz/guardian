@@ -1062,7 +1062,15 @@ if (!r.allowed) throw new Error("rechazá el alta con un mensaje genérico");
 ```ts
 import { Body, Controller, Module, Post } from "@nestjs/common";
 import { CheckEmail, EmailRulesModule } from "@josepanz/guardian-nestjs";
-import { emailRules } from "./email-rules";
+import { basic, createEmailRulesClient } from "@josepanz/guardian-client";
+
+const emailRules = createEmailRulesClient({
+  connection: {
+    baseUrl: "https://auth.example.com",
+    auth: basic("mi-cliente", process.env.GUARDIAN_CLIENT_SECRET ?? ""),
+  },
+  mode: "enforce",
+});
 
 @Controller("usuarios")
 class UsuariosController {
@@ -1087,7 +1095,15 @@ El guard **no** es global: se aplica por ruta o clase. Un email no permitido res
 ```ts
 import express from "express";
 import { emailRules as emailRulesMiddleware } from "@josepanz/guardian-express";
-import { emailRules } from "./email-rules";
+import { basic, createEmailRulesClient } from "@josepanz/guardian-client";
+
+const emailRules = createEmailRulesClient({
+  connection: {
+    baseUrl: "https://auth.example.com",
+    auth: basic("mi-cliente", process.env.GUARDIAN_CLIENT_SECRET ?? ""),
+  },
+  mode: "enforce",
+});
 
 const app = express();
 app.use(express.json());
@@ -1129,7 +1145,7 @@ import {
   GuardianModule,
   OptionalPrincipal,
   RequireScopes,
-  apiKeyCredential,
+  jwtCredential,
   parseGuardianMode,
   type Principal,
 } from "@josepanz/guardian-nestjs";
@@ -1169,7 +1185,13 @@ class ReportesController {
 @Module({
   imports: [
     GuardianModule.forRoot({
-      credentials: [apiKeyCredential(/* ... */)],
+      credentials: [
+        jwtCredential({
+          jwksUri: "https://auth.example.com/.well-known/jwks.json",
+          issuer: "https://auth.example.com",
+          audience: "https://auth.example.com/v1/client",
+        }),
+      ],
       mode: parseGuardianMode(process.env.GUARDIAN_MODE), // "shadow" mientras migrás
       log: (e) => console.info(JSON.stringify({ msg: "guardian-shadow", ...e })),
     }),
@@ -1194,12 +1216,18 @@ import {
   createGuardian,
   getPrincipal,
   parseGuardianMode,
-  apiKeyCredential,
+  jwtCredential,
 } from "@josepanz/guardian-express";
 import { captcha } from "@josepanz/guardian-express/captcha";
 
 const g = createGuardian({
-  credentials: [apiKeyCredential(/* ... */)],
+  credentials: [
+    jwtCredential({
+      jwksUri: "https://auth.example.com/.well-known/jwks.json",
+      issuer: "https://auth.example.com",
+      audience: "https://auth.example.com/v1/client",
+    }),
+  ],
   mode: parseGuardianMode(process.env.GUARDIAN_MODE), // default enforce
   log: (e) => console.info(JSON.stringify({ msg: "guardian-shadow", ...e })),
 });
