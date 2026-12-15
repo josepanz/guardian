@@ -33,6 +33,7 @@ Son públicos, no pasan por el rate limit y no devuelven detalles internos.
 - Salen en JSON por stdout, sin PII ni secretos. `LOG_LEVEL` admite `debug`, `info`, `warn` y `error` (por defecto `info`).
 - El `traceId` que recibe el cliente en un error correlaciona con el log del server y con los eventos de auditoría (`GET /v1/admin/tenants/:tenantId/audit?traceId=...`).
 - En el arranque se emiten warnings que conviene revisar tras cada despliegue: variables legadas (`DATABASE_URL`, `REDIS_URL`) en uso, `Redis no configurado: se usa memoria por pod`, `GUARDIAN_MASTER_KEY_BOOTSTRAP=true` (apagar tras el primer arranque) y modos `open`/`shadow` elegidos explícitamente.
+- Los servicios que usan las librerías de guardian pueden emitir eventos `shadow` (una línea JSON con `check`, `result`, `reason`, `route`, `clientId`) mientras migran de `off` a `enforce`: ver [10.7](10-modos-de-integracion.md#107-migración-progresiva-off--shadow--enforce). Alertá sobre las denegaciones nuevas, no sobre los allow.
 - La línea `Master keys cargadas: v1=verify-only(kcv ..) v2=active(kcv ..)` muestra versión, estado y KCV de cada ROOT: compararla con el acta de la ceremonia.
 
 ### OpenTelemetry
@@ -223,6 +224,9 @@ El job de purga corre en el server (`PURGE_ENABLED`, por defecto `true`) o, en K
 | `data_audit_log`                          | `GUARDIAN_DATA_AUDIT_RETENTION_DAYS` | 1 a 36500      | 365     |
 | Eventos de credenciales (feed)            | `CREDENTIAL_EVENT_RETENTION_SECONDS` | 3600 a 2592000 | 604800  |
 | Métricas horarias de captcha              | `CAPTCHA_METRICS_RETENTION_DAYS`     | 1 a 365        | 30      |
+| Eventos de captcha por sitio              | `CAPTCHA_EVENTS_RETENTION_DAYS`      | 1 a 365        | 30      |
+
+Los eventos de captcha (`captcha_event`) se purgan por `ts` con la misma tarea. Se escriben con buffer en memoria (cada 2 s o 200 eventos): ante la caída de un pod se pierde, a lo sumo, ese buffer; no es un registro de auditoría. Si la tabla crece por un ataque, bajá la retención (el borrado es por rango de `ts`, con índice).
 
 La purga elimina además filas vencidas de jti, PAR, interacciones OAuth, códigos de autorización, tokens de usuario, transacciones de federación, sesiones SSO, tokens revocados, redenciones y fallos de captcha y bloqueos por IP. La única excepción al append-only de `data_audit_log` es esta purga por retención, que recorta el prefijo más viejo. La purga no toca `audit_event`.
 

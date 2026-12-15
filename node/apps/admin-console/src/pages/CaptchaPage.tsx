@@ -20,6 +20,7 @@ import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
+import { Tour } from "../tour/Tour";
 
 export function CaptchaPage(props: { readonly navigate?: (path: string) => void }) {
   const { api, can, tenantId } = useSession();
@@ -73,7 +74,8 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
         />
       )}
       <ActionStatus action={action} />
-      <Section title={t("captcha.sites")}>
+      <Section title={t("captcha.sites")} tour="captcha-sites">
+        <Tour id="captcha-list" />
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
           caption={t("captcha.caption", { tenant: tenantId })}
@@ -187,7 +189,7 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
         />
       </Section>
       {can("captcha:create") && (
-        <Section title={t("captcha.newSite")}>
+        <Section title={t("captcha.newSite")} tour="captcha-new">
           <form
             onSubmit={(e) => {
               void submitCreate(e);
@@ -195,7 +197,12 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
             noValidate
           >
             <Field label={t("captcha.fieldName")} name="name" maxLength={100} required />
-            <Field label={t("captcha.fieldHosts")} name="hosts" required />
+            <Field
+              label={t("captcha.fieldHosts")}
+              name="hosts"
+              help={t("help.captcha.hosts")}
+              required
+            />
             <button className="gd-button" type="submit" disabled={action.busy}>
               {t("captcha.createSite")}
             </button>

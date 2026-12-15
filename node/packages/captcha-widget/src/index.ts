@@ -7,6 +7,24 @@ export { createApi } from "./turnstile-compat";
 export type { CaptchaApiSurface, RenderParams } from "./turnstile-compat";
 export { solvePow, leadingZeroBits } from "./pow";
 export {
+  APPEARANCES,
+  EXECUTIONS,
+  REFRESH_EXPIRED,
+  RETRIES,
+  SIZES,
+  WIDGET_MODES,
+  parseUiOptions,
+} from "./options";
+export type {
+  Appearance,
+  Execution,
+  RefreshExpired,
+  RetryMode,
+  UiOptions,
+  WidgetMode,
+  WidgetSize,
+} from "./options";
+export {
   isTrustedMessage,
   parseFrameMessage,
   parseParentMessage,

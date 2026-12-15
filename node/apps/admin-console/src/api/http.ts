@@ -117,6 +117,18 @@ export class ConsoleApi {
     return value;
   }
 
+  /** GET de un recurso de texto (p. ej. CSV): el cuerpo solo se devuelve si el estado es 2xx. */
+  async getText(path: string): Promise<string> {
+    let res: Response;
+    try {
+      res = await this.doFetch(path, { method: "GET", headers: { Accept: "text/csv" } });
+    } catch {
+      throw new ApiError(0);
+    }
+    if (!res.ok) throw new ApiError(res.status);
+    return res.text();
+  }
+
   post(path: string, body: unknown = {}): Promise<Reply> {
     return this.request("POST", path, body);
   }

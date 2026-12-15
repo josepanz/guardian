@@ -31,8 +31,13 @@ import {
   type Page,
 } from "../admin/admin-support";
 import { AuditService } from "../audit/audit.service";
+import { CaptchaEventsService, type EventFilters, type EventsPage } from "./captcha-events.service";
 import { CaptchaKeysService } from "./captcha-keys.service";
-import { CaptchaMetricsService, type MetricBucketView } from "./captcha-metrics.service";
+import {
+  CaptchaMetricsService,
+  type MetricBucketView,
+  type MetricFilters,
+} from "./captcha-metrics.service";
 import type { SiteConfig } from "./captcha.types";
 import {
   newSiteKey,
@@ -112,6 +117,7 @@ export class CaptchaSiteService {
     private readonly clock: ClockService,
     private readonly audit: AuditService,
     private readonly metrics: CaptchaMetricsService,
+    private readonly events: CaptchaEventsService,
   ) {}
 
   view(site: CaptchaSite): SiteView {
@@ -306,6 +312,7 @@ export class CaptchaSiteService {
             ...(input.gatewaySecret === undefined ? {} : { gatewaySecret: "pending" }),
           });
         }
+        const before = readSiteConfig(site.config).onSuspended;
         const write = (): Promise<{ count: number }> =>
           this.prisma.captchaSite.updateMany({
             where: { id: site.id, audVersion: site.audVersion },
@@ -319,6 +326,16 @@ export class CaptchaSiteService {
         if (done.count === 1) {
           const row = await this.find(admin.tenantId, publicId);
           await this.record(admin, "update", row.publicId);
+          const after = readSiteConfig(row.config).onSuspended;
+          if (before !== after) {
+            // Cambiar lo que pasa con el sitio suspendido es una decisión de seguridad: queda aparte.
+            await this.record(
+              admin,
+              "on-suspended",
+              row.publicId,
+              after === "bypass" ? "bypass-enabled" : "bypass-disabled",
+            );
+          }
           return this.view(row);
         }
         if (opts.ifMatch !== undefined) throw new PreconditionFailedException("VERSION_CONFLICT");
@@ -390,9 +407,16 @@ export class CaptchaSiteService {
     tenantId: string,
     publicId: string,
     hours: number,
+    filters: MetricFilters = {},
   ): Promise<readonly MetricBucketView[]> {
     const site = await this.find(tenantId, publicId);
-    return this.metrics.recent(site.id, Math.min(Math.max(hours, 1), 24 * 30));
+    return this.metrics.recent(site.id, Math.min(Math.max(hours, 1), 24 * 30), filters);
+  }
+
+  /** Eventos del sitio (siempre acotado al tenant del administrador). */
+  async eventsOf(tenantId: string, publicId: string, filters: EventFilters): Promise<EventsPage> {
+    const site = await this.find(tenantId, publicId);
+    return this.events.list(site.id, filters);
   }
 
   // ------------------------------------------------------------ búsquedas públicas
@@ -403,6 +427,21 @@ export class CaptchaSiteService {
     return this.prisma.captchaSite.findFirst({
       where: {
         status: "active",
+        OR: [{ siteKey }, { previousSiteKey: siteKey, siteKeyGraceUntil: { gt: now } }],
+      },
+    });
+  }
+
+  /**
+   * Como `findBySiteKey` pero también devuelve los sitios suspendidos (el motor decide: con
+   * `onSuspended: reject` responde 404 y deja un evento; con `bypass` sigue el flujo).
+   */
+  findBySiteKeyAnyStatus(siteKey: string): Promise<CaptchaSite | null> {
+    const now = this.clock.nowDate();
+    return this.prisma.captchaSite.findFirst({
+      where: {
+        status: { in: ["active", "suspended"] },
+        deletedAt: null,
         OR: [{ siteKey }, { previousSiteKey: siteKey, siteKeyGraceUntil: { gt: now } }],
       },
     });
@@ -421,9 +460,13 @@ export class CaptchaSiteService {
       return undefined;
     }
     const site = await this.prisma.captchaSite.findFirst({
-      where: { publicId: publicId.slice(0, 64), status: "active" },
+      where: { publicId: publicId.slice(0, 64), status: { in: ["active", "suspended"] } },
     });
     if (site === null) return undefined;
+    // Suspendido: solo autentica si su política es dejar pasar (los tokens de bypass se verifican).
+    if (site.status === "suspended" && readSiteConfig(site.config).onSuspended !== "bypass") {
+      return undefined;
+    }
     const version = site.masterKeyVersion;
     if (this.keys.secretMatches(site.id, version, secret, site.secretHash)) return site;
     const inGrace =
@@ -438,7 +481,12 @@ export class CaptchaSiteService {
     return undefined;
   }
 
-  private record(admin: AdminPrincipal, action: string, publicId: string): Promise<void> {
+  private record(
+    admin: AdminPrincipal,
+    action: string,
+    publicId: string,
+    reason?: string,
+  ): Promise<void> {
     return this.audit.recordSafe({
       scope: `tenant:${admin.tenantPublicId}`,
       tenantId: admin.tenantId,
@@ -446,6 +494,7 @@ export class CaptchaSiteService {
       action: `admin.captcha-sites.${action}`,
       resource: `captcha-site:${publicId}`,
       outcome: "success",
+      ...(reason === undefined ? {} : { reason }),
     });
   }
 }

@@ -94,7 +94,10 @@ describe("clients y credenciales", () => {
     await user.type(await screen.findByLabelText("Nombre del client"), "Mi integrador");
     await user.selectOptions(screen.getByLabelText("Consumer"), "cons-1");
     await user.click(screen.getByLabelText("basic"));
-    await user.type(screen.getByLabelText(/Scopes/), "reports:read, reports:write");
+    await user.type(
+      screen.getByRole("textbox", { name: /^Scopes/ }),
+      "reports:read, reports:write",
+    );
     await user.click(screen.getByRole("button", { name: "Crear client" }));
 
     const post = calls.find((c) => c.method === "POST" && c.path === `${T}/api-clients`);

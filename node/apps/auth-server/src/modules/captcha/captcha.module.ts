@@ -5,6 +5,7 @@ import { Module } from "@nestjs/common";
 import { OutboundModule } from "../outbound/outbound.module";
 import { CaptchaAssetsService } from "./captcha-assets.service";
 import { CaptchaEnforcementService } from "./captcha-enforcement.service";
+import { CaptchaEventsService } from "./captcha-events.service";
 import { CaptchaKeysService } from "./captcha-keys.service";
 import { CaptchaMetricsService } from "./captcha-metrics.service";
 import { CaptchaSiteService } from "./captcha-site.service";
@@ -18,6 +19,7 @@ import { RiskService } from "./risk.service";
 const PROVIDERS = [
   CaptchaKeysService,
   CaptchaMetricsService,
+  CaptchaEventsService,
   CaptchaSiteService,
   CaptchaStoreService,
   CaptchaService,

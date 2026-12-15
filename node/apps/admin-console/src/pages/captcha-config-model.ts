@@ -2,7 +2,7 @@
 // precarga de la config que devuelve el servidor, y de él se derivan las SECCIONES a enviar (solo
 // las que cambiaron). Las respuestas de las adivinanzas son de solo escritura: el servidor nunca las
 // devuelve (solo su cantidad y referencias opacas `r1..rN`); acá solo existen mientras se escriben.
-import { bool, isRecord, num, obj, str, type Json, type Parser } from "../api/parse";
+import { bool, isRecord, num, obj, str, strings, type Json, type Parser } from "../api/parse";
 
 export const LOCAL_KINDS = ["pow", "arithmetic", "riddle", "slider"] as const;
 export const KINDS = [...LOCAL_KINDS, "gateway"] as const;
@@ -10,6 +10,24 @@ export const PROVIDERS = ["turnstile", "hcaptcha", "recaptcha"] as const;
 /** Idiomas con campo propio; los demás que traiga el servidor se preservan sin editarse. */
 export const PROMPT_LANGS = ["es", "en", "pt"] as const;
 export const ANSWERS_MAX = 10;
+export const CLICK_MODES = ["never", "always", "risk"] as const;
+export const WIDGET_MODES = ["managed", "non_interactive", "invisible"] as const;
+export const ON_SUSPENDED = ["reject", "bypass"] as const;
+/** Pesos de las señales de interacción (el servidor los vuelve a validar, 0 a 100). */
+export const SIGNAL_WEIGHTS = [
+  "webdriver",
+  "clickSkipped",
+  "clickTooFast",
+  "noPointerMoves",
+  "solveTooFast",
+] as const;
+export const DEFAULT_WEIGHTS: Readonly<Record<string, string>> = {
+  webdriver: "40",
+  clickSkipped: "30",
+  clickTooFast: "20",
+  noPointerMoves: "10",
+  solveTooFast: "15",
+};
 const RIDDLE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const ACTION_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 const LOCALE_RE = /^[a-z]{2}$/;
@@ -17,13 +35,23 @@ const LOCALE_RE = /^[a-z]{2}$/;
 export interface SiteDetail {
   readonly id: string;
   readonly name: string;
+  readonly siteKey: string;
+  readonly allowedHosts: readonly string[];
+  readonly status: string;
   readonly version: number;
   readonly hasGatewaySecret: boolean;
   readonly config: Json;
 }
+const orDefault =
+  <T>(p: Parser<T>, fallback: T): Parser<T> =>
+  (v) =>
+    p(v) ?? fallback;
 export const siteDetail: Parser<SiteDetail> = obj<SiteDetail>({
   id: str,
   name: str,
+  siteKey: orDefault(str, ""),
+  allowedHosts: orDefault(strings, []),
+  status: orDefault(str, "active"),
   version: num,
   hasGatewaySecret: bool,
   config: (v) => (isRecord(v) ? v : undefined),
@@ -58,6 +86,12 @@ export interface FormState {
   readonly sliderTrack: string;
   readonly minSolve: Readonly<Record<string, string>>;
   readonly perFailure: string;
+  /** Pesos por señal de interacción (`SIGNAL_WEIGHTS`). */
+  readonly weights: Readonly<Record<string, string>>;
+  readonly clickMode: string;
+  readonly riskThreshold: string;
+  readonly widgetMode: string;
+  readonly onSuspended: string;
   readonly enforced: string;
   readonly bindIp: boolean;
   readonly defaultLocale: string;
@@ -90,6 +124,13 @@ export function formFromConfig(config: Json): FormState {
     sliderTrack: asText(slider.trackWidth, ""),
     minSolve: Object.fromEntries(LOCAL_KINDS.map((k) => [k, asText(min[k], "")])),
     perFailure: asText(rec(config.scoring).perFailure, ""),
+    weights: Object.fromEntries(
+      SIGNAL_WEIGHTS.map((k) => [k, asText(rec(config.scoring)[k], DEFAULT_WEIGHTS[k] ?? "0")]),
+    ),
+    clickMode: asText(rec(config.interaction).clickMode, "never"),
+    riskThreshold: asText(rec(config.interaction).riskThreshold, "35"),
+    widgetMode: asText(rec(config.widget).mode, "managed"),
+    onSuspended: asText(config.onSuspended, "reject"),
     enforced: Array.isArray(config.enforcedActions)
       ? (config.enforcedActions as unknown[]).filter((a) => typeof a === "string").join(", ")
       : "",
@@ -186,8 +227,24 @@ export function sectionsOf(form: FormState): Sections {
   }
   if (Object.keys(minSolve).length === LOCAL_KINDS.length) values.minSolveMs = minSolve;
   const perFailure = intOf(form.perFailure);
-  if (perFailure === undefined) bad("scoring.perFailure");
-  else values.scoring = { perFailure };
+  const scoring: Record<string, number> = {};
+  if (perFailure === undefined || perFailure < 1 || perFailure > 100) bad("scoring.perFailure");
+  else scoring.perFailure = perFailure;
+  for (const k of SIGNAL_WEIGHTS) {
+    const v = intOf(form.weights[k] ?? "");
+    if (v === undefined || v < 0 || v > 100) bad(`scoring.${k}`);
+    else scoring[k] = v;
+  }
+  if (Object.keys(scoring).length === SIGNAL_WEIGHTS.length + 1) values.scoring = scoring;
+  const threshold = intOf(form.riskThreshold);
+  if (!(CLICK_MODES as readonly string[]).includes(form.clickMode)) bad("interaction.clickMode");
+  else if (threshold === undefined || threshold < 0 || threshold > 100) {
+    bad("interaction.riskThreshold");
+  } else values.interaction = { clickMode: form.clickMode, riskThreshold: threshold };
+  if (!(WIDGET_MODES as readonly string[]).includes(form.widgetMode)) bad("widget.mode");
+  else values.widget = { mode: form.widgetMode };
+  if (!(ON_SUSPENDED as readonly string[]).includes(form.onSuspended)) bad("onSuspended.invalid");
+  else values.onSuspended = form.onSuspended;
   const actions = form.enforced.split(/[\s,]+/).filter((a) => a !== "");
   if (actions.every((a) => ACTION_RE.test(a))) values.enforcedActions = actions;
   else bad("enforcedActions.invalid");

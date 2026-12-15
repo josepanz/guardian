@@ -12,6 +12,22 @@ import type { ListState } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
 import type { Translate } from "../i18n";
 import { useSession } from "../state/session";
+import { InfoTip } from "./InfoTip";
+
+/** Rótulo de un campo con su ayuda contextual opcional (botón "i"). */
+function LabelRow(props: {
+  readonly id: string;
+  readonly label: string;
+  readonly help?: string | undefined;
+}) {
+  if (props.help === undefined) return <label htmlFor={props.id}>{props.label}</label>;
+  return (
+    <div className="gd-label-row">
+      <label htmlFor={props.id}>{props.label}</label>
+      <InfoTip label={props.label} text={props.help} />
+    </div>
+  );
+}
 
 export function Alert(props: { readonly message: string | undefined }) {
   return (
@@ -48,16 +64,18 @@ export function ActionStatus(props: { readonly action: Action }) {
 }
 
 export function Field(
-  props: { readonly label: string; readonly hint?: string } & Omit<
-    InputHTMLAttributes<HTMLInputElement>,
-    "id" | "className"
-  >,
+  props: {
+    readonly label: string;
+    readonly hint?: string;
+    /** Ayuda contextual (botón "i") para campos no obvios. */
+    readonly help?: string;
+  } & Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "className">,
 ) {
-  const { label, hint, ...input } = props;
+  const { label, hint, help, ...input } = props;
   const id = useId();
   return (
     <div className="gd-field">
-      <label htmlFor={id}>{label}</label>
+      <LabelRow id={id} label={label} help={help} />
       <input
         className="gd-input"
         id={id}
@@ -75,16 +93,17 @@ export function Field(
 
 /** Área de texto accesible (una entrada por línea, JSON...). */
 export function Area(
-  props: { readonly label: string; readonly hint?: string | undefined } & Omit<
-    TextareaHTMLAttributes<HTMLTextAreaElement>,
-    "id" | "className"
-  >,
+  props: {
+    readonly label: string;
+    readonly hint?: string | undefined;
+    readonly help?: string | undefined;
+  } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "id" | "className">,
 ) {
-  const { label, hint, ...area } = props;
+  const { label, hint, help, ...area } = props;
   const id = useId();
   return (
     <div className="gd-field">
-      <label htmlFor={id}>{label}</label>
+      <LabelRow id={id} label={label} help={help} />
       <textarea
         className="gd-input"
         id={id}
@@ -104,14 +123,15 @@ export function Area(
 export function Select(
   props: {
     readonly label: string;
+    readonly help?: string | undefined;
     readonly options: readonly { readonly value: string; readonly label: string }[];
   } & Omit<SelectHTMLAttributes<HTMLSelectElement>, "id" | "className" | "children">,
 ) {
-  const { label, options, ...select } = props;
+  const { label, options, help, ...select } = props;
   const id = useId();
   return (
     <div className="gd-field">
-      <label htmlFor={id}>{label}</label>
+      <LabelRow id={id} label={label} help={help} />
       <select className="gd-select" id={id} {...select}>
         {options.map((o) => (
           <option key={o.value} value={o.value}>
@@ -124,17 +144,18 @@ export function Select(
 }
 
 export function Check(
-  props: { readonly label: string } & Omit<
+  props: { readonly label: string; readonly help?: string | undefined } & Omit<
     InputHTMLAttributes<HTMLInputElement>,
     "id" | "className" | "type"
   >,
 ) {
-  const { label, ...input } = props;
+  const { label, help, ...input } = props;
   const id = useId();
   return (
     <div className="gd-check">
       <input className="gd-input" id={id} type="checkbox" {...input} />
       <label htmlFor={id}>{label}</label>
+      {help !== undefined && <InfoTip label={label} text={help} />}
     </div>
   );
 }
@@ -151,13 +172,18 @@ export function DataTable<T>(props: {
   readonly columns: readonly Column<T>[];
   readonly rowKey: (row: T) => string;
   readonly empty?: string;
+  /** Ancla de tutorial (`data-tour`). */
+  readonly tour?: string;
 }) {
   const { list, columns } = props;
   const { t } = useI18n();
   return (
     <>
       <Alert message={list.error} />
-      <table className="gd-table">
+      <table
+        className="gd-table"
+        {...(props.tour === undefined ? {} : { "data-tour": props.tour })}
+      >
         <caption>{props.caption}</caption>
         <thead>
           <tr>
@@ -303,6 +329,7 @@ export function IncludeDeletedToggle(props: {
   return (
     <Check
       label={t("common.includeDeleted")}
+      help={t("help.includeDeleted")}
       checked={props.checked}
       onChange={(e) => {
         props.onChange(e.target.checked);
@@ -359,10 +386,18 @@ export function LifecycleActions(props: {
   );
 }
 
-export function Section(props: { readonly title: string; readonly children: ReactNode }) {
+export function Section(props: {
+  readonly title: string;
+  readonly children: ReactNode;
+  /** Ancla de tutorial (`data-tour`): ver `tour/tours.ts`. */
+  readonly tour?: string;
+}) {
   const id = useId();
   return (
-    <section aria-labelledby={id}>
+    <section
+      aria-labelledby={id}
+      {...(props.tour === undefined ? {} : { "data-tour": props.tour })}
+    >
       <h2 id={id}>{props.title}</h2>
       {props.children}
     </section>

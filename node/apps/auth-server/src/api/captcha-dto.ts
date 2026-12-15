@@ -1,12 +1,18 @@
 // DTO del captcha público (whitelist + forbidNonWhitelisted del pipe global).
+import { Type } from "class-transformer";
 import {
+  IsBoolean,
   IsDefined,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
+  ValidateNested,
 } from "class-validator";
 import { ACTION_RE } from "../modules/captcha/captcha.types";
 
@@ -59,6 +65,39 @@ export class SolveDto {
   hp?: string;
 }
 
+/**
+ * Señales de interacción que informa el widget al canjear. Son del cliente: se validan por rango y
+ * solo suman al riesgo (el servidor no les cree para el timing).
+ */
+export class InteractionSignalsDto {
+  /** El click vino de un evento de confianza (`isTrusted`). */
+  @IsOptional()
+  @IsBoolean()
+  interacted?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(600_000)
+  clickDelayMs?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10_000)
+  pointerMoves?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  webdriver?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(600_000)
+  solveMs?: number;
+}
+
 export class RedeemDto {
   @IsString()
   @MinLength(1)
@@ -69,6 +108,11 @@ export class RedeemDto {
   @MinLength(1)
   @MaxLength(4096)
   ticket!: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => InteractionSignalsDto)
+  signals?: InteractionSignalsDto;
 }
 
 /** Compatible con Turnstile: form-urlencoded (o JSON) con `secret`, `response`, `remoteip`, `idempotency_key`. */
@@ -126,4 +170,17 @@ export class FrameQuery {
   @IsOptional()
   @Matches(/^(?:[0-9]|1[0-9]|2[0-4])$/)
   radius?: string;
+
+  /** Modo de UI del widget; sin él rige `widget.mode` del sitio. */
+  @IsOptional()
+  @IsIn(["managed", "non_interactive", "invisible"])
+  mode?: "managed" | "non_interactive" | "invisible";
+
+  @IsOptional()
+  @IsIn(["render", "execute"])
+  execution?: "render" | "execute";
+
+  @IsOptional()
+  @IsIn(["normal", "compact", "flexible"])
+  size?: "normal" | "compact" | "flexible";
 }

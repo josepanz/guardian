@@ -69,6 +69,33 @@ describe("applyCaptchaSites", () => {
     expect(JSON.stringify(report)).not.toContain(entry?.secret ?? "?");
   });
 
+  it("acepta las secciones de 15b (casilla, señales, widget, onSuspended) y rechaza valores inválidos", async () => {
+    const { prisma, run } = await setup();
+    const site: CaptchaSiteSeed = {
+      ...SITE,
+      config: {
+        interaction: { clickMode: "risk", riskThreshold: 40 },
+        scoring: { webdriver: 60, clickTooFast: 10 },
+        widget: { mode: "non_interactive" },
+        onSuspended: "bypass",
+      },
+    };
+    await run([site]);
+    const cfg = readSiteConfig(sitesOf(prisma)[0]?.config);
+    expect(cfg.interaction).toEqual({ clickMode: "risk", riskThreshold: 40 });
+    expect(cfg.scoring).toMatchObject({ webdriver: 60, clickTooFast: 10, perFailure: 20 });
+    expect(cfg.widget.mode).toBe("non_interactive");
+    expect(cfg.onSuspended).toBe("bypass");
+    // idempotente: re-aplicar lo mismo no cuenta como cambio
+    const again = await run([site]);
+    expect(again.report).toMatchObject({ updated: 0, unchanged: 1 });
+    // y un valor inválido falla antes de escribir
+    await expect(
+      run([{ ...SITE, name: "otro", config: { interaction: { clickMode: "maybe" } } }]),
+    ).rejects.toBeInstanceOf(SeedCaptchaConfigError);
+    expect(sitesOf(prisma)).toHaveLength(1);
+  });
+
   it("sin cambios: no escribe (aud_version intacto) y no genera secretas ni eventos", async () => {
     const { prisma, run, captured } = await setup();
     await run([SITE]);

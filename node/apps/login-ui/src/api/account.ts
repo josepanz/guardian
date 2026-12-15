@@ -43,6 +43,13 @@ export interface Me {
   readonly email: string;
   readonly displayName: string | null;
   readonly hasPassword: boolean;
+  /** Vencimiento de la contraseña local (ISO 8601); ausente si no vence o no aplica. */
+  readonly passwordExpiresAt?: string;
+  readonly passwordDaysRemaining?: number;
+  /** El servidor indica que corresponde avisar del vencimiento (umbral alcanzado). */
+  readonly passwordExpiryWarning: boolean;
+  /** El usuario no tiene nombre para mostrar. */
+  readonly missingName: boolean;
   readonly tenant: { readonly slug: string; readonly name: string };
   readonly mfa: {
     readonly mode: "off" | "optional" | "required";
@@ -101,6 +108,14 @@ function parseMe(v: unknown): Me | undefined {
     email: v.email,
     displayName: str(v.displayName),
     hasPassword: v.hasPassword === true,
+    passwordExpiryWarning: v.passwordExpiryWarning === true,
+    missingName: v.missingName === true,
+    ...(typeof v.passwordExpiresAt === "string" ? { passwordExpiresAt: v.passwordExpiresAt } : {}),
+    ...(typeof v.passwordDaysRemaining === "number" &&
+    Number.isInteger(v.passwordDaysRemaining) &&
+    v.passwordDaysRemaining >= 0
+      ? { passwordDaysRemaining: v.passwordDaysRemaining }
+      : {}),
     tenant: { slug: v.tenant.slug, name: str(v.tenant.name) ?? v.tenant.slug },
     mfa: {
       mode,
@@ -181,6 +196,16 @@ export class AccountApi {
     const me = parseMe(await this.#call("/v1/me"));
     if (me === undefined) throw new AccountError(502);
     return me;
+  }
+
+  /** Edita el nombre para mostrar (el email no se edita). 400 = nombre inválido. */
+  async updateName(displayName: string): Promise<string> {
+    const b = await this.#call("/v1/me", {
+      method: "PATCH",
+      body: JSON.stringify({ displayName }),
+    });
+    if (!isRecord(b) || typeof b.displayName !== "string") throw new AccountError(502);
+    return b.displayName;
   }
 
   async beginTotp(): Promise<TotpSetup> {

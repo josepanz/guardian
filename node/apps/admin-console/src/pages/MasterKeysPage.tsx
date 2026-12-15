@@ -6,10 +6,12 @@ import { useCallback, useEffect, useState } from "react";
 import { items, record } from "../api/parse";
 import { masterKey, masterKeyCheck, type MasterKey, type MasterKeyCheck } from "../api/models";
 import { ApiError } from "../api/http";
+import { InfoTip } from "../components/InfoTip";
 import { ActionStatus, Alert, ConfirmButton, DataTable, Section } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
+import { Tour } from "../tour/Tour";
 
 const isVerifyOnly = (state: string): boolean => state === "verify_only" || state === "verify-only";
 
@@ -42,11 +44,15 @@ export function MasterKeysPage() {
 
   return (
     <>
-      <Section title={t("masterKeys.title")}>
+      <Section title={t("masterKeys.title")} tour="masterkeys-list">
+        <Tour id="master-keys" />
         <p className="gd-hint">{t("masterKeys.hint")}</p>
         <Alert message={error} />
         <ActionStatus action={action} />
-        <div className="gd-actions">
+        <div
+          className="gd-actions"
+          {...(can("master-keys:rotate") ? { "data-tour": "masterkeys-rotate" } : {})}
+        >
           {can("master-keys:rotate") && (
             <ConfirmButton
               label={t("masterKeys.rotate")}
@@ -58,6 +64,9 @@ export function MasterKeysPage() {
                   .then(load);
               }}
             />
+          )}
+          {can("master-keys:rotate") && (
+            <InfoTip label={t("masterKeys.rotate")} text={t("help.masterKeys.rotate")} />
           )}
           {can("master-keys:verify") && (
             <button

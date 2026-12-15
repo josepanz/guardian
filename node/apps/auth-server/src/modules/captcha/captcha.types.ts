@@ -7,6 +7,15 @@ export type KindId = LocalKindId | "gateway";
 export const GATEWAY_PROVIDERS = ["turnstile", "hcaptcha", "recaptcha"] as const;
 export type GatewayProviderId = (typeof GATEWAY_PROVIDERS)[number];
 
+export const CLICK_MODES = ["never", "always", "risk"] as const;
+export type ClickMode = (typeof CLICK_MODES)[number];
+export const WIDGET_MODES = ["managed", "non_interactive", "invisible"] as const;
+export type WidgetMode = (typeof WIDGET_MODES)[number];
+export const ON_SUSPENDED = ["reject", "bypass"] as const;
+export type OnSuspended = (typeof ON_SUSPENDED)[number];
+/** Nivel que reporta un sitio suspendido con `onSuspended: bypass` (no es un escalón de la escalera). */
+export const BYPASS_KIND = "bypass";
+
 export const ACTION_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 export const DEFAULT_ACTION = "default";
 
@@ -47,6 +56,16 @@ export interface GatewaySiteConfig {
   readonly failover: boolean;
 }
 
+/** Pesos (0..100) que suma cada señal al puntaje de riesgo; 0 la apaga. */
+export interface ScoringConfig {
+  readonly perFailure: number;
+  readonly webdriver: number;
+  readonly clickSkipped: number;
+  readonly clickTooFast: number;
+  readonly noPointerMoves: number;
+  readonly solveTooFast: number;
+}
+
 export interface SiteConfig {
   readonly ladder: readonly LadderStep[];
   readonly powBits: { readonly min: number; readonly max: number };
@@ -59,7 +78,13 @@ export interface SiteConfig {
   readonly slider: { readonly tolerancePx: number; readonly trackWidth: number };
   /** Tiempo mínimo de resolución por tipo (señal de timing, siempre activa). */
   readonly minSolveMs: Readonly<Record<LocalKindId, number>>;
-  readonly scoring: { readonly perFailure: number };
+  readonly scoring: ScoringConfig;
+  /** Casilla "No soy un robot": cuándo se exige un click antes de arrancar el desafío. */
+  readonly interaction: { readonly clickMode: ClickMode; readonly riskThreshold: number };
+  /** Modo por defecto del widget (el cliente puede pedir otro compatible desde sus opciones). */
+  readonly widget: { readonly mode: WidgetMode };
+  /** Qué hace el sitio mientras está suspendido: rechazar (default) o dejar pasar (kill switch). */
+  readonly onSuspended: OnSuspended;
   readonly defaultLocale: string;
 }
 

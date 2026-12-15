@@ -11,6 +11,7 @@ import {
   type DataAuditVerification,
 } from "../api/models";
 import { ApiError, query, tenantPath } from "../api/http";
+import { ExportCsvButton } from "../components/ExportCsvButton";
 import { ActionStatus, DataTable, Field, Section } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
@@ -54,25 +55,23 @@ export function DataAuditPage(props: { readonly search?: string }) {
   const [open, setOpen] = useState<DataAuditEntry | undefined>(undefined);
   const [verdict, setVerdict] = useState<DataAuditVerification | undefined>(undefined);
   const verify = useAction();
-  const list = useList(
-    async (cursor): Promise<Page<DataAuditEntry>> => {
-      const qs = query({
-        before: cursor,
-        table: filters.table,
-        recordId: filters.recordId,
-        actor: filters.actor,
-        from: filters.from === "" ? "" : new Date(filters.from).toISOString(),
-        to: filters.to === "" ? "" : new Date(filters.to).toISOString(),
-      });
-      return api.get(tenantPath(tenantId, `/data-audit${qs}`), (v) => {
-        const parsed = items(dataAuditEntry)(v);
-        if (parsed === undefined) return undefined;
-        const before = record(v)?.nextBefore;
-        return { items: parsed, nextCursor: typeof before === "number" ? String(before) : null };
-      });
-    },
-    `data-audit:${tenantId}:${JSON.stringify(filters)}`,
-  );
+  const fetchEntries = async (cursor: string | undefined): Promise<Page<DataAuditEntry>> => {
+    const qs = query({
+      before: cursor,
+      table: filters.table,
+      recordId: filters.recordId,
+      actor: filters.actor,
+      from: filters.from === "" ? "" : new Date(filters.from).toISOString(),
+      to: filters.to === "" ? "" : new Date(filters.to).toISOString(),
+    });
+    return api.get(tenantPath(tenantId, `/data-audit${qs}`), (v) => {
+      const parsed = items(dataAuditEntry)(v);
+      if (parsed === undefined) return undefined;
+      const before = record(v)?.nextBefore;
+      return { items: parsed, nextCursor: typeof before === "number" ? String(before) : null };
+    });
+  };
+  const list = useList(fetchEntries, `data-audit:${tenantId}:${JSON.stringify(filters)}`);
 
   return (
     <>
@@ -151,6 +150,23 @@ export function DataAuditPage(props: { readonly search?: string }) {
             {t("dataAudit.f.submit")}
           </button>
         </form>
+        {/* Solo metadatos y nombres de columnas cambiadas: el antes y el después no se exportan. */}
+        <ExportCsvButton
+          permission="data-audit:read"
+          filename="data-audit"
+          load={fetchEntries}
+          columns={[
+            { header: "#", value: (e) => e.seq },
+            { header: t("dataAudit.col.date"), value: (e) => e.at },
+            { header: t("dataAudit.col.table"), value: (e) => e.table },
+            { header: t("dataAudit.col.record"), value: (e) => e.recordPublicId ?? e.recordId },
+            { header: t("dataAudit.col.operation"), value: (e) => e.operation },
+            { header: t("dataAudit.col.version"), value: (e) => e.version },
+            { header: t("export.col.changedColumns"), value: (e) => e.changedColumns.join(" ") },
+            { header: t("dataAudit.col.actor"), value: (e) => e.actor },
+            { header: t("dataAudit.col.reason"), value: (e) => e.reason },
+          ]}
+        />
         <DataTable
           caption={t("dataAudit.caption")}
           list={list}

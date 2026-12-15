@@ -631,11 +631,13 @@ Política declarativa: `leaf`, `anyOf`, `allOf` y `evaluatePolicy`; deny por def
 
 ### Opciones del módulo
 
-| Opción        | Tipo                     | Default           | Efecto                                                                                                           |
-| ------------- | ------------------------ | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `credentials` | `RegisteredCredential[]` | obligatoria       | Tipos de credencial aceptados (9.3.15). Lista vacía: el módulo no arranca (`GUARDIAN_NO_CREDENTIALS_CONFIGURED`) |
-| `now`         | `() => number`           | reloj del sistema | Reloj en segundos Unix (pruebas)                                                                                 |
-| `global`      | `boolean`                | `true`            | Con `false` no registra el guard global: lo aplicás con `@UseGuards(GuardianGuard)`                              |
+| Opción        | Tipo                             | Default                  | Efecto                                                                                                                          |
+| ------------- | -------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `credentials` | `RegisteredCredential[]`         | obligatoria              | Tipos de credencial aceptados (9.3.15). Lista vacía: el módulo no arranca (`GUARDIAN_NO_CREDENTIALS_CONFIGURED`)                |
+| `now`         | `() => number`                   | reloj del sistema        | Reloj en segundos Unix (pruebas)                                                                                                |
+| `global`      | `boolean`                        | `true`                   | Con `false` no registra el guard global: lo aplicás con `@UseGuards(GuardianGuard)`                                             |
+| `mode`        | `'off' \| 'shadow' \| 'enforce'` | `'enforce'`              | Modo de aplicación ([9.6.2](#962-modos-off-shadow-y-enforce-y-clientes-permitidos)). Con un valor inválido el módulo no arranca |
+| `log`         | `(e: GuardianLogEvent) => void`  | JSON por línea en stderr | Destino de los eventos de `shadow` (sin secretos ni tokens)                                                                     |
 
 `forRootAsync({ imports?, inject?, useFactory, global? })` toma las opciones de una factory (por ejemplo del `ConfigService`).
 
@@ -651,6 +653,9 @@ Política declarativa: `leaf`, `anyOf`, `allOf` y `evaluatePolicy`; deny por def
 | `@AcceptCredentials('api_key', ...)` | Limita los tipos de credencial aceptados en la ruta                                                                                                 |
 | `@anyOf(alt1, alt2)` / `@allOf(...)` | Varias alternativas (`accept`, `permissions`, `scopes`, `acr`, ...): usuario **o** cliente                                                          |
 | `@Policy(node)`                      | Política armada con `leaf/anyOf/allOf` del core                                                                                                     |
+| `@AccessMode('shadow')`              | Modo de la ruta o clase (`off`, `shadow`, `enforce`); método > clase > módulo                                                                       |
+| `@AllowedClients('svc-a', ...)`      | Clientes M2M permitidos; el del método **reemplaza** al de la clase; sin argumentos = nadie                                                         |
+| `@OptionalPrincipal()`               | Como `@CurrentPrincipal()` pero `undefined` si no hay identidad (modo `off`, o `shadow` con verificación fallida)                                   |
 | `@CurrentPrincipal()`                | Inyecta el `Principal`                                                                                                                              |
 
 Códigos HTTP: 401 sin credencial o inválida, 403 sin permiso, 503 si una dependencia crítica (JWKS, store de nonces, validador remoto) no responde. `toHttpException(err)` traduce un `AccessError` a la excepción de Nest.
@@ -659,7 +664,7 @@ Códigos HTTP: 401 sin credencial o inválida, 403 sin permiso, 503 si una depen
 
 | Subpath     | Qué agrega                                                                                                                                                                                                                |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/captcha`  | `GuardianCaptchaModule.forRoot({ siteverifyUrl, secret, ...http })` y `@RequireCaptcha()` (token en `X-Captcha-Token`; 401 si no valida, 503 si el servidor no responde)                                                  |
+| `/captcha`  | `GuardianCaptchaModule.forRoot({ siteverifyUrl, secret, mode?, log?, ...http })` y `@RequireCaptcha()` (token en `X-Captcha-Token`; 401 si no valida, 503 si el servidor no responde)                                     |
 | `/mfa`      | `@StepUp({ acr?, maxAge? })` y `StepUpGuard`: step-up sobre la identidad que dejó otro guard o Passport                                                                                                                   |
 | `/passport` | `GuardianPassportStrategy(pipeline, { name?, policy? })`: una clase para todos los tipos de credencial. `passport` es peer opcional                                                                                       |
 | `/bff`      | `GuardianBffModule.forRoot(BffOptions)`: monta `GET /v1/session`, `GET /v1/session/csrf`, `POST /v1/session/refresh` y `POST /v1/session/logout` (todas `@Public()`; la identidad la valida el BFF contra el auth-server) |
@@ -814,19 +819,20 @@ import { GuardianPassportStrategy } from "@josepanz/guardian-nestjs/passport";
 
 **Diferencia clave.** Express no tiene deny global: **cada ruta protegida monta su middleware**; una ruta sin middleware queda pública. Una política vacía deniega.
 
-`createGuardian({ credentials, now? })` devuelve un `Guardian`:
+`createGuardian({ credentials, now?, mode?, log? })` devuelve un `Guardian` (`mode`: `off` | `shadow` | `enforce`, default `enforce`; ver [9.6.2](#962-modos-off-shadow-y-enforce-y-clientes-permitidos)):
 
-| Miembro                                         | Efecto                                                                                |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `pipeline`                                      | El `GuardianPipeline` (para Passport u otros usos)                                    |
-| `protect(policy)`                               | Middleware para una política armada con `leaf/anyOf/allOf` del core                   |
-| `authenticated(accept?)`                        | Basta con estar autenticado (con cualquier credencial registrada o con las indicadas) |
-| `requirePermissions(...p)`                      | Todos los permisos                                                                    |
-| `requireScopes(...s)` / `requireAnyScope(...s)` | Todos los scopes / alguno                                                             |
-| `requireAcr(acr, maxAge?)`                      | Step-up RFC 9470                                                                      |
-| `anyOf(...alts)` / `allOf(...alts)`             | Alternativas (usuario o cliente)                                                      |
+| Miembro                                         | Efecto                                                                                     |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `pipeline`                                      | El `GuardianPipeline` (para Passport u otros usos)                                         |
+| `protect(policy)`                               | Middleware para una política armada con `leaf/anyOf/allOf` del core                        |
+| `authenticated(accept?)`                        | Basta con estar autenticado (con cualquier credencial registrada o con las indicadas)      |
+| `requirePermissions(...p)`                      | Todos los permisos                                                                         |
+| `requireScopes(...s)` / `requireAnyScope(...s)` | Todos los scopes / alguno                                                                  |
+| `requireAcr(acr, maxAge?)`                      | Step-up RFC 9470                                                                           |
+| `anyOf(...alts)` / `allOf(...alts)`             | Alternativas (usuario o cliente)                                                           |
+| `with({ mode?, allowedClients? })`              | Variante con modo y/o clientes M2M permitidos propios (`g.with({...}).requireScopes(...)`) |
 
-Helpers: `currentPrincipal(req)` (lanza si no hay identidad), `getPrincipal(req)` (puede ser `undefined`), `setPrincipal`, `deny(res, error)`. Subpaths `/captcha` (`captcha({ siteverifyUrl, secret })`), `/mfa` (`stepUp({ acr, maxAge })`), `/passport` (`GuardianPassportStrategy`) y `/bff` (`bff(options)`): `app.use("/v1/session", bff({...}))` atiende `GET /`, `GET /csrf`, `POST /refresh` y `POST /logout` con `Cache-Control: no-store` y sin tokens en el cuerpo. Montá `captcha` **después** de CSRF/Origin para no quemar un token de un solo uso con un request inválido.
+Helpers: `currentPrincipal(req)` (lanza si no hay identidad), `getPrincipal(req)` (puede ser `undefined`), `setPrincipal`, `deny(res, error)`. Subpaths `/captcha` (`captcha({ siteverifyUrl, secret, mode?, log? })`), `/mfa` (`stepUp({ acr, maxAge })`), `/passport` (`GuardianPassportStrategy`) y `/bff` (`bff(options)`): `app.use("/v1/session", bff({...}))` atiende `GET /`, `GET /csrf`, `POST /refresh` y `POST /logout` con `Cache-Control: no-store` y sin tokens en el cuerpo. Montá `captcha` **después** de CSRF/Origin para no quemar un token de un solo uso con un request inválido.
 
 ### Ejemplo punta a punta: API Express
 
@@ -1018,6 +1024,251 @@ TOKEN=$(curl -s -u "$GUARDIAN_CLIENT_ID:$GUARDIAN_CLIENT_SECRET" \
 curl -i https://api.example.com/v1/orders -H "Authorization: Bearer $TOKEN"
 ```
 
+## 9.6.1 Reglas de email
+
+Valida emails contra un ruleset de guardian ([`POST /v1/email-rules/evaluate`](04a-api-publica.md#post-v1email-rulesevaluate); scope `email-rules:evaluate` en el API Client). La lógica está en `@josepanz/guardian-core` (`EmailRulesClient`), `@josepanz/guardian-client` trae la variante con las credenciales M2M ya armadas, y `@josepanz/guardian-nestjs` y `@josepanz/guardian-express` la integran como guard/decorador y middleware opcionales.
+
+| Opción `EmailRulesClientOptions`    | Default     | Efecto                                                                                                                                               |
+| ----------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `request`                           | obligatoria | Transporte autenticado `(path, init) => Promise<Response>` (por ejemplo `guardianClient.request`).                                                   |
+| `mode`                              | `enforce`   | `off` (no consulta, permite), `shadow` (evalúa y registra, **nunca bloquea**, ni por una falla del servicio) o `enforce`.                            |
+| `failMode`                          | `closed`    | Sin respuesta y sin caché: `closed` bloquea, `open` permite.                                                                                         |
+| `allowTtlSeconds`, `denyTtlSeconds` | 300, 60     | TTL máximo de un allow y de un deny en la caché LRU (el `cacheTtl` del servidor puede acortarlo). Una `version` nueva del ruleset descarta lo viejo. |
+| `staleIfErrorSeconds`               | 3600        | Una entrada vencida se sirve hasta ese tiempo después si el servicio falla (`0` lo desactiva).                                                       |
+| `maxEntries`, `timeoutMs`           | 10000, 2000 | Tope de la caché y timeout por consulta (vencido = falla).                                                                                           |
+| `log`                               | —           | Recibe eventos `shadow`, `error` y `stale` (ruleset, decisión, motivo, origen). **Nunca recibe el email.**                                           |
+
+`evaluate(ruleset, email)` devuelve `{ decision, reason, ruleId?, version, source, allowed }` (`source`: `remote`, `cache`, `stale`, `fail-mode` u `off`) y no lanza por una falla del servicio: aplica `failMode`. **Hacé caso a `allowed`**, no a `decision` (en `shadow` es siempre `true`). `assertAllowed(ruleset, email)` lanza `EmailNotAllowedError` (`code: "EMAIL_NOT_ALLOWED"`, `status: 422`), un error **genérico** que no dice qué regla ni por qué. Las consultas simultáneas por el mismo (ruleset, email) comparten una sola llamada (single-flight).
+
+```ts
+import { basic, createEmailRulesClient } from "@josepanz/guardian-client";
+
+export const emailRules = createEmailRulesClient({
+  connection: {
+    baseUrl: process.env.GUARDIAN_ISSUER ?? "https://auth.example.com",
+    auth: basic(process.env.GUARDIAN_CLIENT_ID ?? "", process.env.GUARDIAN_CLIENT_SECRET ?? ""),
+  },
+  mode: "shadow", // primero observá; pasá a "enforce" cuando las decisiones te cierren
+  failMode: "closed",
+  log: (e) => console.info(JSON.stringify(e)), // sin emails
+});
+
+const r = await emailRules.evaluate("alta-usuarios", "ana@example.com");
+if (!r.allowed) throw new Error("rechazá el alta con un mensaje genérico");
+```
+
+### NestJS
+
+```ts
+import { Body, Controller, Module, Post } from "@nestjs/common";
+import { CheckEmail, EmailRulesModule } from "@josepanz/guardian-nestjs";
+import { basic, createEmailRulesClient } from "@josepanz/guardian-client";
+
+const emailRules = createEmailRulesClient({
+  connection: {
+    baseUrl: "https://auth.example.com",
+    auth: basic("mi-cliente", process.env.GUARDIAN_CLIENT_SECRET ?? ""),
+  },
+  mode: "enforce",
+});
+
+@Controller("usuarios")
+class UsuariosController {
+  @Post()
+  @CheckEmail({ ruleset: "alta-usuarios" }) // lee body.email; `field: "query.email"` para otra ubicación
+  alta(@Body() body: { email: string; nombre: string }) {
+    return { ok: true, email: body.email };
+  }
+}
+
+@Module({
+  imports: [EmailRulesModule.forRoot({ client: emailRules })],
+  controllers: [UsuariosController],
+})
+export class AppModule {}
+```
+
+El guard **no** es global: se aplica por ruta o clase. Un email no permitido responde `422 {"error":"email_not_allowed"}`; usar el guard sin `@CheckEmail` es un error de configuración (no un pase libre).
+
+### Express
+
+```ts
+import express from "express";
+import { emailRules as emailRulesMiddleware } from "@josepanz/guardian-express";
+import { basic, createEmailRulesClient } from "@josepanz/guardian-client";
+
+const emailRules = createEmailRulesClient({
+  connection: {
+    baseUrl: "https://auth.example.com",
+    auth: basic("mi-cliente", process.env.GUARDIAN_CLIENT_SECRET ?? ""),
+  },
+  mode: "enforce",
+});
+
+const app = express();
+app.use(express.json());
+app.post(
+  "/usuarios",
+  emailRulesMiddleware({ client: emailRules, ruleset: "alta-usuarios" }), // lee req.body.email
+  (req, res) => {
+    res.status(201).json({ ok: true });
+  },
+);
+```
+
+Un email ausente o que no es string se trata como inválido (el servicio lo rechaza como `malformed`). Para otra ubicación pasá `email: (req) => req.query.email`.
+
+## 9.6.2 Modos `off`, `shadow` y `enforce` y clientes permitidos
+
+Sirven para migrar una API **sin cortar el tráfico** y para limitar qué clientes M2M pueden llamar a cada ruta. Sin configurar nada, todo se comporta exactamente como antes (`enforce`, sin restricción de clientes).
+
+| Modo                | Verifica | Rechaza   | Expone el principal                                                  | Registra                  |
+| ------------------- | -------- | --------- | -------------------------------------------------------------------- | ------------------------- |
+| `enforce` (default) | sí       | sí        | sí                                                                   | no                        |
+| `shadow`            | sí       | **nunca** | sí si la verificación pasó; si falló, la request sigue sin principal | sí, un evento por request |
+| `off`               | no       | no        | no                                                                   | no                        |
+
+El mismo modo se aplica a la verificación de credenciales y tokens, a la lista de clientes permitidos y al captcha (`@RequireCaptcha()` / `captcha()`); las reglas de email ([9.6.1](#961-reglas-de-email)) ya tenían `off | shadow | enforce` con la misma semántica (`EmailRulesClient({ mode })`). Parseá el valor de tu entorno con `parseGuardianMode(process.env.GUARDIAN_MODE)`: vacío es `enforce` y un valor inválido **lanza al arrancar** (las librerías no leen `process.env` por sí solas).
+
+El evento de `shadow` (`GuardianLogEvent`) es `{ event: "shadow", check, result, reason?, status?, route, credentialType?, clientId?, kid? }`: `check` es `access`, `allowed-clients` o `captcha`; `result`, `allow` o `deny`; `reason`, un código estable (`NO_CREDENTIAL`, `INVALID_CREDENTIAL`, `PERMISSION_DENIED`, `SCOPE_MISSING`, `CLIENT_NOT_ALLOWED`, `CAPTCHA_FAILED`, ...); `status`, el HTTP que habría devuelto `enforce`; `route`, `METHOD /ruta` (la plantilla `/orders/:id` si el framework la expone, nunca la query). **Nunca** lleva tokens, secretos ni el cuerpo. Sin `log`, sale una línea JSON por stderr. No hay métricas propias: para un contador, incrementalo en tu `log`.
+
+**Clientes permitidos.** Solo pasa una identidad de máquina (`kind: "client"`, o sea `sub == client_id`: API key, Basic, GRS-1, `client_credentials`) cuyo `clientId` esté en la lista. Fallo cerrado: lista vacía = nadie; un usuario no pasa aunque su token traiga `client_id`; una entrada vacía o que no sea texto **lanza** al declararla. `enforce` responde un `403` genérico; `shadow` registra y deja pasar (con el principal expuesto, porque la verificación sí pasó).
+
+### NestJS
+
+```ts
+import { Controller, Get, Module } from "@nestjs/common";
+import {
+  AccessMode,
+  AllowedClients,
+  Authenticated,
+  GuardianModule,
+  OptionalPrincipal,
+  RequireScopes,
+  jwtCredential,
+  parseGuardianMode,
+  type Principal,
+} from "@josepanz/guardian-nestjs";
+import { GuardianCaptchaModule, RequireCaptcha } from "@josepanz/guardian-nestjs/captcha";
+
+@Controller("reportes")
+@AllowedClients("svc-reportes", "svc-facturacion") // por defecto para toda la clase
+class ReportesController {
+  @Get()
+  @RequireScopes("reports:read")
+  listar(): string {
+    return "svc-reportes y svc-facturacion";
+  }
+
+  @Get("internos")
+  @AllowedClients("svc-reportes") // el del método REEMPLAZA al de la clase (no se suman)
+  @RequireScopes("reports:read")
+  internos(): string {
+    return "solo svc-reportes";
+  }
+
+  @Get("cerrado")
+  @AllowedClients() // sin argumentos = nadie
+  @Authenticated()
+  cerrado(): string {
+    return "nunca";
+  }
+
+  @Get("legacy")
+  @AccessMode("shadow") // solo esta ruta: observar sin bloquear (gana al modo del módulo)
+  @Authenticated()
+  legacy(@OptionalPrincipal() p?: Principal): string {
+    return p?.clientId ?? "anónimo"; // en shadow, sin identidad válida el handler ve undefined
+  }
+}
+
+@Module({
+  imports: [
+    GuardianModule.forRoot({
+      credentials: [
+        jwtCredential({
+          jwksUri: "https://auth.example.com/.well-known/jwks.json",
+          issuer: "https://auth.example.com",
+          audience: "https://auth.example.com/v1/client",
+        }),
+      ],
+      mode: parseGuardianMode(process.env.GUARDIAN_MODE), // "shadow" mientras migrás
+      log: (e) => console.info(JSON.stringify({ msg: "guardian-shadow", ...e })),
+    }),
+    GuardianCaptchaModule.forRoot({
+      siteverifyUrl: "https://auth.example.com/captcha/v1/siteverify",
+      secret: process.env.CAPTCHA_SECRET ?? "",
+      mode: "shadow", // `@AccessMode()` de la ruta también gana acá
+    }),
+  ],
+  controllers: [ReportesController],
+})
+export class AppModule {}
+```
+
+En `shadow`/`off` un handler que usa `@CurrentPrincipal()` falla con `PRINCIPAL_MISSING` si no hubo identidad: usá `@OptionalPrincipal()` en las rutas que vas a migrar. `@AccessMode()` y `@AllowedClients()` también funcionan en el guard que aplicás con `@UseGuards(GuardianGuard)` cuando `global: false`.
+
+### Express
+
+```ts
+import express from "express";
+import {
+  createGuardian,
+  getPrincipal,
+  parseGuardianMode,
+  jwtCredential,
+} from "@josepanz/guardian-express";
+import { captcha } from "@josepanz/guardian-express/captcha";
+
+const g = createGuardian({
+  credentials: [
+    jwtCredential({
+      jwksUri: "https://auth.example.com/.well-known/jwks.json",
+      issuer: "https://auth.example.com",
+      audience: "https://auth.example.com/v1/client",
+    }),
+  ],
+  mode: parseGuardianMode(process.env.GUARDIAN_MODE), // default enforce
+  log: (e) => console.info(JSON.stringify({ msg: "guardian-shadow", ...e })),
+});
+
+const app = express();
+
+// Lista de clientes por ruta: `with()` devuelve un Guardian con esos ajustes; el original no cambia.
+app.get(
+  "/reportes",
+  g.with({ allowedClients: ["svc-reportes", "svc-facturacion"] }).requireScopes("reports:read"),
+  (_req, res) => {
+    res.json({ ok: true });
+  },
+);
+app.get("/reportes/cerrado", g.with({ allowedClients: [] }).authenticated(), (_req, res) => {
+  res.json({ nunca: true }); // vacío = nadie
+});
+
+// Modo por ruta: esta observa sin bloquear aunque el resto esté en enforce.
+app.get("/legacy", g.with({ mode: "shadow" }).authenticated(), (req, res) => {
+  res.json({ cliente: getPrincipal(req)?.clientId ?? "anónimo" });
+});
+
+// Captcha con el mismo modo.
+app.post(
+  "/contacto",
+  captcha({
+    siteverifyUrl: "https://auth.example.com/captcha/v1/siteverify",
+    secret: process.env.CAPTCHA_SECRET ?? "",
+    mode: "shadow",
+  }),
+  (_req, res) => {
+    res.status(202).end();
+  },
+);
+```
+
+Un `mode` o una lista inválidos lanzan al armar el middleware (no a mitad de una request). En `off`/`shadow` usá `getPrincipal(req)` (puede ser `undefined`) en vez de `currentPrincipal(req)`, que lanza si no hay identidad.
+
+Migración progresiva paso a paso, con criterios de salida: [10.7](10-modos-de-integracion.md#107-migración-progresiva-off--shadow--enforce).
+
 ## 9.7 `@josepanz/guardian-captcha-widget`
 
 **Cuándo usarlo.** Para proteger un formulario con el captcha propio del auth-server (PoW, aritmética, acertijo, slider o gateway a un proveedor externo). El widget corre en un iframe aislado, se comunica por `postMessage` con origen verificado y entrega un token de un solo uso (GCT-1) que tu backend confirma contra `siteverify`. También ofrece una superficie compatible con Turnstile (`createApi`).
@@ -1027,7 +1278,7 @@ curl -i https://api.example.com/v1/orders -H "Authorization: Bearer $TOKEN"
 Hay tres formas de consumirlo:
 
 1. **Web component** `<guardian-captcha>` (`defineGuardianCaptcha()`): agrega un `<input type="hidden" name="guardian-captcha-response">` y emite los eventos `gdn-captcha-token`, `gdn-captcha-error` y `gdn-captcha-expired`.
-2. **Adapter React** (`@josepanz/guardian-captcha-widget/react`): componente `GuardianCaptcha`.
+2. **Adapter React** (`@josepanz/guardian-captcha-widget/react`): componente `GuardianCaptcha` (con `ref` expone `execute`, `reset`, `getResponse` e `isExpired`).
 3. **Headless** (`@josepanz/guardian-captcha-widget/headless`): solo la lógica, para UIs propias.
 
 También se sirve como script desde el auth-server (`GET /captcha/v1/api.js`, el bundle `./iife`).
@@ -1047,6 +1298,151 @@ Opciones (`WidgetOptions`; en el web component son atributos):
 | `callback`, `onError`, `onExpired` | funciones               | —                                   | Eventos (en React: `onToken`, `onError`, `onExpired`)     |
 
 Los tokens de tema son los mismos que los del branding; ver [THEMING.md](../THEMING.md). El tema se valida en el widget, en el servidor y en el iframe, y se aplica solo por CSSOM.
+
+### Casilla "No soy un robot", modos y opciones
+
+Si el sitio exige la casilla (`interaction.clickMode`, ver [4b §8](04b-api-administracion.md)), el widget la dibuja en el iframe: `role="checkbox"` con `aria-checked` y `aria-busy`, se activa con click, **Espacio** o **Enter**, muestra foco visible (`:focus-visible`), un spinner mientras resuelve y un check al terminar. El desafío **no arranca hasta el click**. Si falla, vuelve la casilla con el aviso y otro click reintenta. Los textos están en es, en y pt. Mide y envía al canje (`signals`) si el click fue de confianza (`isTrusted`), su retraso, los movimientos del puntero, `navigator.webdriver` y el tiempo de resolución; el servidor las valida por rango y solo las suma al riesgo (ver [4a](04a-api-publica.md#10-captcha)).
+
+Opciones de modo (atributo en el web component; en `render` de la API JS se aceptan en kebab-case como en Turnstile o en camelCase; cada una se valida contra un conjunto cerrado y lo inválido se ignora):
+
+| Opción                                      | Valores                                   | Default                                                                                                      | Efecto                                                                                                                                                                                                                       |
+| ------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`                                      | `managed`, `non_interactive`, `invisible` | del sitio (`widget.mode`)                                                                                    | `managed`: casilla según `clickMode`; `non_interactive`: sin casilla, muestra el estado; `invisible`: sin interfaz, ejecución programática. Si el servidor exige la casilla, **siempre se muestra** (también en `invisible`) |
+| `appearance`                                | `always`, `execute`, `interaction-only`   | `always`                                                                                                     | Cuándo se ve el iframe: siempre; solo tras `execute()`; o solo cuando hace falta la persona (casilla, respuesta, reintento)                                                                                                  |
+| `execution`                                 | `render`, `execute`                       | `render`                                                                                                     | `render` arranca al montar; `execute` espera `execute()`                                                                                                                                                                     |
+| `retry` / `retryInterval`                   | `auto`, `never` / ms 1000 a 60000         | `never` / 8000                                                                                               | `auto` reintenta tras un error (hasta 5 seguidos)                                                                                                                                                                            |
+| `refreshExpired`                            | `auto`, `manual`, `never`                 | `auto`                                                                                                       | `auto` renueva antes de vencer; `manual` avisa (`onExpired`) y ofrece "Verificar de nuevo"; `never` solo avisa                                                                                                               |
+| `size`                                      | `normal`, `compact`, `flexible`           | `normal`                                                                                                     | 320x70, 160x140 o ancho 100 %                                                                                                                                                                                                |
+| `responseFieldName` / `response-field-name` | nombre `^[A-Za-z][A-Za-z0-9_-]{0,63}$`    | web component: `guardian-captcha-response`; `render`: ídem (`cf-turnstile-response` con `?compat=turnstile`) | `<input type="hidden">` con el token dentro de tu formulario                                                                                                                                                                 |
+| `action`                                    | texto                                     | —                                                                                                            | Acción ligada al token                                                                                                                                                                                                       |
+| `cData`                                     | texto                                     | —                                                                                                            | Compatibilidad con Turnstile: se acepta pero **no viaja en el token** (GCT-1 no lleva datos de cliente; `cdata` de `siteverify` queda vacío)                                                                                 |
+
+API JS (`window.guardianCaptcha`, y `window.turnstile` con `?compat=turnstile`): `render(container, params)`, `reset(id?)`, `remove(id?)`, `getResponse(id?)`, `isExpired(id?)` y `execute(id?)` (o `execute(container, params)`, que renderiza y arranca). `data-*` en el contenedor `.guardian-captcha` (`data-mode`, `data-appearance`, `data-retry-interval`...) equivale a los parámetros. El modo compatible con Turnstile sigue igual: los parámetros `sitekey`, `callback`, `error-callback`, `expired-callback`, `action`, `theme` y `language` no cambiaron.
+
+Ejemplos.
+
+React (`execution="execute"`, apariencia de interacción y la API imperativa por `ref`):
+
+```tsx
+import { useRef, useState } from "react";
+import {
+  GuardianCaptcha,
+  type GuardianCaptchaHandle,
+} from "@josepanz/guardian-captcha-widget/react";
+
+export function LoginForm(): React.ReactNode {
+  const captcha = useRef<GuardianCaptchaHandle>(null);
+  const [token, setToken] = useState<string | undefined>(undefined);
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (token === undefined) captcha.current?.execute(); // arranca la verificación al enviar
+      }}
+    >
+      <GuardianCaptcha
+        ref={captcha}
+        sitekey="SITEKEY"
+        baseUrl="https://auth.example.com"
+        action="login"
+        mode="managed"
+        execution="execute"
+        appearance="interaction-only"
+        retry="auto"
+        retryInterval={5000}
+        refreshExpired="manual"
+        size="flexible"
+        responseFieldName="captcha_token"
+        onToken={setToken}
+        onExpired={() => {
+          setToken(undefined);
+        }}
+      />
+      <button type="submit">Entrar</button>
+    </form>
+  );
+}
+```
+
+Next.js (el widget es interactivo, así que va en un componente de cliente; la verificación con la secreta va en el servidor):
+
+```tsx
+// app/login/captcha-field.tsx
+"use client";
+import { GuardianCaptcha } from "@josepanz/guardian-captcha-widget/react";
+
+export function CaptchaField({ onToken }: { onToken: (t: string) => void }): React.ReactNode {
+  return (
+    <GuardianCaptcha
+      sitekey={process.env.NEXT_PUBLIC_GUARDIAN_SITEKEY ?? ""}
+      baseUrl={process.env.NEXT_PUBLIC_GUARDIAN_URL ?? ""}
+      mode="invisible"
+      onToken={onToken}
+    />
+  );
+}
+```
+
+Web component (modo no interactivo, con el campo oculto dentro del formulario):
+
+```html
+<form action="/contact" method="post">
+  <guardian-captcha
+    sitekey="SITEKEY"
+    base-url="https://auth.example.com"
+    mode="non_interactive"
+    size="compact"
+    response-field-name="captcha_token"
+  ></guardian-captcha>
+</form>
+<script type="module">
+  import { defineGuardianCaptcha } from "@josepanz/guardian-captcha-widget";
+  defineGuardianCaptcha();
+  document.addEventListener("gdn-captcha-expired", () =>
+    document.querySelector("guardian-captcha")?.reset(),
+  );
+</script>
+```
+
+Script servido (IIFE) con ejecución programática:
+
+```html
+<script src="https://auth.example.com/captcha/v1/api.js?render=explicit" async></script>
+<div id="captcha"></div>
+<script>
+  window.addEventListener("load", function () {
+    var id = window.guardianCaptcha.render("#captcha", {
+      sitekey: "SITEKEY",
+      mode: "invisible",
+      execution: "execute",
+      "refresh-expired": "never",
+      callback: function (token) {
+        document.getElementById("send").dataset.token = token;
+      },
+    });
+    document.getElementById("send").addEventListener("click", function () {
+      window.guardianCaptcha.execute(id); // dispara la verificación
+    });
+  });
+</script>
+```
+
+Headless: si el servidor exige la casilla (`challenge.interaction === "click"`), tu UI la muestra y `interact` devuelve las señales medidas; sin `interact` el canje no simula una interacción y falla en un sitio que la exige:
+
+```ts
+import { runHeadlessCaptcha } from "@josepanz/guardian-captcha-widget/headless";
+
+declare function showMyCheckbox(): Promise<{ clickDelayMs: number; pointerMoves: number }>;
+
+const result = await runHeadlessCaptcha({
+  sitekey: "SITEKEY",
+  baseUrl: "https://auth.example.com",
+  host: "app.example.com",
+  answer: async () => "",
+  interact: async () => ({ interacted: true, ...(await showMyCheckbox()) }),
+});
+```
 
 ### Ejemplo punta a punta: captcha en un formulario
 

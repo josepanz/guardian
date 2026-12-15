@@ -13,6 +13,7 @@ export type RouteName =
   | "oauth-clients"
   | "trusted-issuers"
   | "webhooks"
+  | "email-rules"
   | "consumers"
   | "sources"
   | "captcha"
@@ -95,6 +96,13 @@ export const ROUTES: readonly RouteDef[] = [
     titleKey: "route.webhooks",
     screenId: "admin-webhooks",
     permission: "webhooks:read",
+  },
+  {
+    name: "email-rules",
+    path: "/email-rules",
+    titleKey: "route.email-rules",
+    screenId: "admin-email-rules",
+    permission: "email-rules:read",
   },
   {
     name: "consumers",

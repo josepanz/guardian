@@ -36,7 +36,10 @@ describe("captcha", () => {
       return undefined;
     });
     await user.type(await screen.findByLabelText("Nombre del sitio"), "otro");
-    await user.type(screen.getByLabelText(/Hosts permitidos/), "a.example.com, b.example.com");
+    await user.type(
+      screen.getByRole("textbox", { name: /Hosts permitidos/ }),
+      "a.example.com, b.example.com",
+    );
     await user.click(screen.getByRole("button", { name: "Crear sitio" }));
     const shown = await screen.findByRole("region", { name: "Secreta del sitio otro" });
     expect(within(shown).getByTestId("secret-value")).toHaveTextContent("SECRETA-NUEVA");
