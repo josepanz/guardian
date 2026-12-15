@@ -1,3 +1,22 @@
+## [1.5.0](https://github.com/josepanz/guardian/compare/v1.4.0...v1.5.0) (2026-12-15)
+
+### Features
+
+* **admin-console:** pantalla de reglas de email (rulesets, reglas, probar, importar y exportar) ([e2b1192](https://github.com/josepanz/guardian/commit/e2b1192574c8ab67769e77b5ebe2631042b647a6))
+* **admin-console:** pestañas de eventos, analytics e integración en el sitio de captcha ([b371aee](https://github.com/josepanz/guardian/commit/b371aee5c21136e009f6d2d2fe5288aee9b5bc77))
+* **admin-console:** tutoriales guiados, ayudas contextuales, exportar CSV y duplicar rol ([d4b442e](https://github.com/josepanz/guardian/commit/d4b442e560e59f7c801718cefe7c9ba54dc794e7))
+* **auth-server:** avisos de cuenta no bloqueantes y edición del nombre en PATCH /v1/me ([d260a5f](https://github.com/josepanz/guardian/commit/d260a5f24c5be50b6c5a69a60f9965a6d0f4db24))
+* **auth-server:** casilla, señales de interacción, eventos y kill switch en el captcha ([b9ce085](https://github.com/josepanz/guardian/commit/b9ce0859a1f8562b0051fc43868bc1d5b34eb70d))
+* **auth-server:** reglas de email como servicio (rulesets, API admin y evaluación M2M) ([04eb733](https://github.com/josepanz/guardian/commit/04eb733daa1c29a5b9220265767114487b909734))
+* **captcha-widget:** casilla accesible, modos y opciones del widget ([6381879](https://github.com/josepanz/guardian/commit/6381879d133056d79f3e36b456f88d8f17bb9136))
+* **core:** cliente de reglas de email con modos, cache, stale-if-error y fail mode ([4417fc1](https://github.com/josepanz/guardian/commit/4417fc1f8a10ee8b40ffa39829258aa0690e954c))
+* **core:** modo off|shadow|enforce y clientes permitidos en el pipeline de acceso ([b6334a9](https://github.com/josepanz/guardian/commit/b6334a9a32f2f1b2b8932014b429295cbac50364))
+* **express:** modo off|shadow|enforce, with({ allowedClients }) y captcha con modo ([467576f](https://github.com/josepanz/guardian/commit/467576f2c5150d5025140e22468030c490c98c54))
+* **java:** cliente de reglas de email y bean opcional en los starters de Spring Boot 2 y 3 ([ac780d6](https://github.com/josepanz/guardian/commit/ac780d62553f2e66a2d7ddd146ffa99c110eb30f))
+* **java:** modo off|shadow|enforce y clientes permitidos en servlet y starters Spring ([f2b4f50](https://github.com/josepanz/guardian/commit/f2b4f50e3cba58707812faf58cc52135455ca77d))
+* **login-ui:** aviso posterior al login y nombre editable en Mi cuenta ([24aa034](https://github.com/josepanz/guardian/commit/24aa0340969d44f8bcbc4b11b8418a5321ff1ac7))
+* **nestjs:** modo por módulo y ruta, @AllowedClients, @OptionalPrincipal y captcha con modo ([dc5a14e](https://github.com/josepanz/guardian/commit/dc5a14ef0b14d45309a6f07731478048e30ac64f))
+
 ## [1.4.0](https://github.com/josepanz/guardian/compare/v1.3.0...v1.4.0) (2026-12-13)
 
 ### Features
