@@ -201,5 +201,18 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
   },
   CONFIG_DELETED: { name: "Configuração excluída", description: "{{resource}} foi excluído." },
   CONFIG_RESTORED: { name: "Configuração restaurada", description: "{{resource}} foi restaurado." },
+  EMAIL_RULESET_CHANGED: {
+    name: "Ruleset de e-mail alterado",
+    description: "O ruleset de e-mail {{resourceId}} foi alterado ({{verb}}).",
+  },
+  EMAIL_RULES_CHANGED: {
+    name: "Regra de e-mail alterada",
+    description: "Uma regra do ruleset de e-mail {{resourceId}} foi alterada ({{verb}}).",
+  },
+  EMAIL_RULES_IMPORTED: {
+    name: "Regras de e-mail importadas",
+    description:
+      "{{created}} regras foram importadas para o ruleset de e-mail {{resourceId}} ({{skipped}} ignoradas).",
+  },
   OTHER_EVENT: { name: "Evento", description: "Evento de segurança ({{action}})." },
 };

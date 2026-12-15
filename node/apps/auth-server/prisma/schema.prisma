@@ -85,6 +85,45 @@ enum RuleOperator {
   @@map("rule_operator")
 }
 
+// Reglas de email como servicio (oleada 15a).
+enum EmailRulesetMode {
+  allowlist
+  denylist
+
+  @@map("email_ruleset_mode")
+}
+
+enum EmailRulesetStatus {
+  active
+  suspended
+
+  @@map("email_ruleset_status")
+}
+
+enum EmailRuleTarget {
+  domain
+  email
+
+  @@map("email_rule_target")
+}
+
+enum EmailRuleOperator {
+  equals
+  not_equals
+  suffix
+  glob
+  regex
+
+  @@map("email_rule_operator")
+}
+
+enum EmailRuleEffect {
+  allow
+  deny
+
+  @@map("email_rule_effect")
+}
+
 // Qué hace una regla `map` de una fuente de identidad al coincidir (oleada 14f).
 enum MapAction {
   assign_role
@@ -275,6 +314,8 @@ model Tenant {
   roles            Role[]
   captchaSites     CaptchaSite[]
   webhookEndpoints WebhookEndpoint[]
+  emailRulesets    EmailRuleset[]
+  emailRules       EmailRule[]
   makerCheckerReqs MakerCheckerRequest[]
   trustedIssuers   TrustedIssuer[]
 
@@ -1593,6 +1634,78 @@ model WebhookEndpoint {
   // Único parcial (tenant_id, endpoint_id WHERE deleted_at IS NULL) solo en SQL: migración 20261223000000.
   @@index([tenantId])
   @@map("webhook_endpoint")
+}
+
+// ------------------------------------------------------------------ oleada 15a: reglas de email
+
+// Ruleset de email de un tenant (allowlist o denylist): lo consultan otros sistemas por la API
+// `POST /v1/email-rules/evaluate`. `version` sube en cada cambio del ruleset o de sus reglas.
+model EmailRuleset {
+  id              String             @id @default(uuid(7)) @db.Uuid
+  publicId        String             @unique @default(nanoid()) @map("public_id")
+  tenantId        String             @map("tenant_id") @db.Uuid
+  code            String
+  name            String
+  description     String?
+  mode            EmailRulesetMode   @default(allowlist)
+  status          EmailRulesetStatus @default(active)
+  version         Int                @default(1)
+  deletedAt       DateTime?          @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger.
+  createdBy       String?            @map("created_by")
+  lastChangedAt   DateTime?          @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?            @map("last_changed_by")
+  changedReason   String?            @map("changed_reason")
+  audVersion      Int                @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?            @map("change_signature")
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id])
+  rules  EmailRule[]
+
+  // Único parcial (tenant_id, code WHERE deleted_at IS NULL) solo en SQL: migración 20261225000000.
+  @@index([tenantId])
+  @@map("email_ruleset")
+}
+
+// Regla de un ruleset: primera coincidencia decide (prioridad asc, `deny` antes que `allow`, id).
+model EmailRule {
+  id              String            @id @default(uuid(7)) @db.Uuid
+  publicId        String            @unique @default(nanoid()) @map("public_id")
+  tenantId        String            @map("tenant_id") @db.Uuid
+  rulesetId       String            @map("ruleset_id") @db.Uuid
+  target          EmailRuleTarget
+  operator        EmailRuleOperator
+  pattern         String
+  caseSensitive   Boolean           @default(false) @map("case_sensitive")
+  matchSubdomains Boolean           @default(false) @map("match_subdomains")
+  effect          EmailRuleEffect
+  priority        Int               @default(100)
+  // Vigencia [validFrom, validUntil): sin cota = abierta.
+  validFrom       DateTime?         @map("valid_from") @db.Timestamptz(3)
+  validUntil      DateTime?         @map("valid_until") @db.Timestamptz(3)
+  active          Boolean           @default(true)
+  description     String?
+  deletedAt       DateTime?         @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy       String?           @map("created_by")
+  lastChangedAt   DateTime?         @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?           @map("last_changed_by")
+  changedReason   String?           @map("changed_reason")
+  audVersion      Int               @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?           @map("change_signature")
+
+  tenant  Tenant       @relation(fields: [tenantId], references: [id])
+  ruleset EmailRuleset @relation(fields: [rulesetId], references: [id], onDelete: Cascade)
+
+  // Único parcial (ruleset_id, target, operator, lower(pattern) WHERE deleted_at IS NULL) solo en SQL.
+  @@index([tenantId])
+  @@index([rulesetId, priority])
+  @@map("email_rule")
 }
 
 // ------------------------------------------------------------------ oleada 14a: auditoría de datos

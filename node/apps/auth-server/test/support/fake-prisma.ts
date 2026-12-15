@@ -240,6 +240,11 @@ class Table {
     return Promise.resolve(this.rows.filter((r) => matches(r, args?.where)).length);
   }
 
+  async createMany(args: { data: Row[] }): Promise<{ count: number }> {
+    for (const data of args.data) await this.create({ data });
+    return { count: args.data.length };
+  }
+
   upsert(args: { where: Record<string, unknown>; create: Row; update: Row }): Promise<Row> {
     const row = this.rows.find((r) => matches(r, args.where));
     if (row !== undefined) return Promise.resolve(Object.assign(row, args.update));
@@ -453,6 +458,25 @@ export class FakePrisma {
     deletedAt: null,
     priority: 100,
     claimValue: null,
+  }));
+  readonly emailRuleset = new Table([["tenantId", "code"]], undefined, () => ({
+    publicId: nanoid(),
+    description: null,
+    mode: "allowlist",
+    status: "active",
+    version: 1,
+    deletedAt: null,
+  }));
+  readonly emailRule = new Table([], undefined, () => ({
+    publicId: nanoid(),
+    caseSensitive: false,
+    matchSubdomains: false,
+    priority: 100,
+    validFrom: null,
+    validUntil: null,
+    active: true,
+    description: null,
+    deletedAt: null,
   }));
   readonly identitySource = new Table([["tenantId", "name"]], undefined, () => ({
     publicId: nanoid(),

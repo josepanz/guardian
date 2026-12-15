@@ -26,18 +26,33 @@ export const MAX_VALUE_LENGTH = 320;
 const regexCache = new Map<string, RE2 | null>();
 const REGEX_CACHE_LIMIT = 256;
 
-function compile(pattern: string): RE2 | null {
-  const cached = regexCache.get(pattern);
+function compile(pattern: string, ignoreCase = false): RE2 | null {
+  const key = ignoreCase ? `i:${pattern}` : `s:${pattern}`;
+  const cached = regexCache.get(key);
   if (cached !== undefined) return cached;
   let compiled: RE2 | null;
   try {
-    compiled = new RE2(`^(?:${pattern})$`, "u");
+    compiled = new RE2(`^(?:${pattern})$`, ignoreCase ? "iu" : "u");
   } catch {
     compiled = null;
   }
   if (regexCache.size >= REGEX_CACHE_LIMIT) regexCache.clear();
-  regexCache.set(pattern, compiled);
+  regexCache.set(key, compiled);
   return compiled;
+}
+
+/**
+ * Regex RE2 sobre el valor COMPLETO (módulo compartido con las reglas de email). `undefined` si no
+ * compila: el llamador decide el fallo (siempre cerrado).
+ */
+export function regexMatches(
+  pattern: string,
+  value: string,
+  ignoreCase = false,
+): boolean | undefined {
+  if (pattern.length > MAX_PATTERN_LENGTH) return undefined;
+  const re = compile(pattern, ignoreCase);
+  return re === null ? undefined : re.test(value);
 }
 
 /** `true` si la regex es válida para RE2 (sin retrocesos, lookaround ni backreferences). */

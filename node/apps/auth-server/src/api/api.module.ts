@@ -28,7 +28,10 @@ import { AdminCaptchaController } from "./admin/admin-captcha.controller";
 import { CaptchaController, TenantCaptchaController } from "./captcha.controller";
 import { AccountController } from "./account.controller";
 import { AdminApiClientsController } from "./admin/admin-api-clients.controller";
+import { AdminEmailRulesController } from "./admin/admin-email-rules.controller";
 import { AdminMapRulesController } from "./admin/admin-map-rules.controller";
+import { EmailRulesController } from "./email-rules.controller";
+import { EmailRulesModule } from "../modules/email-rules/email-rules.module";
 import { AdminOAuthClientsController } from "./admin/admin-oauth-clients.controller";
 import {
   AdminMaintenanceController,
@@ -80,6 +83,7 @@ import { UserinfoController } from "./userinfo.controller";
     CaptchaModule,
     AuthzModule,
     DataAuditModule,
+    EmailRulesModule,
   ],
   controllers: [
     DiscoveryController,
@@ -114,6 +118,7 @@ import { UserinfoController } from "./userinfo.controller";
     AdminTrustedIssuersController,
     AdminWebhooksController,
     AdminMapRulesController,
+    AdminEmailRulesController,
     AdminSigningKeysController,
     AdminMaintenanceController,
     AdminCaptchaController,
@@ -129,6 +134,7 @@ import { UserinfoController } from "./userinfo.controller";
     TenantCaptchaController,
     ClientController,
     CredentialsController,
+    EmailRulesController,
   ],
 })
 export class ApiModule {}
