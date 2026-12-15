@@ -491,6 +491,7 @@ Las propiedades las define `GuardianProperties` (`@ConfigurationProperties(prefi
 | Propiedad                      | Default   | Efecto                                                                                                                                                                                                                                                                                                                                |
 | ------------------------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `guardian.enabled`             | `true`    | Interruptor general. Con `true` y ningún modo configurado, el arranque falla (fallo cerrado). Con `false` no se registra nada.                                                                                                                                                                                                        |
+| `guardian.mode`                | `enforce` | `off`, `shadow` o `enforce` ([modos](#modos-java)). Con `shadow` se verifica y se registra pero nunca se rechaza; con `off` no se verifica. Lo heredan el captcha y las reglas de email salvo que fijen el suyo. Un valor inválido impide arrancar.                                                                                   |
 | `guardian.issuer`              | —         | `iss` esperado. Obligatorio con JWKS.                                                                                                                                                                                                                                                                                                 |
 | `guardian.audience`            | —         | `aud` esperada. Obligatoria con JWKS.                                                                                                                                                                                                                                                                                                 |
 | `guardian.leeway-seconds`      | `0`       | Tolerancia de reloj para `exp`, `nbf` e `iat`.                                                                                                                                                                                                                                                                                        |
@@ -565,13 +566,14 @@ Además, `Basic` en modo local se activa solo si hay un bean `Keyring` (por `mas
 
 **Captcha y seguridad**
 
-| Propiedad                           | Default           | Efecto                                                                                                                   |
-| ----------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `guardian.captcha.siteverify-url`   | —                 | URL de `siteverify` (compatible con Turnstile).                                                                          |
-| `guardian.captcha.secret`           | —                 | Secreta del sitio. Sin `siteverify-url` **y** `secret`, un handler con `@RequireCaptcha` responde `503` (fallo cerrado). |
-| `guardian.captcha.header`           | `x-captcha-token` | Header con el token del widget.                                                                                          |
-| `guardian.security.public-paths`    | vacío             | Rutas Ant sin credencial (`/actuator/health`).                                                                           |
-| `guardian.security.method-security` | `true`            | Habilita `@PreAuthorize`.                                                                                                |
+| Propiedad                           | Default               | Efecto                                                                                                                   |
+| ----------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `guardian.captcha.siteverify-url`   | —                     | URL de `siteverify` (compatible con Turnstile).                                                                          |
+| `guardian.captcha.secret`           | —                     | Secreta del sitio. Sin `siteverify-url` **y** `secret`, un handler con `@RequireCaptcha` responde `503` (fallo cerrado). |
+| `guardian.captcha.header`           | `x-captcha-token`     | Header con el token del widget.                                                                                          |
+| `guardian.captcha.mode`             | el de `guardian.mode` | `off`, `shadow` o `enforce` solo para el captcha.                                                                        |
+| `guardian.security.public-paths`    | vacío                 | Rutas Ant sin credencial (`/actuator/health`).                                                                           |
+| `guardian.security.method-security` | `true`                | Habilita `@PreAuthorize`.                                                                                                |
 
 ### Ejemplo completo de punta a punta
 
@@ -978,6 +980,10 @@ implementation("io.github.josepanz.guardian:guardian-servlet-jakarta:1.1.0")
 | `builder(CredentialPipeline)`                                  | obligatorio          | El pipeline (extractores, verificadores, resolver). `null` lanza `IllegalArgumentException`.                                                                                                                                                                                         |
 | `publicPath(String pattern)`                                   | ninguna ruta pública | Ruta sin credencial. `"/x/**"` cubre el prefijo (y `/x` exacta); cualquier otro valor es coincidencia **exacta**. El patrón se compara sin el _context path_.                                                                                                                        |
 | `require(pattern, scopes, permissions, minAcr, maxAgeSeconds)` | sin reglas           | Exige **todos** los scopes y permisos listados (con comodines), un `acr` mínimo (`urn:guardian:acr:N`, o `null`) y una antigüedad máxima de la autenticación en segundos (`Long` o `null`). **Gana la primera regla que coincide.** Una ruta sin regla solo exige credencial válida. |
+| `mode(GuardianMode)`                                           | `ENFORCE`            | `OFF` (no verifica ni expone principal), `SHADOW` (verifica y registra, **nunca rechaza**) o `ENFORCE` ([modos](#modos-java)). `null` lanza.                                                                                                                                         |
+| `mode(pattern, GuardianMode)`                                  | sin reglas           | Modo para las rutas que coinciden (gana la primera; sin coincidencia rige el modo por defecto). Permite pasar a `SHADOW`/`ENFORCE` de a una ruta.                                                                                                                                    |
+| `allowClients(pattern, Collection<String>)`                    | sin restricción      | Solo esos clientes M2M (`clientId`) pueden llamar a las rutas que coinciden (gana la primera). Lista vacía = **nadie**; una entrada vacía o `null` lanza. `ENFORCE`: 403 `forbidden`; `SHADOW`: registra y deja pasar.                                                               |
+| `eventLog(GuardianEventLog)`                                   | `java.util.logging`  | Destino de los eventos de `SHADOW` (una línea JSON, sin secretos).                                                                                                                                                                                                                   |
 | `maxBodyBytes(int)`                                            | `1048576`            | Tope del cuerpo que se lee para GRS-1; si se excede, `413`.                                                                                                                                                                                                                          |
 | `clock(Clock)`                                                 | `Clock.systemUTC()`  | Reloj (tests).                                                                                                                                                                                                                                                                       |
 | `build()`                                                      | —                    | Construye el filtro.                                                                                                                                                                                                                                                                 |
@@ -1308,6 +1314,112 @@ El listener se declara en el `web.xml` con `<listener><listener-class>...</liste
 
 ---
 
+<a id="modos-java"></a>
+
+## Modos `off`, `shadow` y `enforce` y clientes permitidos por ruta
+
+Sirven para migrar un servicio **sin cortar el tráfico** y para limitar qué clientes M2M pueden llamar a cada ruta. Sin configurar nada, todo se comporta exactamente como antes (`enforce`, sin restricción de clientes).
+
+| Modo (`GuardianMode`) | Verifica | Rechaza   | Expone el principal                                                  | Registra                  |
+| --------------------- | -------- | --------- | -------------------------------------------------------------------- | ------------------------- |
+| `ENFORCE` (default)   | sí       | sí        | sí                                                                   | no                        |
+| `SHADOW`              | sí       | **nunca** | sí si la verificación pasó; si falló, la request sigue sin principal | sí, un evento por request |
+| `OFF`                 | no       | no        | no                                                                   | no                        |
+
+Mismos nombres y semántica que las reglas de email (`EmailRulesMode`) y que las librerías Node ([9.6.2](09-librerias-node.md#962-modos-off-shadow-y-enforce-y-clientes-permitidos)). El evento de `SHADOW` es una línea JSON con `check` (`access`, `allowed-clients` o `captcha`), `result` (`allow` o `deny`), `reason` (código estable como `NO_CREDENTIALS`, `INVALID_CREDENTIAL`, `FORBIDDEN`, `STEP_UP_REQUIRED`, `CLIENT_NOT_ALLOWED`, `CAPTCHA_INVALID`), `status` (el HTTP que habría devuelto `ENFORCE`), `route` (`METHOD /ruta`, sin query ni ids de consulta) y, si se conocen, `credentialType` y `clientId`. **Nunca** lleva tokens, secretos ni el cuerpo. Sale por `java.util.logging` (logger `io.github.josepanz.guardian.shadow`: `WARNING` si habría rechazado, `INFO` si habría pasado) o por tu propio `GuardianEventLog` (por ejemplo, para incrementar un contador de Micrometer: el core no trae métricas propias).
+
+### Clientes permitidos: qué cuenta como "cliente M2M"
+
+Solo pasa una identidad de máquina: `sub == client_id` (API key, Basic, GRS-1 o token `client_credentials`). El `clientId` debe estar en la lista. **Fallo cerrado:** lista vacía = nadie; un usuario (aunque su token traiga `client_id` de la aplicación) no pasa; sin principal no pasa; una lista mal armada (entrada vacía o `null`) rechaza en vez de degradar a "cualquiera". En `ENFORCE` responde `403 {"error":"forbidden"}` sin decir por qué.
+
+### Spring Boot 2 y 3
+
+```yaml
+guardian:
+  mode: shadow # off | shadow | enforce (default enforce)
+  captcha:
+    mode: enforce # opcional: el captcha ya está validado, el resto sigue en shadow
+  security:
+    public-paths: /actuator/health
+```
+
+```java
+import io.github.josepanz.guardian.spring.boot3.GuardianAllowedClients; // boot2: ...spring.boot2...
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@GuardianAllowedClients({"svc-reportes", "svc-facturacion"}) // por defecto para toda la clase
+class ReportesController {
+
+  @GetMapping("/reportes")
+  @PreAuthorize("@guardianAuthz.hasScope('reports:read')")
+  String reportes() { return "ok"; } // svc-reportes y svc-facturacion
+
+  @GetMapping("/reportes/internos")
+  @GuardianAllowedClients("svc-reportes") // el del método REEMPLAZA al de la clase
+  @PreAuthorize("@guardianAuthz.hasScope('reports:read')")
+  String internos() { return "ok"; } // solo svc-reportes
+
+  @GetMapping("/reportes/cerrado")
+  @GuardianAllowedClients({}) // vacío = nadie (útil para cerrar una ruta sin borrarla)
+  String cerrado() { return "nunca"; }
+}
+```
+
+Qué hace cada pieza con el modo (`guardian.mode`):
+
+- **`GuardianAuthenticationFilter`**: en `SHADOW` registra el rechazo y deja pasar sin principal; en `OFF` ni verifica. La cadena `SecurityFilterChain` por defecto del starter solo exige `authenticated()` en `ENFORCE`; con otro modo hace `permitAll()`. **Si definís tu propia cadena**, aplicá lo mismo (`props.resolveMode() == GuardianMode.ENFORCE`) o tu regla `authenticated()` rechazará igual.
+- **`@guardianAuthz.hasScope/hasPermission`**: en `SHADOW` registran (ruta `method-security`) y devuelven `true`; en `OFF` devuelven `true`.
+- **`@RequireStepUp`** y **`@RequireCaptcha`**: `SHADOW` registra y deja pasar; `OFF` no comprueba. El captcha puede tener modo propio (`guardian.captcha.mode`).
+- **`@GuardianAllowedClients`**: método > clase; `SHADOW` registra y deja pasar; `OFF` no comprueba.
+- **Reglas de email**: heredan `guardian.mode` salvo que fijes `guardian.email-rules.mode`.
+
+Para recibir los eventos en tu propio destino, declará un bean `GuardianEventLog` (el starter usa `java.util.logging` si no hay):
+
+```java
+@Bean
+GuardianEventLog guardianEventLog(MeterRegistry meters) {
+  return e -> meters.counter("guardian.shadow", "check", e.check().label(),
+      "result", e.denied() ? "deny" : "allow", "reason", String.valueOf(e.reason())).increment();
+}
+```
+
+Límites que conviene conocer: las expresiones **nativas** de Spring Security (`hasAuthority`, `hasRole`, `isAuthenticated()`) no pasan por guardian y **siguen aplicándose** en `SHADOW`/`OFF`; para observarlas sin bloquear usá `@guardianAuthz`. Con `OFF`/`SHADOW` un `@PreAuthorize("isAuthenticated()")` rechaza a la request anónima. No hay modo por ruta en Spring (el filtro corre antes de resolver el handler): para eso usá el filtro servlet.
+
+### Filtro servlet (`javax` y `jakarta`)
+
+El filtro admite modo **por patrón de ruta** y clientes permitidos por patrón (gana la primera regla que coincide):
+
+```java
+import io.github.josepanz.guardian.core.mode.GuardianEvent;
+import io.github.josepanz.guardian.core.mode.GuardianMode;
+import io.github.josepanz.guardian.servlet.jakarta.GuardianFilter; // javax: ...servlet.javax...
+import java.util.Arrays;
+import java.util.Collections;
+
+GuardianFilter filter =
+    GuardianFilter.builder(pipeline)
+        .publicPath("/health")
+        .mode(GuardianMode.ENFORCE)                       // por defecto de todo el filtro
+        .mode("/legacy/**", GuardianMode.SHADOW)          // esta zona: observar sin bloquear
+        .mode("/interno/ping", GuardianMode.OFF)          // esta ruta: sin verificación
+        .allowClients("/reportes/internos", Arrays.asList("svc-reportes")) // la específica, primero
+        .allowClients("/reportes/**", Arrays.asList("svc-reportes", "svc-facturacion"))
+        .allowClients("/cerrado", Collections.<String>emptyList())          // nadie
+        .eventLog(e -> System.out.println(e.toJson()))    // por defecto: java.util.logging
+        .build();
+```
+
+Como gana la primera regla que coincide, escribí **las más específicas primero** (en el ejemplo, `/reportes/internos` va antes que `/reportes/**`; al revés, la general taparía a la específica). En `SHADOW` los errores de tu aplicación (aguas abajo del filtro) se propagan igual que siempre: el filtro solo deja de rechazar.
+
+### Migración progresiva
+
+`OFF` → `SHADOW` → `ENFORCE`, con criterios de salida en cada paso: ver [10.7](10-modos-de-integracion.md#107-migración-progresiva-off--shadow--enforce).
+
+---
+
 ## Cliente Java
 
 ### Cuándo usarlo
@@ -1507,18 +1619,18 @@ sequenceDiagram
 
 Los dos starters registran el bean `EmailRulesClient` solo si está `guardian.email-rules.base-url`, de forma independiente del pipeline de credenciales (sirve también a un servicio que no verifica nada con guardian y por eso puede llevar `guardian.enabled=false`). Fallo cerrado: sin `client-id` o `client-secret`, o con un `mode` o `fail-mode` inválido, el arranque falla.
 
-| Propiedad                                | Default   | Efecto                                                                |
-| ---------------------------------------- | --------- | --------------------------------------------------------------------- |
-| `guardian.email-rules.base-url`          | —         | URL base de guardian (https). Activa el bean.                         |
-| `guardian.email-rules.client-id`         | —         | API Client (Basic) con el scope `email-rules:evaluate`.               |
-| `guardian.email-rules.client-secret`     | —         | Su secreto (variable de entorno o gestor de secretos, nunca el repo). |
-| `guardian.email-rules.mode`              | `enforce` | `off`, `shadow` o `enforce`.                                          |
-| `guardian.email-rules.fail-mode`         | `closed`  | `closed` o `open`.                                                    |
-| `guardian.email-rules.allow-ttl-seconds` | `300`     | TTL máximo de un allow en caché.                                      |
-| `guardian.email-rules.deny-ttl-seconds`  | `60`      | TTL máximo de un deny en caché.                                       |
-| `guardian.email-rules.stale-seconds`     | `3600`    | Cuánto después de vencer se sirve una entrada si el servicio falla.   |
-| `guardian.email-rules.max-entries`       | `10000`   | Tope de la caché.                                                     |
-| `guardian.email-rules.timeout-ms`        | `2000`    | Timeout de conexión, lectura y total de cada consulta.                |
+| Propiedad                                | Default                           | Efecto                                                                |
+| ---------------------------------------- | --------------------------------- | --------------------------------------------------------------------- |
+| `guardian.email-rules.base-url`          | —                                 | URL base de guardian (https). Activa el bean.                         |
+| `guardian.email-rules.client-id`         | —                                 | API Client (Basic) con el scope `email-rules:evaluate`.               |
+| `guardian.email-rules.client-secret`     | —                                 | Su secreto (variable de entorno o gestor de secretos, nunca el repo). |
+| `guardian.email-rules.mode`              | el de `guardian.mode` (`enforce`) | `off`, `shadow` o `enforce`. Si no lo fijás, hereda `guardian.mode`.  |
+| `guardian.email-rules.fail-mode`         | `closed`                          | `closed` o `open`.                                                    |
+| `guardian.email-rules.allow-ttl-seconds` | `300`                             | TTL máximo de un allow en caché.                                      |
+| `guardian.email-rules.deny-ttl-seconds`  | `60`                              | TTL máximo de un deny en caché.                                       |
+| `guardian.email-rules.stale-seconds`     | `3600`                            | Cuánto después de vencer se sirve una entrada si el servicio falla.   |
+| `guardian.email-rules.max-entries`       | `10000`                           | Tope de la caché.                                                     |
+| `guardian.email-rules.timeout-ms`        | `2000`                            | Timeout de conexión, lectura y total de cada consulta.                |
 
 ```yaml
 guardian:

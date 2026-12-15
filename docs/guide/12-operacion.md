@@ -33,6 +33,7 @@ Son públicos, no pasan por el rate limit y no devuelven detalles internos.
 - Salen en JSON por stdout, sin PII ni secretos. `LOG_LEVEL` admite `debug`, `info`, `warn` y `error` (por defecto `info`).
 - El `traceId` que recibe el cliente en un error correlaciona con el log del server y con los eventos de auditoría (`GET /v1/admin/tenants/:tenantId/audit?traceId=...`).
 - En el arranque se emiten warnings que conviene revisar tras cada despliegue: variables legadas (`DATABASE_URL`, `REDIS_URL`) en uso, `Redis no configurado: se usa memoria por pod`, `GUARDIAN_MASTER_KEY_BOOTSTRAP=true` (apagar tras el primer arranque) y modos `open`/`shadow` elegidos explícitamente.
+- Los servicios que usan las librerías de guardian pueden emitir eventos `shadow` (una línea JSON con `check`, `result`, `reason`, `route`, `clientId`) mientras migran de `off` a `enforce`: ver [10.7](10-modos-de-integracion.md#107-migración-progresiva-off--shadow--enforce). Alertá sobre las denegaciones nuevas, no sobre los allow.
 - La línea `Master keys cargadas: v1=verify-only(kcv ..) v2=active(kcv ..)` muestra versión, estado y KCV de cada ROOT: compararla con el acta de la ceremonia.
 
 ### OpenTelemetry

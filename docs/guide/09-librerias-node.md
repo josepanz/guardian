@@ -631,11 +631,13 @@ Política declarativa: `leaf`, `anyOf`, `allOf` y `evaluatePolicy`; deny por def
 
 ### Opciones del módulo
 
-| Opción        | Tipo                     | Default           | Efecto                                                                                                           |
-| ------------- | ------------------------ | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `credentials` | `RegisteredCredential[]` | obligatoria       | Tipos de credencial aceptados (9.3.15). Lista vacía: el módulo no arranca (`GUARDIAN_NO_CREDENTIALS_CONFIGURED`) |
-| `now`         | `() => number`           | reloj del sistema | Reloj en segundos Unix (pruebas)                                                                                 |
-| `global`      | `boolean`                | `true`            | Con `false` no registra el guard global: lo aplicás con `@UseGuards(GuardianGuard)`                              |
+| Opción        | Tipo                             | Default                  | Efecto                                                                                                                          |
+| ------------- | -------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `credentials` | `RegisteredCredential[]`         | obligatoria              | Tipos de credencial aceptados (9.3.15). Lista vacía: el módulo no arranca (`GUARDIAN_NO_CREDENTIALS_CONFIGURED`)                |
+| `now`         | `() => number`                   | reloj del sistema        | Reloj en segundos Unix (pruebas)                                                                                                |
+| `global`      | `boolean`                        | `true`                   | Con `false` no registra el guard global: lo aplicás con `@UseGuards(GuardianGuard)`                                             |
+| `mode`        | `'off' \| 'shadow' \| 'enforce'` | `'enforce'`              | Modo de aplicación ([9.6.2](#962-modos-off-shadow-y-enforce-y-clientes-permitidos)). Con un valor inválido el módulo no arranca |
+| `log`         | `(e: GuardianLogEvent) => void`  | JSON por línea en stderr | Destino de los eventos de `shadow` (sin secretos ni tokens)                                                                     |
 
 `forRootAsync({ imports?, inject?, useFactory, global? })` toma las opciones de una factory (por ejemplo del `ConfigService`).
 
@@ -651,6 +653,9 @@ Política declarativa: `leaf`, `anyOf`, `allOf` y `evaluatePolicy`; deny por def
 | `@AcceptCredentials('api_key', ...)` | Limita los tipos de credencial aceptados en la ruta                                                                                                 |
 | `@anyOf(alt1, alt2)` / `@allOf(...)` | Varias alternativas (`accept`, `permissions`, `scopes`, `acr`, ...): usuario **o** cliente                                                          |
 | `@Policy(node)`                      | Política armada con `leaf/anyOf/allOf` del core                                                                                                     |
+| `@AccessMode('shadow')`              | Modo de la ruta o clase (`off`, `shadow`, `enforce`); método > clase > módulo                                                                       |
+| `@AllowedClients('svc-a', ...)`      | Clientes M2M permitidos; el del método **reemplaza** al de la clase; sin argumentos = nadie                                                         |
+| `@OptionalPrincipal()`               | Como `@CurrentPrincipal()` pero `undefined` si no hay identidad (modo `off`, o `shadow` con verificación fallida)                                   |
 | `@CurrentPrincipal()`                | Inyecta el `Principal`                                                                                                                              |
 
 Códigos HTTP: 401 sin credencial o inválida, 403 sin permiso, 503 si una dependencia crítica (JWKS, store de nonces, validador remoto) no responde. `toHttpException(err)` traduce un `AccessError` a la excepción de Nest.
@@ -659,7 +664,7 @@ Códigos HTTP: 401 sin credencial o inválida, 403 sin permiso, 503 si una depen
 
 | Subpath     | Qué agrega                                                                                                                                                                                                                |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/captcha`  | `GuardianCaptchaModule.forRoot({ siteverifyUrl, secret, ...http })` y `@RequireCaptcha()` (token en `X-Captcha-Token`; 401 si no valida, 503 si el servidor no responde)                                                  |
+| `/captcha`  | `GuardianCaptchaModule.forRoot({ siteverifyUrl, secret, mode?, log?, ...http })` y `@RequireCaptcha()` (token en `X-Captcha-Token`; 401 si no valida, 503 si el servidor no responde)                                     |
 | `/mfa`      | `@StepUp({ acr?, maxAge? })` y `StepUpGuard`: step-up sobre la identidad que dejó otro guard o Passport                                                                                                                   |
 | `/passport` | `GuardianPassportStrategy(pipeline, { name?, policy? })`: una clase para todos los tipos de credencial. `passport` es peer opcional                                                                                       |
 | `/bff`      | `GuardianBffModule.forRoot(BffOptions)`: monta `GET /v1/session`, `GET /v1/session/csrf`, `POST /v1/session/refresh` y `POST /v1/session/logout` (todas `@Public()`; la identidad la valida el BFF contra el auth-server) |
@@ -814,19 +819,20 @@ import { GuardianPassportStrategy } from "@josepanz/guardian-nestjs/passport";
 
 **Diferencia clave.** Express no tiene deny global: **cada ruta protegida monta su middleware**; una ruta sin middleware queda pública. Una política vacía deniega.
 
-`createGuardian({ credentials, now? })` devuelve un `Guardian`:
+`createGuardian({ credentials, now?, mode?, log? })` devuelve un `Guardian` (`mode`: `off` | `shadow` | `enforce`, default `enforce`; ver [9.6.2](#962-modos-off-shadow-y-enforce-y-clientes-permitidos)):
 
-| Miembro                                         | Efecto                                                                                |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `pipeline`                                      | El `GuardianPipeline` (para Passport u otros usos)                                    |
-| `protect(policy)`                               | Middleware para una política armada con `leaf/anyOf/allOf` del core                   |
-| `authenticated(accept?)`                        | Basta con estar autenticado (con cualquier credencial registrada o con las indicadas) |
-| `requirePermissions(...p)`                      | Todos los permisos                                                                    |
-| `requireScopes(...s)` / `requireAnyScope(...s)` | Todos los scopes / alguno                                                             |
-| `requireAcr(acr, maxAge?)`                      | Step-up RFC 9470                                                                      |
-| `anyOf(...alts)` / `allOf(...alts)`             | Alternativas (usuario o cliente)                                                      |
+| Miembro                                         | Efecto                                                                                     |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `pipeline`                                      | El `GuardianPipeline` (para Passport u otros usos)                                         |
+| `protect(policy)`                               | Middleware para una política armada con `leaf/anyOf/allOf` del core                        |
+| `authenticated(accept?)`                        | Basta con estar autenticado (con cualquier credencial registrada o con las indicadas)      |
+| `requirePermissions(...p)`                      | Todos los permisos                                                                         |
+| `requireScopes(...s)` / `requireAnyScope(...s)` | Todos los scopes / alguno                                                                  |
+| `requireAcr(acr, maxAge?)`                      | Step-up RFC 9470                                                                           |
+| `anyOf(...alts)` / `allOf(...alts)`             | Alternativas (usuario o cliente)                                                           |
+| `with({ mode?, allowedClients? })`              | Variante con modo y/o clientes M2M permitidos propios (`g.with({...}).requireScopes(...)`) |
 
-Helpers: `currentPrincipal(req)` (lanza si no hay identidad), `getPrincipal(req)` (puede ser `undefined`), `setPrincipal`, `deny(res, error)`. Subpaths `/captcha` (`captcha({ siteverifyUrl, secret })`), `/mfa` (`stepUp({ acr, maxAge })`), `/passport` (`GuardianPassportStrategy`) y `/bff` (`bff(options)`): `app.use("/v1/session", bff({...}))` atiende `GET /`, `GET /csrf`, `POST /refresh` y `POST /logout` con `Cache-Control: no-store` y sin tokens en el cuerpo. Montá `captcha` **después** de CSRF/Origin para no quemar un token de un solo uso con un request inválido.
+Helpers: `currentPrincipal(req)` (lanza si no hay identidad), `getPrincipal(req)` (puede ser `undefined`), `setPrincipal`, `deny(res, error)`. Subpaths `/captcha` (`captcha({ siteverifyUrl, secret, mode?, log? })`), `/mfa` (`stepUp({ acr, maxAge })`), `/passport` (`GuardianPassportStrategy`) y `/bff` (`bff(options)`): `app.use("/v1/session", bff({...}))` atiende `GET /`, `GET /csrf`, `POST /refresh` y `POST /logout` con `Cache-Control: no-store` y sin tokens en el cuerpo. Montá `captcha` **después** de CSRF/Origin para no quemar un token de un solo uso con un request inválido.
 
 ### Ejemplo punta a punta: API Express
 
@@ -1095,6 +1101,145 @@ app.post(
 ```
 
 Un email ausente o que no es string se trata como inválido (el servicio lo rechaza como `malformed`). Para otra ubicación pasá `email: (req) => req.query.email`.
+
+## 9.6.2 Modos `off`, `shadow` y `enforce` y clientes permitidos
+
+Sirven para migrar una API **sin cortar el tráfico** y para limitar qué clientes M2M pueden llamar a cada ruta. Sin configurar nada, todo se comporta exactamente como antes (`enforce`, sin restricción de clientes).
+
+| Modo                | Verifica | Rechaza   | Expone el principal                                                  | Registra                  |
+| ------------------- | -------- | --------- | -------------------------------------------------------------------- | ------------------------- |
+| `enforce` (default) | sí       | sí        | sí                                                                   | no                        |
+| `shadow`            | sí       | **nunca** | sí si la verificación pasó; si falló, la request sigue sin principal | sí, un evento por request |
+| `off`               | no       | no        | no                                                                   | no                        |
+
+El mismo modo se aplica a la verificación de credenciales y tokens, a la lista de clientes permitidos y al captcha (`@RequireCaptcha()` / `captcha()`); las reglas de email ([9.6.1](#961-reglas-de-email)) ya tenían `off | shadow | enforce` con la misma semántica (`EmailRulesClient({ mode })`). Parseá el valor de tu entorno con `parseGuardianMode(process.env.GUARDIAN_MODE)`: vacío es `enforce` y un valor inválido **lanza al arrancar** (las librerías no leen `process.env` por sí solas).
+
+El evento de `shadow` (`GuardianLogEvent`) es `{ event: "shadow", check, result, reason?, status?, route, credentialType?, clientId?, kid? }`: `check` es `access`, `allowed-clients` o `captcha`; `result`, `allow` o `deny`; `reason`, un código estable (`NO_CREDENTIAL`, `INVALID_CREDENTIAL`, `PERMISSION_DENIED`, `SCOPE_MISSING`, `CLIENT_NOT_ALLOWED`, `CAPTCHA_FAILED`, ...); `status`, el HTTP que habría devuelto `enforce`; `route`, `METHOD /ruta` (la plantilla `/orders/:id` si el framework la expone, nunca la query). **Nunca** lleva tokens, secretos ni el cuerpo. Sin `log`, sale una línea JSON por stderr. No hay métricas propias: para un contador, incrementalo en tu `log`.
+
+**Clientes permitidos.** Solo pasa una identidad de máquina (`kind: "client"`, o sea `sub == client_id`: API key, Basic, GRS-1, `client_credentials`) cuyo `clientId` esté en la lista. Fallo cerrado: lista vacía = nadie; un usuario no pasa aunque su token traiga `client_id`; una entrada vacía o que no sea texto **lanza** al declararla. `enforce` responde un `403` genérico; `shadow` registra y deja pasar (con el principal expuesto, porque la verificación sí pasó).
+
+### NestJS
+
+```ts
+import { Controller, Get, Module } from "@nestjs/common";
+import {
+  AccessMode,
+  AllowedClients,
+  Authenticated,
+  GuardianModule,
+  OptionalPrincipal,
+  RequireScopes,
+  apiKeyCredential,
+  parseGuardianMode,
+  type Principal,
+} from "@josepanz/guardian-nestjs";
+import { GuardianCaptchaModule, RequireCaptcha } from "@josepanz/guardian-nestjs/captcha";
+
+@Controller("reportes")
+@AllowedClients("svc-reportes", "svc-facturacion") // por defecto para toda la clase
+class ReportesController {
+  @Get()
+  @RequireScopes("reports:read")
+  listar(): string {
+    return "svc-reportes y svc-facturacion";
+  }
+
+  @Get("internos")
+  @AllowedClients("svc-reportes") // el del método REEMPLAZA al de la clase (no se suman)
+  @RequireScopes("reports:read")
+  internos(): string {
+    return "solo svc-reportes";
+  }
+
+  @Get("cerrado")
+  @AllowedClients() // sin argumentos = nadie
+  @Authenticated()
+  cerrado(): string {
+    return "nunca";
+  }
+
+  @Get("legacy")
+  @AccessMode("shadow") // solo esta ruta: observar sin bloquear (gana al modo del módulo)
+  @Authenticated()
+  legacy(@OptionalPrincipal() p?: Principal): string {
+    return p?.clientId ?? "anónimo"; // en shadow, sin identidad válida el handler ve undefined
+  }
+}
+
+@Module({
+  imports: [
+    GuardianModule.forRoot({
+      credentials: [apiKeyCredential(/* ... */)],
+      mode: parseGuardianMode(process.env.GUARDIAN_MODE), // "shadow" mientras migrás
+      log: (e) => console.info(JSON.stringify({ msg: "guardian-shadow", ...e })),
+    }),
+    GuardianCaptchaModule.forRoot({
+      siteverifyUrl: "https://auth.example.com/captcha/v1/siteverify",
+      secret: process.env.CAPTCHA_SECRET ?? "",
+      mode: "shadow", // `@AccessMode()` de la ruta también gana acá
+    }),
+  ],
+  controllers: [ReportesController],
+})
+export class AppModule {}
+```
+
+En `shadow`/`off` un handler que usa `@CurrentPrincipal()` falla con `PRINCIPAL_MISSING` si no hubo identidad: usá `@OptionalPrincipal()` en las rutas que vas a migrar. `@AccessMode()` y `@AllowedClients()` también funcionan en el guard que aplicás con `@UseGuards(GuardianGuard)` cuando `global: false`.
+
+### Express
+
+```ts
+import express from "express";
+import {
+  createGuardian,
+  getPrincipal,
+  parseGuardianMode,
+  apiKeyCredential,
+} from "@josepanz/guardian-express";
+import { captcha } from "@josepanz/guardian-express/captcha";
+
+const g = createGuardian({
+  credentials: [apiKeyCredential(/* ... */)],
+  mode: parseGuardianMode(process.env.GUARDIAN_MODE), // default enforce
+  log: (e) => console.info(JSON.stringify({ msg: "guardian-shadow", ...e })),
+});
+
+const app = express();
+
+// Lista de clientes por ruta: `with()` devuelve un Guardian con esos ajustes; el original no cambia.
+app.get(
+  "/reportes",
+  g.with({ allowedClients: ["svc-reportes", "svc-facturacion"] }).requireScopes("reports:read"),
+  (_req, res) => {
+    res.json({ ok: true });
+  },
+);
+app.get("/reportes/cerrado", g.with({ allowedClients: [] }).authenticated(), (_req, res) => {
+  res.json({ nunca: true }); // vacío = nadie
+});
+
+// Modo por ruta: esta observa sin bloquear aunque el resto esté en enforce.
+app.get("/legacy", g.with({ mode: "shadow" }).authenticated(), (req, res) => {
+  res.json({ cliente: getPrincipal(req)?.clientId ?? "anónimo" });
+});
+
+// Captcha con el mismo modo.
+app.post(
+  "/contacto",
+  captcha({
+    siteverifyUrl: "https://auth.example.com/captcha/v1/siteverify",
+    secret: process.env.CAPTCHA_SECRET ?? "",
+    mode: "shadow",
+  }),
+  (_req, res) => {
+    res.status(202).end();
+  },
+);
+```
+
+Un `mode` o una lista inválidos lanzan al armar el middleware (no a mitad de una request). En `off`/`shadow` usá `getPrincipal(req)` (puede ser `undefined`) en vez de `currentPrincipal(req)`, que lanza si no hay identidad.
+
+Migración progresiva paso a paso, con criterios de salida: [10.7](10-modos-de-integracion.md#107-migración-progresiva-off--shadow--enforce).
 
 ## 9.7 `@josepanz/guardian-captcha-widget`
 

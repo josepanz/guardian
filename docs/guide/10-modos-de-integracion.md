@@ -891,3 +891,27 @@ Los modos no son excluyentes. Combinaciones habituales:
 - **Modo 1 más modo 2 en el mismo tenant:** usuarios internos en guardian y clientes corporativos que entran por su IdP (`oidc_federation`), con `priority` distinta por fuente.
 - **Modo 2 más modo 3:** el login humano federado pasa por guardian y los servicios del IdP canjean sus JWT para llamar APIs.
 - **Modo 4 como paso previo:** empezás con las librerías y migrás luego a guardian; las APIs ya usan el pipeline, así que solo cambia el emisor (de tu credencial propia a `jwtCredential` contra la JWKS del auth-server).
+
+## 10.7 Migración progresiva `off` → `shadow` → `enforce`
+
+Cuando incorporás guardian a un servicio que ya está en producción (o cuando agregás una restricción nueva, como la lista de clientes permitidos de una ruta), no hace falta apostar todo a un único despliegue. Las librerías Node ([9.6.2](09-librerias-node.md#962-modos-off-shadow-y-enforce-y-clientes-permitidos)) y Java ([08](08-librerias-java.md#modos-java)) tienen el mismo interruptor de tres posiciones, y se aplica igual a la verificación de credenciales y tokens, a `@RequireCaptcha` y a las reglas de email.
+
+```mermaid
+flowchart LR
+  A["off<br/>no verifica<br/>no expone principal"] -->|"desplegar con el código nuevo,<br/>sin cambio de comportamiento"| B["shadow<br/>verifica y registra<br/>nunca rechaza"]
+  B -->|"0 denegaciones inesperadas<br/>durante un ciclo completo de tráfico"| C["enforce<br/>rechaza (401/403/503)<br/>default"]
+  B -->|"hay denegaciones legítimas:<br/>corregir credenciales, scopes<br/>o lista de clientes"| B
+  C -->|"regresión inesperada"| B
+```
+
+1. **`off`** (opcional). Desplegás la versión con la librería sin que cambie nada en las rutas: útil si tu servicio hoy no verifica y querés llegar al despliegue con el código ya integrado. Con `off` la request pasa y no hay principal.
+2. **`shadow`**. Se verifica de verdad y se registra un evento por request (`check`, `result`, `reason`, `status`, `route`, `clientId`), pero **nada se rechaza**. Buscá en esos logs las líneas `result: "deny"`: cada una es una request que en `enforce` habría fallado. Los motivos típicos son consumidores que todavía no mandan credencial (`NO_CREDENTIAL`), scopes o permisos que faltan (`SCOPE_MISSING`, `PERMISSION_DENIED`, `FORBIDDEN`), un cliente que no estaba en la lista (`CLIENT_NOT_ALLOWED`) o un captcha que el frontend aún no envía (`CAPTCHA_MISSING` o `CAPTCHA_REQUIRED`).
+3. **`enforce`**. Cuando el shadow queda limpio (ninguna denegación que no esperes, durante al menos un ciclo completo de tráfico: cierres de mes, procesos batch, clientes que llaman poco), pasás a `enforce`, que es el default y el comportamiento de siempre. Podés hacerlo **por ruta** (`@AccessMode("enforce")` en Nest, `g.with({ mode })` en Express, `mode(patrón, modo)` en el filtro servlet) para ir ruta por ruta en lugar de todo el servicio, y volver a `shadow` si aparece una regresión.
+
+Recomendaciones de operación:
+
+- Alertá sobre el **volumen de `result: "deny"`**, no sobre los `allow`. Una denegación nueva en `shadow` es una incidencia que `enforce` convertiría en un corte.
+- Los eventos no llevan secretos, pero sí rutas y `clientId`: tratalos como logs de acceso (retención y permisos de lectura acordes).
+- `shadow` **no sustituye** a la autorización de la aplicación: mientras está activo, cualquiera puede llamar. Mantenelo el tiempo mínimo, y no lo uses como estado permanente en rutas que mueven dinero o datos sensibles.
+- Una configuración inválida (modo desconocido, lista de clientes con entradas vacías) **impide arrancar** o lanza al armar el middleware: el fallo ocurre en el despliegue, no con tráfico real.
+- En Spring, recordá que las expresiones nativas de Spring Security (`hasAuthority`, `isAuthenticated()`) siguen aplicándose en `shadow`; para observarlas sin bloquear migralas a `@guardianAuthz` ([08](08-librerias-java.md#modos-java)).
