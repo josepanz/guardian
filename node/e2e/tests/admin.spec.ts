@@ -20,7 +20,7 @@ const TOUR_IDS = [
     new URL("../../apps/admin-console/src/tour/tours.ts", import.meta.url),
     "utf8",
   ).matchAll(/^ {2}"?([a-zA-Z-]+)"?: \[/gm),
-].map((m) => m[1]);
+].flatMap((m) => (m[1] === undefined ? [] : [m[1]]));
 
 async function openConsole(page: Page, path = "/"): Promise<void> {
   await page.addInitScript((ids: string[]) => {
