@@ -10,6 +10,8 @@ export interface IdpCode {
   readonly sub: string;
   readonly email?: string;
   readonly emailVerified?: boolean;
+  /** Claim `name`; `null` lo omite (por defecto lleva uno: el login no pasa por el aviso de nombre faltante). */
+  readonly name?: string | null;
   /** `amr` que el IdP declara en el id_token (RFC 8176). */
   readonly amr?: readonly string[];
   readonly nonce: string;
@@ -44,6 +46,7 @@ export async function startFakeIdp(clock: () => number): Promise<FakeIdp> {
     const now = clock();
     const claims: Record<string, unknown> = {
       sub: spec.sub,
+      ...(spec.name === null ? {} : { name: spec.name ?? "Usuario Federado" }),
       nonce: spec.tamper === "nonce" ? "otro-nonce" : spec.nonce,
       ...(spec.email === undefined ? {} : { email: spec.email }),
       ...(spec.emailVerified === undefined ? {} : { email_verified: spec.emailVerified }),

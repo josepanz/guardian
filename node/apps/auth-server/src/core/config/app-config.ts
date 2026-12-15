@@ -97,6 +97,8 @@ export interface AppConfig {
   readonly password: {
     /** 0 = sin vencimiento (NIST 800-63B); solo se activa por configuración. */
     readonly maxAgeDays: number;
+    /** 0 = sin aviso; solo rige con `maxAgeDays` > 0: días previos al vencimiento en que se avisa. */
+    readonly expiryWarningDays: number;
     readonly hibpEnabled: boolean;
     readonly hibpApiUrl: string;
   };

@@ -37,6 +37,7 @@ import { AuthorizationCodeIssuer } from "../interaction/authorization-code.issue
 import { AuthorizeRequestService } from "../interaction/authorize-request.service";
 import { AuthorizeService } from "../interaction/authorize.service";
 import { InteractionService } from "../interaction/interaction.service";
+import { AccountNoticesService } from "../users/account-notices.service";
 import { MfaFlowService } from "../interaction/mfa-flow.service";
 import { PasskeyLoginService } from "../interaction/passkey-login.service";
 import { WebauthnChallengeService } from "../mfa/webauthn-challenge.service";
@@ -115,6 +116,7 @@ const GRANTS = [
     AuthorizeRequestService,
     ParService,
     InteractionService,
+    AccountNoticesService,
     MfaFlowService,
     PasskeyLoginService,
     WebauthnChallengeService,
