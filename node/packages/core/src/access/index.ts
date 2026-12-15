@@ -8,6 +8,7 @@ export * from "./captcha-verify.js";
 export * from "./claims.js";
 export * from "./errors.js";
 export * from "./extractors.js";
+export * from "./mode.js";
 export * from "./grs-credential.js";
 export * from "./http.js";
 export * from "./introspection-credential.js";

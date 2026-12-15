@@ -63,6 +63,7 @@ export class CaptchaController {
         honeypot: dto.hp,
       },
       req.ip,
+      { userAgent: req.get("user-agent"), acceptLanguage: req.get("accept-language") },
     );
   }
 
@@ -83,7 +84,10 @@ export class CaptchaController {
     @Req() req: Request,
     @Body() dto: RedeemDto,
   ): Promise<{ token: string; expiresAt: number }> {
-    return this.captcha.redeem({ siteKey: dto.sitekey, ticket: dto.ticket }, req.ip);
+    return this.captcha.redeem(
+      { siteKey: dto.sitekey, ticket: dto.ticket, signals: dto.signals },
+      req.ip,
+    );
   }
 
   @Post("siteverify")
@@ -140,6 +144,11 @@ export class CaptchaController {
             ...(q.theme === undefined ? {} : { theme: q.theme }),
             ...(q.primary === undefined ? {} : { primary: q.primary.toLowerCase() }),
             ...(q.radius === undefined ? {} : { radius: q.radius }),
+          },
+          widget: {
+            mode: q.mode ?? config.widget.mode,
+            ...(q.execution === undefined ? {} : { execution: q.execution }),
+            ...(q.size === undefined ? {} : { size: q.size }),
           },
         }),
       );

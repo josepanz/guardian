@@ -2,6 +2,8 @@
 
 Guía práctica para que `login-ui`, `admin-console`, el widget de captcha y las notificaciones se vean como tu producto, **sin reconstruir imágenes y sin debilitar la CSP**. La referencia normativa (tokens, catálogo de `screenId`, variables CSS, clases estables y versionado) es [`docs/THEMING.md`](../THEMING.md): este capítulo no la repite, la usa. Las pantallas y sus `screenId` están en [6. Pantallas](06-pantallas.md).
 
+> **Ayudas y tutoriales de la consola.** Los tutoriales guiados y las ayudas contextuales de admin-console usan clases `gd-*` estables nuevas (`gd-tour-overlay`, `gd-tour-spot`, `gd-tour-popover`, `gd-tour-title`, `gd-tour-progress`, `gd-infotip`, `gd-infotip-button`, `gd-infotip-text`, `gd-label-row`; ver [`docs/THEMING.md`](../THEMING.md), sección 5). Se estilan con `custom.css` como el resto. Las variables `--gd-tour-*` las escribe el JavaScript con CSSOM para posicionar el popover: no las definas en `custom.css`.
+
 ## 7.1 Las tres capas
 
 ```mermaid
@@ -110,7 +112,7 @@ Los `reasons` son códigos cerrados, **nunca eco del valor enviado**. Los más c
 
 ## 7.3 Overrides por pantalla
 
-El mismo documento admite `screens.<screenId>` con un subconjunto de tokens (`logoUrl`, `palette`, `radius`, `spacing`, `shadow`, `buttonStyle`, `logoPosition`, `texts`). Se mezcla campo a campo sobre el global y se aplica solo en la raíz de esa pantalla. El catálogo de `screenId` está en la versión 3 (`SCREEN_CATALOG_VERSION`): la 3 suma `device`, la pantalla del device grant (`/device`, el ingreso del código de un dispositivo); la del consentimiento de ese flujo sigue siendo `consent`. Un `screenId` nuevo es compatible: sube la versión y nunca se reutiliza. Un `screenId` fuera del catálogo da `422` con `UNKNOWN_SCREEN`.
+El mismo documento admite `screens.<screenId>` con un subconjunto de tokens (`logoUrl`, `palette`, `radius`, `spacing`, `shadow`, `buttonStyle`, `logoPosition`, `texts`). Se mezcla campo a campo sobre el global y se aplica solo en la raíz de esa pantalla. El catálogo de `screenId` está en la versión 4 (`SCREEN_CATALOG_VERSION`): la 3 sumó `device`, la pantalla del device grant (`/device`, el ingreso del código de un dispositivo; la del consentimiento de ese flujo sigue siendo `consent`), y la 4 suma `admin-email-rules`, la pantalla de reglas de email de la consola. Un `screenId` nuevo es compatible: sube la versión y nunca se reutiliza. Un `screenId` fuera del catálogo da `422` con `UNKNOWN_SCREEN`.
 
 ```json
 {
@@ -314,6 +316,8 @@ El email es HTML con estilos en línea (los clientes de correo ignoran CSS exter
 | `theme`   | `light`, `dark`, `auto` | Modo del iframe           |
 | `primary` | `#RRGGBB`               | Handle del slider y botón |
 | `radius`  | entero 0 a 24           | Radio de los controles    |
+
+La casilla "No soy un robot" (cuando el sitio la exige) toma los mismos tokens: `primary` colorea el borde de foco, el spinner y el check; `radius` redondea la casilla; `theme` elige la paleta clara u oscura. Como la CSP del iframe prohíbe estilos en línea, todo se aplica por CSSOM, incluido el anillo de foco (`:focus-visible` se evalúa en JS y se refleja como `outline`), y el spinner usa la Web Animations API. No hay clases `gd-*` dentro del iframe: el aspecto se controla con estos tres tokens (y con la opción `size`: `normal`, `compact` o `flexible`).
 
 Dentro de login-ui estos valores salen de `screens.captcha-widget`. Para una UI de captcha totalmente propia usá `@josepanz/guardian-captcha-widget/headless` (`runHeadlessCaptcha`); ver [9. Librerías Node](09-librerias-node.md).
 

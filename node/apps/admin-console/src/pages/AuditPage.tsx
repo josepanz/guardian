@@ -12,6 +12,7 @@ import {
   type AuditVerification,
 } from "../api/models";
 import { ApiError, query, tenantPath } from "../api/http";
+import { ExportCsvButton } from "../components/ExportCsvButton";
 import { ActionStatus, Check, DataTable, Field, Section, Select } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
@@ -61,29 +62,27 @@ export function AuditPage(props: { readonly navigate?: (path: string) => void })
   const [filters, setFilters] = useState<Filters>(EMPTY);
   const [verdict, setVerdict] = useState<AuditVerification | undefined>(undefined);
   const verify = useAction();
-  const list = useList(
-    async (cursor): Promise<Page<AuditEvent>> => {
-      const qs = query({
-        before: cursor,
-        action: filters.action,
-        outcome: filters.outcome,
-        code: filters.code,
-        actor: filters.actor,
-        from: iso(filters.from),
-        to: iso(filters.to),
-        traceId: filters.traceId,
-        lang: filters.lang === "" ? lang : filters.lang,
-        includeData: filters.includeData,
-      });
-      return api.get(tenantPath(tenantId, `/audit${qs}`), (v) => {
-        const parsed = items(auditEvent)(v);
-        if (parsed === undefined) return undefined;
-        const before = record(v)?.nextBefore;
-        return { items: parsed, nextCursor: typeof before === "number" ? String(before) : null };
-      });
-    },
-    `audit:${tenantId}:${lang}:${JSON.stringify(filters)}`,
-  );
+  const fetchEvents = async (cursor: string | undefined): Promise<Page<AuditEvent>> => {
+    const qs = query({
+      before: cursor,
+      action: filters.action,
+      outcome: filters.outcome,
+      code: filters.code,
+      actor: filters.actor,
+      from: iso(filters.from),
+      to: iso(filters.to),
+      traceId: filters.traceId,
+      lang: filters.lang === "" ? lang : filters.lang,
+      includeData: filters.includeData,
+    });
+    return api.get(tenantPath(tenantId, `/audit${qs}`), (v) => {
+      const parsed = items(auditEvent)(v);
+      if (parsed === undefined) return undefined;
+      const before = record(v)?.nextBefore;
+      return { items: parsed, nextCursor: typeof before === "number" ? String(before) : null };
+    });
+  };
+  const list = useList(fetchEvents, `audit:${tenantId}:${lang}:${JSON.stringify(filters)}`);
 
   return (
     <>
@@ -172,6 +171,24 @@ export function AuditPage(props: { readonly navigate?: (path: string) => void })
             {t("audit.f.submit")}
           </button>
         </form>
+        {/* Sin `hash` de la cadena ni datos de filas: solo lo que muestra la tabla. */}
+        <ExportCsvButton
+          permission="audit:read"
+          filename="audit-events"
+          load={fetchEvents}
+          columns={[
+            { header: "#", value: (e) => e.seq },
+            { header: t("audit.col.date"), value: (e) => e.at },
+            { header: "code", value: (e) => e.code },
+            { header: "name", value: (e) => e.name },
+            { header: t("audit.col.actor"), value: (e) => e.actor },
+            { header: t("audit.col.action"), value: (e) => e.action },
+            { header: t("audit.col.resource"), value: (e) => e.resource },
+            { header: t("audit.col.outcome"), value: (e) => e.outcome },
+            { header: t("audit.col.reason"), value: (e) => e.reason },
+            { header: t("audit.col.trace"), value: (e) => e.traceId },
+          ]}
+        />
         <DataTable
           caption={t("audit.caption")}
           list={list}

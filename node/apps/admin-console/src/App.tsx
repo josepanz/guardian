@@ -28,9 +28,11 @@ import { SourcesPage } from "./pages/SourcesPage";
 import { TenantsPage } from "./pages/TenantsPage";
 import { TrustedIssuersPage } from "./pages/TrustedIssuersPage";
 import { UsersPage } from "./pages/UsersPage";
+import { EmailRulesPage } from "./pages/EmailRulesPage";
 import { WebhooksPage } from "./pages/WebhooksPage";
 import { ROUTES, captchaConfigSiteId, resolveRoute, type RouteName } from "./router";
 import { SessionProvider, useSession } from "./state/session";
+import { TourProvider } from "./tour/Tour";
 
 /** Cliente BFF de la consola (ver seed: `guardian-console`). */
 export const CONSOLE_CLIENT = "guardian-console";
@@ -77,7 +79,9 @@ export function App(props: {
           go={go}
           loginFailed={new URLSearchParams(location.search).get("login") === "failed"}
         >
-          <Routes location={location} navigate={navigate} />
+          <TourProvider>
+            <Routes location={location} navigate={navigate} />
+          </TourProvider>
         </SessionProvider>
       </BrandingBoundary>
     </I18nProvider>
@@ -132,6 +136,8 @@ function Screen(props: {
       return <TrustedIssuersPage />;
     case "webhooks":
       return <WebhooksPage />;
+    case "email-rules":
+      return <EmailRulesPage />;
     case "consumers":
       return <ConsumersPage />;
     case "sources":

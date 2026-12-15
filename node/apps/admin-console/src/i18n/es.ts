@@ -2,8 +2,11 @@
 // `Messages` obliga a que ambos tengan exactamente las mismas. Los textos de cada grupo de
 // pantallas viven en `groups/*.ts` (cada grupo declara es/en/pt juntos, con su propio prefijo).
 import { captchaConfig } from "./groups/captcha-config";
+import { captchaSite } from "./groups/captcha-site";
 import { branding } from "./groups/branding";
 import { identity } from "./groups/identity";
+import { emailRules } from "./groups/email-rules";
+import { help } from "./groups/help";
 import { integrations } from "./groups/integrations";
 import { security } from "./groups/security";
 
@@ -45,6 +48,7 @@ export const core = {
   "route.oauth-clients": "Clientes OAuth",
   "route.trusted-issuers": "Emisores de confianza",
   "route.webhooks": "Webhooks",
+  "route.email-rules": "Reglas de email",
   "route.consumers": "Consumers",
   "route.sources": "Identidades",
   "route.captcha": "Captcha",
@@ -98,6 +102,9 @@ export const es = {
   ...integrations.es,
   ...security.es,
   ...captchaConfig.es,
+  ...captchaSite.es,
+  ...emailRules.es,
+  ...help.es,
 } as const;
 
 export type MessageKey = keyof typeof es;

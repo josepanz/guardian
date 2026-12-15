@@ -1,5 +1,6 @@
 package io.github.josepanz.guardian.spring.boot2.app;
 
+import io.github.josepanz.guardian.spring.boot2.GuardianAllowedClients;
 import io.github.josepanz.guardian.spring.boot2.RequireCaptcha;
 import io.github.josepanz.guardian.spring.boot2.RequireStepUp;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -38,6 +39,13 @@ public class TestApp {
     @PreAuthorize("hasAuthority('PERM_users:read')")
     public String admin() {
       return "admin";
+    }
+
+    @GetMapping("/svc")
+    @GuardianAllowedClients("svc-a")
+    @PreAuthorize("isAuthenticated()")
+    public String svc() {
+      return "svc";
     }
 
     @GetMapping("/open")

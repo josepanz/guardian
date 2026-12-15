@@ -35,7 +35,9 @@ import { WebauthnChallengeService } from "../mfa/webauthn-challenge.service";
 import { NotificationPort } from "../notifications/notification.port";
 import { SessionService } from "../session/session.service";
 import { TenantService } from "../tenants/tenant.service";
+import { AccountNoticesService } from "./account-notices.service";
 import { PasswordPolicyService } from "./password-policy.service";
+import { normalizeDisplayName } from "./display-name";
 
 /** Antigüedad máxima de la autenticación para agregar o quitar factores. */
 export const FACTOR_REAUTH_SECONDS = 600;
@@ -58,6 +60,16 @@ export interface MeView {
     readonly authTime: number | undefined;
   };
   readonly mfa: SelfMfaView;
+  /**
+   * Vencimiento de la contraseña local: ausente si no vence (`PASSWORD_MAX_AGE_DAYS` = 0) o la
+   * cuenta no tiene contraseña local.
+   */
+  readonly passwordExpiresAt?: string;
+  readonly passwordDaysRemaining?: number;
+  /** `true` si corresponde mostrar el aviso (umbral `PASSWORD_EXPIRY_WARNING_DAYS` alcanzado). */
+  readonly passwordExpiryWarning: boolean;
+  /** `true` si el usuario no tiene nombre para mostrar. */
+  readonly missingName: boolean;
 }
 
 export interface SessionView {
@@ -99,6 +111,7 @@ export class SelfServiceService {
     private readonly passwordPolicy: PasswordPolicyService,
     private readonly notifications: NotificationPort,
     private readonly audit: AuditService,
+    private readonly notices: AccountNoticesService,
   ) {}
 
   private async actor(p: SelfPrincipal): Promise<Actor> {
@@ -166,7 +179,26 @@ export class SelfServiceService {
       permissions,
       session: { id: p.sessionId, acr: p.acr, authTime: p.authTime },
       mfa: await this.mfa.describeSelf(user, tenant),
+      ...(await this.notices.forUser(user)),
     };
+  }
+
+  /**
+   * Edita el nombre para mostrar del propio usuario (el email NO se edita desde acá). El valor se
+   * normaliza y valida (largo y caracteres); queda auditado y en la auditoría de datos (trigger).
+   * Para cuentas aprovisionadas por JIT, el IdP solo aporta el nombre al crear la cuenta: no se
+   * resincroniza en los logins siguientes, así que esta edición se conserva.
+   */
+  async updateProfile(p: SelfPrincipal, displayName: string): Promise<{ displayName: string }> {
+    const a = await this.actor(p);
+    const name = normalizeDisplayName(displayName);
+    if (name === undefined) {
+      await this.record(p, "me.profile.update", "failure", "", "DISPLAY_NAME_INVALID");
+      throw new BadRequestException();
+    }
+    await this.prisma.user.update({ where: { id: a.user.id }, data: { displayName: name } });
+    await this.record(p, "me.profile.update", "success", `user:${p.userPublicId}`);
+    return { displayName: name };
   }
 
   // ------------------------------------------------------------------ factores

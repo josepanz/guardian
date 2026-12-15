@@ -25,12 +25,31 @@ const config = {
   bindIp: true,
   slider: { tolerancePx: 6, trackWidth: 280 },
   minSolveMs: { pow: 0, arithmetic: 700, riddle: 1500, slider: 900 },
-  scoring: { perFailure: 20 },
+  scoring: {
+    perFailure: 20,
+    webdriver: 40,
+    clickSkipped: 30,
+    clickTooFast: 20,
+    noPointerMoves: 10,
+    solveTooFast: 15,
+  },
+  interaction: { clickMode: "never", riskThreshold: 35 },
+  widget: { mode: "managed" },
+  onSuspended: "reject",
   defaultLocale: "es",
 };
 const site = (version: number, cfg: unknown = config): Reply => ({
   status: 200,
-  body: { id: "cs-1", name: "principal", hasGatewaySecret: false, version, config: cfg },
+  body: {
+    id: "cs-1",
+    name: "principal",
+    siteKey: "gck_demo",
+    allowedHosts: ["app.example.org", "*.example.net"],
+    status: "active",
+    hasGatewaySecret: false,
+    version,
+    config: cfg,
+  },
 });
 
 function setup(patch?: (c: Call) => Reply, permissions?: readonly string[]) {
@@ -99,7 +118,16 @@ describe("captcha: pantalla de configuración", () => {
     expect(patches()[0]?.headers?.["If-Match"]).toBe('"7"');
     expect(patches()[0]?.body).toEqual({
       reason: "endurecer",
-      config: { scoring: { perFailure: 30 } },
+      config: {
+        scoring: {
+          perFailure: 30,
+          webdriver: 40,
+          clickSkipped: 30,
+          clickTooFast: 20,
+          noPointerMoves: 10,
+          solveTooFast: 15,
+        },
+      },
     });
   });
 

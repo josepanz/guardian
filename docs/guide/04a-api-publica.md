@@ -21,6 +21,7 @@ flowchart LR
   LUI -->|branding, política de captcha| PUB["branding y captcha del tenant"]
   IDP["IdP externo"] -->|redirect| FED["/v1/federation/callback"]
   M2M["Consumer M2M / resource server"] -->|whoami, verify, status, revocaciones| CLI["/v1/client, /v1/credentials/*"]
+  M2M -->|evaluate email| EMR["/v1/email-rules/evaluate"]
   WID["Widget de captcha / backend del sitio"] -->|issue, solve, redeem, siteverify| CAP["/captcha/v1/*"]
   ORQ["Orquestador"] -->|live, ready| HEALTH["/health/*"]
 ```
@@ -78,6 +79,7 @@ La columna **Auth** usa estos términos:
 | GET       | `/v1/bff/callback`                                                  | Pública (cookie `__Host-gdn_bff` + `state`)        |
 | GET       | `/v1/session/csrf`                                                  | Cookie de acceso BFF                               |
 | GET       | `/v1/me`                                                            | Self-service                                       |
+| PATCH     | `/v1/me`                                                            | Self-service                                       |
 | POST      | `/v1/me/factors/totp`, `/v1/me/factors/totp/confirm`                | Self-service                                       |
 | POST      | `/v1/me/factors/otp`, `/v1/me/factors/otp/confirm`                  | Self-service                                       |
 | POST      | `/v1/me/factors/webauthn/options`, `/v1/me/factors/webauthn/verify` | Self-service                                       |
@@ -89,6 +91,7 @@ La columna **Auth** usa estos términos:
 | POST      | `/v1/me/password`                                                   | Self-service                                       |
 | GET       | `/v1/client/whoami`                                                 | API Client                                         |
 | POST      | `/v1/credentials/verify`                                            | API Client, scope `credentials:verify`             |
+| POST      | `/v1/email-rules/evaluate`                                          | API Client, scope `email-rules:evaluate`           |
 | GET       | `/v1/credentials/status`                                            | API Client, scope `credentials:read`               |
 | GET       | `/v1/credentials/revocations`                                       | API Client, scope `credentials:read`               |
 | GET       | `/v1/credentials/revocations/stream`                                | API Client, scope `credentials:read`               |
@@ -548,7 +551,35 @@ Respuesta `200`, el siguiente paso (y `Set-Cookie` SSO si el login se cerró):
 { "next": "mfa" }
 ```
 
-`next` es `mfa`, `consent`, `resume` (con `resumeUrl`) o `redirect` (con `redirectUrl`). Errores: 400 (validación), 403 (CSRF, Origin o captcha), 404, 429. Credenciales incorrectas, cuenta bloqueada o inexistente dan la misma respuesta genérica.
+`next` es `mfa`, `notice`, `consent`, `resume` (con `resumeUrl`) o `redirect` (con `redirectUrl`). `notice` aparece **solo después de una autenticación exitosa** (también tras el segundo factor, la passkey o la federación) y solo si hay un aviso no bloqueante que mostrar (contraseña por vencer, nombre faltante); ver `GET /v1/interactions/:id/notices`. Errores: 400 (validación), 403 (CSRF, Origin o captcha), 404, 429. Credenciales incorrectas, cuenta bloqueada o inexistente dan la misma respuesta genérica.
+
+### GET /v1/interactions/:id/notices
+
+Avisos **no bloqueantes** del usuario que acaba de autenticarse en esta interacción, y el paso al que seguir con "Más tarde". Solo existe con la interacción ya autenticada: antes de eso (o con un id inexistente o vencido) responde **404**, así que nada sobre el estado de una cuenta se revela a quien no se autenticó. Rate limit estricto. Sin CSRF (es una lectura).
+
+```bash
+curl -s https://auth.example.com/v1/interactions/INTERACTION_ID/notices
+```
+
+```json
+{
+  "passwordExpiresAt": "2026-03-11T12:00:00.000Z",
+  "passwordDaysRemaining": 10,
+  "passwordExpiryWarning": true,
+  "missingName": false,
+  "continue": { "next": "consent" }
+}
+```
+
+| Campo                   | Significado                                                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `passwordExpiresAt`     | Vencimiento de la contraseña local (ISO 8601). Ausente si las contraseñas no vencen o la cuenta no tiene contraseña local (federada, LDAP). |
+| `passwordDaysRemaining` | Días enteros que quedan (redondeo hacia arriba, mínimo 0). Acompaña a `passwordExpiresAt`.                                                  |
+| `passwordExpiryWarning` | `true` si `PASSWORD_EXPIRY_WARNING_DAYS` > 0 y quedan esos días o menos.                                                                    |
+| `missingName`           | `true` si el usuario no tiene nombre para mostrar.                                                                                          |
+| `continue`              | El paso que sigue si el usuario elige "Más tarde": `{ "next": "consent" }` o `{ "next": "resume", "resumeUrl": "..." }`.                    |
+
+"Más tarde" no cambia nada en el servidor: la UI simplemente sigue `continue`. El aviso no se muestra al reutilizar una sesión SSO ni en un step-up (no son un inicio de sesión nuevo).
 
 ### POST /v1/interactions/:id/passkey/options y /passkey/verify
 
@@ -672,6 +703,7 @@ WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values="u
 | Método y ruta                          | Cuerpo                                     | Respuesta                                                |
 | -------------------------------------- | ------------------------------------------ | -------------------------------------------------------- |
 | GET `/v1/me`                           | n/a                                        | Perfil (abajo)                                           |
+| PATCH `/v1/me`                         | `{displayName}` (1 a 100 caracteres)       | `{displayName}` (normalizado)                            |
 | POST `/v1/me/factors/totp`             | n/a                                        | `{factorId, otpauthUri, secret}`                         |
 | POST `/v1/me/factors/totp/confirm`     | `{factorId, code}`                         | `{recoveryCodes?}`                                       |
 | POST `/v1/me/factors/otp`              | `{type: "email"\|"sms", phone?}`           | `{factorId, destination}`                                |
@@ -696,6 +728,10 @@ curl -s https://auth.example.com/v1/me -H "Authorization: Bearer EXAMPLE_ACCESS_
   "displayName": "Ana",
   "emailVerified": true,
   "hasPassword": true,
+  "passwordExpiresAt": "2026-03-11T12:00:00.000Z",
+  "passwordDaysRemaining": 10,
+  "passwordExpiryWarning": true,
+  "missingName": false,
   "tenant": { "id": "ten_EXAMPLE", "slug": "acme", "name": "Acme" },
   "permissions": ["orders:read"],
   "session": { "id": "ses_EXAMPLE", "acr": "urn:guardian:acr:2", "authTime": 1790000000 },
@@ -708,6 +744,23 @@ curl -s https://auth.example.com/v1/me -H "Authorization: Bearer EXAMPLE_ACCESS_
   }
 }
 ```
+
+Vencimiento de la contraseña: `passwordExpiresAt` y `passwordDaysRemaining` aparecen solo si `PASSWORD_MAX_AGE_DAYS` > 0 y la cuenta tiene contraseña local; `passwordExpiryWarning` es `true` cuando además `PASSWORD_EXPIRY_WARNING_DAYS` > 0 y quedan esos días o menos (es lo que usa "Mi cuenta" para su banner). `missingName` es `true` si `displayName` es nulo o está en blanco.
+
+#### PATCH /v1/me: editar el nombre
+
+Autoservicio del **nombre para mostrar**; el email **no** se edita desde acá (un campo desconocido, como `email`, da 400: `forbidNonWhitelisted`). Rate limit estricto; no exige step-up (no es una operación sensible).
+
+```bash
+curl -s -X PATCH https://auth.example.com/v1/me \
+  -H "Authorization: Bearer EXAMPLE_ACCESS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"displayName":"  Ana   María  O'"'"'Neil-Pérez "}'
+# {"displayName":"Ana María O'Neil-Pérez"}
+```
+
+El valor se normaliza (NFC, recorte y colapso de espacios) y se valida: de 1 a 100 caracteres, que empiecen con letra o número y contengan solo letras, marcas, números, espacios y `. , ' ’ _ -`. Sin caracteres de control, sin `<` `>` ni símbolos: da **400** si no cumple. El cambio queda auditado como `me.profile.update` (éxito o `DISPLAY_NAME_INVALID`) y en la auditoría de datos (la tabla `user` ya tiene el trigger).
+
+> **JIT y nombre editado.** En las cuentas aprovisionadas por JIT (federación, LDAP, verificador remoto), el IdP aporta el nombre **solo al crear la cuenta**: los logins siguientes re-sincronizan los claims mapeados (reglas `map`) pero no `displayName`. Por eso el nombre editado en "Mi cuenta" se conserva. Si en el futuro se re-sincroniza el nombre desde el IdP en cada login, esa edición podría pisarse; hoy no hay un flag para eso porque no hace falta.
 
 Cada elemento de `sessions.items`: `{id, client, createdAt, lastSeenAt, authTime, expiresAt, acr, amr, current}`. Errores: 401 (sin sesión o step-up), 403 (CSRF/Origin), 400 (validación, código incorrecto), 404 (factor o sesión ajena o inexistente), 422 (contraseña nueva que no cumple la política), 429.
 
@@ -771,6 +824,34 @@ curl -s https://auth.example.com/v1/credentials/verify \
 ```
 
 `cache_ttl` es cuánto puede cachear el resultado el resource server (segundos; tope `CLIENT_CACHE_SECONDS`). **Todo rechazo de la credencial es `200 {"active": false}`** (anti-enumeración); 400 solo para un pedido mal formado; 429 con `Retry-After` por el rate limit del cliente verificado o por agotar el presupuesto de rechazos del resource server; 503 si falla el store de nonces. La respuesta lleva `Cache-Control: no-store`.
+
+### POST /v1/email-rules/evaluate
+
+Pregunta si un email está permitido por un **ruleset de email** del tenant del cliente (p. ej. "¿puede registrarse esta dirección en mi sistema?"). Se autentica como API Client (Basic, API key, GRS-1 o Bearer `client_credentials`) con el scope **`email-rules:evaluate`**. El cliente solo ve los rulesets de **su** tenant: uno ajeno, inexistente o borrado es el mismo `404`. Los rulesets se administran en [4b, sección 21](04b-api-administracion.md#21-reglas-de-email-por-tenant) y en la pantalla de [reglas de email](06-pantallas.md#reglas-de-email--admin-email-rules).
+
+Cuerpo (todo campo no listado es 400): `ruleset` (el `code` del ruleset, `^[a-z0-9]+(-[a-z0-9]+)*$`, hasta 64) y `email` (hasta 512 caracteres).
+
+```bash
+curl -s https://auth.example.com/v1/email-rules/evaluate \
+  -u "svc-altas:EXAMPLE_SECRET" -H "Content-Type: application/json" \
+  -d '{"ruleset":"alta-usuarios","email":"Ana.Perez@Example.COM"}'
+```
+
+```json
+{ "decision": "allow", "reason": "rule", "ruleId": "r_EXAMPLE", "version": 7, "cacheTtl": 300 }
+```
+
+| Campo      | Significado                                                                                                                                     |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `decision` | `allow` o `deny`.                                                                                                                               |
+| `reason`   | `rule` (decidió una regla), `default` (ninguna coincidió: rige el default del modo), `malformed` (el email no es válido) o `ruleset-suspended`. |
+| `ruleId`   | Id público de la regla que decidió; solo con `reason: "rule"`. Es para diagnóstico interno: **no se lo muestres al usuario final**.             |
+| `version`  | Sube con cada cambio del ruleset o de sus reglas: usala como clave de caché.                                                                    |
+| `cacheTtl` | Segundos que conviene cachear: 300 si es allow, 60 si es deny, 15 si el ruleset está suspendido.                                                |
+
+**Semántica.** (1) Si el ruleset está **suspendido** es un interruptor de emergencia: responde `allow` con `ruleset-suspended`, sin mirar el email. (2) El email se **normaliza**: recorte de bordes, exactamente un `@`, parte local de 1 a 64 octetos (no se modifica ni se pasa a minúsculas), total de hasta 254, dominio en minúsculas sin punto final, IDN convertido a punycode y sintaxis de hostname con al menos dos etiquetas; si no cumple, `deny` con `malformed`. (3) Candidatas: reglas activas, no borradas y vigentes (`[validFrom, validUntil)`). (4) Orden: prioridad ascendente, a igual prioridad `deny` antes que `allow`, luego id. (5) La **primera coincidencia** decide. (6) Sin coincidencia: `allowlist` niega y `denylist` permite. Las regex corren con RE2 (sin retroceso) y fallan cerrado: una `allow` con regex inválida no habilita nada y una `deny` inválida bloquea.
+
+Errores: 400 (cuerpo mal formado), 401 (credencial ausente o inválida), 403 (falta el scope), 404 (ruleset de otro tenant, inexistente o borrado), 429 (rate limit del cliente, con `Retry-After`: el mismo `rateLimitPerMinute` y `burst` del API Client y el throttler global). La respuesta lleva `Cache-Control: no-store`: el que cachea es el cliente (ver [9.6.1](09-librerias-node.md#961-reglas-de-email) y [Java](08-librerias-java.md#reglas-de-email-en-java)).
 
 ### GET /v1/credentials/status
 
@@ -836,7 +917,37 @@ Con Redis, el stream funciona entre réplicas; sin Redis, solo ve eventos de su 
 
 ## 10. Captcha
 
-El widget (`@josepanz/guardian-captcha-widget`, ver [09-librerias-node.md](09-librerias-node.md)) usa `issue`, `solve` y `redeem` desde un iframe aislado; el backend del sitio verifica con `siteverify`. Los flujos están en [05-flujos.md](05-flujos.md). Todos son públicos, con rate limit propio por familia (`issue`, `redeem`, `siteverify`) y errores genéricos. `action` debe cumplir `^[a-z][a-z0-9_-]{0,31}$`.
+El widget (`@josepanz/guardian-captcha-widget`, ver [09-librerias-node.md](09-librerias-node.md)) usa `issue`, `solve` y `redeem` desde un iframe aislado; el backend del sitio verifica con `siteverify`. Los flujos están en [05-flujos.md](05-flujos.md). Todos son públicos, con rate limit propio por familia y errores genéricos. `action` debe cumplir `^[a-z][a-z0-9_-]{0,31}$`.
+
+**Rate limit.** Los cuatro endpoints (`issue`, `solve`, `redeem`, `siteverify`) tienen límite propio por minuto e IP, independiente del límite global y del de formularios: `CAPTCHA_ISSUE_RATE_LIMIT` (`issue`), `CAPTCHA_REDEEM_RATE_LIMIT` (`solve` y `redeem`) y `CAPTCHA_SITEVERIFY_RATE_LIMIT` (`siteverify`); ver [3. Configuración](03-configuracion.md). Además, la escalera de riesgo sube la dificultad con los fallos recientes de esa IP (hash con fecha) y el sitio. No hay un límite adicional por sitio e IP: el límite por IP más la escalera ya lo cubren.
+
+### Flujo completo con la casilla
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant W as Widget (iframe)
+  participant S as auth-server
+  participant B as Backend del sitio
+  W->>S: POST issue (sitekey, host, action)
+  S-->>W: challenge firmado + interaction click|auto (+ kind, params)
+  alt interaction = click
+    W->>W: muestra la casilla (el desafío no arranca hasta el click)
+    Note over W: mide retraso del click, movimientos y webdriver
+  end
+  W->>W: resuelve el PoW (o el desafío escalado)
+  W->>S: POST solve (challenge, answer)
+  S-->>W: ticket (el desafío admite un solo intento)
+  W->>S: POST redeem (ticket, signals)
+  alt claim click sin interacted=true, o riesgo de señales >= 100
+    S-->>W: 403 (evento failed: click_required o risk_signals)
+  else canje válido
+    S-->>W: token GCT-1 de un solo uso
+  end
+  W->>B: token (X-Captcha-Token / campo del formulario)
+  B->>S: POST siteverify (secret, response)
+  S-->>B: success + metadata
+```
 
 ### POST /captcha/v1/issue
 
@@ -857,7 +968,7 @@ curl -s https://auth.example.com/captcha/v1/issue -H "Content-Type: application/
 }
 ```
 
-`kind` es el tipo de desafío (`pow`, `arithmetic`, `riddle` o `slider`); `level` es el escalón de la escalera de riesgo. Errores: 400, 404 o respuesta genérica si el sitekey o el host no son válidos, 429.
+`kind` es el tipo de desafío (`pow`, `arithmetic`, `riddle`, `slider`, `gateway` o `bypass`); `level` es el escalón de la escalera de riesgo. `interaction` es `click` si el widget debe mostrar la casilla "No soy un robot" antes de resolver, o `auto` si no (según `interaction.clickMode` del sitio: `never`, `always` o `risk`; con `risk` se exige si el puntaje del escalón alcanza `interaction.riskThreshold` o si el cliente es sospechoso: sin `User-Agent`, `User-Agent` headless o sin `Accept-Language`). Esas dos cabeceras solo se leen para decidir; no se guardan. El desafío firmado registra el requisito (`claim`): el canje sin interacción válida falla. Un sitio suspendido con `onSuspended: bypass` responde `kind: "bypass"` (ver más abajo). Errores: 400, 404 o respuesta genérica si el sitekey o el host no son válidos (también 404 para un sitio suspendido con `onSuspended: reject`), 429.
 
 ### POST /captcha/v1/solve
 
@@ -865,7 +976,19 @@ Cuerpo: `sitekey`, `challenge` (1 a 4096), `answer` (obligatorio; el tipo depend
 
 ### POST /captcha/v1/redeem
 
-Cuerpo: `sitekey`, `ticket` (1 a 4096). Canjea el ticket por el **token de un solo uso** GCT-1 que el formulario manda al backend.
+Cuerpo: `sitekey`, `ticket` (1 a 4096) y `signals?`. Canjea el ticket por el **token de un solo uso** GCT-1 que el formulario manda al backend.
+
+`signals` son las señales de interacción que mide el widget. Se validan por rango en el servidor (un valor fuera de rango o una clave desconocida es **400**) y **no se les cree**: solo suman al puntaje de riesgo, y el timing lo sigue decidiendo el reloj del servidor.
+
+| Señal          | Tipo    | Rango     | Qué es                                                              |
+| -------------- | ------- | --------- | ------------------------------------------------------------------- |
+| `interacted`   | boolean | —         | El click vino de un evento de confianza (`isTrusted`)               |
+| `clickDelayMs` | entero  | 0..600000 | Ms desde que se mostró la casilla hasta el click                    |
+| `pointerMoves` | entero  | 0..10000  | Movimientos del puntero antes del click (tope)                      |
+| `webdriver`    | boolean | —         | `navigator.webdriver === true`                                      |
+| `solveMs`      | entero  | 0..600000 | Ms que tardó el cliente en resolver (para el puntaje, no el timing) |
+
+Reglas del canje: si el desafío exigió click (`interaction: "click"`) y no llega `interacted: true`, responde **403** (evento `failed`, `errorCode: click_required`). Cada señal presente suma su peso de `scoring` (`webdriver`, `clickSkipped`, `clickTooFast` si el click tardó menos de 150 ms, `noPointerMoves`, `solveTooFast` si el cliente declara menos de la mitad del tiempo mínimo humano del tipo; ver [4b §8](04b-api-administracion.md)). Con un puntaje de señales de 100 o más, **403** (`risk_signals`); si alcanza `interaction.riskThreshold` el canje pasa pero esa IP suma un fallo y la próxima emisión escala. El ticket se consume en el intento (un segundo canje es 403).
 
 ```json
 { "token": "EXAMPLE_GCT1_TOKEN", "expiresAt": 1790000300 }
@@ -887,9 +1010,12 @@ curl -s https://auth.example.com/captcha/v1/siteverify \
   "hostname": "app.example.com",
   "error-codes": [],
   "action": "login",
-  "cdata": ""
+  "cdata": "",
+  "metadata": { "kind": "pow", "level": 0 }
 }
 ```
+
+`metadata.bypass: true` aparece solo con el token de un sitio suspendido con `onSuspended: bypass` (`kind: "bypass"`). `cdata` queda vacío: el token GCT-1 no lleva datos de cliente.
 
 Un token inválido o ya usado responde `200` con:
 
@@ -901,11 +1027,15 @@ Un token inválido o ya usado responde `200` con:
 
 ### GET /captcha/v1/api.js
 
-Script del widget con la API de Turnstile (`render`, `reset`, `getResponse`, `remove`). `Cache-Control: public, max-age=300`, `Cross-Origin-Resource-Policy: cross-origin`. 503 si el bundle no está disponible.
+Script del widget con la API de Turnstile (`render`, `reset`, `getResponse`, `remove`, `isExpired`, `execute`) y las opciones de modo del [capítulo 9](09-librerias-node.md#97-josepanzguardian-captcha-widget). `Cache-Control: public, max-age=300`, `Cross-Origin-Resource-Policy: cross-origin`. 503 si el bundle no está disponible.
 
 ### GET /captcha/v1/frame
 
-Documento HTML del iframe aislado, con `frame-ancestors` armado con los hostnames del sitio (nunca `*`). Query: `sitekey` y `origin` (obligatorios; el hostname de `origin` debe estar entre los permitidos del sitio, si no **404**), `action?`, `locale?`, y tokens de tema `theme` (`light`, `dark` o `auto`), `primary` (`RRGGBB` sin `#`) y `radius` (0 a 24).
+Documento HTML del iframe aislado, con `frame-ancestors` armado con los hostnames del sitio (nunca `*`). Query: `sitekey` y `origin` (obligatorios; el hostname de `origin` debe estar entre los permitidos del sitio, si no **404**), `action?`, `locale?`, y tokens de tema `theme` (`light`, `dark` o `auto`), `primary` (`RRGGBB` sin `#`) y `radius` (0 a 24); más `mode` (`managed`, `non_interactive` o `invisible`; sin él rige `widget.mode` del sitio), `execution` (`render` o `execute`) y `size` (`normal`, `compact` o `flexible`).
+
+### Sitio suspendido (`onSuspended`)
+
+Con `onSuspended: "reject"` (default) un sitio suspendido responde 404 en `issue`, `solve` y `redeem` y deja el evento `rejected-suspended`. Con `"bypass"` es un interruptor de emergencia para incidentes: `issue` devuelve `kind: "bypass"` sin desafío, el widget lo canjea igual (`solve` con `{}`) y `siteverify` responde `success: true` con `metadata.bypass: true`. Un token de bypass solo vale mientras el sitio siga suspendido con esa política; al reactivarlo deja de valer. Es una decisión de seguridad: **nadie se verifica mientras dure**. El cambio de `onSuspended` queda en la auditoría (`CAPTCHA_BYPASS_CHANGED`) y cada bypass en el log de eventos.
 
 ### GET /v1/tenants/:slug/captcha
 

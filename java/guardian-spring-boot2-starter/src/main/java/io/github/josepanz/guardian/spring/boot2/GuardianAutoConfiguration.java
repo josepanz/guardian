@@ -14,6 +14,7 @@ import io.github.josepanz.guardian.core.http.HttpTransport;
 import io.github.josepanz.guardian.core.http.UrlConnectionTransport;
 import io.github.josepanz.guardian.core.introspection.IntrospectionClient;
 import io.github.josepanz.guardian.core.jwks.RemoteJwkSource;
+import io.github.josepanz.guardian.core.mode.GuardianEventLog;
 import io.github.josepanz.guardian.core.pipeline.ApiKeyCredentialVerifier;
 import io.github.josepanz.guardian.core.pipeline.BasicCredentialVerifier;
 import io.github.josepanz.guardian.core.pipeline.BearerCredentialVerifier;
@@ -120,6 +121,13 @@ public class GuardianAutoConfiguration {
   @ConditionalOnMissingBean
   public PrincipalResolver guardianPrincipalResolver() {
     return new DefaultPrincipalResolver();
+  }
+
+  /** Destino de los eventos de {@code shadow}: {@code java.util.logging}, una línea JSON. */
+  @Bean
+  @ConditionalOnMissingBean
+  public GuardianEventLog guardianEventLog() {
+    return GuardianEventLog.jul();
   }
 
   @Bean

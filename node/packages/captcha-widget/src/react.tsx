@@ -1,7 +1,9 @@
 // Adapter React del widget. Patrón: componente delgado sobre `CaptchaWidget` — monta el iframe en un
 // <div> y lo limpia al desmontar. `react` es dependencia opcional (peer) y vive en un subpath propio
 // (`@josepanz/guardian-captcha-widget/react`) para no arrastrarlo a quien usa el web component.
-import { useEffect, useRef } from "react";
+// Con `ref` se obtiene la API imperativa (`execute`, `reset`, `getResponse`, `isExpired`); cambiar
+// una opción de UI remonta el widget.
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { CaptchaWidget, type WidgetOptions } from "./controller";
 
 export interface GuardianCaptchaProps extends Omit<
@@ -14,40 +16,113 @@ export interface GuardianCaptchaProps extends Omit<
   readonly className?: string;
 }
 
-export function GuardianCaptcha(props: GuardianCaptchaProps) {
-  const host = useRef<HTMLDivElement>(null);
-  const handlers = useRef(props);
-  handlers.current = props;
-  const { sitekey, baseUrl, action, locale, theme, primary, radius, refreshBeforeSeconds } = props;
+/** API imperativa expuesta por `ref`. */
+export interface GuardianCaptchaHandle {
+  execute(): void;
+  reset(): void;
+  getResponse(): string | undefined;
+  isExpired(): boolean;
+}
 
-  useEffect(() => {
-    const container = host.current;
-    if (container === null) return undefined;
-    const widget = new CaptchaWidget(container, {
+export const GuardianCaptcha = forwardRef<GuardianCaptchaHandle, GuardianCaptchaProps>(
+  function GuardianCaptcha(props, ref) {
+    const host = useRef<HTMLDivElement>(null);
+    const widgetRef = useRef<CaptchaWidget | undefined>(undefined);
+    const handlers = useRef(props);
+    handlers.current = props;
+    const {
       sitekey,
       baseUrl,
-      ...(action === undefined ? {} : { action }),
-      ...(locale === undefined ? {} : { locale }),
-      ...(theme === undefined ? {} : { theme }),
-      ...(primary === undefined ? {} : { primary }),
-      ...(radius === undefined ? {} : { radius }),
-      ...(refreshBeforeSeconds === undefined ? {} : { refreshBeforeSeconds }),
-      callback: (token) => {
-        handlers.current.onToken?.(token);
-      },
-      onError: (code) => {
-        handlers.current.onError?.(code);
-      },
-      onExpired: () => {
-        handlers.current.onExpired?.();
-      },
-    });
-    return () => {
-      widget.remove();
-    };
-  }, [sitekey, baseUrl, action, locale, theme, primary, radius, refreshBeforeSeconds]);
+      action,
+      cData,
+      locale,
+      theme,
+      primary,
+      radius,
+      refreshBeforeSeconds,
+      mode,
+      appearance,
+      execution,
+      retry,
+      retryInterval,
+      refreshExpired,
+      size,
+      responseFieldName,
+    } = props;
 
-  return (
-    <div ref={host} {...(props.className === undefined ? {} : { className: props.className })} />
-  );
-}
+    useImperativeHandle(
+      ref,
+      () => ({
+        execute: () => {
+          widgetRef.current?.execute();
+        },
+        reset: () => {
+          widgetRef.current?.reset();
+        },
+        getResponse: () => widgetRef.current?.getResponse(),
+        isExpired: () => widgetRef.current?.isExpired() ?? false,
+      }),
+      [],
+    );
+
+    useEffect(() => {
+      const container = host.current;
+      if (container === null) return undefined;
+      const widget = new CaptchaWidget(container, {
+        sitekey,
+        baseUrl,
+        ...(action === undefined ? {} : { action }),
+        ...(cData === undefined ? {} : { cData }),
+        ...(locale === undefined ? {} : { locale }),
+        ...(theme === undefined ? {} : { theme }),
+        ...(primary === undefined ? {} : { primary }),
+        ...(radius === undefined ? {} : { radius }),
+        ...(refreshBeforeSeconds === undefined ? {} : { refreshBeforeSeconds }),
+        ...(mode === undefined ? {} : { mode }),
+        ...(appearance === undefined ? {} : { appearance }),
+        ...(execution === undefined ? {} : { execution }),
+        ...(retry === undefined ? {} : { retry }),
+        ...(retryInterval === undefined ? {} : { retryInterval }),
+        ...(refreshExpired === undefined ? {} : { refreshExpired }),
+        ...(size === undefined ? {} : { size }),
+        ...(responseFieldName === undefined ? {} : { responseFieldName }),
+        callback: (token) => {
+          handlers.current.onToken?.(token);
+        },
+        onError: (code) => {
+          handlers.current.onError?.(code);
+        },
+        onExpired: () => {
+          handlers.current.onExpired?.();
+        },
+      });
+      widgetRef.current = widget;
+      return () => {
+        widget.remove();
+        widgetRef.current = undefined;
+      };
+    }, [
+      sitekey,
+      baseUrl,
+      action,
+      cData,
+      locale,
+      theme,
+      primary,
+      radius,
+      refreshBeforeSeconds,
+      mode,
+      appearance,
+      execution,
+      retry,
+      retryInterval,
+      refreshExpired,
+      size,
+      responseFieldName,
+    ]);
+
+    return (
+      <div ref={host} {...(props.className === undefined ? {} : { className: props.className })} />
+    );
+  },
+);

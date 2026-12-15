@@ -5,16 +5,39 @@ import type { NextFunction, Request, RequestHandler, Response } from "express";
 import {
   AccessError,
   captchaTokenOf,
+  checkCaptcha,
   guardianRequestFrom,
+  parseGuardianMode,
+  routeLabel,
   verifyCaptchaSiteverify,
   type CaptchaVerifyOptions,
+  type GuardianLog,
+  type GuardianMode,
 } from "@josepanz/guardian-core";
 import { deny } from "./respond.js";
 
-export function captcha(options: CaptchaVerifyOptions): RequestHandler {
+export interface CaptchaMiddlewareOptions extends CaptchaVerifyOptions {
+  /** `off` | `shadow` | `enforce` (default `enforce`). `shadow` consulta, registra y nunca rechaza. */
+  readonly mode?: GuardianMode;
+  /** Destino de los eventos de `shadow` (default: una línea JSON por evento en stderr). */
+  readonly log?: GuardianLog;
+}
+
+export function captcha(options: CaptchaMiddlewareOptions): RequestHandler {
+  const mode = parseGuardianMode(options.mode); // inválido: lanza al armar
   return (req: Request, res: Response, next: NextFunction): void => {
     const g = guardianRequestFrom(req);
-    verifyCaptchaSiteverify(options, { token: captchaTokenOf(g), remoteIp: g.ip }).then(
+    const route = (req as { route?: { path?: unknown } }).route;
+    checkCaptcha({
+      mode,
+      route: routeLabel(
+        g.method,
+        g.target,
+        typeof route?.path === "string" ? route.path : undefined,
+      ),
+      log: options.log,
+      verify: () => verifyCaptchaSiteverify(options, { token: captchaTokenOf(g), remoteIp: g.ip }),
+    }).then(
       () => {
         next();
       },

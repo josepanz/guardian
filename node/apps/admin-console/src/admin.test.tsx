@@ -169,7 +169,7 @@ describe("usuarios y roles", () => {
     );
     await user.type(await screen.findByLabelText("Nombre del rol"), "auditor");
     await user.type(screen.getByLabelText("Permisos iniciales"), "audit:read");
-    await user.click(screen.getByLabelText(/Privilegiado/));
+    await user.click(screen.getByRole("checkbox", { name: /Privilegiado/ }));
     await user.click(screen.getByRole("button", { name: "Crear rol" }));
     await waitFor(() => {
       expect(calls.find((c) => c.method === "POST")?.body).toEqual({

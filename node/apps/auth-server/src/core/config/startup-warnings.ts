@@ -49,5 +49,10 @@ export function collectStartupWarnings(config: AppConfig): string[] {
       "HIBP_ENABLED=true: se consulta un servicio externo (k-anonymity) al fijar contraseñas",
     );
   }
+  if (config.password.expiryWarningDays > 0 && config.password.maxAgeDays === 0) {
+    warnings.push(
+      "PASSWORD_EXPIRY_WARNING_DAYS ignorada: sin PASSWORD_MAX_AGE_DAYS las contraseñas no vencen",
+    );
+  }
   return warnings;
 }

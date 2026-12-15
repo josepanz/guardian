@@ -17,6 +17,7 @@ import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
+import { Tour } from "../tour/Tour";
 
 export function ConsumersPage() {
   const { api, can, tenantId } = useSession();
@@ -72,7 +73,8 @@ export function ConsumersPage() {
   return (
     <>
       <ActionStatus action={action} />
-      <Section title={t("route.consumers")}>
+      <Section title={t("route.consumers")} tour="consumers-list">
+        <Tour id="consumers" />
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
           caption={t("route.consumers")}
@@ -158,7 +160,7 @@ export function ConsumersPage() {
           </form>
         )}
       </Section>
-      <Section title={t("consumers.sources")}>
+      <Section title={t("consumers.sources")} tour="consumers-sources">
         <DataTable
           caption={t("consumers.sources")}
           list={sources}
@@ -235,6 +237,7 @@ export function ConsumersPage() {
             <Field label={t("consumers.sourceNameLabel")} name="name" maxLength={64} required />
             <Field
               label={t("consumers.sourceAudienceLabel")}
+              help={t("help.consumers.audience")}
               name="extra"
               maxLength={512}
               required

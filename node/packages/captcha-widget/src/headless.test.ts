@@ -85,3 +85,38 @@ describe("captcha headless", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("headless: casilla y bypass", () => {
+  it("con click exigido, `interact` aporta las señales y viajan al canje", async () => {
+    const click: Challenge = { ...pow, interaction: "click" };
+    const redeem = vi.fn(() => Promise.resolve({ token: "tok", expiresAt: 9 }));
+    const { fake } = api({ issue: vi.fn(() => Promise.resolve(click)), redeem });
+    const interact = vi.fn(() =>
+      Promise.resolve({ interacted: true, clickDelayMs: 800, pointerMoves: 4 }),
+    );
+    const out = await runHeadlessCaptcha({ ...base, answer: vi.fn(), interact }, fake);
+    expect(out?.token).toBe("tok");
+    expect(interact).toHaveBeenCalledTimes(1);
+    expect(redeem).toHaveBeenCalledWith(
+      "t",
+      expect.objectContaining({ interacted: true, clickDelayMs: 800, pointerMoves: 4 }),
+    );
+  });
+
+  it("sin `interact` nunca se simula una interacción (interacted=false)", async () => {
+    const click: Challenge = { ...pow, interaction: "click" };
+    const redeem = vi.fn(() => Promise.resolve({ token: "tok", expiresAt: 9 }));
+    const { fake } = api({ issue: vi.fn(() => Promise.resolve(click)), redeem });
+    await runHeadlessCaptcha({ ...base, answer: vi.fn() }, fake);
+    expect(redeem).toHaveBeenCalledWith("t", expect.objectContaining({ interacted: false }));
+  });
+
+  it("kind bypass responde {} sin pedir nada a la UI", async () => {
+    const bypass: Challenge = { ...pow, kind: "bypass", params: {} };
+    const answer = vi.fn();
+    const { fake, solve } = api({ issue: vi.fn(() => Promise.resolve(bypass)) });
+    await runHeadlessCaptcha({ ...base, answer }, fake);
+    expect(answer).not.toHaveBeenCalled();
+    expect(solve).toHaveBeenCalledWith("c1", {}, "");
+  });
+});

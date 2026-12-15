@@ -23,10 +23,17 @@ import { ClockService } from "../../core/crypto/clock.service";
 import { KeyRingService } from "../../core/crypto/key-ring.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { CaptchaKeysService, type OpenedSeal } from "./captcha-keys.service";
-import { CaptchaMetricsService } from "./captcha-metrics.service";
+import { CaptchaEventsService, type EventOutcome } from "./captcha-events.service";
+import {
+  boundedDims,
+  CaptchaMetricsService,
+  type MetricDims,
+  type MetricField,
+} from "./captcha-metrics.service";
 import { CaptchaSiteService } from "./captcha-site.service";
 import { CaptchaStoreService } from "./captcha-store.service";
 import {
+  BYPASS_KIND,
   DEFAULT_ACTION,
   isKindId,
   isRecord,
@@ -39,8 +46,16 @@ import { GATEWAY_FRONT_END } from "./gateway/gateway.types";
 import { hostAllowed } from "./hosts";
 import { ChallengeKindRegistry } from "./kinds/registry";
 import { chooseStep, RiskService } from "./risk.service";
+import {
+  clickRequired,
+  interactionScore,
+  readSignals,
+  type Interaction,
+  type InteractionSignals,
+} from "./interaction";
 import { evaluateSignals } from "./signals";
 import { readSiteConfig } from "./site-config";
+import { isBrowser, isOs, suspiciousClient, uaBuckets } from "./ua";
 
 const TICKET_TTL_SECONDS = 60;
 
@@ -52,12 +67,21 @@ export interface IssueRequest {
   readonly honeypot?: string | undefined;
 }
 
+/** Datos del cliente HTTP que usan el riesgo y los eventos (nunca se guardan crudos). */
+export interface ClientMeta {
+  readonly userAgent?: string | undefined;
+  readonly acceptLanguage?: string | undefined;
+}
+
 export interface IssueResult {
   readonly challenge: string;
-  readonly kind: KindId;
+  /** `bypass`: sitio suspendido con `onSuspended: bypass` (no hay desafío que resolver). */
+  readonly kind: KindId | typeof BYPASS_KIND;
   readonly level: number;
   readonly expiresAt: number;
   readonly params: JsonRecord;
+  /** `click`: el widget debe pedir la casilla antes de arrancar el desafío. */
+  readonly interaction: Interaction;
 }
 
 export type SolveResult =
@@ -94,11 +118,18 @@ interface Envelope {
   readonly iat: number;
   readonly exp: number;
   readonly t0: number;
+  /** Instante (ms) en que se emitió el desafío; en un ticket, `t0` es el de su emisión. */
+  readonly ti: number;
+  /** Interacción exigida (claim del desafío: el canje sin ella falla). */
+  readonly ix: Interaction;
+  /** Buckets de navegador y SO del issue (para métricas y eventos). */
+  readonly br: string;
+  readonly os: string;
   readonly st: Readonly<Record<string, unknown>>;
 }
 
 function readEnvelope(p: Readonly<Record<string, unknown>>): Envelope | undefined {
-  const { sid, cid, kind, lvl, act, host, ipH, iat, exp, t0, st } = p;
+  const { sid, cid, kind, lvl, act, host, ipH, iat, exp, t0, st, ix, br, os, ti } = p;
   if (
     typeof sid === "string" &&
     typeof cid === "string" &&
@@ -112,7 +143,23 @@ function readEnvelope(p: Readonly<Record<string, unknown>>): Envelope | undefine
     typeof exp === "number" &&
     typeof t0 === "number"
   ) {
-    return { sid, cid, kind, lvl, act, host, ipH, iat, exp, t0, st: isRecord(st) ? st : {} };
+    return {
+      sid,
+      cid,
+      kind,
+      lvl,
+      act,
+      host,
+      ipH,
+      iat,
+      exp,
+      t0,
+      ti: typeof ti === "number" ? ti : t0,
+      ix: ix === "click" ? "click" : "auto",
+      br: typeof br === "string" ? br.slice(0, 16) : "other",
+      os: typeof os === "string" ? os.slice(0, 16) : "other",
+      st: isRecord(st) ? st : {},
+    };
   }
   return undefined;
 }
@@ -131,14 +178,120 @@ export class CaptchaService {
     private readonly store: CaptchaStoreService,
     private readonly risk: RiskService,
     private readonly metrics: CaptchaMetricsService,
+    private readonly events: CaptchaEventsService,
     private readonly registry: ChallengeKindRegistry,
     private readonly gateway: GatewayService,
   ) {}
 
-  private async siteByKey(siteKey: string): Promise<CaptchaSite> {
-    const site = await this.sites.findBySiteKey(siteKey.slice(0, 128));
+  /**
+   * Sitio de la sitekey. Un sitio suspendido solo sigue en el flujo con `onSuspended: bypass`; con
+   * `reject` (default) responde igual que uno inexistente (404) y deja el evento `rejected-suspended`.
+   */
+  private async siteByKey(
+    siteKey: string,
+    ctx: {
+      ip?: string | undefined;
+      host?: string | undefined;
+      action?: string | undefined;
+    } = {},
+  ): Promise<CaptchaSite> {
+    const site = await this.sites.findBySiteKeyAnyStatus(siteKey.slice(0, 128));
     if (site === null) throw new NotFoundException();
+    if (site.status === "suspended" && readSiteConfig(site.config).onSuspended !== "bypass") {
+      this.events.record(
+        {
+          siteId: site.id,
+          outcome: "rejected-suspended",
+          action: ctx.action ?? DEFAULT_ACTION,
+          hostname: ctx.host ?? "",
+          ipH: this.eventIpH(ctx.ip),
+          browser: "other",
+          os: "other",
+        },
+        this.clock.nowDate(),
+      );
+      throw new NotFoundException();
+    }
     return site;
+  }
+
+  /** `true` si el sitio está suspendido y su política es dejar pasar (kill switch). */
+  private bypassActive(site: CaptchaSite, config: SiteConfig): boolean {
+    return site.status === "suspended" && config.onSuspended === "bypass";
+  }
+
+  private eventIpH(ip: string | undefined): string {
+    if (ip === undefined) return "";
+    const ring = this.keyRing.ring;
+    return ipHashForIat(ring, ring.activeVersion(), ip, this.clock.nowSeconds());
+  }
+
+  /** Registra un evento y, si corresponde, las métricas (dimensiones acotadas). */
+  private async note(
+    site: CaptchaSite,
+    config: SiteConfig,
+    ip: string | undefined,
+    base: {
+      readonly action: string;
+      readonly host: string;
+      readonly browser: string;
+      readonly os: string;
+      readonly kind?: string | undefined;
+      readonly level?: number | undefined;
+      readonly interaction?: Interaction | undefined;
+    },
+    outcome: EventOutcome,
+    extra: {
+      readonly interacted?: boolean | undefined;
+      readonly solveMs?: number | undefined;
+      readonly score?: number | undefined;
+      readonly errorCode?: string | undefined;
+    } = {},
+    metric?: MetricField | readonly MetricField[],
+  ): Promise<void> {
+    this.events.record(
+      {
+        siteId: site.id,
+        outcome,
+        kind: base.kind,
+        level: base.level,
+        action: base.action,
+        hostname: base.host,
+        ipH: this.eventIpH(ip),
+        browser: base.browser,
+        os: base.os,
+        interaction: base.interaction,
+        ...extra,
+      },
+      this.clock.nowDate(),
+    );
+    if (metric !== undefined) {
+      await this.metrics.bump(
+        site.id,
+        metric,
+        boundedDims(site, config, base) satisfies MetricDims,
+      );
+    }
+  }
+
+  private baseOf(env: Envelope): {
+    action: string;
+    host: string;
+    browser: string;
+    os: string;
+    kind: string;
+    level: number;
+    interaction: Interaction;
+  } {
+    return {
+      action: env.act,
+      host: env.host,
+      browser: isBrowser(env.br) ? env.br : "other",
+      os: isOs(env.os) ? env.os : "other",
+      kind: env.kind,
+      level: env.lvl,
+      interaction: env.ix,
+    };
   }
 
   /** ipH ligado al día de `iat` si el sitio liga la IP y hay IP conocida; si no, cadena vacía. */
@@ -163,32 +316,78 @@ export class CaptchaService {
 
   // ---------------------------------------------------------------- issue
 
-  async issue(req: IssueRequest, ip: string | undefined): Promise<IssueResult> {
-    const site = await this.siteByKey(req.siteKey);
+  async issue(
+    req: IssueRequest,
+    ip: string | undefined,
+    meta: ClientMeta = {},
+  ): Promise<IssueResult> {
+    const site = await this.siteByKey(req.siteKey, { ip, host: req.host, action: req.action });
     if (!hostAllowed(req.host, site.allowedHosts)) throw new ForbiddenException();
     const config = readSiteConfig(site.config);
+    const { browser, os } = uaBuckets(meta.userAgent);
+    const action = req.action ?? DEFAULT_ACTION;
+    const base = { action, host: req.host.toLowerCase(), browser, os };
+    if (this.bypassActive(site, config)) {
+      const result = this.mint(site, config, BYPASS_KIND, 0, 0, req, ip, {
+        ix: "auto",
+        browser,
+        os,
+      });
+      await this.note(
+        site,
+        config,
+        ip,
+        { ...base, kind: BYPASS_KIND, level: 0, interaction: "auto" },
+        "bypass",
+      );
+      return result;
+    }
     const score = await this.risk.score(site.id, config, ip, req.honeypot);
     const step = chooseStep(config, score, (k) => this.isAvailable(config, k));
-    const result = this.mint(site, config, step.kind, step.level, score, req, ip);
-    await this.metrics.bump(site.id, "issued");
+    const ix: Interaction = clickRequired(
+      config.interaction.clickMode,
+      config.interaction.riskThreshold,
+      score,
+      suspiciousClient(meta.userAgent, meta.acceptLanguage),
+    )
+      ? "click"
+      : "auto";
+    const result = this.mint(site, config, step.kind, step.level, score, req, ip, {
+      ix,
+      browser,
+      os,
+    });
+    await this.note(
+      site,
+      config,
+      ip,
+      { ...base, kind: step.kind, level: step.level, interaction: ix },
+      "issued",
+      { score },
+      step.level > 0 ? ["issued", "escalated"] : "issued",
+    );
     return result;
   }
 
   private mint(
     site: CaptchaSite,
     config: SiteConfig,
-    kind: KindId,
+    kind: KindId | typeof BYPASS_KIND,
     level: number,
     score: number,
     req: Pick<IssueRequest, "host" | "action" | "locale">,
     ip: string | undefined,
+    extra: { readonly ix: Interaction; readonly browser: string; readonly os: string },
   ): IssueResult {
     const nowMs = this.clock.nowDate().getTime();
     const iat = Math.floor(nowMs / 1000);
     const exp = iat + this.appConfig.captcha.challengeTtlSeconds;
     const cid = randomToken(16);
     const version = this.keys.activeVersion();
-    const { params, state } = this.build(site, config, kind, cid, score, req.locale, version);
+    const { params, state } =
+      kind === BYPASS_KIND
+        ? { params: {}, state: {} }
+        : this.build(site, config, kind, cid, score, req.locale, version);
     const challenge = this.keys.seal(site.id, "challenge", {
       sid: site.id,
       cid,
@@ -200,9 +399,12 @@ export class CaptchaService {
       iat,
       exp,
       t0: nowMs,
+      ix: extra.ix,
+      br: extra.browser,
+      os: extra.os,
       st: state,
     });
-    return { challenge, kind, level, expiresAt: exp, params };
+    return { challenge, kind, level, expiresAt: exp, params, interaction: extra.ix };
   }
 
   private build(
@@ -240,31 +442,38 @@ export class CaptchaService {
   // ---------------------------------------------------------------- solve
 
   async solve(req: SolveRequest, ip: string | undefined): Promise<SolveResult> {
-    const site = await this.siteByKey(req.siteKey);
+    const site = await this.siteByKey(req.siteKey, { ip });
     const opened = this.keys.open(site.id, "challenge", req.challenge);
     const env = opened === undefined ? undefined : readEnvelope(opened.payload);
     const nowMs = this.clock.nowDate().getTime();
     if (env?.sid !== site.id || opened === undefined) {
       return { success: false };
     }
-    if (Math.floor(nowMs / 1000) >= env.exp || !hostAllowed(env.host, site.allowedHosts)) {
+    const config = readSiteConfig(site.config);
+    if (Math.floor(nowMs / 1000) >= env.exp) {
+      await this.note(site, config, ip, this.baseOf(env), "expired", { errorCode: "expired" });
       return { success: false };
     }
+    if (!hostAllowed(env.host, site.allowedHosts)) return { success: false };
     // Un único intento por desafío: reclamar antes de verificar cierra la carrera de reintentos.
     if (!(await this.store.claim(site.id, `s:${env.cid}`, env.exp))) return { success: false };
-    const config = readSiteConfig(site.config);
-    if (!this.ipMatches(opened, env, ip)) return this.reject(site, ip, env.kind, undefined);
+    if (!this.ipMatches(opened, env, ip)) return this.reject(site, config, env, ip, "ip_mismatch");
 
+    if (env.kind === BYPASS_KIND) {
+      // El bypass solo vale mientras el sitio siga suspendido con esa política.
+      if (!this.bypassActive(site, config)) return this.reject(site, config, env, ip, "bypass_off");
+      return this.accept(site, config, env, ip);
+    }
     const kind = isKindId(env.kind) ? env.kind : undefined;
-    if (kind === undefined) return this.reject(site, ip, env.kind, undefined);
+    if (kind === undefined) return this.reject(site, config, env, ip, "kind");
     const elapsedMs = nowMs - env.t0;
     const minSolveMs = kind === "gateway" ? 0 : config.minSolveMs[kind];
     const signals = evaluateSignals({ honeypot: req.honeypot, elapsedMs, minSolveMs });
-    if (!signals.ok) return this.reject(site, ip, kind, undefined);
+    if (!signals.ok) return this.reject(site, config, env, ip, signals.reason);
 
     if (kind === "gateway") return this.solveGateway(site, config, env, req.answer, ip);
     const plugin = this.registry.get(kind);
-    if (plugin === undefined) return this.reject(site, ip, kind, undefined);
+    if (plugin === undefined) return this.reject(site, config, env, ip, "kind");
     const outcome = plugin.verify({
       cid: env.cid,
       state: env.st,
@@ -273,11 +482,16 @@ export class CaptchaService {
       config,
       services: this.keys.servicesFor(site.id, site.masterKeyVersion, opened.version, false),
     });
-    if (!outcome.ok) return this.reject(site, ip, kind, undefined);
-    return this.accept(site, env);
+    if (!outcome.ok) return this.reject(site, config, env, ip, outcome.reason);
+    return this.accept(site, config, env, ip);
   }
 
-  private async accept(site: CaptchaSite, env: Envelope): Promise<SolveResult> {
+  private async accept(
+    site: CaptchaSite,
+    config: SiteConfig,
+    env: Envelope,
+    ip: string | undefined,
+  ): Promise<SolveResult> {
     const now = this.clock.nowSeconds();
     const ticket = this.keys.seal(site.id, "ticket", {
       sid: site.id,
@@ -290,23 +504,38 @@ export class CaptchaService {
       iat: now,
       exp: now + TICKET_TTL_SECONDS,
       t0: this.clock.nowDate().getTime(),
+      ti: env.ti,
+      ix: env.ix,
+      br: env.br,
+      os: env.os,
     });
-    await this.metrics.bump(site.id, "solved");
+    if (env.kind === BYPASS_KIND) {
+      await this.note(site, config, ip, this.baseOf(env), "bypass", {}, "solved");
+    } else {
+      // El evento `solved` se emite al canjear el ticket (ahí llegan las señales del cliente).
+      await this.metrics.bump(
+        site.id,
+        "solved",
+        boundedDims(site, config, { ...this.baseOf(env), action: env.act, host: env.host }),
+      );
+    }
     return { success: true, ticket };
   }
 
   private async reject(
     site: CaptchaSite,
+    config: SiteConfig,
+    env: Envelope,
     ip: string | undefined,
-    kind: string,
-    next: IssueResult | undefined,
+    code: string,
+    next?: IssueResult,
   ): Promise<SolveResult> {
     try {
-      await this.risk.recordFailure(site.id, ip, kind);
+      await this.risk.recordFailure(site.id, ip, env.kind);
     } catch (e) {
       this.logger.warn(`No se pudo registrar el fallo: ${e instanceof Error ? e.name : "error"}`);
     }
-    await this.metrics.bump(site.id, "failed");
+    await this.note(site, config, ip, this.baseOf(env), "failed", { errorCode: code }, "failed");
     return next === undefined ? { success: false } : { success: false, next };
   }
 
@@ -321,7 +550,9 @@ export class CaptchaService {
     const secret = this.sites.gatewaySecretOf(site);
     const token = isRecord(answer) && typeof answer.token === "string" ? answer.token : undefined;
     const claimsDown = isRecord(answer) && answer.unavailable === true;
-    if (gw === undefined || secret === undefined) return this.reject(site, ip, env.kind, undefined);
+    if (gw === undefined || secret === undefined) {
+      return this.reject(site, config, env, ip, "gateway_config");
+    }
     let verdict: "ok" | "rejected" | "unavailable" = "unavailable";
     if (token !== undefined && !claimsDown) {
       verdict = (
@@ -332,15 +563,15 @@ export class CaptchaService {
         })
       ).status;
     }
-    if (verdict === "ok") return this.accept(site, env);
+    if (verdict === "ok") return this.accept(site, config, env, ip);
     if (verdict === "unavailable" && gw.failover) {
       // Failover: el proveedor no respondió y el sitio lo permite; se sigue con el motor local en su
       // escalón más alto (el desafío local se verifica igual, en el servidor).
       this.logger.warn(`Gateway sin respuesta (sitio ${site.publicId}): failover al motor local`);
       const local = this.localFallback(site, config, env, ip);
-      return this.reject(site, ip, env.kind, local);
+      return this.reject(site, config, env, ip, "gateway_unavailable", local);
     }
-    return this.reject(site, ip, env.kind, undefined);
+    return this.reject(site, config, env, ip, verdict);
   }
 
   private localFallback(
@@ -363,29 +594,47 @@ export class CaptchaService {
       100,
       { host: env.host, action: env.act },
       ip,
+      // El click ya se dio (o no se exigía) al arrancar el desafío original: se conserva el claim.
+      { ix: env.ix, browser: env.br, os: env.os },
     );
   }
 
   // ---------------------------------------------------------------- redeem
 
+  /**
+   * Canjea el ticket (una vez) por el token GCT-1. Con `ix=click` el canje exige `interacted: true`;
+   * además suma las señales del cliente al puntaje (nunca confía en ellas para el timing).
+   */
   async redeem(
-    req: { readonly siteKey: string; readonly ticket: string },
+    req: {
+      readonly siteKey: string;
+      readonly ticket: string;
+      readonly signals?: unknown;
+    },
     ip: string | undefined,
   ): Promise<{ token: string; expiresAt: number }> {
-    const site = await this.siteByKey(req.siteKey);
+    const site = await this.siteByKey(req.siteKey, { ip });
     const opened = this.keys.open(site.id, "ticket", req.ticket);
     const env = opened === undefined ? undefined : readEnvelope(opened.payload);
     const now = this.clock.nowSeconds();
-    if (
-      opened === undefined ||
-      env?.sid !== site.id ||
-      now >= env.exp ||
-      !this.ipMatches(opened, env, ip)
-    ) {
+    if (opened === undefined || env?.sid !== site.id || !this.ipMatches(opened, env, ip)) {
       throw new ForbiddenException();
     }
-    if (!(await this.store.claim(site.id, `t:${env.cid}`, env.exp))) throw new ForbiddenException();
     const config = readSiteConfig(site.config);
+    if (now >= env.exp) {
+      await this.note(site, config, ip, this.baseOf(env), "expired", {
+        errorCode: "ticket_expired",
+      });
+      throw new ForbiddenException();
+    }
+    if (!(await this.store.claim(site.id, `t:${env.cid}`, env.exp))) {
+      await this.note(site, config, ip, this.baseOf(env), "duplicate", {
+        errorCode: "ticket_reused",
+      });
+      throw new ForbiddenException();
+    }
+    const sig = readSignals(req.signals);
+    await this.checkInteraction(site, config, env, sig, ip);
     const version = this.keys.activeVersion();
     const exp = now + Math.min(this.appConfig.captcha.tokenTtlSeconds, 600);
     const token = issueCaptchaToken(this.keyRing.ring, {
@@ -400,7 +649,80 @@ export class CaptchaService {
       iat: now,
       exp,
     });
+    if (env.kind !== BYPASS_KIND) {
+      await this.note(site, config, ip, this.baseOf(env), "solved", {
+        interacted: sig.interacted,
+        // reloj del servidor: del issue a la resolución, no lo que diga el cliente
+        solveMs: Math.max(0, env.t0 - env.ti),
+        score: interactionScore(sig, this.scoreCtx(config, env), config.scoring).score,
+      });
+    }
     return { token, expiresAt: exp };
+  }
+
+  private scoreCtx(
+    config: SiteConfig,
+    env: Envelope,
+  ): { interaction: Interaction; minSolveMs: number } {
+    const kind = isKindId(env.kind) && env.kind !== "gateway" ? env.kind : undefined;
+    return {
+      interaction: env.ix,
+      minSolveMs: kind === undefined ? 0 : config.minSolveMs[kind],
+    };
+  }
+
+  /** Falla (403) si el click exigido falta o si las señales suman riesgo máximo; suma el resto al riesgo de la IP. */
+  private async checkInteraction(
+    site: CaptchaSite,
+    config: SiteConfig,
+    env: Envelope,
+    sig: InteractionSignals,
+    ip: string | undefined,
+  ): Promise<void> {
+    if (env.kind === BYPASS_KIND) {
+      if (this.bypassActive(site, config)) return;
+      await this.note(
+        site,
+        config,
+        ip,
+        this.baseOf(env),
+        "failed",
+        { errorCode: "bypass_off" },
+        "failed",
+      );
+      throw new ForbiddenException();
+    }
+    const verdict = interactionScore(sig, this.scoreCtx(config, env), config.scoring);
+    const clickMissing = env.ix === "click" && !sig.interacted;
+    if (clickMissing || verdict.score >= 100) {
+      try {
+        await this.risk.recordFailure(site.id, ip, env.kind);
+      } catch {
+        // el riesgo es una señal auxiliar: no se pierde el rechazo por esto
+      }
+      await this.note(
+        site,
+        config,
+        ip,
+        this.baseOf(env),
+        "failed",
+        {
+          interacted: sig.interacted,
+          score: verdict.score,
+          errorCode: clickMissing ? "click_required" : "risk_signals",
+        },
+        "failed",
+      );
+      throw new ForbiddenException();
+    }
+    if (verdict.score >= config.interaction.riskThreshold && verdict.score > 0) {
+      // Pasa, pero la IP queda más cerca de la siguiente escalera en su próximo issue.
+      try {
+        await this.risk.recordFailure(site.id, ip, "signals");
+      } catch {
+        // idem
+      }
+    }
   }
 
   // ---------------------------------------------------------------- verificación del token
@@ -420,6 +742,7 @@ export class CaptchaService {
     },
   ): Promise<VerifyOutcome> {
     const config = readSiteConfig(site.config);
+    const anon = { action: DEFAULT_ACTION, host: "", browser: "other", os: "other" };
     let payload: CaptchaPayload;
     try {
       payload = verifyCaptchaToken(this.keyRing.ring, {
@@ -429,12 +752,34 @@ export class CaptchaService {
         now: this.clock.nowSeconds(),
       });
     } catch (e) {
+      const outcome: EventOutcome =
+        e instanceof GuardianError && e.code === "EXPIRED"
+          ? "expired"
+          : e instanceof GuardianError && e.code === "REPLAYED_CID"
+            ? "duplicate"
+            : "invalid";
+      await this.note(site, config, opts.ip, anon, outcome, { errorCode: errorCodeOf(e) });
       return { ok: false, code: errorCodeOf(e) };
     }
+    const base = {
+      action: payload.act,
+      host: payload.host,
+      browser: "other",
+      os: "other",
+      kind: payload.kind,
+      level: payload.lvl,
+    };
     if (!hostAllowed(payload.host, site.allowedHosts)) {
+      await this.note(site, config, opts.ip, base, "invalid", { errorCode: "host" });
       return { ok: false, code: "invalid-input-response" };
     }
     if (opts.action !== undefined && payload.act !== opts.action) {
+      await this.note(site, config, opts.ip, base, "invalid", { errorCode: "action" });
+      return { ok: false, code: "invalid-input-response" };
+    }
+    // Un token de bypass solo vale mientras el sitio siga suspendido con esa política.
+    if (payload.kind === BYPASS_KIND && !this.bypassActive(site, config)) {
+      await this.note(site, config, opts.ip, base, "invalid", { errorCode: "bypass_off" });
       return { ok: false, code: "invalid-input-response" };
     }
     const idem =
@@ -444,10 +789,21 @@ export class CaptchaService {
     try {
       if (await this.store.claim(site.id, payload.cid, payload.exp)) {
         if (idem !== undefined) await this.store.claim(site.id, idem, payload.exp);
-        await this.metrics.bump(site.id, "redeemed");
+        await this.note(
+          site,
+          config,
+          opts.ip,
+          base,
+          payload.kind === BYPASS_KIND ? "bypass" : "verified",
+          {},
+          "redeemed",
+        );
         return { ok: true, payload };
       }
       if (idem !== undefined && (await this.store.exists(idem))) return { ok: true, payload };
+      await this.note(site, config, opts.ip, base, "duplicate", {
+        errorCode: "timeout-or-duplicate",
+      });
       return { ok: false, code: "timeout-or-duplicate" };
     } catch {
       return { ok: false, code: "internal-error" };
@@ -484,7 +840,11 @@ export class CaptchaService {
       "error-codes": [],
       action: p.act,
       cdata: "",
-      metadata: { kind: p.kind, level: p.lvl },
+      metadata: {
+        kind: p.kind,
+        level: p.lvl,
+        ...(p.kind === BYPASS_KIND ? { bypass: true } : {}),
+      },
     };
   }
 }

@@ -1,7 +1,10 @@
 package io.github.josepanz.guardian.spring.boot2;
 
+import io.github.josepanz.guardian.core.mode.GuardianEventLog;
+import io.github.josepanz.guardian.core.mode.GuardianMode;
 import io.github.josepanz.guardian.core.pipeline.CredentialPipeline;
 import java.time.Clock;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.AutoConfigureBefore;
@@ -16,6 +19,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.method.configuration.EnableGlobalMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.ExpressionUrlAuthorizationConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
@@ -60,9 +64,15 @@ public class GuardianSecurityAutoConfiguration {
       CredentialPipeline pipeline,
       GuardianAuthenticationProvider provider,
       GuardianAuthenticationEntryPoint entryPoint,
-      GuardianProperties props) {
+      GuardianProperties props,
+      ObjectProvider<GuardianEventLog> log) {
     return new GuardianAuthenticationFilter(
-        pipeline, provider, entryPoint, props.getMaxBodyBytes());
+        pipeline,
+        provider,
+        entryPoint,
+        props.getMaxBodyBytes(),
+        props.resolveMode(),
+        log.getIfAvailable(GuardianEventLog::jul));
   }
 
   /** El filtro vive solo dentro de la cadena de seguridad: se evita el registro duplicado. */
@@ -77,8 +87,9 @@ public class GuardianSecurityAutoConfiguration {
 
   @Bean(name = "guardianAuthz")
   @ConditionalOnMissingBean
-  public GuardianAuthz guardianAuthz() {
-    return new GuardianAuthz();
+  public GuardianAuthz guardianAuthz(
+      GuardianProperties props, ObjectProvider<GuardianEventLog> log) {
+    return new GuardianAuthz(props.resolveMode(), log.getIfAvailable(GuardianEventLog::jul));
   }
 
   @Bean
@@ -98,13 +109,16 @@ public class GuardianSecurityAutoConfiguration {
         .exceptionHandling()
         .authenticationEntryPoint(entryPoint)
         .and()
-        .authorizeRequests()
-        .antMatchers(open)
-        .permitAll()
-        .anyRequest()
-        .authenticated()
-        .and()
         .addFilterBefore(filter, UsernamePasswordAuthenticationFilter.class);
+    ExpressionUrlAuthorizationConfigurer<HttpSecurity>.ExpressionInterceptUrlRegistry rules =
+        http.authorizeRequests();
+    rules.antMatchers(open).permitAll();
+    // off/shadow nunca rechazan: sin principal la request sigue (fallo cerrado solo en enforce)
+    if (props.resolveMode() == GuardianMode.ENFORCE) {
+      rules.anyRequest().authenticated();
+    } else {
+      rules.anyRequest().permitAll();
+    }
     return http.build();
   }
 
@@ -126,10 +140,15 @@ public class GuardianSecurityAutoConfiguration {
   @ConditionalOnClass(WebMvcConfigurer.class)
   static class StepUpMvc implements WebMvcConfigurer {
     @Autowired private Clock clock;
+    @Autowired private GuardianProperties props;
+    @Autowired private ObjectProvider<GuardianEventLog> log;
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-      registry.addInterceptor(new StepUpInterceptor(clock));
+      GuardianMode mode = props.resolveMode();
+      GuardianEventLog sink = log.getIfAvailable(GuardianEventLog::jul);
+      registry.addInterceptor(new StepUpInterceptor(clock, mode, sink));
+      registry.addInterceptor(new AllowedClientsInterceptor(mode, sink));
     }
   }
 }

@@ -28,11 +28,14 @@ import {
   Select,
   stateLabel,
 } from "../components/ui";
+import { ExportCsvButton } from "../components/ExportCsvButton";
+import { InfoTip } from "../components/InfoTip";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
 import type { Translate } from "../i18n";
 import { useSession } from "../state/session";
+import { Tour } from "../tour/Tour";
 
 const MODES = ["basic", "api_key", "client_credentials", "signed"] as const;
 
@@ -57,14 +60,12 @@ export function ClientsPage() {
   const { api, can, tenantId } = useSession();
   const { t, when } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
-  const clients = useList(
-    (c) =>
-      api.get(
-        tenantPath(tenantId, `/api-clients${query({ cursor: c, includeDeleted: withDeleted })}`),
-        page(apiClient),
-      ),
-    `clients:${tenantId}:${String(withDeleted)}`,
-  );
+  const fetchClients = (c: string | undefined) =>
+    api.get(
+      tenantPath(tenantId, `/api-clients${query({ cursor: c, includeDeleted: withDeleted })}`),
+      page(apiClient),
+    );
+  const clients = useList(fetchClients, `clients:${tenantId}:${String(withDeleted)}`);
   const consumers = useList(
     (c) =>
       api.get(
@@ -139,9 +140,26 @@ export function ClientsPage() {
           }}
         />
       )}
-      <Section title={t("route.clients")}>
+      <Section title={t("route.clients")} tour="clients-list">
+        <Tour id="clients" />
         <ActionStatus action={lifecycle} />
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
+        {/* Solo metadatos públicos: nunca secretos, API keys ni hashes de credenciales. */}
+        <ExportCsvButton
+          tour="clients-export"
+          permission="api-clients:read"
+          filename="api-clients"
+          load={fetchClients}
+          columns={[
+            { header: t("clients.col.name"), value: (c) => c.name },
+            { header: "client_id", value: (c) => c.clientId },
+            { header: t("clients.col.modes"), value: (c) => c.allowedAuthModes.join(" ") },
+            { header: t("export.col.scopes"), value: (c) => c.scopes.join(" ") },
+            { header: t("clients.col.status"), value: (c) => stateLabel(t, c.status, c.deletedAt) },
+            { header: t("clients.col.expires"), value: (c) => c.expiresAt },
+            { header: t("clients.col.lastUsed"), value: (c) => c.lastUsedAt },
+          ]}
+        />
         <DataTable
           caption={t("clients.caption", { tenant: tenantId })}
           list={clients}
@@ -193,7 +211,7 @@ export function ClientsPage() {
           ]}
         />
       </Section>
-      <Section title={t("clients.profiles")}>
+      <Section title={t("clients.profiles")} tour="clients-profiles">
         <DataTable
           caption={t("clients.profilesCaption", { tenant: tenantId })}
           list={profiles}
@@ -250,7 +268,7 @@ export function ClientsPage() {
         />
       )}
       {can("api-clients:create") && (
-        <Section title={t("clients.new")}>
+        <Section title={t("clients.new")} tour="clients-create">
           <form
             onSubmit={(e) => {
               void submitCreate(e);
@@ -260,6 +278,7 @@ export function ClientsPage() {
             <Field label={t("clients.nameLabel")} name="name" maxLength={64} required />
             <Select
               label={t("clients.consumer")}
+              help={t("help.clients.consumer")}
               name="consumer"
               options={[
                 { value: "", label: t("clients.pickConsumer") },
@@ -268,6 +287,7 @@ export function ClientsPage() {
             />
             <Select
               label={t("clients.profile")}
+              help={t("help.clients.profile")}
               name="profile"
               options={[
                 { value: "", label: t("clients.noProfile") },
@@ -276,18 +296,22 @@ export function ClientsPage() {
                   .map((p) => ({ value: p.id, label: p.name })),
               ]}
             />
-            <fieldset>
-              <legend>{t("clients.authModes")}</legend>
+            <fieldset data-tour="clients-modes">
+              <legend>
+                {t("clients.authModes")}{" "}
+                <InfoTip label={t("clients.authModes")} text={t("help.clients.modes")} />
+              </legend>
               {MODES.map((m) => (
                 <Check key={m} label={m} name={`mode-${m}`} defaultChecked={m === "api_key"} />
               ))}
             </fieldset>
-            <Field label={t("clients.scopesLabel")} name="scopes" />
+            <Field label={t("clients.scopesLabel")} name="scopes" help={t("help.clients.scopes")} />
             <Field
               label={t("clients.expiry")}
               name="expiresAt"
               type="datetime-local"
               hint={t("clients.expiryHint")}
+              help={t("help.clients.expiry")}
             />
             <ActionStatus action={create} />
             <button className="gd-button" type="submit" disabled={create.busy}>
@@ -351,7 +375,7 @@ function ClientDetail(props: {
   }
 
   return (
-    <Section title={t("clients.credentialsOf", { name: client.name })}>
+    <Section title={t("clients.credentialsOf", { name: client.name })} tour="clients-credentials">
       <ActionStatus action={action} />
       <p className="gd-hint">
         {t("clients.statusLine", { status: client.status })}

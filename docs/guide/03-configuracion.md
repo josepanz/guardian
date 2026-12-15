@@ -54,7 +54,7 @@ La configuración de base se cachea con TTL corto (30 s) y se invalida en el cam
 | `DATABASE_URL`          | -                       | igual que la anterior                        | **Deprecada**: fallback si `GUARDIAN_DATABASE_URL` falta o está vacía. Emite warning de deprecación al arrancar.           | Migrar a la propia               |
 | `GUARDIAN_REDIS_URL`    | vacío                   | URL `redis://` o `rediss://`, o vacío        | Redis para rate limit, caché y SSE compartidos entre réplicas (secreto). Sin Redis: memoria por pod, con warning.          | Recomendada con más de 1 réplica |
 | `REDIS_URL`             | -                       | igual que la anterior                        | **Deprecada**: fallback de `GUARDIAN_REDIS_URL`, con warning.                                                              | Migrar a la propia               |
-| `BODY_LIMIT_BYTES`      | `102400`                | 1024 a 10485760                              | Tamaño máximo del cuerpo de un request.                                                                                    | -                                |
+| `BODY_LIMIT_BYTES`      | `102400`                | 1024 a 10485760                              | Tamaño máximo del cuerpo de un request. Para importar reglas de email por CSV (hasta 1 MiB) subilo (p. ej. `2097152`).     | -                                |
 | `TRUSTED_PROXIES`       | vacío                   | lista de IP o CIDR (IPv4 e IPv6)             | Proxies de los que se acepta `X-Forwarded-For` para la IP real (rate limit, `allowedIps`). Vacío: no se confía en ninguno. | Definirla si hay ingress         |
 | `CORS_ALLOWED_ORIGINS`  | vacío                   | lista de `esquema://host[:puerto]`, sin path | Orígenes CORS permitidos. Vacío rechaza todo origen cruzado (warning).                                                     | Lista exacta, sin comodines      |
 | `THROTTLE_TTL_SECONDS`  | `60`                    | 1 a 3600                                     | Ventana del rate limit general.                                                                                            | -                                |
@@ -127,13 +127,16 @@ Estos valores son el **default**; se pueden sobrescribir por API (ver 3.14). Los
 
 ## 3.7 Contraseñas y tokens de usuario
 
-| Variable                         | Default                                | Rango / valores | Efecto                                                                                                | Prod              |
-| -------------------------------- | -------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------- | ----------------- |
-| `PASSWORD_MAX_AGE_DAYS`          | `0`                                    | 0 a 3650        | Vencimiento de contraseñas en días. `0`: no vencen.                                                   | Según política    |
-| `HIBP_ENABLED`                   | `false`                                | boolean         | Rechaza contraseñas filtradas consultando un servicio externo con k-anonymity (warning al activarla). | -                 |
-| `HIBP_API_URL`                   | `https://api.pwnedpasswords.com/range` | URL http(s)     | Endpoint del servicio de rangos.                                                                      | https obligatorio |
-| `EMAIL_VERIFICATION_TTL_SECONDS` | `86400`                                | 300 a 604800    | Vida del enlace de verificación de email.                                                             | -                 |
-| `PASSWORD_RESET_TTL_SECONDS`     | `1800`                                 | 300 a 86400     | Vida del enlace de reseteo de contraseña.                                                             | -                 |
+> **`PASSWORD_EXPIRY_WARNING_DAYS`: aviso, no bloqueo.** Con `PASSWORD_MAX_AGE_DAYS=90` y `PASSWORD_EXPIRY_WARNING_DAYS=14`, desde el día 76 de una contraseña cada login exitoso muestra un aviso con "Cambiar ahora" y "Más tarde" ("Más tarde" continúa el flujo OAuth) y "Mi cuenta" muestra un banner con los días restantes. El aviso se calcula **después** de autenticar (nunca antes: no revela estado de cuenta a quien no se autenticó) y solo para cuentas con contraseña local: las federadas, LDAP y de verificador remoto no aplican. No agrega bloqueo en dos etapas: el bloqueo al vencer sigue siendo el de siempre (login rechazado; se resuelve con el reset).
+
+| Variable                         | Default                                | Rango / valores | Efecto                                                                                                                                                                                                           | Prod              |
+| -------------------------------- | -------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `PASSWORD_MAX_AGE_DAYS`          | `0`                                    | 0 a 3650        | Vencimiento de contraseñas en días. `0`: no vencen.                                                                                                                                                              | Según política    |
+| `PASSWORD_EXPIRY_WARNING_DAYS`   | `0`                                    | 0 a 365         | Avisa (sin bloquear) a quien se autentica cuando a su contraseña le quedan esos días o menos. `0`: sin aviso. Solo rige con `PASSWORD_MAX_AGE_DAYS` > 0 (si no, se ignora y el arranque lo advierte). Ver abajo. | -                 |
+| `HIBP_ENABLED`                   | `false`                                | boolean         | Rechaza contraseñas filtradas consultando un servicio externo con k-anonymity (warning al activarla).                                                                                                            | -                 |
+| `HIBP_API_URL`                   | `https://api.pwnedpasswords.com/range` | URL http(s)     | Endpoint del servicio de rangos.                                                                                                                                                                                 | https obligatorio |
+| `EMAIL_VERIFICATION_TTL_SECONDS` | `86400`                                | 300 a 604800    | Vida del enlace de verificación de email.                                                                                                                                                                        | -                 |
+| `PASSWORD_RESET_TTL_SECONDS`     | `1800`                                 | 300 a 86400     | Vida del enlace de reseteo de contraseña.                                                                                                                                                                        | -                 |
 
 ## 3.8 MFA y WebAuthn
 
@@ -189,6 +192,7 @@ En producción, sin ningún proveedor real configurado (ni en base ni en entorno
 | `CAPTCHA_SITEKEY_GRACE_SECONDS`  | `86400` | 0 a 2592000 | Gracia de la sitekey anterior tras rotarla.                     |
 | `CAPTCHA_FAILURE_WINDOW_SECONDS` | `900`   | 60 a 86400  | Ventana de fallos recientes que alimenta la escalera de riesgo. |
 | `CAPTCHA_METRICS_RETENTION_DAYS` | `30`    | 1 a 365     | Retención de métricas por hora.                                 |
+| `CAPTCHA_EVENTS_RETENTION_DAYS`  | `30`    | 1 a 365     | Retención del log de eventos por sitio (`captcha_event`).       |
 | `CAPTCHA_ISSUE_RATE_LIMIT`       | `30`    | 1 a 100000  | Límite de pedidos de desafío (rate limit del endpoint).         |
 | `CAPTCHA_REDEEM_RATE_LIMIT`      | `60`    | 1 a 100000  | Límite de resoluciones de desafío.                              |
 | `CAPTCHA_SITEVERIFY_RATE_LIMIT`  | `300`   | 1 a 100000  | Límite de llamadas a `siteverify`.                              |
