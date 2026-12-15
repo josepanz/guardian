@@ -6,6 +6,7 @@ import { captchaSite } from "./groups/captcha-site";
 import { branding } from "./groups/branding";
 import { identity } from "./groups/identity";
 import { emailRules } from "./groups/email-rules";
+import { help } from "./groups/help";
 import { integrations } from "./groups/integrations";
 import { security } from "./groups/security";
 
@@ -103,6 +104,7 @@ export const es = {
   ...captchaConfig.es,
   ...captchaSite.es,
   ...emailRules.es,
+  ...help.es,
 } as const;
 
 export type MessageKey = keyof typeof es;

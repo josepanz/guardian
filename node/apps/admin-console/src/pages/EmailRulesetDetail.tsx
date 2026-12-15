@@ -29,6 +29,7 @@ import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
+import { Tour } from "../tour/Tour";
 import { draftBody, draftOf, EMPTY_DRAFT, type RuleDraft } from "./email-rule-draft";
 import { EmailRuleImport, EmailRuleTest } from "./EmailRuleTools";
 import { problemLabel } from "./email-rule-problems";
@@ -176,7 +177,11 @@ export function EmailRulesetDetail(props: { readonly code: string; readonly onBa
       <button type="button" className="gd-button gd-button--secondary" onClick={props.onBack}>
         {t("emailRules.back")}
       </button>
-      <Section title={t("emailRules.detail.title", { name: ruleset.name, code: ruleset.code })}>
+      <Section
+        title={t("emailRules.detail.title", { name: ruleset.name, code: ruleset.code })}
+        tour="emailrules-detail"
+      >
+        <Tour id="email-rules-detail" />
         <p>
           {t("emailRules.detail.summary", {
             mode: modeLabel(ruleset.mode),
@@ -221,6 +226,7 @@ export function EmailRulesetDetail(props: { readonly code: string; readonly onBa
           <button
             type="button"
             className="gd-button gd-button--secondary"
+            data-tour="emailrules-export"
             disabled={action.busy}
             onClick={() => {
               void action.run(async () => {
@@ -285,7 +291,7 @@ export function EmailRulesetDetail(props: { readonly code: string; readonly onBa
         )}
       </Section>
 
-      <Section title={t("emailRules.rules.title", { code })}>
+      <Section title={t("emailRules.rules.title", { code })} tour="emailrules-rules">
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
           caption={t("emailRules.rules.caption", { code })}
@@ -460,6 +466,7 @@ export function EmailRulesetDetail(props: { readonly code: string; readonly onBa
               label={t("emailRules.form.pattern")}
               name="pattern"
               hint={t("emailRules.form.patternHint")}
+              help={t("help.emailRules.pattern")}
               maxLength={256}
               value={draft.pattern}
               onChange={(e) => {

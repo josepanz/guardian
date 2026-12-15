@@ -22,6 +22,7 @@ import { useAction } from "../hooks/useAction";
 import { useI18n } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n";
 import { useSession } from "../state/session";
+import { Tour } from "../tour/Tour";
 import { draftBody, type RuleDraft } from "./email-rule-draft";
 import { problemLabel } from "./email-rule-problems";
 
@@ -58,7 +59,7 @@ export function EmailRuleTest(props: {
   }
 
   return (
-    <Section title={t("emailRules.test.title")}>
+    <Section title={t("emailRules.test.title")} tour="emailrules-test">
       <ActionStatus action={action} />
       <Field
         label={t("emailRules.test.email")}
@@ -216,7 +217,8 @@ export function EmailRuleImport(props: {
   const blocked = preview !== undefined && preview.errorCount > 0;
 
   return (
-    <Section title={t("emailRules.import.title")}>
+    <Section title={t("emailRules.import.title")} tour="emailrules-import">
+      <Tour id="email-rules-import" />
       <ActionStatus action={action} />
       <Alert message={fileError} />
       <Select
@@ -245,6 +247,7 @@ export function EmailRuleImport(props: {
             label={t("emailRules.import.csv")}
             name="importCsv"
             hint={t("emailRules.import.csvHint")}
+            help={t("help.emailRules.csv")}
             rows={6}
             value={csv}
             onChange={(e) => {

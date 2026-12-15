@@ -8,6 +8,7 @@ import { Check, DataTable, Field, Select, Section } from "../components/ui";
 import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
+import { Tour } from "../tour/Tour";
 import { OUTCOMES, captchaEvent, type CaptchaEvent } from "./captcha-site-model";
 import type { MessageKey } from "../i18n";
 
@@ -51,9 +52,10 @@ export function CaptchaEventsPanel(props: {
   const outcomeLabel = (o: string): string => t(`captchaSite.outcome.${o}` as MessageKey, {});
 
   return (
-    <Section title={t("captchaSite.events.title")}>
+    <Section title={t("captchaSite.events.title")} tour="captcha-events">
+      <Tour id="captcha-events" />
       <p className="gd-hint">{t("captchaSite.events.hint")}</p>
-      <fieldset>
+      <fieldset data-tour="captcha-events-filters">
         <legend>{t("captchaSite.events.outcomes")}</legend>
         <div className="gd-filters">
           {OUTCOMES.map((o) => (

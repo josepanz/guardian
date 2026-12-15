@@ -5,6 +5,7 @@ import { query, tenantPath } from "../api/http";
 import { Alert, Section, Select } from "../components/ui";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
+import { Tour } from "../tour/Tour";
 import {
   BROWSERS,
   OSES,
@@ -67,8 +68,9 @@ export function CaptchaAnalyticsPanel(props: {
   const other = { value: OTHER, label: t("captchaSite.analytics.other") };
 
   return (
-    <Section title={t("captchaSite.analytics.title")}>
-      <div className="gd-filters">
+    <Section title={t("captchaSite.analytics.title")} tour="captcha-analytics">
+      <Tour id="captcha-analytics" />
+      <div className="gd-filters" data-tour="captcha-analytics-filters">
         <Select
           label={t("captchaSite.analytics.range")}
           value={range}

@@ -13,6 +13,7 @@ import { CaptchaSnippetsPanel } from "./CaptchaSnippetsPanel";
 import { DICTIONARIES, type MessageKey } from "../i18n";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
+import { Tour } from "../tour/Tour";
 import {
   CLICK_MODES,
   KINDS,
@@ -175,6 +176,7 @@ export function CaptchaConfigPage(props: {
 
   const editor = (
     <>
+      <Tour id="captcha-config" />
       {ro && <Notice message={t("captchaCfg.readOnly")} />}
       <Alert message={error} />
       <Notice message={notice} />
@@ -207,7 +209,7 @@ export function CaptchaConfigPage(props: {
 
       {!reviewing && (
         <>
-          <Section title={t("captchaCfg.ladder")}>
+          <Section title={t("captchaCfg.ladder")} tour="captcha-ladder">
             <p className="gd-hint">{t("captchaCfg.ladder.hint")}</p>
             {form.ladder.map((s, i) => (
               <div className="gd-filters" key={i}>
@@ -263,9 +265,10 @@ export function CaptchaConfigPage(props: {
             )}
           </Section>
 
-          <Section title={t("captchaCfg.pow")}>
+          <Section title={t("captchaCfg.pow")} tour="captcha-pow">
             <Field
               label={t("captchaCfg.powMin")}
+              help={t("help.captcha.pow")}
               type="number"
               value={form.powMin}
               disabled={ro}
@@ -320,9 +323,10 @@ export function CaptchaConfigPage(props: {
             ))}
           </Section>
 
-          <Section title={t("captchaCfg.scoring")}>
+          <Section title={t("captchaCfg.scoring")} tour="captcha-scoring">
             <Field
               label={t("captchaCfg.perFailure")}
+              help={t("help.captcha.perFailure")}
               type="number"
               value={form.perFailure}
               disabled={ro}
@@ -373,10 +377,11 @@ export function CaptchaConfigPage(props: {
             ))}
           </Section>
 
-          <Section title={t("captchaCfg.widget")}>
+          <Section title={t("captchaCfg.widget")} tour="captcha-widget">
             <p className="gd-hint">{t("captchaCfg.widget.hint")}</p>
             <Select
               label={t("captchaCfg.widgetMode")}
+              help={t("help.captcha.widgetMode")}
               value={form.widgetMode}
               disabled={ro}
               options={WIDGET_MODES.map((m) => ({
@@ -437,7 +442,7 @@ export function CaptchaConfigPage(props: {
             />
           </Section>
 
-          <Section title={t("captchaCfg.gateway")}>
+          <Section title={t("captchaCfg.gateway")} tour="captcha-gateway">
             <p className="gd-hint">
               {site.hasGatewaySecret
                 ? t("captchaCfg.gateway.secretSet")
@@ -446,6 +451,7 @@ export function CaptchaConfigPage(props: {
             <p className="gd-hint">{t("captchaCfg.gateway.hint")}</p>
             <Select
               label={t("captchaCfg.gateway.provider")}
+              help={t("help.captcha.gateway")}
               value={form.gatewayProvider}
               disabled={ro}
               options={PROVIDERS.map((p) => ({ value: p, label: p }))}
@@ -463,6 +469,7 @@ export function CaptchaConfigPage(props: {
             />
             <Check
               label={t("captchaCfg.gateway.failover")}
+              help={t("help.captcha.failover")}
               checked={form.gatewayFailover}
               disabled={ro}
               onChange={(e) => {
@@ -471,7 +478,7 @@ export function CaptchaConfigPage(props: {
             />
           </Section>
 
-          <Section title={t("captchaCfg.riddles")}>
+          <Section title={t("captchaCfg.riddles")} tour="captcha-riddles">
             <p className="gd-hint">{t("captchaCfg.riddles.hint")}</p>
             {form.riddles.map((r, n) => {
               return (
@@ -598,7 +605,13 @@ export function CaptchaConfigPage(props: {
           </details>
 
           {canUpdate && (
-            <button type="button" className="gd-button" disabled={busy} onClick={review}>
+            <button
+              type="button"
+              className="gd-button"
+              data-tour="captcha-save"
+              disabled={busy}
+              onClick={review}
+            >
               {t("captchaCfg.review")}
             </button>
           )}

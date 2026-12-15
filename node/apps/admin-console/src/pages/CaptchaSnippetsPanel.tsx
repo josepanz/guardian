@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { Field, Notice, Section } from "../components/ui";
 import { useI18n } from "../i18n/I18nProvider";
+import { Tour } from "../tour/Tour";
 import { SNIPPET_KINDS, snippetOf, type SnippetKind } from "./captcha-site-model";
 
 export function CaptchaSnippetsPanel(props: { readonly siteKey: string }) {
@@ -21,12 +22,14 @@ export function CaptchaSnippetsPanel(props: { readonly siteKey: string }) {
   }
 
   return (
-    <Section title={t("captchaSite.integration.title")}>
+    <Section title={t("captchaSite.integration.title")} tour="captcha-integration">
+      <Tour id="captcha-integration" />
       <p>{t("captchaSite.integration.intro")}</p>
       <p className="gd-hint">{t("captchaSite.integration.secretWarning")}</p>
       <Field
         label={t("captchaSite.integration.baseUrl")}
         hint={t("captchaSite.integration.baseUrl.hint")}
+        data-tour="captcha-integration-baseurl"
         value={baseUrl}
         onChange={(e) => {
           setBaseUrl(e.target.value.trim());

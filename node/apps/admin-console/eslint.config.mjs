@@ -44,9 +44,16 @@ export default [
     },
   },
   {
-    // La preferencia de idioma (clave "gd-admin-lang") es lo único que se guarda en el navegador;
-    // las pruebas la leen y la limpian. Nunca tokens ni datos de sesión.
-    files: ["src/i18n/storage.ts", "src/i18n/i18n.test.tsx", "src/test/setup.ts"],
+    // Lo único que se guarda en el navegador: la preferencia de idioma (clave "gd-admin-lang") y los
+    // flags booleanos de "tutorial ya visto" (clave versionada "gd-admin-tours:v1"); las pruebas los
+    // leen y los limpian. Nunca tokens ni datos de sesión.
+    files: [
+      "src/i18n/storage.ts",
+      "src/i18n/i18n.test.tsx",
+      "src/tour/tour-storage.ts",
+      "src/tour/tour.test.tsx",
+      "src/test/setup.ts",
+    ],
     rules: { "no-restricted-properties": "off", "no-restricted-globals": "off" },
   },
 ];

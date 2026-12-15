@@ -435,3 +435,94 @@ fieldset {
   font-size: 1.4rem;
   font-weight: 600;
 }
+
+/* Ayudas y tutoriales (docs/guide/06-pantallas.md, docs/guide/07-theming.md). Sin estilos en línea:
+   la posición de los tutoriales llega por variables CSS escritas con CSSOM. */
+.gd-label-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.gd-infotip {
+  position: relative;
+  display: inline-block;
+}
+
+.gd-infotip-button {
+  inline-size: 1.4rem;
+  block-size: 1.4rem;
+  padding: 0;
+  border: 1px solid var(--gd-muted);
+  border-radius: 50%;
+  background: var(--gd-bg);
+  color: var(--gd-text);
+  font: inherit;
+  font-size: 0.8rem;
+  font-style: italic;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.gd-infotip-text {
+  position: absolute;
+  inset-block-start: calc(100% + 0.35rem);
+  inset-inline-start: 0;
+  z-index: 20;
+  inline-size: max-content;
+  max-inline-size: min(22rem, 80vw);
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--gd-muted);
+  border-radius: calc(var(--gd-radius) / 2);
+  background: var(--gd-bg);
+  color: var(--gd-text);
+  font-size: 0.875rem;
+}
+
+.gd-tour-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+}
+
+.gd-tour-spot {
+  position: fixed;
+  top: var(--gd-tour-spot-top, 0);
+  left: var(--gd-tour-spot-left, 0);
+  z-index: 91;
+  width: var(--gd-tour-spot-width, 0);
+  height: var(--gd-tour-spot-height, 0);
+  border-radius: calc(var(--gd-radius) / 2);
+  outline: 3px solid var(--gd-primary);
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 55%);
+  pointer-events: none;
+}
+
+.gd-tour-popover {
+  position: fixed;
+  top: var(--gd-tour-top, 1rem);
+  left: var(--gd-tour-left, 1rem);
+  z-index: 92;
+  box-sizing: border-box;
+  inline-size: min(24rem, calc(100vw - 1rem));
+  padding: 1rem;
+  border: 2px solid var(--gd-primary);
+  border-radius: var(--gd-radius);
+  background: var(--gd-bg);
+  color: var(--gd-text);
+}
+
+.gd-tour-popover:focus-visible {
+  outline: 3px solid var(--gd-accent);
+}
+
+.gd-tour-title {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+}
+
+.gd-tour-progress {
+  margin: 0 0 0.25rem;
+  color: var(--gd-muted);
+  font-size: 0.8rem;
+}

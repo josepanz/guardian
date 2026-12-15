@@ -20,6 +20,7 @@ import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
+import { Tour } from "../tour/Tour";
 import { EmailRulesetDetail } from "./EmailRulesetDetail";
 
 export function EmailRulesPage() {
@@ -86,7 +87,8 @@ function RulesetList(props: { readonly onOpen: (code: string) => void }) {
   return (
     <>
       <ActionStatus action={action} />
-      <Section title={t("route.email-rules")}>
+      <Section title={t("route.email-rules")} tour="emailrules-list">
+        <Tour id="email-rules-list" />
         <div className="gd-filters">
           <Field
             label={t("emailRules.search")}
@@ -194,7 +196,7 @@ function RulesetList(props: { readonly onOpen: (code: string) => void }) {
         />
       </Section>
       {can("email-rules:write") && (
-        <Section title={t("emailRules.new")}>
+        <Section title={t("emailRules.new")} tour="emailrules-new">
           <form
             onSubmit={(e) => {
               void create(e);
@@ -205,12 +207,18 @@ function RulesetList(props: { readonly onOpen: (code: string) => void }) {
               label={t("emailRules.field.code")}
               name="code"
               hint={t("emailRules.field.codeHint")}
+              help={t("help.emailRules.code")}
               maxLength={64}
               required
             />
             <Field label={t("emailRules.field.name")} name="name" maxLength={120} required />
             <Area label={t("emailRules.field.description")} name="description" maxLength={500} />
-            <Select label={t("emailRules.field.mode")} name="mode" options={modes} />
+            <Select
+              label={t("emailRules.field.mode")}
+              help={t("help.emailRules.mode")}
+              name="mode"
+              options={modes}
+            />
             <button className="gd-button" type="submit" disabled={action.busy}>
               {t("emailRules.create")}
             </button>
