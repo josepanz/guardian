@@ -8,9 +8,14 @@ import {
   GuardianPipeline,
   allOf as coreAllOf,
   anyOf as coreAnyOf,
-  evaluatePolicy,
+  checkAccess,
   guardianRequestFrom,
   leaf,
+  parseAllowedClients,
+  parseGuardianMode,
+  routeLabel,
+  type GuardianLog,
+  type GuardianMode,
   type Leaf,
   type PipelineOptions,
   type PolicyNode,
@@ -21,8 +26,34 @@ import { deny } from "./respond.js";
 export type Alternative = Omit<Leaf, "kind">;
 type NonEmpty<T> = readonly [T, ...T[]];
 
+export interface GuardianOptions extends PipelineOptions {
+  /**
+   * `off` | `shadow` | `enforce` (default `enforce`, el comportamiento de siempre). `shadow` verifica
+   * y registra sin rechazar nunca; `off` no verifica ni expone principal. Inválido: lanza al armar.
+   */
+  readonly mode?: GuardianMode;
+  /** Destino de los eventos de `shadow` (default: una línea JSON por evento en stderr). */
+  readonly log?: GuardianLog;
+}
+
+/** Ajustes por ruta; se aplican con `guardian.with(...)`. */
+export interface RouteOptions {
+  /** Reemplaza el modo global solo para los middlewares de esta variante. */
+  readonly mode?: GuardianMode;
+  /**
+   * Clientes M2M (`clientId`) que pueden llamar. Lista vacía = nadie (fallo cerrado). En `enforce`
+   * responde 403 genérico; en `shadow` registra y deja pasar. Una entrada inválida lanza al armar.
+   */
+  readonly allowedClients?: readonly string[];
+}
+
 export interface Guardian {
   readonly pipeline: GuardianPipeline;
+  /**
+   * Variante con modo y/o clientes permitidos propios:
+   * `app.get("/r", g.with({ allowedClients: ["svc-a"] }).requireScopes("x:y"), handler)`.
+   */
+  with(route: RouteOptions): Guardian;
   /** Middleware genérico para una política ya armada. */
   protect(policy: PolicyNode): RequestHandler;
   /** Basta con estar autenticado (con cualquier credencial registrada, o las indicadas). */
@@ -37,15 +68,32 @@ export interface Guardian {
   allOf(...alternatives: NonEmpty<Alternative>): RequestHandler;
 }
 
-export function createGuardian(options: PipelineOptions): Guardian {
+export function createGuardian(options: GuardianOptions): Guardian {
   const pipeline = new GuardianPipeline(options);
+  return build(pipeline, parseGuardianMode(options.mode), undefined, options.log);
+}
 
+function build(
+  pipeline: GuardianPipeline,
+  mode: GuardianMode,
+  allowedClients: readonly string[] | undefined,
+  log: GuardianLog | undefined,
+): Guardian {
   const protect =
     (policy: PolicyNode): RequestHandler =>
     (req: Request, res: Response, next: NextFunction): void => {
-      evaluatePolicy(pipeline, guardianRequestFrom(req), policy).then(
+      const g = guardianRequestFrom(req);
+      checkAccess({
+        pipeline,
+        request: g,
+        policy,
+        mode,
+        allowedClients,
+        route: routeLabel(g.method, g.target, templateOf(req)),
+        log,
+      }).then(
         (principal) => {
-          setPrincipal(req, principal);
+          if (principal !== undefined) setPrincipal(req, principal);
           next();
         },
         (e: unknown) => {
@@ -57,6 +105,15 @@ export function createGuardian(options: PipelineOptions): Guardian {
 
   return {
     pipeline,
+    with: (route) =>
+      build(
+        pipeline,
+        route.mode === undefined ? mode : parseGuardianMode(route.mode),
+        route.allowedClients === undefined
+          ? allowedClients
+          : parseAllowedClients(route.allowedClients),
+        log,
+      ),
     protect,
     authenticated: (accept) =>
       protect(leaf({ authenticated: true, ...(accept === undefined ? {} : { accept }) })),
@@ -68,4 +125,10 @@ export function createGuardian(options: PipelineOptions): Guardian {
     anyOf: (...alternatives) => protect(coreAnyOf(...alternatives.map((a) => leaf(a)))),
     allOf: (...alternatives) => protect(coreAllOf(...alternatives.map((a) => leaf(a)))),
   };
+}
+
+/** Plantilla de la ruta (`/orders/:id`) si Express la expone; evita ids reales en los logs. */
+function templateOf(req: Request): string | undefined {
+  const route = (req as { route?: { path?: unknown } }).route;
+  return typeof route?.path === "string" ? route.path : undefined;
 }
