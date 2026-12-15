@@ -73,7 +73,7 @@ test("crear un client: el secreto y la API key se ven una sola vez y funcionan; 
   await page.getByLabel("Nombre del client", { exact: true }).fill(name);
   await page.getByLabel("Consumer", { exact: true }).selectOption({ label: "demo-consumer" });
   await page.getByLabel("basic", { exact: true }).check();
-  await page.getByLabel(/Scopes/).fill("reports:read");
+  await page.getByRole("textbox", { name: /Scopes/ }).fill("reports:read");
   await page.getByRole("button", { name: "Crear client" }).click();
 
   const shown = page.getByRole("region", { name: `Credenciales de ${name}` });
