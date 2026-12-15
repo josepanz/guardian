@@ -4,6 +4,9 @@
 // adivinanzas entran en claro solo al validar y se guardan como HMAC (`sealRiddle`).
 import {
   ACTION_RE,
+  CLICK_MODES,
+  ON_SUSPENDED,
+  WIDGET_MODES,
   isGatewayProvider,
   isKindId,
   isRecord,
@@ -12,6 +15,7 @@ import {
   type LadderStep,
   type LocalKindId,
   type RiddleEntry,
+  type ScoringConfig,
   type SiteConfig,
 } from "./captcha.types";
 
@@ -27,9 +31,49 @@ export const DEFAULT_CONFIG: SiteConfig = {
   bindIp: true,
   slider: { tolerancePx: 6, trackWidth: 280 },
   minSolveMs: { pow: 0, arithmetic: 700, riddle: 1500, slider: 900 },
-  scoring: { perFailure: 20 },
+  scoring: {
+    perFailure: 20,
+    webdriver: 40,
+    clickSkipped: 30,
+    clickTooFast: 20,
+    noPointerMoves: 10,
+    solveTooFast: 15,
+  },
+  interaction: { clickMode: "never", riskThreshold: 35 },
+  widget: { mode: "managed" },
+  onSuspended: "reject",
   defaultLocale: "es",
 };
+
+const SCORING_KEYS = [
+  "perFailure",
+  "webdriver",
+  "clickSkipped",
+  "clickTooFast",
+  "noPointerMoves",
+  "solveTooFast",
+] as const;
+
+const oneOf = <T extends string>(list: readonly T[], v: unknown): T | undefined =>
+  list.find((x) => x === v);
+
+function readScoring(raw: unknown): ScoringConfig {
+  const o = isRecord(raw) ? raw : {};
+  const out: Record<string, number> = { ...DEFAULT_CONFIG.scoring };
+  for (const k of SCORING_KEYS) {
+    // `perFailure` mínimo 1 (compatibilidad); los pesos de señal pueden ser 0 (apagados).
+    out[k] = int(o[k], k === "perFailure" ? 1 : 0, 100) ?? DEFAULT_CONFIG.scoring[k];
+  }
+  return out as unknown as ScoringConfig;
+}
+
+function readInteraction(raw: unknown): SiteConfig["interaction"] {
+  const o = isRecord(raw) ? raw : {};
+  return {
+    clickMode: oneOf(CLICK_MODES, o.clickMode) ?? DEFAULT_CONFIG.interaction.clickMode,
+    riskThreshold: int(o.riskThreshold, 0, 100) ?? DEFAULT_CONFIG.interaction.riskThreshold,
+  };
+}
 
 const LOCALE_RE = /^[a-z]{2}$/;
 const RIDDLE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -102,7 +146,6 @@ export function readSiteConfig(json: unknown): SiteConfig {
   for (const kind of LOCAL_KINDS) {
     minSolveMs[kind] = int(min[kind], 0, 60_000) ?? DEFAULT_CONFIG.minSolveMs[kind];
   }
-  const scoring = isRecord(raw.scoring) ? raw.scoring : {};
   return {
     ladder: parseLadder(raw.ladder) ?? DEFAULT_CONFIG.ladder,
     powBits: { min: powMin, max: powMax },
@@ -119,7 +162,14 @@ export function readSiteConfig(json: unknown): SiteConfig {
       trackWidth: int(slider.trackWidth, 120, 600) ?? DEFAULT_CONFIG.slider.trackWidth,
     },
     minSolveMs,
-    scoring: { perFailure: int(scoring.perFailure, 1, 100) ?? DEFAULT_CONFIG.scoring.perFailure },
+    scoring: readScoring(raw.scoring),
+    interaction: readInteraction(raw.interaction),
+    widget: {
+      mode:
+        oneOf(WIDGET_MODES, isRecord(raw.widget) ? raw.widget.mode : undefined) ??
+        DEFAULT_CONFIG.widget.mode,
+    },
+    onSuspended: oneOf(ON_SUSPENDED, raw.onSuspended) ?? DEFAULT_CONFIG.onSuspended,
     defaultLocale:
       typeof raw.defaultLocale === "string" && LOCALE_RE.test(raw.defaultLocale)
         ? raw.defaultLocale
@@ -276,14 +326,22 @@ export function validateSiteConfigInput(
   const slider = raw.slider === undefined ? base.slider : parseSlider(raw.slider, problems);
   const minSolveMs =
     raw.minSolveMs === undefined ? base.minSolveMs : parseMinSolve(raw.minSolveMs, problems);
-  const perFailure = isRecord(raw.scoring) ? int(raw.scoring.perFailure, 1, 100) : undefined;
-  if (raw.scoring !== undefined && perFailure === undefined) {
-    problems.push("scoring.perFailure");
-  }
+  const scoring =
+    raw.scoring === undefined ? base.scoring : parseScoring(raw.scoring, base, problems);
+  const interaction =
+    raw.interaction === undefined
+      ? base.interaction
+      : parseInteraction(raw.interaction, base.interaction, problems);
+  const widget =
+    raw.widget === undefined ? base.widget : parseWidget(raw.widget, base.widget, problems);
+  const onSuspended =
+    raw.onSuspended === undefined ? base.onSuspended : oneOf(ON_SUSPENDED, raw.onSuspended);
+  if (onSuspended === undefined) problems.push("onSuspended.invalid");
   const locale = raw.defaultLocale ?? base.defaultLocale;
   if (typeof locale !== "string" || !LOCALE_RE.test(locale)) problems.push("defaultLocale.invalid");
   if (
     problems.length > 0 ||
+    onSuspended === undefined ||
     actions === undefined ||
     typeof bindIp !== "boolean" ||
     typeof locale !== "string"
@@ -299,10 +357,68 @@ export function validateSiteConfigInput(
     ...(gateway === undefined ? {} : { gateway }),
     slider,
     minSolveMs,
-    scoring: { perFailure: perFailure ?? base.scoring.perFailure },
+    scoring,
+    interaction,
+    widget,
+    onSuspended,
     defaultLocale: locale,
   };
   return { ok: true, config };
+}
+
+/** Actualización parcial de `scoring`: lo no enviado conserva el valor de `base`. */
+function parseScoring(raw: unknown, base: SiteConfig, problems: string[]): ScoringConfig {
+  if (!isRecord(raw)) {
+    problems.push("scoring.invalid");
+    return base.scoring;
+  }
+  const out: Record<string, number> = { ...base.scoring };
+  for (const k of SCORING_KEYS) {
+    if (raw[k] === undefined) continue;
+    const v = int(raw[k], k === "perFailure" ? 1 : 0, 100);
+    if (v === undefined) problems.push(`scoring.${k}`);
+    else out[k] = v;
+  }
+  for (const k of Object.keys(raw)) {
+    if (!(SCORING_KEYS as readonly string[]).includes(k)) problems.push(`scoring.${k}`);
+  }
+  return out as unknown as ScoringConfig;
+}
+
+function parseInteraction(
+  raw: unknown,
+  base: SiteConfig["interaction"],
+  problems: string[],
+): SiteConfig["interaction"] {
+  if (!isRecord(raw)) {
+    problems.push("interaction.invalid");
+    return base;
+  }
+  let { clickMode, riskThreshold } = base;
+  if (raw.clickMode !== undefined) {
+    const m = oneOf(CLICK_MODES, raw.clickMode);
+    if (m === undefined) problems.push("interaction.clickMode");
+    else clickMode = m;
+  }
+  if (raw.riskThreshold !== undefined) {
+    const v = int(raw.riskThreshold, 0, 100);
+    if (v === undefined) problems.push("interaction.riskThreshold");
+    else riskThreshold = v;
+  }
+  return { clickMode, riskThreshold };
+}
+
+function parseWidget(
+  raw: unknown,
+  base: SiteConfig["widget"],
+  problems: string[],
+): SiteConfig["widget"] {
+  const mode = isRecord(raw) ? oneOf(WIDGET_MODES, raw.mode ?? base.mode) : undefined;
+  if (mode === undefined) {
+    problems.push("widget.mode");
+    return base;
+  }
+  return { mode };
 }
 
 function parsePowBits(raw: unknown, problems: string[]): SiteConfig["powBits"] {

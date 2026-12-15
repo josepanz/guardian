@@ -1225,6 +1225,7 @@ model CaptchaSite {
   redemptions CaptchaRedemption[]
   failures    CaptchaFailure[]
   metrics     CaptchaMetricHourly[]
+  events      CaptchaEvent[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -1259,17 +1260,54 @@ model CaptchaFailure {
 }
 
 model CaptchaMetricHourly {
-  siteId   String   @map("site_id") @db.Uuid
-  bucket   DateTime @db.Timestamptz(3)
-  issued   Int      @default(0)
-  solved   Int      @default(0)
-  failed   Int      @default(0)
-  redeemed Int      @default(0)
+  siteId    String   @map("site_id") @db.Uuid
+  bucket    DateTime @db.Timestamptz(3)
+  // Dimensiones de cardinalidad acotada (buckets gruesos): navegador, SO, acción conocida del sitio
+  // (o `other`) y el patrón de hostname permitido que coincidió (o `other`).
+  browser   String   @default("other")
+  os        String   @default("other")
+  action    String   @default("default")
+  hostname  String   @default("")
+  issued    Int      @default(0)
+  solved    Int      @default(0)
+  failed    Int      @default(0)
+  redeemed  Int      @default(0)
+  // Desafíos emitidos en un escalón por encima del primero (escalamiento de la escalera).
+  escalated Int      @default(0)
 
   site CaptchaSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
 
-  @@id([siteId, bucket])
+  @@id([siteId, bucket, browser, os, action, hostname])
   @@map("captcha_metric_hourly")
+}
+
+// Log de eventos por sitio (oleada 15b). Nunca guarda la IP: solo su HMAC con fecha (`ipH`).
+// Se escribe con buffer en memoria (se puede perder el buffer si el pod cae) y se purga por
+// `CAPTCHA_EVENTS_RETENTION_DAYS`.
+model CaptchaEvent {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  siteId      String   @map("site_id") @db.Uuid
+  ts          DateTime @default(now()) @db.Timestamptz(3)
+  outcome     String
+  kind        String?
+  level       Int?
+  action      String
+  hostname    String
+  ipH         String   @map("ip_h")
+  browser     String   @default("other")
+  os          String   @default("other")
+  interaction String?
+  interacted  Boolean?
+  solveMs     Int?     @map("solve_ms")
+  score       Int?
+  errorCode   String?  @map("error_code")
+
+  site CaptchaSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId, ts(sort: Desc)])
+  @@index([siteId, ipH])
+  @@index([ts])
+  @@map("captcha_event")
 }
 
 // ------------------------------------------------------------------ notificaciones, auditoría, maker-checker

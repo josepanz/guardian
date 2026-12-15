@@ -446,6 +446,14 @@ export const AUDIT_CODES = {
     "{{created}} rules were imported into email ruleset {{resourceId}} ({{skipped}} skipped).",
     { resourceId: "string", created: "integer", skipped: "integer" },
   ),
+  // --- captcha (oleada 15b)
+  CAPTCHA_BYPASS_CHANGED: T(
+    "Bypass del captcha cambiado",
+    "Captcha bypass changed",
+    "Se cambió el comportamiento del sitio de captcha {{resourceId}} al suspenderse ({{reason}}).",
+    "The behavior of captcha site {{resourceId}} while suspended was changed ({{reason}}).",
+    { resourceId: "string", reason: "string" },
+  ),
   // --- sin clasificar (acción que el catálogo todavía no conoce)
   OTHER_EVENT: T(
     "Evento",
@@ -591,6 +599,7 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
   if (a.startsWith("mfa.verify.")) return ok(e) ? "MFA_VERIFIED" : "MFA_VERIFY_FAILED";
   if (a.startsWith("mfa.enroll.")) return ok(e) ? "MFA_ENROLLED" : "MFA_ENROLL_FAILED";
   if (a.startsWith("admin.notification-providers.")) return "NOTIFICATION_PROVIDER_CHANGED";
+  if (a === "admin.captcha-sites.on-suspended") return "CAPTCHA_BYPASS_CHANGED";
   if (a === "admin.email-rules.import") return "EMAIL_RULES_IMPORTED";
   if (a.startsWith("admin.email-rulesets.")) return "EMAIL_RULESET_CHANGED";
   if (a.startsWith("admin.email-rules.")) return "EMAIL_RULES_CHANGED";

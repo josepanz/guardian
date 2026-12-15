@@ -181,6 +181,8 @@ export interface CaptchaConfig {
   /** Ventana en la que los fallos recientes de una IP suman a la escalera de riesgo. */
   readonly failureWindowSeconds: number;
   readonly metricsRetentionDays: number;
+  /** Retención del log de eventos por sitio (`captcha_event`). */
+  readonly eventsRetentionDays: number;
   /** Límites por minuto e IP de cada familia de endpoints. */
   readonly issueRateLimit: number;
   readonly redeemRateLimit: number;

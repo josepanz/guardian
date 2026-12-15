@@ -214,5 +214,10 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     description:
       "{{created}} regras foram importadas para o ruleset de e-mail {{resourceId}} ({{skipped}} ignoradas).",
   },
+  CAPTCHA_BYPASS_CHANGED: {
+    name: "Bypass do captcha alterado",
+    description:
+      "O comportamento do site de captcha {{resourceId}} quando suspenso foi alterado ({{reason}}).",
+  },
   OTHER_EVENT: { name: "Evento", description: "Evento de segurança ({{action}})." },
 };
