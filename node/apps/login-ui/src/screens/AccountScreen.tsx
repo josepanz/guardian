@@ -24,6 +24,8 @@ import { Layout } from "../components/Layout";
 import { QrCode } from "../components/QrCode";
 import { useI18n } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n";
+import { Notice } from "../components/Notice";
+import { PasswordExpiryText } from "./account-notices";
 import { CodeForm } from "./CodeForm";
 import { reasonKeys } from "./PasswordFields";
 
@@ -84,6 +86,7 @@ export function AccountScreen(props: {
   const [error, setError] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const [passwordErrors, setPasswordErrors] = useState<readonly string[]>([]);
+  const [nameError, setNameError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -184,6 +187,32 @@ export function AccountScreen(props: {
     });
   }
 
+  function saveName(event: SyntheticEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    const name = new FormData(event.currentTarget).get("displayName");
+    if (typeof name !== "string") return;
+    void (async () => {
+      setBusy(true);
+      setError(undefined);
+      setNotice(undefined);
+      setNameError(undefined);
+      try {
+        await api.updateName(name);
+        setNotice(t("account.name.saved"));
+        await refresh();
+      } catch (e) {
+        if (e instanceof AccountError && e.status === 401) setPhase("anonymous");
+        else if (e instanceof AccountError && e.status === 400)
+          setNameError(t("account.name.invalid"));
+        else if (e instanceof AccountError && e.status === 429)
+          setError(t("mfa.error.rateLimited"));
+        else setError(t("account.error.generic"));
+      } finally {
+        setBusy(false);
+      }
+    })();
+  }
+
   function changePassword(event: SyntheticEvent<HTMLFormElement>): void {
     event.preventDefault();
     const form = event.currentTarget;
@@ -264,6 +293,24 @@ export function AccountScreen(props: {
           {notice}
         </p>
       )}
+      {(me.passwordExpiryWarning || me.missingName) && (
+        <section aria-label={t("account.banner.title")}>
+          {me.passwordExpiryWarning && me.hasPassword && (
+            <Notice>
+              <PasswordExpiryText
+                days={me.passwordDaysRemaining ?? 0}
+                expiresAt={me.passwordExpiresAt}
+              />{" "}
+              <a href="#account-password">{t("account.password.change")}</a>
+            </Notice>
+          )}
+          {me.missingName && (
+            <Notice>
+              {t("notice.name")} <a href="#account-profile">{t("notice.completeName")}</a>
+            </Notice>
+          )}
+        </section>
+      )}
       {stepUp !== undefined && (
         <section aria-label={t("account.stepup.title")} className="gd-stepup">
           <p>{t("account.stepup.body")}</p>
@@ -306,15 +353,29 @@ export function AccountScreen(props: {
         <dl className="gd-profile">
           <dt>{t("login.email")}</dt>
           <dd>{me.email}</dd>
-          {me.displayName !== null && (
-            <>
-              <dt>{t("account.name")}</dt>
-              <dd>{me.displayName}</dd>
-            </>
-          )}
+          <dt>{t("account.name")}</dt>
+          <dd>{me.displayName ?? t("account.name.missing")}</dd>
           <dt>{t("account.tenant")}</dt>
           <dd>{me.tenant.name}</dd>
         </dl>
+        <form onSubmit={saveName} noValidate aria-busy={busy}>
+          <Field
+            key={me.displayName ?? ""}
+            label={t("account.name.label")}
+            name="displayName"
+            type="text"
+            autoComplete="name"
+            maxLength={100}
+            defaultValue={me.displayName ?? ""}
+            error={nameError}
+            required
+          />
+          <p className="gd-hint">{t("account.name.hint")}</p>
+          <p className="gd-hint">{t("account.email.fixed")}</p>
+          <button className="gd-button" type="submit" disabled={busy}>
+            {t("account.name.save")}
+          </button>
+        </form>
       </section>
 
       <section aria-labelledby="account-security">

@@ -4,6 +4,7 @@
 export type RouteName =
   | "login"
   | "consent"
+  | "notice"
   | "error"
   | "logout"
   | "reset"
@@ -19,6 +20,7 @@ const ROUTES: Readonly<Record<string, RouteName>> = {
   "/": "login",
   "/login": "login",
   "/consent": "consent",
+  "/notice": "notice",
   "/error": "error",
   "/logout": "logout",
   "/reset": "reset",
