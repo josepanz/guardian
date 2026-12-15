@@ -932,7 +932,7 @@ sequenceDiagram
   W->>S: POST issue (sitekey, host, action)
   S-->>W: challenge firmado + interaction click|auto (+ kind, params)
   alt interaction = click
-    W->>W: muestra la casilla; el desafío no arranca hasta el click
+    W->>W: muestra la casilla (el desafío no arranca hasta el click)
     Note over W: mide retraso del click, movimientos y webdriver
   end
   W->>W: resuelve el PoW (o el desafío escalado)

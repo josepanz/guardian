@@ -81,7 +81,7 @@ sequenceDiagram
     AS-->>LUI: next = notice
     LUI->>AS: GET /v1/interactions/:id/notices
     AS-->>LUI: días restantes, nombre faltante y continue
-    Note over LUI: Cambiar ahora lleva a Mi cuenta; Más tarde sigue continue
+    Note over LUI: Cambiar ahora lleva a Mi cuenta, Más tarde sigue con continue
   end
   LUI->>AS: POST /v1/interactions/:id/consent con approve
   AS-->>LUI: next = resume con resumeUrl
