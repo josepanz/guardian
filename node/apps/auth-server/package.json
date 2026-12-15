@@ -1,6 +1,6 @@
 {
   "name": "@josepanz/guardian-auth-server",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "description": "Servidor de autorización OAuth 2.1 / OIDC de guardian.",
   "license": "Apache-2.0",
