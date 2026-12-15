@@ -26,6 +26,8 @@ export interface FrameInput {
   readonly locale: string;
   /** Tokens de tema ya validados por el DTO (`primary` sin `#`). */
   readonly theme?: { readonly theme?: string; readonly primary?: string; readonly radius?: string };
+  /** Modo, ejecución y tamaño del widget (valores de un conjunto cerrado, ya validados). */
+  readonly widget?: { readonly mode: string; readonly execution?: string; readonly size?: string };
 }
 
 /** CSP del iframe: `frame-ancestors` sale de los hostnames del sitio, nunca `*`. */
@@ -56,13 +58,23 @@ function themeAttrs(i: FrameInput): string {
   );
 }
 
+function widgetAttrs(i: FrameInput): string {
+  const w = i.widget;
+  if (w === undefined) return "";
+  return (
+    ` data-mode="${escapeHtml(w.mode)}"` +
+    (w.execution === undefined ? "" : ` data-execution="${escapeHtml(w.execution)}"`) +
+    (w.size === undefined ? "" : ` data-size="${escapeHtml(w.size)}"`)
+  );
+}
+
 export function frameHtml(i: FrameInput): string {
   const a = (name: string, value: string): string => `data-${name}="${escapeHtml(value)}"`;
   return `<!doctype html>
 <html lang="${escapeHtml(i.locale)}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>captcha</title></head>
 <body><div id="gdn-root"></div>
-<script src="/captcha/v1/api.js?frame=1" data-gdn-frame="1" ${a("sitekey", i.siteKey)} ${a("parent-origin", i.parentOrigin)} ${a("action", i.action)} ${a("locale", i.locale)}${themeAttrs(i)}></script>
+<script src="/captcha/v1/api.js?frame=1" data-gdn-frame="1" ${a("sitekey", i.siteKey)} ${a("parent-origin", i.parentOrigin)} ${a("action", i.action)} ${a("locale", i.locale)}${themeAttrs(i)}${widgetAttrs(i)}></script>
 </body>
 </html>
 `;

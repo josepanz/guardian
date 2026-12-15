@@ -192,6 +192,26 @@ export const es = {
   "captcha.required": "Completá la verificación antes de continuar.",
   "stub.back": "Volver a iniciar sesión",
   "footer.default": "Protegido por Guardian",
+  "notice.title": "Antes de continuar",
+  "notice.password.many": "Tu contraseña vence en {days} días (el {date}).",
+  "notice.password.one": "Tu contraseña vence mañana ({date}).",
+  "notice.password.today": "Tu contraseña vence hoy ({date}).",
+  "notice.name":
+    "Tu cuenta no tiene un nombre. Completarlo ayuda a que te identifiquen en las aplicaciones.",
+  "notice.changeNow": "Cambiar ahora",
+  "notice.completeName": "Completar mi nombre",
+  "notice.later": "Más tarde",
+  "notice.hint": "No es obligatorio: con “Más tarde” continúas con tu inicio de sesión.",
+  "account.banner.title": "Avisos de tu cuenta",
+  "account.password.change": "Cambiar contraseña",
+  "account.name.label": "Nombre para mostrar",
+  "account.name.hint": "Hasta 100 caracteres: letras, números, espacios y . , ' _ -",
+  "account.name.save": "Guardar nombre",
+  "account.name.saved": "Nombre actualizado.",
+  "account.name.invalid":
+    "El nombre no es válido: usa hasta 100 caracteres entre letras, números, espacios y . , ' _ -",
+  "account.name.missing": "Sin nombre",
+  "account.email.fixed": "El correo no se puede editar desde aquí.",
 } as const;
 
 export type MessageKey = keyof typeof es;

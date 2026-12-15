@@ -2,7 +2,7 @@
 // en `SelfServiceService`. Todas las rutas son `@SelfService()`: el guard global autentica al usuario
 // (audiencia propia, cookie BFF con CSRF + Origin) y la ruta actúa SIEMPRE sobre ese usuario; no hay
 // `:userId`, así que no existe un id ajeno que adivinar. Rate limit estricto en las mutaciones.
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Res } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import {
   IsIn,
@@ -58,6 +58,14 @@ export class MeWebauthnDto {
   label?: string;
 }
 
+export class MeProfileDto {
+  /** Validación fina (caracteres, normalización) en `normalizeDisplayName`; acá solo la forma. */
+  @IsString()
+  @MinLength(1)
+  @MaxLength(400)
+  displayName!: string;
+}
+
 export class MePasswordDto {
   @IsString()
   @MinLength(1)
@@ -87,6 +95,16 @@ export class MeController {
       ip: p.ip,
     });
     return this.self.profile(p, [...new Set(permissions)].sort());
+  }
+
+  /** Edita el nombre para mostrar. El email no se edita desde el autoservicio. */
+  @Patch()
+  @Throttle(STRICT)
+  updateProfile(
+    @CurrentUser() p: SelfPrincipal,
+    @Body() dto: MeProfileDto,
+  ): Promise<{ displayName: string }> {
+    return this.self.updateProfile(p, dto.displayName);
   }
 
   // ------------------------------------------------------------------ factores

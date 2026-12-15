@@ -240,6 +240,11 @@ class Table {
     return Promise.resolve(this.rows.filter((r) => matches(r, args?.where)).length);
   }
 
+  async createMany(args: { data: Row[] }): Promise<{ count: number }> {
+    for (const data of args.data) await this.create({ data });
+    return { count: args.data.length };
+  }
+
   upsert(args: { where: Record<string, unknown>; create: Row; update: Row }): Promise<Row> {
     const row = this.rows.find((r) => matches(r, args.where));
     if (row !== undefined) return Promise.resolve(Object.assign(row, args.update));
@@ -454,6 +459,25 @@ export class FakePrisma {
     priority: 100,
     claimValue: null,
   }));
+  readonly emailRuleset = new Table([["tenantId", "code"]], undefined, () => ({
+    publicId: nanoid(),
+    description: null,
+    mode: "allowlist",
+    status: "active",
+    version: 1,
+    deletedAt: null,
+  }));
+  readonly emailRule = new Table([], undefined, () => ({
+    publicId: nanoid(),
+    caseSensitive: false,
+    matchSubdomains: false,
+    priority: 100,
+    validFrom: null,
+    validUntil: null,
+    active: true,
+    description: null,
+    deletedAt: null,
+  }));
   readonly identitySource = new Table([["tenantId", "name"]], undefined, () => ({
     publicId: nanoid(),
     enabled: true,
@@ -557,12 +581,18 @@ export class FakePrisma {
   /** `cid` es la clave primaria: la unicidad hace el canje atómico, como en PostgreSQL. */
   readonly captchaRedemption = new Table([["cid"]]);
   readonly captchaFailure = new Table();
-  readonly captchaMetricHourly = new Table([["siteId", "bucket"]], undefined, () => ({
-    issued: 0,
-    solved: 0,
-    failed: 0,
-    redeemed: 0,
-  }));
+  readonly captchaMetricHourly = new Table(
+    [["siteId", "bucket", "browser", "os", "action", "hostname"]],
+    undefined,
+    () => ({
+      issued: 0,
+      solved: 0,
+      failed: 0,
+      redeemed: 0,
+      escalated: 0,
+    }),
+  );
+  readonly captchaEvent = new Table();
   readonly platformSetting = new Table([["key"]]);
   readonly notificationProvider = new Table([["name"]], undefined, () => ({
     publicId: nanoid(),

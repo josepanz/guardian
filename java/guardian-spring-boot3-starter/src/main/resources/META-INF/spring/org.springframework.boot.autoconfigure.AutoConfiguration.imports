@@ -1,3 +1,4 @@
 io.github.josepanz.guardian.spring.boot3.GuardianAutoConfiguration
 io.github.josepanz.guardian.spring.boot3.GuardianSecurityAutoConfiguration
 io.github.josepanz.guardian.spring.boot3.GuardianMvcAutoConfiguration
+io.github.josepanz.guardian.spring.boot3.GuardianEmailRulesAutoConfiguration

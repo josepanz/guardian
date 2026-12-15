@@ -16,10 +16,12 @@ import {
   Select,
   stateLabel,
 } from "../components/ui";
+import { ExportCsvButton } from "../components/ExportCsvButton";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
+import { Tour } from "../tour/Tour";
 
 const q = (cursor: string | undefined): string => query({ cursor });
 
@@ -27,14 +29,12 @@ export function UsersPage() {
   const { api, can, tenantId } = useSession();
   const { t, when } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
-  const users = useList(
-    (c) =>
-      api.get(
-        tenantPath(tenantId, `/users${query({ cursor: c, includeDeleted: withDeleted })}`),
-        page(user),
-      ),
-    `users:${tenantId}:${String(withDeleted)}`,
-  );
+  const fetchUsers = (c: string | undefined) =>
+    api.get(
+      tenantPath(tenantId, `/users${query({ cursor: c, includeDeleted: withDeleted })}`),
+      page(user),
+    );
+  const users = useList(fetchUsers, `users:${tenantId}:${String(withDeleted)}`);
   const roles = useList(
     (c) => api.get(tenantPath(tenantId, `/roles${q(c)}`), page(role)),
     `roles:${tenantId}`,
@@ -85,9 +85,23 @@ export function UsersPage() {
 
   return (
     <>
-      <Section title={t("route.users")}>
+      <Section title={t("route.users")} tour="users-list">
+        <Tour id="users" />
         {selected === undefined && <ActionStatus action={manage} />}
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
+        <ExportCsvButton
+          tour="users-export"
+          permission="users:read"
+          filename="users"
+          load={fetchUsers}
+          columns={[
+            { header: t("users.col.email"), value: (u) => u.email },
+            { header: t("users.col.name"), value: (u) => u.displayName },
+            { header: t("users.col.status"), value: (u) => stateLabel(t, u.status, u.deletedAt) },
+            { header: t("export.col.emailVerified"), value: (u) => u.emailVerified },
+            { header: t("users.col.lastLogin"), value: (u) => u.lastLoginAt },
+          ]}
+        />
         <DataTable
           caption={t("users.caption", { tenant: tenantId })}
           list={users}
@@ -150,7 +164,7 @@ export function UsersPage() {
         />
       </Section>
       {selected !== undefined && (
-        <Section title={t("users.manageRow", { email: selected.email })}>
+        <Section title={t("users.manageRow", { email: selected.email })} tour="users-manage">
           <ActionStatus action={manage} />
           {can("users:update") && (
             <button
@@ -228,7 +242,7 @@ export function UsersPage() {
         </Section>
       )}
       {can("users:create") && (
-        <Section title={t("users.new")}>
+        <Section title={t("users.new")} tour="users-create">
           <form
             onSubmit={(e) => {
               void submitCreate(e);
@@ -249,6 +263,7 @@ export function UsersPage() {
               type="password"
               autoComplete="new-password"
               hint={t("users.passwordHint")}
+              help={t("help.users.password")}
             />
             <ActionStatus action={create} />
             <button className="gd-button" type="submit" disabled={create.busy}>

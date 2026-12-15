@@ -1,0 +1,375 @@
+// Pantalla de reglas de email (oleada 15a): listado con filtros, alta, detalle con reglas (insignia
+// "sin efecto"), suspender, cambio de modo con conservación del resultado, probar un email con traza y
+// regla borrador, importar con vista previa (todo o nada) y exportar CSV. Se ejercita el mismo código de
+// producción con un fetch falso y se verifica el cuerpo exacto de cada llamada.
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mount, page, type Call, type Reply } from "./test/harness";
+
+const T = "/v1/admin/tenants/t-demo";
+const RS = `${T}/email-rulesets`;
+
+const ruleset = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: "rs-1",
+  code: "alta-usuarios",
+  name: "Alta de usuarios",
+  description: "Quién puede registrarse",
+  mode: "allowlist",
+  status: "active",
+  version: 4,
+  ruleCount: 2,
+  activeRuleCount: 2,
+  deletedAt: null,
+  createdAt: "2026-01-01T00:00:00Z",
+  updatedAt: "2026-01-02T00:00:00Z",
+  ineffective: [],
+  ...over,
+});
+
+const rule = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: "r-1",
+  target: "domain",
+  operator: "equals",
+  pattern: "example.com",
+  caseSensitive: false,
+  matchSubdomains: false,
+  effect: "allow",
+  priority: 10,
+  validFrom: null,
+  validUntil: null,
+  active: true,
+  description: null,
+  status: "active",
+  noEffect: null,
+  deletedAt: null,
+  ...over,
+});
+
+const createUrl = vi.fn(() => "blob:x");
+beforeEach(() => {
+  createUrl.mockClear();
+  Object.defineProperty(URL, "createObjectURL", { value: createUrl, configurable: true });
+  Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
+});
+
+function detailHandler(extra: (c: Call) => Reply | undefined = () => undefined) {
+  return (c: Call): Reply | undefined => {
+    const own = extra(c);
+    if (own !== undefined) return own;
+    if (c.method === "GET" && c.path.startsWith(`${RS}/alta-usuarios/rules/export`)) {
+      return { status: 200, body: "target,operator,pattern,effect\r\n" };
+    }
+    if (c.method === "GET" && c.path.startsWith(`${RS}/alta-usuarios/rules`)) {
+      return page([
+        rule(),
+        rule({
+          id: "r-2",
+          pattern: "mail.example.com",
+          priority: 20,
+          noEffect: { reason: "shadowed", shadowedBy: "r-1" },
+        }),
+      ]);
+    }
+    if (c.method === "GET" && c.path === `${RS}/alta-usuarios`) {
+      return {
+        status: 200,
+        body: ruleset({ ineffective: [{ ruleId: "r-2", reason: "shadowed", shadowedBy: "r-1" }] }),
+      };
+    }
+    if (c.method === "GET" && c.path.startsWith(RS)) return page([ruleset()]);
+    return { status: 200, body: {} };
+  };
+}
+
+async function openDetail(handler: (c: Call) => Reply | undefined) {
+  const user = userEvent.setup();
+  const mounted = mount("/email-rules", detailHandler(handler));
+  await user.click(await screen.findByRole("button", { name: "Abrir alta-usuarios" }));
+  await screen
+    .findByText(/Ruleset Alta de usuarios \(alta-usuarios\)/, undefined, { timeout: 3000 })
+    .catch(() => undefined);
+  return { user, ...mounted };
+}
+
+describe("reglas de email: listado", () => {
+  it("lista rulesets y la pantalla lleva su screenId", async () => {
+    mount("/email-rules", (c) =>
+      c.method === "GET"
+        ? page([
+            ruleset(),
+            ruleset({
+              id: "rs-2",
+              code: "otro",
+              name: "Otro",
+              mode: "denylist",
+              status: "suspended",
+            }),
+          ])
+        : undefined,
+    );
+    expect(await screen.findByText("alta-usuarios")).toBeInTheDocument();
+    expect(screen.getAllByText("2 de 2 activas", { exact: false })).toHaveLength(2);
+    expect(
+      screen.getByRole("cell", { name: "Lista de bloqueados (denylist)" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "suspendido" })).toBeInTheDocument();
+    expect(document.querySelector("[data-gd-screen='admin-email-rules']")).not.toBeNull();
+  });
+
+  it("los filtros viajan como query y el alta envía el cuerpo exacto", async () => {
+    const user = userEvent.setup();
+    const { calls } = mount("/email-rules", (c) =>
+      c.method === "GET" ? page([]) : { status: 201, body: ruleset() },
+    );
+    await user.type(await screen.findByLabelText("Buscar por código o nombre"), "alta");
+    await user.selectOptions(screen.getByLabelText("Estado"), "suspended");
+    await waitFor(() => {
+      expect(calls.some((c) => c.path === `${RS}?q=alta&status=suspended`)).toBe(true);
+    });
+    await user.type(screen.getByLabelText("Código (slug)"), "alta-usuarios");
+    await user.type(
+      screen.getByLabelText("Nombre", { selector: "input[name='name']" }),
+      "Alta de usuarios",
+    );
+    await user.selectOptions(
+      screen.getByLabelText("Modo", { selector: "select[name='mode']" }),
+      "denylist",
+    );
+    await user.click(screen.getByRole("button", { name: "Crear ruleset" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+        code: "alta-usuarios",
+        name: "Alta de usuarios",
+        mode: "denylist",
+      });
+    });
+  });
+
+  it("sin email-rules:write no hay formulario de alta", async () => {
+    mount("/email-rules", (c) => (c.method === "GET" ? page([ruleset()]) : undefined), {
+      permissions: ["email-rules:read"],
+    });
+    await screen.findByText("alta-usuarios");
+    expect(screen.queryByRole("button", { name: "Crear ruleset" })).not.toBeInTheDocument();
+  });
+});
+
+describe("reglas de email: detalle", () => {
+  it("muestra las reglas con la insignia 'sin efecto' y el resumen", async () => {
+    await openDetail(() => undefined);
+    expect(await screen.findByText("mail.example.com")).toBeInTheDocument();
+    expect(screen.getByText(/\[sin efecto\]/)).toBeInTheDocument();
+    expect(screen.getByTestId("ineffective-summary")).toHaveTextContent(
+      "1 reglas no cambian ninguna decisión",
+    );
+    expect(
+      screen.getByText(/Modo Lista de permitidos \(allowlist\) · versión 4 · activo/),
+    ).toBeInTheDocument();
+  });
+
+  it("suspender envía status=suspended", async () => {
+    const { user, calls } = await openDetail(() => undefined);
+    await user.click(await screen.findByRole("button", { name: "Suspender" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ status: "suspended" });
+    });
+  });
+
+  it("cambiar de modo conservando el resultado envía invertEffects", async () => {
+    const { user, calls } = await openDetail(() => undefined);
+    await user.click(await screen.findByRole("button", { name: "Cambiar modo" }));
+    expect(screen.getByLabelText("Conservar el resultado actual")).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Aplicar cambio de modo" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
+        mode: "denylist",
+        invertEffects: true,
+      });
+    });
+  });
+
+  it("crea una regla con el cuerpo exacto y valida el patrón con el servidor", async () => {
+    const { user, calls } = await openDetail((c) =>
+      c.path === `${RS}/validate-pattern`
+        ? {
+            status: 200,
+            body: {
+              valid: true,
+              problems: [],
+              normalized: {
+                target: "domain",
+                operator: "equals",
+                pattern: "xn--bcher-kva.example",
+              },
+            },
+          }
+        : undefined,
+    );
+    await screen.findByText("mail.example.com");
+    await user.type(
+      screen.getByLabelText("Patrón", { selector: "input[name='pattern']" }),
+      "Bücher.example",
+    );
+    await user.click(screen.getByRole("button", { name: "Validar patrón" }));
+    expect(
+      await screen.findByText("Patrón válido. Se guardará como: xn--bcher-kva.example"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Crear regla" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "POST" && c.path.endsWith("/rules"))?.body).toEqual({
+        target: "domain",
+        operator: "equals",
+        pattern: "Bücher.example",
+        effect: "allow",
+        caseSensitive: false,
+        matchSubdomains: false,
+        validFrom: null,
+        validUntil: null,
+        active: true,
+        description: null,
+      });
+    });
+  });
+
+  it("desactivar y borrar una regla", async () => {
+    const { user, calls } = await openDetail(() => undefined);
+    await user.click(await screen.findByRole("button", { name: "Desactivar regla example.com" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "PATCH")?.path).toBe(`${RS}/alta-usuarios/rules/r-1`);
+    });
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ active: false });
+    await user.click(screen.getByRole("button", { name: "Eliminar regla example.com" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar" }));
+    await waitFor(() => {
+      expect(
+        calls.some((c) => c.method === "DELETE" && c.path === `${RS}/alta-usuarios/rules/r-1`),
+      ).toBe(true);
+    });
+  });
+
+  it("probar un email muestra decisión, motivo, regla y traza; con borrador lo envía", async () => {
+    const { user, calls } = await openDetail((c) =>
+      c.path === `${RS}/alta-usuarios/test`
+        ? {
+            status: 200,
+            body: {
+              decision: "deny",
+              reason: "rule",
+              ruleId: "draft",
+              version: 4,
+              normalizedEmail: "ana@example.com",
+              suspended: false,
+              draft: true,
+              trace: [
+                { ruleId: "draft", priority: 100, effect: "deny", status: "matched" },
+                { ruleId: "r-1", priority: 10, effect: "allow", status: "not_reached" },
+              ],
+            },
+          }
+        : undefined,
+    );
+    await screen.findByText("mail.example.com");
+    await user.type(
+      screen.getByLabelText("Patrón", { selector: "input[name='pattern']" }),
+      "ana@example.com",
+    );
+    await user.type(screen.getByLabelText("Email a probar"), "Ana@Example.com");
+    await user.click(
+      screen.getByLabelText("Incluir la regla del formulario como borrador (sin guardarla)"),
+    );
+    await user.click(screen.getByRole("button", { name: "Probar" }));
+    const result = await screen.findByTestId("test-result");
+    expect(within(result).getByText("bloqueado")).toBeInTheDocument();
+    expect(within(result).getAllByText("la regla borrador").length).toBeGreaterThan(0);
+    expect(within(result).getByText("ana@example.com")).toBeInTheDocument();
+    expect(within(result).getByText("coincide: decide")).toBeInTheDocument();
+    expect(within(result).getByText("no se evalúa (ya se decidió)")).toBeInTheDocument();
+    const body = calls.find((c) => c.path.endsWith("/test"))?.body as Record<string, unknown>;
+    expect(body.email).toBe("Ana@Example.com");
+    expect(body.draftRule).toMatchObject({
+      target: "domain",
+      pattern: "ana@example.com",
+      effect: "allow",
+    });
+  });
+
+  it("importar: vista previa con errores bloquea aplicar; sin errores aplica con dryRun=false", async () => {
+    let errors = 1;
+    const { user, calls } = await openDetail((c) =>
+      c.path.endsWith("/rules/import")
+        ? {
+            status: 200,
+            body: {
+              dryRun: (c.body as { dryRun: boolean }).dryRun,
+              applied: !(c.body as { dryRun: boolean }).dryRun,
+              total: 3,
+              toCreate: 2 - errors,
+              duplicates: 1,
+              errorCount: errors,
+              preview: [
+                { line: 2, status: "create", pattern: "example.org", problems: [] },
+                { line: 3, status: "duplicate", pattern: "example.com", problems: [] },
+                ...(errors > 0
+                  ? [{ line: 4, status: "error", pattern: null, problems: ["pattern"] }]
+                  : []),
+              ],
+            },
+          }
+        : undefined,
+    );
+    await screen.findByText("mail.example.com");
+    const csv = screen.getByLabelText("Contenido CSV");
+    await user.click(csv);
+    await user.paste("target,operator,pattern,effect\ndomain,equals,example.org,allow");
+    await user.click(screen.getByRole("button", { name: "Vista previa" }));
+    const preview = await screen.findByTestId("import-preview");
+    expect(
+      within(preview).getByText(/3 filas: 1 a crear, 1 duplicadas \(se omiten\), 1 con errores/),
+    ).toBeInTheDocument();
+    expect(within(preview).getByText("patrón")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Aplicar importación" })).toBeDisabled();
+    errors = 0;
+    await user.click(screen.getByRole("button", { name: "Vista previa" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Aplicar importación" })).toBeEnabled();
+    });
+    await user.click(screen.getByRole("button", { name: "Aplicar importación" }));
+    await waitFor(() => {
+      expect(calls.filter((c) => c.path.endsWith("/rules/import")).at(-1)?.body).toEqual({
+        csv: "target,operator,pattern,effect\ndomain,equals,example.org,allow",
+        dryRun: false,
+      });
+    });
+  });
+
+  it("exportar pide el CSV y lo descarga", async () => {
+    const { user, calls } = await openDetail(() => undefined);
+    await user.click(await screen.findByRole("button", { name: "Exportar CSV" }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.path === `${RS}/alta-usuarios/rules/export`)).toBe(true);
+    });
+    expect(createUrl).toHaveBeenCalled();
+  });
+
+  it("copiar envía código, nombre y modo", async () => {
+    const { user, calls } = await openDetail(() => undefined);
+    await screen.findByText("mail.example.com");
+    await user.type(
+      screen.getByLabelText("Código (slug)", { selector: "input[name='copyCode']" }),
+      "copia",
+    );
+    await user.type(
+      screen.getByLabelText("Nombre", { selector: "input[name='copyName']" }),
+      "Copia",
+    );
+    await user.click(screen.getByRole("button", { name: "Copiar" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.path.endsWith("/copy"))?.body).toEqual({
+        code: "copia",
+        name: "Copia",
+        mode: "allowlist",
+      });
+    });
+  });
+});

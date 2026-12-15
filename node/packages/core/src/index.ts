@@ -67,6 +67,17 @@ export type {
   ValidateApiKeyOptions,
 } from "./gak.js";
 export { LruTtlCache, MAX_POSITIVE_CACHE_SECONDS } from "./lru.js";
+export { EmailNotAllowedError, EmailRulesClient } from "./email-rules.js";
+export type {
+  EmailRulesClientOptions,
+  EmailRulesDecision,
+  EmailRulesFailMode,
+  EmailRulesLogEvent,
+  EmailRulesMode,
+  EmailRulesReason,
+  EmailRulesRequest,
+  EmailRulesSource,
+} from "./email-rules.js";
 
 export {
   DEFAULT_SKEW_SECONDS,

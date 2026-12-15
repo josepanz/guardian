@@ -383,3 +383,17 @@ describe("claims mapeados permitidos (GUARDIAN_MAPPED_CLAIMS_ALLOWED)", () => {
     }
   });
 });
+
+describe("PASSWORD_EXPIRY_WARNING_DAYS", () => {
+  it("por defecto 0 (apagado); acepta 0 a 365 y rechaza lo demás", () => {
+    expect(parseEnv(BASE).password.expiryWarningDays).toBe(0);
+    expect(
+      parseEnv({ ...BASE, PASSWORD_EXPIRY_WARNING_DAYS: "14" }).password.expiryWarningDays,
+    ).toBe(14);
+    for (const bad of ["-1", "366", "abc", "1.5"]) {
+      expect(() => parseEnv({ ...BASE, PASSWORD_EXPIRY_WARNING_DAYS: bad })).toThrow(
+        /PASSWORD_EXPIRY_WARNING_DAYS/,
+      );
+    }
+  });
+});

@@ -1,8 +1,11 @@
 // API compatible con Turnstile: `render`, `reset`, `getResponse`, `remove`, `isExpired`, `execute`,
 // `ready`. Patrón: adapter — traduce los parámetros de Turnstile (`sitekey`, `callback`,
-// `error-callback`, `expired-callback`, `action`, `theme`, `language`) a `WidgetOptions`. Con
-// `?compat=turnstile` el script expone además `window.turnstile`.
+// `error-callback`, `expired-callback`, `action`, `cData`, `theme`, `language`, `appearance`,
+// `execution`, `retry`, `retry-interval`, `refresh-expired`, `size`, `response-field-name`, más
+// `mode`) a `WidgetOptions`; cada opción se acepta en kebab-case (Turnstile) o camelCase y se valida
+// en `options.ts`. Con `?compat=turnstile` el script expone además `window.turnstile`.
 import { CaptchaWidget, type WidgetOptions } from "./controller";
+import { parseUiOptions } from "./options";
 
 export type RenderParams = Readonly<Record<string, unknown>>;
 
@@ -22,7 +25,14 @@ const fn1 = (v: unknown): ((a: string) => void) | undefined =>
 const fn0 = (v: unknown): (() => void) | undefined =>
   typeof v === "function" ? (v as () => void) : undefined;
 
-export function createApi(baseUrl: () => string | undefined): CaptchaApiSurface {
+/** Valor de un parámetro en kebab-case (Turnstile) o camelCase. */
+const param = (p: RenderParams, kebab: string, camel: string): unknown => p[kebab] ?? p[camel];
+
+export function createApi(
+  baseUrl: () => string | undefined,
+  /** Nombre del campo oculto cuando el sitio no lo indica (`cf-turnstile-response` en modo compatible). */
+  defaultFieldName = "guardian-captcha-response",
+): CaptchaApiSurface {
   const widgets = new Map<string, CaptchaWidget>();
   let last: string | undefined;
   let seq = 0;
@@ -43,9 +53,23 @@ export function createApi(baseUrl: () => string | undefined): CaptchaApiSurface 
       const action = str(params.action);
       const locale = str(params.language) ?? str(params.locale);
       const theme = params.theme;
+      const cData = str(params.cData) ?? str(params.cdata);
+      const ui = parseUiOptions({
+        mode: params.mode,
+        appearance: params.appearance,
+        execution: params.execution,
+        retry: params.retry,
+        retryInterval: param(params, "retry-interval", "retryInterval"),
+        refreshExpired: param(params, "refresh-expired", "refreshExpired"),
+        size: params.size,
+        responseFieldName: param(params, "response-field-name", "responseFieldName"),
+      });
       const opts: WidgetOptions = {
         sitekey,
         baseUrl: base,
+        responseFieldName: defaultFieldName,
+        ...ui,
+        ...(cData === undefined ? {} : { cData }),
         ...(action === undefined ? {} : { action }),
         ...(locale === undefined ? {} : { locale }),
         ...(theme === "light" || theme === "dark" || theme === "auto" ? { theme } : {}),
@@ -70,7 +94,17 @@ export function createApi(baseUrl: () => string | undefined): CaptchaApiSurface 
     },
     isExpired: (id) => resolve(id)?.isExpired() ?? false,
     execute(container, params) {
-      if (container !== undefined && params !== undefined) this.render(container, params);
+      // Con parámetros: renderiza (y, si el widget es `execution: execute`, arranca). Sin ellos:
+      // arranca el widget indicado (id, contenedor o selector) o el último.
+      if (container !== undefined && params !== undefined) {
+        const id = this.render(container, params);
+        if (id !== undefined && widgets.get(id) !== undefined && params.execution === "execute") {
+          widgets.get(id)?.execute();
+        }
+        return;
+      }
+      const byId = typeof container === "string" ? widgets.get(container) : undefined;
+      (byId ?? resolve(undefined))?.execute();
     },
     ready(callback) {
       callback();

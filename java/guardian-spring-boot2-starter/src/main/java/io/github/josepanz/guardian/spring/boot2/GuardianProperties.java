@@ -1,5 +1,6 @@
 package io.github.josepanz.guardian.spring.boot2;
 
+import io.github.josepanz.guardian.core.mode.GuardianMode;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -16,6 +17,14 @@ public class GuardianProperties {
    * Interruptor general. Con {@code true} y nada configurado, el arranque falla (fallo cerrado).
    */
   private boolean enabled = true;
+
+  /**
+   * Modo de aplicación: {@code enforce} (default, el comportamiento de siempre), {@code shadow}
+   * (verifica y registra, nunca rechaza) u {@code off} (no verifica ni expone principal). Los
+   * guards de captcha y las reglas de email lo heredan salvo que fijen el suyo ({@code
+   * guardian.captcha.mode}, {@code guardian.email-rules.mode}). Un valor inválido impide arrancar.
+   */
+  private String mode = "enforce";
 
   /** Emisor esperado ({@code iss}). Obligatorio con JWKS. */
   private String issuer;
@@ -47,6 +56,7 @@ public class GuardianProperties {
   private final Grs1 grs1 = new Grs1();
   private final Captcha captcha = new Captcha();
   private final Security security = new Security();
+  private final EmailRules emailRules = new EmailRules();
   private List<MasterKey> masterKeys = new ArrayList<MasterKey>();
 
   /**
@@ -527,6 +537,17 @@ public class GuardianProperties {
     /** Header con el token del widget. */
     private String header = "x-captcha-token";
 
+    /** {@code off}, {@code shadow} o {@code enforce}; vacío = el de {@code guardian.mode}. */
+    private String mode;
+
+    public String getMode() {
+      return mode;
+    }
+
+    public void setMode(String mode) {
+      this.mode = mode;
+    }
+
     public String getSiteverifyUrl() {
       return siteverifyUrl;
     }
@@ -583,6 +604,45 @@ public class GuardianProperties {
 
   public void setEnabled(boolean enabled) {
     this.enabled = enabled;
+  }
+
+  public String getMode() {
+    return mode;
+  }
+
+  public void setMode(String mode) {
+    this.mode = mode;
+  }
+
+  /**
+   * Modo global ya validado.
+   *
+   * @return el modo de {@code guardian.mode}
+   * @throws IllegalStateException si el valor es inválido
+   */
+  public GuardianMode resolveMode() {
+    return parseMode(mode, "guardian.mode", null);
+  }
+
+  /**
+   * Interpreta un modo de configuración con fallback.
+   *
+   * @param value valor o vacío
+   * @param property nombre de la propiedad (para el error)
+   * @param fallback modo si el valor está vacío; si es {@code null} rige {@code enforce}
+   * @return modo
+   * @throws IllegalStateException si el valor es inválido (el arranque falla: fallo cerrado)
+   */
+  static GuardianMode parseMode(String value, String property, GuardianMode fallback) {
+    if (value == null || value.trim().isEmpty()) {
+      return fallback == null ? GuardianMode.ENFORCE : fallback;
+    }
+    try {
+      return GuardianMode.parse(value);
+    } catch (IllegalArgumentException e) {
+      throw new IllegalStateException(
+          property + " tiene un valor inválido (off, shadow o enforce)");
+    }
   }
 
   public String getIssuer() {
@@ -665,11 +725,134 @@ public class GuardianProperties {
     return security;
   }
 
+  public EmailRules getEmailRules() {
+    return emailRules;
+  }
+
   public List<MasterKey> getMasterKeys() {
     return masterKeys;
   }
 
   public void setMasterKeys(List<MasterKey> masterKeys) {
     this.masterKeys = masterKeys;
+  }
+
+  /**
+   * Reglas de email de guardian ({@code POST /v1/email-rules/evaluate}). Se activa con {@code
+   * guardian.email-rules.base-url}; el API Client necesita el scope {@code email-rules:evaluate}.
+   */
+  public static class EmailRules {
+    /** URL base de guardian (https; p. ej. {@code https://auth.example.com}). */
+    private String baseUrl;
+
+    /** API Client (auth Basic) con scope {@code email-rules:evaluate}. */
+    private String clientId;
+
+    /** Secreto del API Client. */
+    private String clientSecret;
+
+    /**
+     * {@code off}, {@code shadow} (evalúa y registra, nunca bloquea) o {@code enforce}; vacío = el
+     * de {@code guardian.mode} (por defecto {@code enforce}).
+     */
+    private String mode;
+
+    /** {@code closed} (bloquea) u {@code open} (permite) si el servicio no responde. */
+    private String failMode = "closed";
+
+    /** TTL máximo de un allow en caché, en segundos. */
+    private long allowTtlSeconds = 300;
+
+    /** TTL máximo de un deny en caché, en segundos. */
+    private long denyTtlSeconds = 60;
+
+    /** Segundos extra tras vencer en que una entrada se sirve si el servicio falla. */
+    private long staleSeconds = 3600;
+
+    /** Tope de entradas de la caché. */
+    private int maxEntries = 10000;
+
+    /** Timeout de cada consulta, en milisegundos. */
+    private long timeoutMs = 2000;
+
+    public String getBaseUrl() {
+      return baseUrl;
+    }
+
+    public void setBaseUrl(String baseUrl) {
+      this.baseUrl = baseUrl;
+    }
+
+    public String getClientId() {
+      return clientId;
+    }
+
+    public void setClientId(String clientId) {
+      this.clientId = clientId;
+    }
+
+    public String getClientSecret() {
+      return clientSecret;
+    }
+
+    public void setClientSecret(String clientSecret) {
+      this.clientSecret = clientSecret;
+    }
+
+    public String getMode() {
+      return mode;
+    }
+
+    public void setMode(String mode) {
+      this.mode = mode;
+    }
+
+    public String getFailMode() {
+      return failMode;
+    }
+
+    public void setFailMode(String failMode) {
+      this.failMode = failMode;
+    }
+
+    public long getAllowTtlSeconds() {
+      return allowTtlSeconds;
+    }
+
+    public void setAllowTtlSeconds(long allowTtlSeconds) {
+      this.allowTtlSeconds = allowTtlSeconds;
+    }
+
+    public long getDenyTtlSeconds() {
+      return denyTtlSeconds;
+    }
+
+    public void setDenyTtlSeconds(long denyTtlSeconds) {
+      this.denyTtlSeconds = denyTtlSeconds;
+    }
+
+    public long getStaleSeconds() {
+      return staleSeconds;
+    }
+
+    public void setStaleSeconds(long staleSeconds) {
+      this.staleSeconds = staleSeconds;
+    }
+
+    public int getMaxEntries() {
+      return maxEntries;
+    }
+
+    public void setMaxEntries(int maxEntries) {
+      this.maxEntries = maxEntries;
+    }
+
+    public long getTimeoutMs() {
+      return timeoutMs;
+    }
+
+    public void setTimeoutMs(long timeoutMs) {
+      this.timeoutMs = timeoutMs;
+    }
   }
 }

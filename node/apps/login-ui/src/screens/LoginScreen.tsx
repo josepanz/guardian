@@ -73,7 +73,7 @@ export function LoginScreen(props: {
     setError(undefined);
     try {
       const next = await api.login(interactionId, emailValue.trim(), passwordValue, captcha.token);
-      if (next.next === "consent" || next.next === "mfa") {
+      if (next.next === "consent" || next.next === "mfa" || next.next === "notice") {
         navigate(`/${next.next}?interaction_id=${encodeURIComponent(interactionId)}`);
         return;
       }
@@ -116,7 +116,7 @@ export function LoginScreen(props: {
         return;
       }
       const next = await api.passkeyVerify(interactionId, response);
-      if (next.next === "consent" || next.next === "mfa") {
+      if (next.next === "consent" || next.next === "mfa" || next.next === "notice") {
         navigate(`/${next.next}?interaction_id=${encodeURIComponent(interactionId)}`);
         return;
       }

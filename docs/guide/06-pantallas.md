@@ -167,6 +167,12 @@ sequenceDiagram
 }
 ```
 
+### Aviso posterior al login (`/notice`) — `login`
+
+- **Qué hace:** paso intermedio y **no bloqueante**, solo tras una autenticación exitosa y solo si hay algo que avisar: la contraseña está por vencer (`PASSWORD_EXPIRY_WARNING_DAYS`, con la fecha y los días restantes) y/o el usuario no tiene nombre. Botones: **Cambiar ahora** (lleva a "Mi cuenta", sección de contraseña), **Completar mi nombre** (sección de perfil) y **Más tarde**, que continúa el flujo OAuth (consentimiento o `resume`) sin cambiar nada. Los avisos son `role="status"` (región `aria-live="polite"`: se anuncian sin interrumpir); el error de carga, `role="alert"`.
+- **Endpoints:** `GET /v1/interactions/:id/notices` (404 si la interacción no está autenticada: nada se revela antes de autenticar). Ver [5.3](05-flujos.md#53-authorization-code--pkce) y [4a](04a-api-publica.md).
+- **Personalizable:** comparte el `screenId` `login` (sin pantalla nueva en el catálogo de theming) y usa clases ya estables (`gd-notice`, `gd-actions`, `gd-button`, `gd-hint`).
+
 ### Consentimiento (`/consent`) — `consent`
 
 - **Qué hace:** muestra el nombre del cliente y los scopes solicitados (`gd-scopes`) y permite aprobar o denegar.
@@ -197,8 +203,10 @@ sequenceDiagram
 ### Mi cuenta (`/account`) — `account`
 
 - **Qué hace:** sobre la sesión BFF (cookie, con CSRF), muestra el perfil (`gd-profile`), los factores (alta y baja), los códigos de recuperación restantes y su regeneración, las sesiones activas (revocar una u "todas las demás") y el cambio de contraseña. Las operaciones sensibles pueden responder `401` con `insufficient_user_authentication`; la pantalla ofrece reautenticar.
+- **Avisos de cuenta:** arriba aparece, si corresponde, la región "Avisos de tu cuenta" con **banners `role="status"`**: la contraseña vence en N días (con enlace a "Cambiar contraseña"; solo si el servidor marca `passwordExpiryWarning`) y el nombre faltante (con enlace a completarlo).
+- **Nombre editable:** el perfil permite editar el **nombre para mostrar** (`PATCH /v1/me`, 1 a 100 caracteres; letras, números, espacios y `. , ' _ -`; error de validación enlazado al campo). **El email no se edita.** En cuentas aprovisionadas por JIT el IdP aporta el nombre solo al crear la cuenta, así que lo editado se conserva en los logins siguientes (ver [4a](04a-api-publica.md#patch-v1me-editar-el-nombre)).
 - **Permisos:** requiere sesión; opera siempre sobre el propio usuario (los endpoints `/v1/me/...` no aceptan un id ajeno).
-- **Endpoints:** `GET /v1/me`, `POST /v1/me/factors/totp|otp|webauthn/...`, `DELETE /v1/me/factors/:id`, `POST /v1/me/recovery-codes`, `GET /v1/me/sessions`, `DELETE /v1/me/sessions/:id`, `POST /v1/me/sessions/revoke-others`, `POST /v1/me/password`.
+- **Endpoints:** `GET /v1/me`, `POST /v1/me/factors/totp|otp|webauthn/...`, `DELETE /v1/me/factors/:id`, `POST /v1/me/recovery-codes`, `GET /v1/me/sessions`, `DELETE /v1/me/sessions/:id`, `POST /v1/me/sessions/revoke-others`, `POST /v1/me/password`, `PATCH /v1/me`.
 
 ### Cierre de sesión (`/logout`) — `logout`
 
@@ -227,6 +235,7 @@ Hay un tenant operativo seleccionable (los endpoints `/v1/admin/tenants/:tenantI
 | `/oauth-clients`   | Clientes OAuth        | `admin-oauth-clients`   | `clients:read`                |
 | `/trusted-issuers` | Emisores de confianza | `admin-trusted-issuers` | `trusted-issuers:read`        |
 | `/webhooks`        | Webhooks              | `admin-webhooks`        | `webhooks:read`               |
+| `/email-rules`     | Reglas de email       | `admin-email-rules`     | `email-rules:read`            |
 | `/consumers`       | Consumers             | `admin-consumers`       | `consumers:read`              |
 | `/sources`         | Identidades           | `admin-sources`         | `identity-sources:read`       |
 | `/captcha`         | Captcha               | `admin-captcha`         | `captcha:read`                |
@@ -244,7 +253,30 @@ Todas las pantallas aceptan los tokens globales del branding de plataforma y ove
 
 #### Idiomas
 
-La consola está disponible en español (`es`, por defecto), inglés (`en`) y portugués de Brasil (`pt`). El idioma se resuelve así, en este orden: el parámetro `?lang=` de la URL, el valor guardado en `localStorage` (clave `gd-admin-lang`, validado contra la lista de idiomas), el idioma del navegador (`navigator.language`) y, si nada coincide, español. En el encabezado hay un selector accesible (`<label>` + `<select class="gd-select">`): al cambiarlo se actualizan los textos, `<html lang>`, las fechas y números (con `Intl` en el idioma activo) y se guarda la preferencia. Si la URL traía `?lang=`, el parámetro se quita para que la elección manual prevalezca en la próxima carga. La preferencia de idioma es lo único que la consola guarda en el navegador (nunca tokens ni datos de sesión). La pantalla de auditoría pide el catálogo de eventos en el idioma activo (parámetro `lang`), salvo que se elija otro en su filtro "Idioma de los textos".
+La consola está disponible en español (`es`, por defecto), inglés (`en`) y portugués de Brasil (`pt`). El idioma se resuelve así, en este orden: el parámetro `?lang=` de la URL, el valor guardado en `localStorage` (clave `gd-admin-lang`, validado contra la lista de idiomas), el idioma del navegador (`navigator.language`) y, si nada coincide, español. En el encabezado hay un selector accesible (`<label>` + `<select class="gd-select">`): al cambiarlo se actualizan los textos, `<html lang>`, las fechas y números (con `Intl` en el idioma activo) y se guarda la preferencia. Si la URL traía `?lang=`, el parámetro se quita para que la elección manual prevalezca en la próxima carga. La consola guarda en el navegador solo dos cosas: la preferencia de idioma y los flags de "tutorial ya visto" (ver 6.2.1); nunca tokens ni datos de sesión. La pantalla de auditoría pide el catálogo de eventos en el idioma activo (parámetro `lang`), salvo que se elija otro en su filtro "Idioma de los textos".
+
+#### 6.2.1 Ayudas, tutoriales y exportación
+
+**Tutoriales guiados.** Cada pantalla clave tiene un tour accesible, **sin dependencias nuevas** (componente propio `tour/Tour.tsx`): un overlay con el elemento resaltado y un popover anclado a él. Pantallas con tour: Captcha (lista, configuración, eventos, analytics e integración: cada pestaña tiene el suyo), Reglas de email (lista, detalle e importar), Clients (API clients), Consumers (integraciones M2M), Master keys, Usuarios y Roles.
+
+- **Arranque:** solo **la primera vez por pantalla** (o pestaña) y con el botón **"Ver tutorial"**, que lo relanza siempre. Solo hay un tutorial activo a la vez: si dos se abren juntos (detalle de reglas e importación), el segundo espera a que se cierre el primero. No se superpone a un diálogo ya abierto.
+- **Teclado y foco:** `Esc` cierra, `←` y `→` navegan, `Enter` avanza si el foco está en el popover, `Tab` queda dentro del popover. El foco va al popover (`role="dialog"`, `aria-modal`, con título y descripción) en cada paso y vuelve a donde estaba al cerrar; "Paso n de m" es una región `aria-live="polite"`. `Esc` se atiende en captura y no se propaga: cerrar el tutorial **no cierra un diálogo** que haya debajo.
+- **Pasos omitidos:** un paso cuyo elemento `data-tour="..."` no está en pantalla (el usuario no tiene el permiso, el panel está cerrado) se omite; "Paso 1 de 3" cuenta solo los que sí están.
+- **CSP:** sin estilos en línea. La posición se escribe por CSSOM como variables CSS (`--gd-tour-top`, `--gd-tour-left`, `--gd-tour-spot-*`) que consumen las reglas `.gd-tour-*`.
+- **Almacenamiento:** una única clave versionada, `gd-admin-tours:v1`, con **flags booleanos** `{ "<id del tour>": true }` (se marca al cerrar el tutorial). Lo leído se valida y lo ajeno se ignora; si el navegador no deja guardar, el tutorial simplemente se vuelve a ofrecer. Subir la versión de la clave (`v2`) vuelve a mostrar todos los tutoriales. Está exceptuado explícitamente en la guarda estática, junto con el idioma, y un test fija la lista de módulos que tocan el almacenamiento.
+- **Agregar uno:** definir los pasos en `tour/tours.ts`, sus textos `tour.<clave>.title|body` en `i18n/groups/help.ts` (es/en/pt) y los anclajes `data-tour` (los componentes `Section` y `DataTable` aceptan `tour="..."`).
+
+**Ayudas contextuales (`InfoTip`).** Un botón "i" junto a los campos no obvios (`help` en `Field`, `Area`, `Select` y `Check`): contraseña inicial, rol privilegiado, permisos, consumer, perfil, modos de autenticación, scopes y vencimiento de un client, audiencia de una fuente M2M, rotación de master key, hosts, prueba de trabajo, puntaje, widget y gateway del captcha, código, modo, patrón y CSV de las reglas de email, e "incluir eliminados". Patrón disclosure accesible: el botón tiene nombre ("Ayuda sobre …") y `aria-expanded`; `Enter` o `Espacio` lo abren y cierran, `Esc` lo cierra y devuelve el foco, el clic afuera o salir con `Tab` lo cierran. El texto es `role="note"` y siempre texto plano.
+
+**Exportar a CSV.** Los listados de **Usuarios**, **Roles**, **Clients** (API clients), **Auditoría** (eventos) y **Auditoría de datos** tienen el botón "Exportar CSV". No hay pantalla de Permisos en la consola (los permisos se ven y editan dentro de cada rol), así que no hay export de permisos aparte; las columnas de permisos van en el CSV de Roles. Reglas:
+
+- **Exporta lo filtrado:** usa la misma consulta que la tabla (filtros, "incluir eliminados"). Si la lista es paginada en el servidor, recorre las páginas con el cursor hasta un **tope de 10.000 filas** y, si hubo más, **avisa** (`role="status"`: "Se exportaron solo las primeras N filas…") para que se acoten los filtros.
+- **Permiso:** el de lectura de la pantalla (`users:read`, `roles:read`, `api-clients:read`, `audit:read`, `data-audit:read`); sin él, la pantalla ni se ofrece.
+- **Seguridad del archivo:** BOM UTF-8 (Excel detecta tildes y eñes), separador `,`, saltos `CRLF` y **protección contra inyección de fórmulas**: una celda que empieza con `= + - @`, tab o retorno se prefija con `'` (mismo criterio que el CSV de reglas de email del auth-server); las celdas con comillas, comas o saltos se entrecomillan.
+- **Nunca secretos ni hashes:** Clients exporta solo metadatos públicos (nombre, `client_id`, modos, scopes, estado, vencimiento, último uso: sin secretos, API keys ni hashes de credenciales); Auditoría omite el hash de la cadena; Auditoría de datos exporta metadatos y los **nombres** de las columnas cambiadas, no el antes y el después.
+- **Sin dependencias:** el archivo se arma en el navegador (`Blob`) y se descarga con un enlace temporal; no hay xlsx.
+
+**Duplicar un rol.** En Roles, la acción "Duplicar <rol>" (con `roles:create`; **no** disponible para roles de sistema) precarga el formulario "Nuevo rol" con los permisos, la descripción y la marca de privilegiado del original y el nombre "Copia de <rol>", lleva el foco al nombre y avisa con `role="status"`. Se revisa y edita antes de crear; el original no cambia. Duplicar un rol privilegiado conserva la marca (la asignación de la copia también pasará por maker-checker).
 
 ### Inicio (`/`) — `admin-home`
 
@@ -256,15 +288,15 @@ Alta (`slug`, `name`), edición (nombre, estado, MFA, passkey y **perfil de firm
 
 ### Usuarios — `admin-users`
 
-Listado, alta, edición, activar/desactivar, asignación de roles y eliminación lógica con restauración. Permisos: `users:create|update|delete` y `roles:assign` para asignar roles (cambios sensibles pueden entrar por maker-checker, ver Aprobaciones). Endpoints bajo `/v1/admin/tenants/:tenantId/users`.
+Listado, alta, edición, activar/desactivar, asignación de roles y eliminación lógica con restauración, y **Exportar CSV** y tutorial (ver 6.2.1). Permisos: `users:create|update|delete` y `roles:assign` para asignar roles (cambios sensibles pueden entrar por maker-checker, ver Aprobaciones). Endpoints bajo `/v1/admin/tenants/:tenantId/users`.
 
 ### Roles — `admin-roles`
 
-Roles y sus permisos `recurso:acción`. Los roles de sistema (`system`) no se editan ni se borran desde la UI. Permisos: `roles:create|update|delete`. Endpoints bajo `/v1/admin/tenants/:tenantId/roles` y `/permissions`.
+Roles y sus permisos `recurso:acción`, con **Duplicar**, **Exportar CSV** y tutorial (ver 6.2.1). Los roles de sistema (`system`) no se editan ni se borran desde la UI. Permisos: `roles:create|update|delete`. Endpoints bajo `/v1/admin/tenants/:tenantId/roles` y `/permissions`.
 
 ### Clients — `admin-clients`
 
-API clients (los 4 modos: `basic`, `api_key`, `client_credentials`, `signed`), perfiles de cliente y credenciales: crear, regenerar el secreto con período de gracia, cambiar estado con motivo y emitir una API key. **El secreto se muestra una sola vez** en un bloque `gd-secret` y no se vuelve a poder ver. Permisos: `api-clients:create|update|delete`, `client-profiles:update`. Endpoints bajo `/v1/admin/tenants/:tenantId/api-clients`, `.../credentials` y `.../client-profiles`.
+API clients (los 4 modos: `basic`, `api_key`, `client_credentials`, `signed`), perfiles de cliente y credenciales: crear, regenerar el secreto con período de gracia, cambiar estado con motivo y emitir una API key; **Exportar CSV** (solo metadatos) y tutorial (ver 6.2.1). **El secreto se muestra una sola vez** en un bloque `gd-secret` y no se vuelve a poder ver. Permisos: `api-clients:create|update|delete`, `client-profiles:update`. Endpoints bajo `/v1/admin/tenants/:tenantId/api-clients`, `.../credentials` y `.../client-profiles`.
 
 ### Clientes OAuth — `admin-oauth-clients`
 
@@ -277,6 +309,21 @@ Terceros cuyos JWT guardian acepta en token exchange y jwt-bearer: emisor (`iss`
 ### Webhooks — `admin-webhooks`
 
 Endpoints de webhook del tenant: nombre, URL `https` (el host debe estar en la allowlist de salida) y eventos, uno por línea. **La clave de firma se muestra una sola vez** (`kid` y clave) al crear, al **rotar** (confirmación) y al restaurar (el restore rota la clave). También pausar, activar o inactivar y borrar. Permisos: `webhooks:create|update|delete`; crear y rotar exigen step-up. Endpoints bajo `/v1/admin/tenants/:tenantId/webhooks` ([4b, sección 19](04b-api-administracion.md)).
+
+### Reglas de email — `admin-email-rules`
+
+Rulesets de email del tenant, que otros sistemas consultan por `POST /v1/email-rules/evaluate`. **Listado**: búsqueda por código o nombre, filtros por estado (`activo`/`suspendido`) y modo (allowlist/denylist), versión y cantidad de reglas (activas de total); con `audit:read` también "Incluir eliminados" (restaurar desde la fila). **Crear** pide código (slug), nombre, descripción y modo.
+
+El **detalle** de un ruleset tiene:
+
+- **Estado**: _Suspender_ / _Reactivar_ (el interruptor de emergencia: los sistemas que consultan reciben "permitido" y la pantalla lo avisa), _Cambiar modo_ (un diálogo con la casilla **Conservar el resultado actual**, marcada por defecto: agrega un catch-all `*` con el efecto del default anterior; sin ella, lo que no coincide con ninguna regla pasa a decidirse al revés), _Exportar CSV_ y _Eliminar ruleset_.
+- **Reglas** en orden de evaluación: prioridad, efecto, objetivo (dominio o email), operador, patrón, opciones (distingue mayúsculas, incluye subdominios), vigencia y estado (activa, inactiva, programada, vencida). Las reglas que no cambian ninguna decisión llevan la insignia **[sin efecto]** y el resumen del ruleset cuenta cuántas son. Acciones por regla: editar, activar o desactivar, eliminar (con confirmación) y restaurar (vuelve inactiva).
+- **Formulario de regla** (alta y edición): objetivo, operador, patrón, efecto, prioridad (0 a 100000), distinguir mayúsculas, subdominios (solo dominio con "es igual"/"es distinto"), vigencia, activa y descripción. **Validar patrón** muestra en qué forma se guardará (p. ej. IDN a punycode) o qué campos fallan.
+- **Probar un email**: decisión, motivo, regla que decide, email normalizado, versión y la **traza** regla por regla; con la casilla _Incluir la regla del formulario como borrador_ prueba una regla que todavía no guardaste.
+- **Importar**: desde un CSV (pegado o cargado de un archivo) o desde otro ruleset; **Vista previa** (dry run) con a crear, duplicadas y errores por línea; _Aplicar importación_ solo se habilita sin errores (es todo o nada).
+- **Copiar** el ruleset con otro código, nombre y modo.
+
+Permisos: `email-rules:read` para ver, probar y exportar; `email-rules:write` para todo lo que cambia. Endpoints bajo `/v1/admin/tenants/:tenantId/email-rulesets` ([4b, sección 21](04b-api-administracion.md#21-reglas-de-email-por-tenant)). Textos en es/en/pt; los patrones y descripciones que vienen del servidor se muestran siempre como texto y no hay estilos en línea (CSP).
 
 ### Claves de firma — `admin-signing-keys`
 
@@ -300,15 +347,20 @@ Sitios de captcha: alta con hostnames, activar/inactivar, rotar secreta (se mues
 
 #### Configurar un sitio (`/captcha/:siteId/config`) — `admin-captcha`
 
-Pantalla por sitio (se llega con "Configurar" desde la lista; no aparece en el menú y hereda el `screenId` `admin-captcha`). Requiere `captcha:read` para verla y `captcha:update` para guardar (sin él queda en solo lectura, sin botones de edición).
+Pantalla por sitio (se llega con "Configurar" desde la lista; no aparece en el menú y hereda el `screenId` `admin-captcha`). Requiere `captcha:read` para verla y `captcha:update` para guardar (sin él queda en solo lectura, sin botones de edición). Tiene cuatro pestañas accesibles (`tablist`, navegables con flechas): **Configuración**, **Eventos**, **Analytics** e **Integración**.
+
+- **Casilla, señales, widget y suspendido (Configuración):** "Cuándo exigir la casilla" (`never`, `always`, `risk`) con su umbral; los pesos de cada señal de interacción; el modo del widget (`managed`, `non_interactive`, `invisible`) y "Qué hace el sitio mientras está suspendido". Elegir **Dejar pasar** (`bypass`) muestra una alerta clara: mientras el sitio esté suspendido nadie se verifica; es solo un interruptor de emergencia.
+- **Eventos:** log paginado (50 por página, "Cargar más") con filtros de resultado (varios), hostname, acción y rango de fechas; la acción por fila "Misma IP que …" filtra por el id del evento (la pantalla nunca ve ni muestra la IP ni su hash; el hash incluye la fecha, así que coincide solo dentro del mismo día UTC). Estado vacío explícito.
+- **Analytics:** rango (24 horas, 7 o 30 días) y filtros de acción, hostname, navegador y sistema operativo; totales por resultado (emitidos, resueltos, fallidos, canjeados, escalados), tasa de resolución y de escalamiento, y la serie horaria en una tabla con **solo las horas con actividad**. Estado vacío cuando no hay actividad.
+- **Integración:** código para pegar en **React, Next.js, NestJS y Java (Spring Boot)** con los paquetes reales (`@josepanz/guardian-captcha-widget`, `@josepanz/guardian-nestjs`, `io.github.josepanz.guardian`), la sitekey y las URLs del sitio (la URL del servidor se puede editar; por defecto, el origen de la consola), más un bloque de variables de entorno del backend. Cada bloque tiene su botón **Copiar**. Nunca muestra la secreta: lleva un marcador `<SECRETA_DEL_SITIO>` y se recuerda que la secreta solo se ve al crear o rotar.
 
 - **Precarga:** hace `GET` del sitio y rellena **todo** el formulario con la `config` devuelta; guarda `version` (el `ETag`).
-- **Secciones:** escalera (escalones `minScore` + tipo), bits de pow, slider, tiempos mínimos por tipo, puntos por fallo, acciones obligatorias, `bindIp`, idioma por defecto, gateway (provider, sitekey y failover; la secreta del proveedor no se muestra ni se edita acá, solo si existe) y banco de adivinanzas.
+- **Secciones:** casilla (`interaction`), pesos de señales (`scoring`), widget, comportamiento suspendido (`onSuspended`), escalera (escalones `minScore` + tipo), bits de pow, slider, tiempos mínimos por tipo, puntos por fallo, acciones obligatorias, `bindIp`, idioma por defecto, gateway (provider, sitekey y failover; la secreta del proveedor no se muestra ni se edita acá, solo si existe) y banco de adivinanzas.
 - **Adivinanzas:** tabla de preguntas con textos en `es`, `en`, `pt` (los demás idiomas que traiga el servidor se preservan). Las respuestas son **de solo escritura**: cada pregunta existente lista "Respuesta N (oculta)" con un botón para quitarla y un campo para agregar nuevas (una por línea). Si no se toca nada de las respuestas, no se manda `answers` ni `keepAnswers` y se conservan; si se tocan, se manda `keepAnswers` con las referencias que quedan más `answers` con las nuevas. Una pregunta nueva exige respuestas.
 - **Guardar:** calcula qué secciones cambiaron; si ninguna, avisa "Sin cambios" y **no envía nada**. Si hay cambios, muestra el resumen (antes → después; en adivinanzas solo conteos, nunca respuestas), exige el **motivo** (`reason`, obligatorio, hasta 200) y envía solo las secciones cambiadas con `If-Match: "<version>"`. Si cambió algo de `riddles`, manda la lista completa.
 - **Errores:** 412 avisa que otro administrador cambió la configuración y ofrece recargar (se descartan los cambios sin guardar); 422 muestra la lista de problemas del servidor (`reasons`, traducidos) junto al formulario.
 - **Seguridad:** las respuestas nunca se guardan en el almacenamiento del navegador ni se registran, se limpian al guardar bien, y todo se renderiza como texto. La vista "JSON avanzada" es de solo lectura y muestra las secciones que se enviarían con las respuestas ocultas (`***`).
-- **Endpoints:** `GET` y `PATCH /v1/admin/tenants/:tenantId/captcha-sites/:siteId` ([4b §8.1](04b-api-administracion.md)).
+- **Endpoints:** `GET` y `PATCH /v1/admin/tenants/:tenantId/captcha-sites/:siteId` ([4b §8.1](04b-api-administracion.md)), `GET .../events` ([4b §8.2](04b-api-administracion.md)) y `GET .../metrics` con filtros.
 
 ```mermaid
 sequenceDiagram
@@ -371,11 +423,11 @@ Editor de tokens con **vista previa en vivo** (`gd-preview`, `gd-branding`), sel
 
 ### Auditoría — `admin-audit`
 
-Eventos de seguridad con filtros por código, actor, rango, `traceId` e idioma de los textos del catálogo (por defecto, el de la consola), y la opción "incluir cambios de datos" (vista unificada, requiere `data-audit:read`). Con `audit:verify` aparece el botón de verificación de la cadena hash. Endpoints: `GET /v1/admin/tenants/:tenantId/audit` y `POST .../audit/verify`.
+Eventos de seguridad con filtros por código, actor, rango, `traceId` e idioma de los textos del catálogo (por defecto, el de la consola), y la opción "incluir cambios de datos" (vista unificada, requiere `data-audit:read`). Con `audit:verify` aparece el botón de verificación de la cadena hash. "Exportar CSV" descarga lo filtrado (ver 6.2.1). Endpoints: `GET /v1/admin/tenants/:tenantId/audit` y `POST .../audit/verify`.
 
 ### Auditoría de datos — `admin-data-audit`
 
-Cambios de configuración (tabla, registro, actor, rango) con el diff antes/después (`gd-diff`, sin secretos: las columnas sensibles están redactadas). Con `data-audit:verify`, verifica las dos cadenas. Endpoints: `GET /v1/admin/tenants/:tenantId/data-audit` y `POST /v1/admin/platform/data-audit/verify`.
+Cambios de configuración (tabla, registro, actor, rango) con el diff antes/después (`gd-diff`, sin secretos: las columnas sensibles están redactadas). Con `data-audit:verify`, verifica las dos cadenas. "Exportar CSV" descarga lo filtrado, sin el antes y el después (ver 6.2.1). Endpoints: `GET /v1/admin/tenants/:tenantId/data-audit` y `POST /v1/admin/platform/data-audit/verify`.
 
 ### Aprobaciones — `admin-approvals`
 

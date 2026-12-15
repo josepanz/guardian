@@ -9,6 +9,10 @@ const DICT = {
     answer: "Tu respuesta",
     slide: "Deslizá hasta la marca",
     solving: "Resolviendo…",
+    notRobot: "No soy un robot",
+    retryClick: "Error. Hacé click para reintentar.",
+    refresh: "Verificar de nuevo",
+    expired: "La verificación venció.",
   },
   pt: {
     verifying: "Verificando…",
@@ -19,6 +23,10 @@ const DICT = {
     answer: "Sua resposta",
     slide: "Deslize até a marca",
     solving: "Resolvendo…",
+    notRobot: "Não sou um robô",
+    retryClick: "Erro. Clique para tentar novamente.",
+    refresh: "Verificar novamente",
+    expired: "A verificação expirou.",
   },
   en: {
     verifying: "Verifying…",
@@ -29,6 +37,10 @@ const DICT = {
     answer: "Your answer",
     slide: "Slide to the mark",
     solving: "Solving…",
+    notRobot: "I'm not a robot",
+    retryClick: "Error. Click to try again.",
+    refresh: "Verify again",
+    expired: "Verification expired.",
   },
 } as const;
 

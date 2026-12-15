@@ -10,7 +10,12 @@ import {
   type Provider,
 } from "@nestjs/common";
 import { APP_GUARD } from "@nestjs/core";
-import { GuardianPipeline, type RegisteredCredential } from "@josepanz/guardian-core";
+import {
+  GuardianPipeline,
+  type GuardianLog,
+  type GuardianMode,
+  type RegisteredCredential,
+} from "@josepanz/guardian-core";
 import { GuardianGuard } from "./guardian.guard.js";
 import { GUARDIAN_OPTIONS, GUARDIAN_PIPELINE } from "./tokens.js";
 
@@ -21,6 +26,14 @@ export interface GuardianModuleOptions {
   readonly now?: () => number;
   /** `false` para no registrar el guard global y aplicarlo con `@UseGuards(GuardianGuard)`. */
   readonly global?: boolean;
+  /**
+   * `off` | `shadow` | `enforce` (default `enforce`, el comportamiento de siempre). `shadow` verifica y
+   * registra pero nunca rechaza; `off` no verifica. Se puede cambiar por ruta con `@AccessMode()`.
+   * Con un valor inválido el módulo no arranca.
+   */
+  readonly mode?: GuardianMode;
+  /** Destino de los eventos de `shadow` (default: una línea JSON por evento en stderr). */
+  readonly log?: GuardianLog;
 }
 
 export interface GuardianModuleAsyncOptions extends Pick<ModuleMetadata, "imports"> {
@@ -59,7 +72,7 @@ export class GuardianModule {
         pipelineProvider,
         ...guards(options.global),
       ],
-      exports: [GUARDIAN_PIPELINE, GuardianGuard],
+      exports: [GUARDIAN_PIPELINE, GUARDIAN_OPTIONS, GuardianGuard],
     };
   }
 
@@ -77,7 +90,7 @@ export class GuardianModule {
         pipelineProvider,
         ...guards(options.global),
       ],
-      exports: [GUARDIAN_PIPELINE, GuardianGuard],
+      exports: [GUARDIAN_PIPELINE, GUARDIAN_OPTIONS, GuardianGuard],
     };
   }
 }

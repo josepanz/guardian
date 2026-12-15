@@ -4,11 +4,11 @@
 // slider, gateway); el PoW se resuelve solo. Debe correr en el origen del servidor de captcha (o con
 // CORS habilitado por la política del sitio): el servidor sigue verificando TODO y el token es de
 // un solo uso (GCT-1).
-import { CaptchaApi, type Challenge } from "./api";
+import { CaptchaApi, isWebdriver, type Challenge, type InteractionSignals } from "./api";
 import { solvePow } from "./pow";
 
 export { CaptchaApi, parseChallenge } from "./api";
-export type { Challenge, SolveResponse } from "./api";
+export type { Challenge, InteractionSignals, SolveResponse } from "./api";
 export { leadingZeroBits, solvePow } from "./pow";
 export { parseThemeTokens, themeFromData, themeQuery } from "./theme";
 export type { ThemeMode, ThemeTokens } from "./theme";
@@ -28,6 +28,14 @@ export interface HeadlessCaptchaOptions {
   readonly honeypot?: string;
   /** Intentos máximos (default 3). */
   readonly attempts?: number;
+  /**
+   * La UI propia muestra su casilla cuando el servidor exige click (`challenge.interaction ===
+   * "click"`): debe resolver cuando la persona actúa, con las señales medidas. Sin esta función,
+   * un sitio que exige click hace fallar el canje (nunca se simula una interacción).
+   */
+  readonly interact?: (
+    challenge: Challenge,
+  ) => Promise<Pick<InteractionSignals, "interacted"> & Partial<InteractionSignals>>;
 }
 
 export interface CaptchaToken {
@@ -52,10 +60,28 @@ export async function runHeadlessCaptcha(
   const locale = options.locale ?? "es";
   const hp = options.honeypot ?? "";
   let challenge = await api.issue(options.host, action, locale, hp);
+  let click: Partial<InteractionSignals> | undefined;
   for (let attempt = 0; attempt < (options.attempts ?? 3); attempt++) {
+    if (
+      challenge.interaction === "click" &&
+      click === undefined &&
+      options.interact !== undefined
+    ) {
+      click = await options.interact(challenge);
+    }
+    const started = Date.now();
     const answer = await collect(challenge, options);
+    const solveMs = Date.now() - started;
     const res = await api.solve(challenge.challenge, answer, hp);
-    if (res.success) return api.redeem(res.ticket);
+    if (res.success) {
+      return api.redeem(res.ticket, {
+        interacted: click?.interacted ?? false,
+        webdriver: isWebdriver(),
+        solveMs,
+        ...(click?.clickDelayMs === undefined ? {} : { clickDelayMs: click.clickDelayMs }),
+        ...(click?.pointerMoves === undefined ? {} : { pointerMoves: click.pointerMoves }),
+      });
+    }
     challenge = res.next ?? (await api.issue(options.host, action, locale, hp));
   }
   return undefined;
@@ -66,6 +92,7 @@ export function collect(
   challenge: Challenge,
   options: Pick<HeadlessCaptchaOptions, "answer">,
 ): Promise<unknown> {
+  if (challenge.kind === "bypass") return Promise.resolve({});
   if (challenge.kind !== "pow") return options.answer(challenge);
   const { seed, bits } = challenge.params;
   if (typeof seed !== "string" || typeof bits !== "number")

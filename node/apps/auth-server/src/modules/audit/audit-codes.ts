@@ -424,6 +424,36 @@ export const AUDIT_CODES = {
     "{{resource}} was restored.",
     CONFIG,
   ),
+  // --- reglas de email (oleada 15a)
+  EMAIL_RULESET_CHANGED: T(
+    "Ruleset de email cambiado",
+    "Email ruleset changed",
+    "Se cambió el ruleset de email {{resourceId}} ({{verb}}).",
+    "Email ruleset {{resourceId}} was changed ({{verb}}).",
+    CONFIG,
+  ),
+  EMAIL_RULES_CHANGED: T(
+    "Regla de email cambiada",
+    "Email rule changed",
+    "Se cambió una regla del ruleset de email {{resourceId}} ({{verb}}).",
+    "A rule of email ruleset {{resourceId}} was changed ({{verb}}).",
+    CONFIG,
+  ),
+  EMAIL_RULES_IMPORTED: T(
+    "Reglas de email importadas",
+    "Email rules imported",
+    "Se importaron {{created}} reglas al ruleset de email {{resourceId}} ({{skipped}} omitidas).",
+    "{{created}} rules were imported into email ruleset {{resourceId}} ({{skipped}} skipped).",
+    { resourceId: "string", created: "integer", skipped: "integer" },
+  ),
+  // --- captcha (oleada 15b)
+  CAPTCHA_BYPASS_CHANGED: T(
+    "Bypass del captcha cambiado",
+    "Captcha bypass changed",
+    "Se cambió el comportamiento del sitio de captcha {{resourceId}} al suspenderse ({{reason}}).",
+    "The behavior of captcha site {{resourceId}} while suspended was changed ({{reason}}).",
+    { resourceId: "string", reason: "string" },
+  ),
   // --- sin clasificar (acción que el catálogo todavía no conoce)
   OTHER_EVENT: T(
     "Evento",
@@ -569,6 +599,10 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
   if (a.startsWith("mfa.verify.")) return ok(e) ? "MFA_VERIFIED" : "MFA_VERIFY_FAILED";
   if (a.startsWith("mfa.enroll.")) return ok(e) ? "MFA_ENROLLED" : "MFA_ENROLL_FAILED";
   if (a.startsWith("admin.notification-providers.")) return "NOTIFICATION_PROVIDER_CHANGED";
+  if (a === "admin.captcha-sites.on-suspended") return "CAPTCHA_BYPASS_CHANGED";
+  if (a === "admin.email-rules.import") return "EMAIL_RULES_IMPORTED";
+  if (a.startsWith("admin.email-rulesets.")) return "EMAIL_RULESET_CHANGED";
+  if (a.startsWith("admin.email-rules.")) return "EMAIL_RULES_CHANGED";
   if (a.startsWith("admin.")) {
     const verb = a.split(".").at(-1) ?? "";
     if (verb === "create" || verb === "add") return "CONFIG_CREATED";
@@ -615,6 +649,9 @@ export function deriveDetail(code: AuditCode, e: ClassifiableEvent): AuditDetail
     if (resourceId !== undefined) put("resourceId", resourceId);
   }
   if (code === "NOTIFICATION_PROVIDER_CHANGED") put("verb", parts.at(-1));
+  if (code === "EMAIL_RULESET_CHANGED" || code === "EMAIL_RULES_CHANGED") {
+    put("verb", parts.slice(2).join("."));
+  }
   if (code.startsWith("MFA_")) put("method", parts.at(-1));
   if (code === "OTHER_EVENT") put("action", safe(e.action));
   return out;

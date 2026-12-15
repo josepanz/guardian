@@ -6,6 +6,7 @@
 //    `.cf-turnstile` salvo `?render=explicit` y llama a `?onload=<función>`.
 import { defineGuardianCaptcha, setDefaultBaseUrl } from "./element";
 import { FrameApp } from "./frame-app";
+import { parseUiOptions } from "./options";
 import { originOf } from "./protocol";
 import { themeFromData } from "./theme";
 import { createApi, type CaptchaApiSurface } from "./turnstile-compat";
@@ -21,6 +22,7 @@ function boot(script: HTMLScriptElement): void {
   const data = script.dataset;
   if (data.gdnFrame !== undefined) {
     const { sitekey, parentOrigin, action, locale } = data;
+    const ui = parseUiOptions({ mode: data.mode, execution: data.execution, size: data.size });
     const root = document.getElementById("gdn-root");
     const parent = window.parent;
     if (sitekey === undefined || parentOrigin === undefined || root === null || parent === window)
@@ -33,6 +35,9 @@ function boot(script: HTMLScriptElement): void {
         action: action ?? "default",
         locale: locale ?? "es",
         theme: themeFromData(data),
+        ...(ui.mode === undefined ? {} : { mode: ui.mode }),
+        ...(ui.execution === undefined ? {} : { execution: ui.execution }),
+        ...(ui.size === undefined ? {} : { size: ui.size }),
       },
       parent,
       window.location.origin,
@@ -43,15 +48,31 @@ function boot(script: HTMLScriptElement): void {
   const base = originOf(src.origin);
   setDefaultBaseUrl(base);
   defineGuardianCaptcha();
-  const api = createApi(() => base);
-  window.guardianCaptcha = api;
   const compat = src.searchParams.get("compat") === "turnstile";
+  const api = createApi(() => base, compat ? "cf-turnstile-response" : "guardian-captcha-response");
+  window.guardianCaptcha = api;
   if (compat) window.turnstile = api;
   if (src.searchParams.get("render") !== "explicit") {
     const selector = compat ? ".guardian-captcha, .cf-turnstile" : ".guardian-captcha";
     for (const node of document.querySelectorAll<HTMLElement>(selector)) {
       const sitekey = node.dataset.sitekey;
-      if (sitekey !== undefined) api.render(node, { sitekey, action: node.dataset.action });
+      if (sitekey === undefined) continue;
+      // Atributos `data-*` del contenedor: mismas opciones que `render` (data-mode, data-appearance...).
+      const d = node.dataset;
+      api.render(node, {
+        sitekey,
+        action: d.action,
+        cData: d.cdata,
+        mode: d.mode,
+        appearance: d.appearance,
+        execution: d.execution,
+        retry: d.retry,
+        "retry-interval": d.retryInterval,
+        "refresh-expired": d.refreshExpired,
+        size: d.size,
+        theme: d.theme,
+        "response-field-name": d.responseFieldName,
+      });
     }
   }
   const onload = src.searchParams.get("onload");

@@ -97,6 +97,8 @@ export interface AppConfig {
   readonly password: {
     /** 0 = sin vencimiento (NIST 800-63B); solo se activa por configuración. */
     readonly maxAgeDays: number;
+    /** 0 = sin aviso; solo rige con `maxAgeDays` > 0: días previos al vencimiento en que se avisa. */
+    readonly expiryWarningDays: number;
     readonly hibpEnabled: boolean;
     readonly hibpApiUrl: string;
   };
@@ -181,6 +183,8 @@ export interface CaptchaConfig {
   /** Ventana en la que los fallos recientes de una IP suman a la escalera de riesgo. */
   readonly failureWindowSeconds: number;
   readonly metricsRetentionDays: number;
+  /** Retención del log de eventos por sitio (`captcha_event`). */
+  readonly eventsRetentionDays: number;
   /** Límites por minuto e IP de cada familia de endpoints. */
   readonly issueRateLimit: number;
   readonly redeemRateLimit: number;

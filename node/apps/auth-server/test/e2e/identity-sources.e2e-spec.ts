@@ -414,6 +414,30 @@ describe("oidc-federation (IdP falso con jose)", () => {
     expect(String(tx?.secretCiphertext)).toMatch(/^gee1\./);
   });
 
+  it("JIT sin nombre: tras autenticar redirige al aviso no bloqueante y 'continue' sigue el flujo", async () => {
+    const flow = await authorizeAtIdp({
+      sub: "idp-sin-nombre",
+      email: "sinnombre@example.com",
+      emailVerified: true,
+      name: null,
+    });
+    const cb = await callback({ code: flow.code, state: flow.state }).expect(302);
+    const next = new URL(String(cb.headers.location));
+    expect(next.origin).toBe(LOGIN_UI_ORIGIN);
+    expect(next.pathname).toBe("/notice");
+    const id = next.searchParams.get("interaction_id") ?? "";
+    expect(String(cb.headers["set-cookie"])).toContain("__Host-gdn_sso=");
+    const notices = bodyOf(
+      await request(env.t.app.getHttpServer()).get(`/v1/interactions/${id}/notices`).expect(200),
+    );
+    expect(notices).toMatchObject({ missingName: true, passwordExpiryWarning: false });
+    expect(notices).not.toHaveProperty("passwordExpiresAt"); // sin contraseña local: no aplica
+    expect(["consent", "resume"]).toContain((notices.continue as { next: string }).next);
+    expect(
+      env.t.prisma.user.rows.find((u) => u.email === "sinnombre@example.com")?.displayName,
+    ).toBeNull();
+  });
+
   it("segundo login del mismo sujeto reutiliza el usuario; el state es de un solo uso", async () => {
     const flow = await authorizeAtIdp({
       sub: "idp-sub-1",

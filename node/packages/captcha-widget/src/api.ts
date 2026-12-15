@@ -5,15 +5,31 @@ const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
 
 export interface Challenge {
   readonly challenge: string;
-  readonly kind: "pow" | "arithmetic" | "riddle" | "slider" | "gateway";
+  /** `bypass`: sitio suspendido con kill switch; se responde `{}` y no hay nada que resolver. */
+  readonly kind: "pow" | "arithmetic" | "riddle" | "slider" | "gateway" | "bypass";
   readonly level: number;
   readonly expiresAt: number;
   readonly params: Readonly<Record<string, unknown>>;
+  /** `click`: el servidor exige la casilla antes de resolver (claim del desafío firmado). */
+  readonly interaction?: "click" | "auto";
+}
+
+/** Señales de interacción que el servidor valida por rango y suma al riesgo (nunca confía en ellas). */
+export interface InteractionSignals {
+  readonly interacted: boolean;
+  readonly clickDelayMs?: number;
+  readonly pointerMoves?: number;
+  readonly webdriver: boolean;
+  readonly solveMs?: number;
 }
 
 export type SolveResponse =
   | { readonly success: true; readonly ticket: string }
   | { readonly success: false; readonly next?: Challenge };
+
+/** `navigator.webdriver` (puede faltar en entornos que no lo definen). */
+export const isWebdriver = (): boolean =>
+  typeof navigator !== "undefined" && (navigator as { webdriver?: unknown }).webdriver === true;
 
 export class CaptchaApi {
   constructor(
@@ -47,8 +63,11 @@ export class CaptchaApi {
       : { success: false, next: parseChallenge(r.next) };
   }
 
-  async redeem(ticket: string): Promise<{ token: string; expiresAt: number }> {
-    const r = await this.post("redeem", { ticket });
+  async redeem(
+    ticket: string,
+    signals?: InteractionSignals,
+  ): Promise<{ token: string; expiresAt: number }> {
+    const r = await this.post("redeem", signals === undefined ? { ticket } : { ticket, signals });
     if (!isObject(r) || typeof r.token !== "string" || typeof r.expiresAt !== "number") {
       throw new Error("bad-response");
     }
@@ -56,7 +75,7 @@ export class CaptchaApi {
   }
 }
 
-const KINDS = ["pow", "arithmetic", "riddle", "slider", "gateway"] as const;
+const KINDS = ["pow", "arithmetic", "riddle", "slider", "gateway", "bypass"] as const;
 
 export function parseChallenge(r: unknown): Challenge {
   if (
@@ -75,5 +94,6 @@ export function parseChallenge(r: unknown): Challenge {
     level: r.level,
     expiresAt: r.expiresAt,
     params: r.params,
+    interaction: r.interaction === "click" ? "click" : "auto",
   };
 }

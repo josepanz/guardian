@@ -13,6 +13,7 @@ import { DeviceScreen } from "./screens/DeviceScreen";
 import { EnrollScreen } from "./screens/EnrollScreen";
 import { ErrorScreen } from "./screens/ErrorScreen";
 import { LoginScreen } from "./screens/LoginScreen";
+import { NoticeScreen } from "./screens/NoticeScreen";
 import { LogoutScreen } from "./screens/LogoutScreen";
 import { MfaScreen } from "./screens/MfaScreen";
 import { RegisterScreen } from "./screens/RegisterScreen";
@@ -104,6 +105,12 @@ function Screen(props: {
         <ErrorScreen />
       ) : (
         <ConsentScreen api={api} interactionId={interactionId} go={go} />
+      );
+    case "notice":
+      return interactionId === undefined ? (
+        <ErrorScreen />
+      ) : (
+        <NoticeScreen api={api} interactionId={interactionId} navigate={navigate} go={go} />
       );
     case "logout":
       return <LogoutScreen api={api} />;

@@ -22,8 +22,20 @@ export interface InteractionView {
 export type NextStep =
   | { readonly next: "mfa" }
   | { readonly next: "consent" }
+  /** Aviso no bloqueante posterior al login (contraseña por vencer, nombre faltante). */
+  | { readonly next: "notice" }
   | { readonly next: "resume"; readonly resumeUrl: string }
   | { readonly next: "redirect"; readonly redirectUrl: string };
+
+/** Avisos de cuenta del usuario recién autenticado y el paso al que seguir con "Más tarde". */
+export interface InteractionNotices {
+  /** Vencimiento de la contraseña local (ISO 8601); ausente si no vence o no aplica. */
+  readonly passwordExpiresAt?: string;
+  readonly passwordDaysRemaining?: number;
+  readonly passwordExpiryWarning: boolean;
+  readonly missingName: boolean;
+  readonly continue: NextStep;
+}
 
 export type FactorType = "totp" | "email" | "sms" | "webauthn";
 
@@ -161,6 +173,7 @@ function parseNext(v: unknown): NextStep | undefined {
   if (!isRecord(v)) return undefined;
   if (v.next === "mfa") return { next: "mfa" };
   if (v.next === "consent") return { next: "consent" };
+  if (v.next === "notice") return { next: "notice" };
   if (v.next === "resume" && typeof v.resumeUrl === "string") {
     return { next: "resume", resumeUrl: v.resumeUrl };
   }
@@ -393,6 +406,27 @@ export class GuardianApi {
     const next = parseNext(await this.#postRaw(id, "passkey/verify", { response }));
     if (next === undefined) throw new ApiError(502);
     return next;
+  }
+
+  /** Avisos tras el login; 404 si la interacción no está autenticada (no se revela nada antes). */
+  async getNotices(id: string): Promise<InteractionNotices> {
+    const { body } = await this.#request(`/v1/interactions/${encodeURIComponent(id)}/notices`, {
+      headers: { Accept: "application/json" },
+    });
+    const next = parseNext(isRecord(body) ? body.continue : undefined);
+    if (!isRecord(body) || next === undefined || next.next === "notice") throw new ApiError(502);
+    const days = body.passwordDaysRemaining;
+    return {
+      passwordExpiryWarning: body.passwordExpiryWarning === true,
+      missingName: body.missingName === true,
+      ...(typeof body.passwordExpiresAt === "string"
+        ? { passwordExpiresAt: body.passwordExpiresAt }
+        : {}),
+      ...(typeof days === "number" && Number.isInteger(days) && days >= 0
+        ? { passwordDaysRemaining: days }
+        : {}),
+      continue: next,
+    };
   }
 
   federate(id: string, sourceId: string): Promise<NextStep> {

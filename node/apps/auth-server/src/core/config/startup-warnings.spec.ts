@@ -38,4 +38,13 @@ describe("collectStartupWarnings", () => {
     expect(w.some((x) => x.includes("GUARDIAN_MASTER_KEY_BOOTSTRAP=true"))).toBe(true);
     expect(w.some((x) => x.includes("MASTER_KEY_PROVIDER=env"))).toBe(false);
   });
+
+  it("avisa si el aviso de vencimiento está configurado sin vencimiento de contraseñas", () => {
+    const ignored = collectStartupWarnings(testConfig({ PASSWORD_EXPIRY_WARNING_DAYS: "7" }));
+    expect(ignored.some((x) => x.includes("PASSWORD_EXPIRY_WARNING_DAYS"))).toBe(true);
+    const ok = collectStartupWarnings(
+      testConfig({ PASSWORD_EXPIRY_WARNING_DAYS: "7", PASSWORD_MAX_AGE_DAYS: "90" }),
+    );
+    expect(ok.some((x) => x.includes("PASSWORD_EXPIRY_WARNING_DAYS"))).toBe(false);
+  });
 });

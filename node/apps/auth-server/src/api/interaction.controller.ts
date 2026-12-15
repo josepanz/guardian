@@ -78,6 +78,13 @@ export class InteractionController {
     };
   }
 
+  /** Avisos no bloqueantes tras el login (solo con la interacción ya autenticada; si no, 404). */
+  @Get(":id/notices")
+  @Throttle(STRICT)
+  notices(@Param("id") id: string): Promise<unknown> {
+    return this.interactions.noticesView(id.slice(0, ID_MAX));
+  }
+
   @Post(":id/login")
   @HttpCode(200)
   @RequireCaptcha("login")

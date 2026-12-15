@@ -28,6 +28,11 @@ import { SsoService, type IssuedSso } from "../session/sso.service";
 import { parseAuthSettings } from "../tenants/auth-settings";
 import { TenantService } from "../tenants/tenant.service";
 import {
+  AccountNoticesService,
+  hasLoginNotice,
+  type AccountNotices,
+} from "../users/account-notices.service";
+import {
   AuthorizeRedirectError,
   AuthorizeRequestService,
   readAuthorizeParams,
@@ -67,6 +72,8 @@ export interface LoginResult {
 export type InteractionNext =
   | { readonly next: "mfa" }
   | { readonly next: "consent" }
+  /** Aviso no bloqueante posterior al login (contraseña por vencer, nombre faltante). */
+  | { readonly next: "notice" }
   | { readonly next: "resume"; readonly resumeUrl: string }
   | { readonly next: "redirect"; readonly redirectUrl: string };
 
@@ -84,6 +91,7 @@ export class InteractionService {
     private readonly audit: AuditService,
     private readonly sso: SsoService,
     private readonly mfa: MfaService,
+    private readonly notices: AccountNoticesService,
   ) {}
 
   private async createRow(
@@ -321,6 +329,7 @@ export class InteractionService {
     amr: readonly string[],
   ): Promise<LoginResult> {
     const scope = `tenant:${i.tenant.publicId}`;
+    const stepUp = i.row.pendingStepUp;
     const session = await this.sessions.create({
       tenantId: i.tenant.id,
       userId: user.id,
@@ -354,8 +363,34 @@ export class InteractionService {
       outcome: "success",
     });
     await this.mfa.loginAlert(user, i.tenant, i.client.name);
-    const next = consented ? this.resumeNext(i.rawId) : ({ next: "consent" } as const);
+    // Avisos tras una autenticación EXITOSA (no en un step-up: el usuario ya los vio al entrar).
+    const notice = !stepUp && hasLoginNotice(await this.notices.forUser(user));
+    const next: InteractionNext = notice
+      ? { next: "notice" }
+      : consented
+        ? this.resumeNext(i.rawId)
+        : { next: "consent" };
     return { next, ...(sso === undefined ? {} : { sso }) };
+  }
+
+  /**
+   * Avisos del usuario recién autenticado en esta interacción y el paso al que seguir al elegir
+   * "Más tarde". Solo existe con la interacción `authenticated` (login exitoso): antes, 404, para no
+   * revelar el estado de ninguna cuenta a quien no se autenticó.
+   */
+  async noticesView(
+    id: string,
+  ): Promise<AccountNotices & { readonly continue: Exclude<InteractionNext, { next: "notice" }> }> {
+    const i = await this.load(id);
+    if (i.row.status !== "authenticated" || i.row.userId === null) throw new NotFoundException();
+    const user = await this.prisma.user.findFirst({
+      where: { id: i.row.userId, tenantId: i.tenant.id, status: "active", deletedAt: null },
+    });
+    if (user === null) throw new NotFoundException();
+    return {
+      ...(await this.notices.forUser(user)),
+      continue: i.row.consented ? this.resumeNext(i.rawId) : { next: "consent" },
+    };
   }
 
   private async hasConsent(

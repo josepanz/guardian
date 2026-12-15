@@ -126,6 +126,14 @@ class GuardianStarterTest {
   }
 
   @Test
+  void allowedClientsEnEnforceRechazaAUnUsuarioYSinCredencial() throws Exception {
+    mvc.perform(get("/svc")).andExpect(status().isUnauthorized());
+    mvc.perform(get("/svc").header("Authorization", bearer("a:b", "urn:guardian:acr:1")))
+        .andExpect(status().isForbidden())
+        .andExpect(content().string("{\"error\":\"forbidden\"}"));
+  }
+
+  @Test
   void elStepUpResponde401Rfc9470() throws Exception {
     mvc.perform(get("/admin").header("Authorization", bearer("a:b", "urn:guardian:acr:1")))
         .andExpect(status().isUnauthorized())

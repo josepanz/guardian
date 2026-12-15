@@ -2,6 +2,7 @@ package io.github.josepanz.guardian.spring.boot2;
 
 import io.github.josepanz.guardian.core.captcha.CaptchaSiteverifyClient;
 import io.github.josepanz.guardian.core.http.HttpTransport;
+import io.github.josepanz.guardian.core.mode.GuardianEventLog;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import org.springframework.beans.factory.ObjectProvider;
@@ -41,12 +42,20 @@ public class GuardianMvcAutoConfiguration {
 
   @Bean
   public WebMvcConfigurer guardianCaptchaConfigurer(
-      final ObjectProvider<CaptchaSiteverifyClient> client, final GuardianProperties p) {
+      final ObjectProvider<CaptchaSiteverifyClient> client,
+      final GuardianProperties p,
+      final ObjectProvider<GuardianEventLog> log) {
     return new WebMvcConfigurer() {
       @Override
       public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(
-            new CaptchaInterceptor(client.getIfAvailable(), p.getCaptcha().getHeader()));
+            new CaptchaInterceptor(
+                client.getIfAvailable(),
+                p.getCaptcha().getHeader(),
+                // modo propio del captcha o, si no hay, el global (guardian.mode)
+                GuardianProperties.parseMode(
+                    p.getCaptcha().getMode(), "guardian.captcha.mode", p.resolveMode()),
+                log.getIfAvailable(GuardianEventLog::jul)));
       }
     };
   }
