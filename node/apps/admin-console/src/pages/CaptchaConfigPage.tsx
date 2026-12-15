@@ -6,12 +6,20 @@
 import { useCallback, useEffect, useMemo, useState, type SyntheticEvent } from "react";
 import { ApiError, tenantPath } from "../api/http";
 import { Alert, Area, Check, Field, Notice, Section, Select } from "../components/ui";
+import { Tabs } from "../components/Tabs";
+import { CaptchaAnalyticsPanel } from "./CaptchaAnalyticsPanel";
+import { CaptchaEventsPanel } from "./CaptchaEventsPanel";
+import { CaptchaSnippetsPanel } from "./CaptchaSnippetsPanel";
 import { DICTIONARIES, type MessageKey } from "../i18n";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 import {
+  CLICK_MODES,
   KINDS,
   LOCAL_KINDS,
+  ON_SUSPENDED,
+  SIGNAL_WEIGHTS,
+  WIDGET_MODES,
   PROMPT_LANGS,
   PROVIDERS,
   changedSections,
@@ -27,6 +35,9 @@ import {
 
 const REASON_MAX = 200;
 let draftSeq = 0;
+
+/** Acciones declaradas en el campo "separadas por coma" del formulario. */
+const actionsOf = (enforced: string): string[] => enforced.split(/[\s,]+/).filter((a) => a !== "");
 
 const isKey = (k: string): k is MessageKey => k in DICTIONARIES.es;
 
@@ -49,6 +60,7 @@ export function CaptchaConfigPage(props: {
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const [problems, setProblems] = useState<readonly string[]>([]);
   const [conflict, setConflict] = useState(false);
+  const [tab, setTab] = useState("config");
 
   const adopt = useCallback((detail: SiteDetail) => {
     const next = formFromConfig(detail.config);
@@ -161,20 +173,8 @@ export function CaptchaConfigPage(props: {
   const before = sectionsOf(initial).values;
   const preview = changes === undefined ? "" : JSON.stringify(redacted(changes.sections), null, 2);
 
-  return (
+  const editor = (
     <>
-      <p>
-        <a
-          href="/captcha"
-          onClick={(e) => {
-            e.preventDefault();
-            props.navigate("/captcha");
-          }}
-        >
-          {t("captchaCfg.back")}
-        </a>
-      </p>
-      <p>{t("captchaCfg.site", { name: site.name, version: site.version })}</p>
       {ro && <Notice message={t("captchaCfg.readOnly")} />}
       <Alert message={error} />
       <Notice message={notice} />
@@ -330,6 +330,83 @@ export function CaptchaConfigPage(props: {
                 set({ perFailure: e.target.value });
               }}
             />
+          </Section>
+
+          <Section title={t("captchaCfg.interaction")}>
+            <p className="gd-hint">{t("captchaCfg.interaction.hint")}</p>
+            <Select
+              label={t("captchaCfg.clickMode")}
+              value={form.clickMode}
+              disabled={ro}
+              options={CLICK_MODES.map((m) => ({
+                value: m,
+                label: t(`captchaCfg.clickMode.${m}`),
+              }))}
+              onChange={(e) => {
+                set({ clickMode: e.target.value });
+              }}
+            />
+            <Field
+              label={t("captchaCfg.riskThreshold")}
+              type="number"
+              value={form.riskThreshold}
+              disabled={ro}
+              onChange={(e) => {
+                set({ riskThreshold: e.target.value });
+              }}
+            />
+          </Section>
+
+          <Section title={t("captchaCfg.weights")}>
+            <p className="gd-hint">{t("captchaCfg.weights.hint")}</p>
+            {SIGNAL_WEIGHTS.map((k) => (
+              <Field
+                key={k}
+                label={t(`captchaCfg.weight.${k}`)}
+                type="number"
+                value={form.weights[k] ?? ""}
+                disabled={ro}
+                onChange={(e) => {
+                  set({ weights: { ...form.weights, [k]: e.target.value } });
+                }}
+              />
+            ))}
+          </Section>
+
+          <Section title={t("captchaCfg.widget")}>
+            <p className="gd-hint">{t("captchaCfg.widget.hint")}</p>
+            <Select
+              label={t("captchaCfg.widgetMode")}
+              value={form.widgetMode}
+              disabled={ro}
+              options={WIDGET_MODES.map((m) => ({
+                value: m,
+                label: t(`captchaCfg.widgetMode.${m}`),
+              }))}
+              onChange={(e) => {
+                set({ widgetMode: e.target.value });
+              }}
+            />
+          </Section>
+
+          <Section title={t("captchaCfg.suspended")}>
+            <Select
+              label={t("captchaCfg.onSuspended")}
+              value={form.onSuspended}
+              disabled={ro}
+              options={ON_SUSPENDED.map((m) => ({
+                value: m,
+                label: t(`captchaCfg.onSuspended.${m}`),
+              }))}
+              onChange={(e) => {
+                set({ onSuspended: e.target.value });
+              }}
+            />
+            {form.onSuspended === "bypass" && (
+              <div role="alert" className="gd-alert">
+                <p>{t("captchaCfg.onSuspended.warning")}</p>
+              </div>
+            )}
           </Section>
 
           <Section title={t("captchaCfg.general")}>
@@ -593,6 +670,58 @@ export function CaptchaConfigPage(props: {
           </form>
         </Section>
       )}
+    </>
+  );
+
+  return (
+    <>
+      <p>
+        <a
+          href="/captcha"
+          onClick={(e) => {
+            e.preventDefault();
+            props.navigate("/captcha");
+          }}
+        >
+          {t("captchaCfg.back")}
+        </a>
+      </p>
+      <p>{t("captchaCfg.site", { name: site.name, version: site.version })}</p>
+      <Tabs
+        label={t("captchaSite.tabs.label")}
+        active={tab}
+        onChange={setTab}
+        tabs={[
+          { id: "config", label: t("captchaSite.tab.config"), content: editor },
+          {
+            id: "events",
+            label: t("captchaSite.tab.events"),
+            content: (
+              <CaptchaEventsPanel
+                siteId={props.siteId}
+                siteName={site.name}
+                hostnames={site.allowedHosts}
+              />
+            ),
+          },
+          {
+            id: "analytics",
+            label: t("captchaSite.tab.analytics"),
+            content: (
+              <CaptchaAnalyticsPanel
+                siteId={props.siteId}
+                hostnames={site.allowedHosts}
+                actions={actionsOf(initial.enforced)}
+              />
+            ),
+          },
+          {
+            id: "integration",
+            label: t("captchaSite.tab.integration"),
+            content: <CaptchaSnippetsPanel siteKey={site.siteKey} />,
+          },
+        ]}
+      />
     </>
   );
 }

@@ -2,6 +2,7 @@
 // `Messages` obliga a que ambos tengan exactamente las mismas. Los textos de cada grupo de
 // pantallas viven en `groups/*.ts` (cada grupo declara es/en/pt juntos, con su propio prefijo).
 import { captchaConfig } from "./groups/captcha-config";
+import { captchaSite } from "./groups/captcha-site";
 import { branding } from "./groups/branding";
 import { identity } from "./groups/identity";
 import { emailRules } from "./groups/email-rules";
@@ -100,6 +101,7 @@ export const es = {
   ...integrations.es,
   ...security.es,
   ...captchaConfig.es,
+  ...captchaSite.es,
   ...emailRules.es,
 } as const;
 
