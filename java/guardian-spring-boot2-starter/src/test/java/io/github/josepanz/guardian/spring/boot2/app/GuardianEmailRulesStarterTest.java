@@ -79,6 +79,26 @@ class GuardianEmailRulesStarterTest {
   }
 
   @Test
+  void elModoGlobalSeHeredaYElPropioGana() {
+    configured("guardian.mode=shadow")
+        .run(
+            ctx ->
+                assertThat(ctx.getBean(EmailRulesClient.class).mode())
+                    .isEqualTo(EmailRulesMode.SHADOW));
+    configured("guardian.mode=shadow", "guardian.email-rules.mode=enforce")
+        .run(
+            ctx ->
+                assertThat(ctx.getBean(EmailRulesClient.class).mode())
+                    .isEqualTo(EmailRulesMode.ENFORCE));
+    configured("guardian.mode=off")
+        .run(
+            ctx ->
+                assertThat(ctx.getBean(EmailRulesClient.class).mode())
+                    .isEqualTo(EmailRulesMode.OFF));
+    configured("guardian.mode=quizas").run(ctx -> assertThat(ctx).hasFailed());
+  }
+
+  @Test
   void failModeOpenPermiteSiElServicioNoResponde() {
     server.close();
     configured("guardian.email-rules.fail-mode=open", "guardian.email-rules.timeout-ms=300")

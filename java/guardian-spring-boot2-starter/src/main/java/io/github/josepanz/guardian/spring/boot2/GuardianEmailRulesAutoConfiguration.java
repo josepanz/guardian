@@ -33,7 +33,7 @@ public class GuardianEmailRulesAutoConfiguration {
             new UrlConnectionTransport(timeout, timeout, 64 * 1024, p.isAllowInsecureHttp()),
             URI.create(base + "v1/email-rules/evaluate"),
             GuardianAutoConfiguration.basicHeader(e.getClientId(), e.getClientSecret()))
-        .mode(parse(EmailRulesMode.class, e.getMode(), "guardian.email-rules.mode"))
+        .mode(emailMode(p))
         .failMode(
             parse(EmailRulesFailMode.class, e.getFailMode(), "guardian.email-rules.fail-mode"))
         .allowTtlSeconds(e.getAllowTtlSeconds())
@@ -43,6 +43,15 @@ public class GuardianEmailRulesAutoConfiguration {
         .timeoutMillis(timeout)
         .clock(Clock.systemUTC())
         .build();
+  }
+
+  /** Modo propio si está fijado; si no, el global ({@code guardian.mode}). */
+  private static EmailRulesMode emailMode(GuardianProperties p) {
+    String own = p.getEmailRules().getMode();
+    if (own == null || own.trim().isEmpty()) {
+      return EmailRulesMode.valueOf(p.resolveMode().name());
+    }
+    return parse(EmailRulesMode.class, own, "guardian.email-rules.mode");
   }
 
   private static <T extends Enum<T>> T parse(Class<T> type, String value, String property) {

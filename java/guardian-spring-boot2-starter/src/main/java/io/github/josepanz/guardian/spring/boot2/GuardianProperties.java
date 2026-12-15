@@ -1,5 +1,6 @@
 package io.github.josepanz.guardian.spring.boot2;
 
+import io.github.josepanz.guardian.core.mode.GuardianMode;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -16,6 +17,14 @@ public class GuardianProperties {
    * Interruptor general. Con {@code true} y nada configurado, el arranque falla (fallo cerrado).
    */
   private boolean enabled = true;
+
+  /**
+   * Modo de aplicación: {@code enforce} (default, el comportamiento de siempre), {@code shadow}
+   * (verifica y registra, nunca rechaza) u {@code off} (no verifica ni expone principal). Los
+   * guards de captcha y las reglas de email lo heredan salvo que fijen el suyo ({@code
+   * guardian.captcha.mode}, {@code guardian.email-rules.mode}). Un valor inválido impide arrancar.
+   */
+  private String mode = "enforce";
 
   /** Emisor esperado ({@code iss}). Obligatorio con JWKS. */
   private String issuer;
@@ -528,6 +537,17 @@ public class GuardianProperties {
     /** Header con el token del widget. */
     private String header = "x-captcha-token";
 
+    /** {@code off}, {@code shadow} o {@code enforce}; vacío = el de {@code guardian.mode}. */
+    private String mode;
+
+    public String getMode() {
+      return mode;
+    }
+
+    public void setMode(String mode) {
+      this.mode = mode;
+    }
+
     public String getSiteverifyUrl() {
       return siteverifyUrl;
     }
@@ -584,6 +604,45 @@ public class GuardianProperties {
 
   public void setEnabled(boolean enabled) {
     this.enabled = enabled;
+  }
+
+  public String getMode() {
+    return mode;
+  }
+
+  public void setMode(String mode) {
+    this.mode = mode;
+  }
+
+  /**
+   * Modo global ya validado.
+   *
+   * @return el modo de {@code guardian.mode}
+   * @throws IllegalStateException si el valor es inválido
+   */
+  public GuardianMode resolveMode() {
+    return parseMode(mode, "guardian.mode", null);
+  }
+
+  /**
+   * Interpreta un modo de configuración con fallback.
+   *
+   * @param value valor o vacío
+   * @param property nombre de la propiedad (para el error)
+   * @param fallback modo si el valor está vacío; si es {@code null} rige {@code enforce}
+   * @return modo
+   * @throws IllegalStateException si el valor es inválido (el arranque falla: fallo cerrado)
+   */
+  static GuardianMode parseMode(String value, String property, GuardianMode fallback) {
+    if (value == null || value.trim().isEmpty()) {
+      return fallback == null ? GuardianMode.ENFORCE : fallback;
+    }
+    try {
+      return GuardianMode.parse(value);
+    } catch (IllegalArgumentException e) {
+      throw new IllegalStateException(
+          property + " tiene un valor inválido (off, shadow o enforce)");
+    }
   }
 
   public String getIssuer() {
@@ -692,8 +751,11 @@ public class GuardianProperties {
     /** Secreto del API Client. */
     private String clientSecret;
 
-    /** {@code off}, {@code shadow} (evalúa y registra, nunca bloquea) o {@code enforce}. */
-    private String mode = "enforce";
+    /**
+     * {@code off}, {@code shadow} (evalúa y registra, nunca bloquea) o {@code enforce}; vacío = el
+     * de {@code guardian.mode} (por defecto {@code enforce}).
+     */
+    private String mode;
 
     /** {@code closed} (bloquea) u {@code open} (permite) si el servicio no responde. */
     private String failMode = "closed";
