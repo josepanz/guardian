@@ -944,7 +944,7 @@ Con Redis, el stream funciona entre réplicas; sin Redis, solo ve eventos de su 
 
 El widget (`@josepanz/guardian-captcha-widget`, ver [09-librerias-node.md](09-librerias-node.md)) usa `issue`, `solve` y `redeem` desde un iframe aislado; el backend del sitio verifica con `siteverify`. Los flujos están en [05-flujos.md](05-flujos.md). Todos son públicos, con rate limit propio por familia y errores genéricos. `action` debe cumplir `^[a-z][a-z0-9_-]{0,31}$`.
 
-**Rate limit.** Los cuatro endpoints (`issue`, `solve`, `redeem`, `siteverify`) tienen límite propio por minuto e IP, independiente del límite global y del de formularios: `CAPTCHA_ISSUE_RATE_LIMIT` (`issue`), `CAPTCHA_REDEEM_RATE_LIMIT` (`solve` y `redeem`) y `CAPTCHA_SITEVERIFY_RATE_LIMIT` (`siteverify`); ver [3. Configuración](03-configuracion.md). Además, la escalera de riesgo sube la dificultad con los fallos recientes de esa IP (hash con fecha) y el sitio. No hay un límite adicional por sitio e IP: el límite por IP más la escalera ya lo cubren.
+**Rate limit.** Los cuatro endpoints (`issue`, `solve`, `redeem`, `siteverify`) tienen límite propio por minuto e IP, independiente del límite global y del de formularios: `CAPTCHA_ISSUE_RATE_LIMIT` (`issue`), `CAPTCHA_REDEEM_RATE_LIMIT` (`solve` y `redeem`) y `CAPTCHA_SITEVERIFY_RATE_LIMIT` (`siteverify`); ver [3. Configuración](03-configuracion.md). Además, la escalera de riesgo sube la dificultad con los fallos recientes de esa IP (hash con fecha) y el sitio. Cada sitio puede sumar un límite propio **opcional** por IP (`rateLimit.issuePerMinute`, `redeemPerMinute` y `siteverifyPerMinute`, ver [4b §8](04b-api-administracion.md)): sin configurarlo rige solo el global; al superarlo el endpoint responde **429** con `Retry-After` (segundos hasta que cierre la ventana de 60 s). El contador es distribuido si hay Redis y, sin él, por pod. Cuenta también los sellos inválidos, que es justo lo que hace un ataque.
 
 ### Flujo completo con la casilla
 
@@ -999,6 +999,28 @@ curl -s https://auth.example.com/captcha/v1/issue -H "Content-Type: application/
 
 Cuerpo: `sitekey`, `challenge` (1 a 4096), `answer` (obligatorio; el tipo depende de `kind`), `hp?`. Responde `{ "success": true, "ticket": "..." }` o `{ "success": false, "next": { ...nuevo desafío... } }` (el siguiente escalón; sin `next` si no hay).
 
+#### Desafío `gateway` (proveedor externo)
+
+El desafío `gateway` trae `params: { provider, siteKey, scriptUrl, action, cdata }`. **Convención:** el widget renderiza el proveedor con la `action` fija `guardian-captcha` y `cdata` = el id del desafío (`params.cdata`); solo Turnstile los admite y los devuelve, hCaptcha y reCAPTCHA los ignoran. La `answer` es `{ "token": "<token del proveedor>" }`. El servidor lo confirma contra el `siteverify` del proveedor y, además de `success: true`, **exige**:
+
+| Campo del proveedor | Regla                                                                                                                                                                                                                                                                                          | `errorCode` del evento      |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `hostname`          | Obligatorio. Debe ser el host firmado en el desafío **y** estar entre los hosts permitidos del sitio (mismo comodín `*.dominio` que el resto), o el hostname del propio servidor de captcha (el widget del proveedor corre en el iframe de guardian, así que el proveedor suele informar ese). | `gateway-hostname-mismatch` |
+| `action`            | Si el proveedor la devuelve (no vacía), debe ser `guardian-captcha`.                                                                                                                                                                                                                           | `gateway-action-mismatch`   |
+| `cdata`             | Si el proveedor lo devuelve (no vacío), debe ser el id del desafío: liga el token del proveedor a este desafío.                                                                                                                                                                                | `gateway-cdata-mismatch`    |
+| `score` (reCAPTCHA) | Si lo devuelve, debe ser mayor o igual a `gateway.minScore` (0 a 1, default 0,5).                                                                                                                                                                                                              | `gateway-low-score`         |
+
+Cada incumplimiento es un **fallo**: no hay ticket, la IP suma un fallo para la escalera de riesgo y queda un evento `failed` con ese `errorCode`. Nunca se registra el token del proveedor.
+
+#### Fallo del proveedor en el navegador (`providerFailed`)
+
+Si el script del proveedor no carga, da error, vence el token o no responde, el widget contesta el `solve` con `{ "unavailable": true, "providerFailed": "<motivo>" }`. Motivos: `turnstile-load-failed`, `hcaptcha-load-failed`, `recaptcha-load-failed`, `provider-error`, `provider-expired` y `host-unavailable` (el script no terminó de cargar en 15 s). Es una afirmación del cliente: **nunca aprueba**.
+
+- Con `gateway.failover: true`, el servidor responde `{ "success": false, "next": {...} }` con un desafío **local endurecido**: PoW con los bits del máximo del sitio más `gateway.clientFailoverExtraBits` (default 2, tope 24), `interaction: "click"` (casilla forzada), suma un fallo a la IP y deja el evento `failed` con `errorCode: gateway-client-failover`. En las métricas ese desafío cuenta en el nivel `failover`. Se resuelve y se canjea como cualquier otro, y su canje exige la casilla.
+- Con `gateway.failover: false`, **rechazo**: `{ "success": false }` sin `next` (evento `errorCode: unavailable`, también suma un fallo).
+
+El informe viaja en `solve` (es la llamada que ya lleva la respuesta del desafío `gateway`); `issue` y `redeem` no lo reciben. Un motivo desconocido se ignora y, al no haber token, el `solve` falla como un token ausente. Si el que no responde es el **servidor** del proveedor (timeout, 5xx), con failover se cae al motor local en su escalón más alto, sin endurecer (evento `gateway_unavailable`).
+
 ### POST /captcha/v1/redeem
 
 Cuerpo: `sitekey`, `ticket` (1 a 4096) y `signals?`. Canjea el ticket por el **token de un solo uso** GCT-1 que el formulario manda al backend.
@@ -1040,7 +1062,7 @@ curl -s https://auth.example.com/captcha/v1/siteverify \
 }
 ```
 
-`metadata.bypass: true` aparece solo con el token de un sitio suspendido con `onSuspended: bypass` (`kind: "bypass"`). `cdata` queda vacío: el token GCT-1 no lleva datos de cliente.
+El contrato de `siteverify` no cambia con el modo gateway ni con el failover endurecido: el token GCT-1 es el mismo (no distingue si el desafío fue el del proveedor o un PoW de respaldo). `metadata.bypass: true` aparece solo con el token de un sitio suspendido con `onSuspended: bypass` (`kind: "bypass"`). `cdata` queda vacío: el token GCT-1 no lleva datos de cliente.
 
 Un token inválido o ya usado responde `200` con:
 

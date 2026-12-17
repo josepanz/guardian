@@ -1497,6 +1497,8 @@ document.addEventListener("gdn-captcha-token", (event) => {
 });
 ```
 
+**Modo gateway y fallo del proveedor.** Con un sitio cuya escalera llega al desafío `gateway`, el iframe carga el script del proveedor (Turnstile, hCaptcha o reCAPTCHA) y lo dibuja con la convención de guardian: `action` fija `guardian-captcha` y `cData` = id del desafío (solo Turnstile los usa; el servidor los exige si el proveedor los devuelve). Si el proveedor no carga, da error, vence el token o no responde en 15 s, el widget contesta el `solve` con `{ unavailable: true, providerFailed }` (`turnstile-load-failed`, `hcaptcha-load-failed`, `recaptcha-load-failed`, `provider-error`, `provider-expired` o `host-unavailable`; ver [4a §10](04a-api-publica.md)). Es solo un aviso: nunca aprueba. Si el sitio permite el failover, el servidor responde con un desafío local endurecido (PoW con bits extra y casilla forzada, que el widget resuelve solo y con la casilla); si no, el intento se rechaza y se puede reintentar. No hay nada que configurar en el widget: los motivos y el desafío endurecido salen del propio flujo. Con el modo headless, quien dibuja el proveedor debe seguir la misma convención y devolver `{ token }` o, ante un fallo, `{ unavailable: true, providerFailed: "<motivo>" }`.
+
 Headless (UI propia): el PoW se resuelve solo; `answer` se llama para aritmética, acertijo (respuesta: texto), slider (respuesta: `{ offset }`) o gateway. Debe correr en el origen del servidor de captcha o con CORS habilitado por la política del sitio; el servidor verifica todo y el token es de un solo uso. Devuelve `{ token, expiresAt }` o `undefined` si no se resolvió en `attempts` intentos (default 3).
 
 ```ts
