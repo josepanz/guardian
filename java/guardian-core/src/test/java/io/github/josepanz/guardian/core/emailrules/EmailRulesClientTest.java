@@ -88,6 +88,27 @@ class EmailRulesClientTest {
   }
 
   @Test
+  void exponeMatchedByYCanonicalEmailOpcionalesYAceptaAliasNotAllowed() {
+    respond(
+        200,
+        "{\"decision\":\"deny\",\"reason\":\"alias-not-allowed\",\"matchedBy\":\"alias-policy\","
+            + "\"canonicalEmail\":\"ana@example.com\",\"normalizedEmail\":\"ana+x@example.com\",\"version\":3}");
+    EmailRulesClient c = builder().build();
+    EmailRulesDecision d = c.evaluate("alta", "ana+x@example.com");
+    assertThat(d.allowed()).isFalse();
+    assertThat(d.reason()).isEqualTo("alias-not-allowed");
+    assertThat(d.matchedBy()).isEqualTo("alias-policy");
+    assertThat(d.canonicalEmail()).isEqualTo("ana@example.com");
+    assertThat(d.toString()).doesNotContain("example.com");
+    // un servidor anterior (sin los campos nuevos) sigue funcionando
+    respond(200, ALLOW);
+    EmailRulesDecision old = c.evaluate("alta", "otro@example.com");
+    assertThat(old.allowed()).isTrue();
+    assertThat(old.matchedBy()).isNull();
+    assertThat(old.canonicalEmail()).isNull();
+  }
+
+  @Test
   void modoOffPermiteSinConsultar() {
     EmailRulesClient c = builder().mode(EmailRulesMode.OFF).build();
     assertThat(c.evaluate("alta", "a@example.com").allowed()).isTrue();

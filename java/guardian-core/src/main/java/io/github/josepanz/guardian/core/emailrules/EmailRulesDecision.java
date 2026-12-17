@@ -23,15 +23,31 @@ public final class EmailRulesDecision {
   private final int version;
   private final Source source;
   private final boolean allowed;
+  private final String matchedBy;
+  private final String canonicalEmail;
 
   EmailRulesDecision(
       boolean allow, String reason, String ruleId, int version, Source source, boolean allowed) {
+    this(allow, reason, ruleId, version, source, allowed, null, null);
+  }
+
+  EmailRulesDecision(
+      boolean allow,
+      String reason,
+      String ruleId,
+      int version,
+      Source source,
+      boolean allowed,
+      String matchedBy,
+      String canonicalEmail) {
     this.allow = allow;
     this.reason = reason;
     this.ruleId = ruleId;
     this.version = version;
     this.source = source;
     this.allowed = allowed;
+    this.matchedBy = matchedBy;
+    this.canonicalEmail = canonicalEmail;
   }
 
   /**
@@ -45,12 +61,32 @@ public final class EmailRulesDecision {
 
   /**
    * Motivo: {@code rule}, {@code default}, {@code malformed}, {@code ruleset-suspended}, {@code
-   * off} o {@code unavailable}.
+   * alias-not-allowed}, {@code off} o {@code unavailable}.
    *
    * @return motivo
    */
   public String reason() {
     return reason;
+  }
+
+  /**
+   * Mecanismo que decidió: {@code alias-policy}, {@code rule}, {@code default}, {@code malformed} o
+   * {@code ruleset-suspended}.
+   *
+   * @return mecanismo, o {@code null} si el servidor es anterior o no hubo respuesta
+   */
+  public String matchedBy() {
+    return matchedBy;
+  }
+
+  /**
+   * Forma canónica del email (sin {@code +etiqueta}) según el servicio. Contiene datos personales:
+   * no registrarla.
+   *
+   * @return email canónico, o {@code null} si el servidor es anterior o no hubo respuesta
+   */
+  public String canonicalEmail() {
+    return canonicalEmail;
   }
 
   /**
@@ -97,6 +133,7 @@ public final class EmailRulesDecision {
         + allow
         + ", reason="
         + reason
+        + (matchedBy == null ? "" : ", matchedBy=" + matchedBy)
         + ", source="
         + source
         + ", allowed="

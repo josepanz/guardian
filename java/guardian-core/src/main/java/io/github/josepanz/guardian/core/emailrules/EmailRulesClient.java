@@ -47,13 +47,24 @@ public final class EmailRulesClient {
     final String ruleId;
     final int version;
     final int cacheTtl;
+    final String matchedBy;
+    final String canonicalEmail;
 
-    Remote(boolean allow, String reason, String ruleId, int version, int cacheTtl) {
+    Remote(
+        boolean allow,
+        String reason,
+        String ruleId,
+        int version,
+        int cacheTtl,
+        String matchedBy,
+        String canonicalEmail) {
       this.allow = allow;
       this.reason = reason;
       this.ruleId = ruleId;
       this.version = version;
       this.cacheTtl = cacheTtl;
+      this.matchedBy = matchedBy;
+      this.canonicalEmail = canonicalEmail;
     }
   }
 
@@ -381,10 +392,12 @@ public final class EmailRulesClient {
               + (v.allow ? "allow" : "deny")
               + " reason="
               + v.reason
+              + (v.matchedBy == null ? "" : " matchedBy=" + v.matchedBy)
               + " source="
               + source);
     }
-    return new EmailRulesDecision(v.allow, v.reason, v.ruleId, v.version, source, allowed);
+    return new EmailRulesDecision(
+        v.allow, v.reason, v.ruleId, v.version, source, allowed, v.matchedBy, v.canonicalEmail);
   }
 
   /** Single-flight: consultas simultáneas por el mismo (ruleset, email) comparten una llamada. */
@@ -473,19 +486,32 @@ public final class EmailRulesClient {
     }
     Object ruleId = json.get("ruleId");
     Object ttl = json.get("cacheTtl");
+    Object matchedBy = json.get("matchedBy");
+    Object canonical = json.get("canonicalEmail");
     return new Remote(
         "allow".equals(decision),
         (String) reason,
         ruleId instanceof String ? (String) ruleId : null,
         ((Long) version).intValue(),
-        ttl instanceof Long && ((Long) ttl) > 0 ? (int) Math.min((Long) ttl, 86_400L) : -1);
+        ttl instanceof Long && ((Long) ttl) > 0 ? (int) Math.min((Long) ttl, 86_400L) : -1,
+        matchedBy instanceof String && isMatchedBy((String) matchedBy) ? (String) matchedBy : null,
+        canonical instanceof String ? (String) canonical : null);
   }
 
   private static boolean isReason(String r) {
     return "rule".equals(r)
         || "default".equals(r)
         || "malformed".equals(r)
-        || "ruleset-suspended".equals(r);
+        || "ruleset-suspended".equals(r)
+        || "alias-not-allowed".equals(r);
+  }
+
+  private static boolean isMatchedBy(String m) {
+    return "alias-policy".equals(m)
+        || "rule".equals(m)
+        || "default".equals(m)
+        || "malformed".equals(m)
+        || "ruleset-suspended".equals(m);
   }
 
   private void store(String key, String ruleset, Remote r) {
