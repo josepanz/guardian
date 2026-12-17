@@ -7,6 +7,7 @@ import { FederationService } from "../federation/federation.service";
 import { SourceSecretService } from "../identity/source-secret.service";
 import { LdapIdentitySource } from "../identity/sources/ldap-identity.source";
 import { RemoteVerifierSource } from "../identity/sources/remote-verifier.source";
+import { EmailRulesModule } from "../email-rules/email-rules.module";
 import { JitModule } from "../jit/jit.module";
 import { MfaModule } from "../mfa/mfa.module";
 import { OutboundModule } from "../outbound/outbound.module";
@@ -71,7 +72,14 @@ const GRANTS = [
 ];
 
 @Module({
-  imports: [SigningKeysModule, OutboundModule, JitModule, ClientPolicyModule, MfaModule],
+  imports: [
+    SigningKeysModule,
+    OutboundModule,
+    JitModule,
+    ClientPolicyModule,
+    MfaModule,
+    EmailRulesModule,
+  ],
   providers: [
     OpaqueTokenService,
     JtiService,

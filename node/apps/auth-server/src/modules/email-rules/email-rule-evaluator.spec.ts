@@ -29,7 +29,12 @@ const ev = (
   rules: EmailRuleData[],
   email: string,
   mode: EmailRulesetMode = "allowlist",
-  extra: { suspended?: boolean; trace?: boolean; now?: Date } = {},
+  extra: {
+    suspended?: boolean;
+    trace?: boolean;
+    now?: Date;
+    aliasPolicy?: "deny" | "allow";
+  } = {},
 ) => evaluateEmail(rules, email, { mode, version: 7, now: extra.now ?? NOW, ...extra });
 
 describe("evaluateEmail", () => {
@@ -38,13 +43,19 @@ describe("evaluateEmail", () => {
     expect(ev(rules, "x@example.com")).toEqual({
       decision: "allow",
       reason: "rule",
+      matchedBy: "rule",
       ruleId: "A",
       version: 7,
+      normalizedEmail: "x@example.com",
+      canonicalEmail: "x@example.com",
     });
     expect(ev(rules, "x@example.org")).toEqual({
       decision: "deny",
       reason: "default",
+      matchedBy: "default",
       version: 7,
+      normalizedEmail: "x@example.org",
+      canonicalEmail: "x@example.org",
     });
   });
 
@@ -61,7 +72,10 @@ describe("evaluateEmail", () => {
     expect(ev([], "no-es-un-email", "denylist")).toEqual({
       decision: "deny",
       reason: "malformed",
+      matchedBy: "malformed",
       version: 7,
+      normalizedEmail: null,
+      canonicalEmail: null,
     });
   });
 
@@ -220,5 +234,103 @@ describe("analyzeIneffective", () => {
 
   it("ignora las reglas inactivas", () => {
     expect(analyzeIneffective("allowlist", [rule({ effect: "deny", active: false })])).toEqual([]);
+  });
+});
+
+describe("política de alias y forma canónica (oleada 16a)", () => {
+  it("aliasPolicy deny: rechaza el `+etiqueta` ANTES de evaluar reglas (matchedBy alias-policy)", () => {
+    const rules = [rule({ id: "A", target: "email", operator: "glob", pattern: "*@example.com" })];
+    const r = ev(rules, "ana+x@example.com", "allowlist", { aliasPolicy: "deny" });
+    expect(r).toMatchObject({
+      decision: "deny",
+      reason: "alias-not-allowed",
+      matchedBy: "alias-policy",
+      normalizedEmail: "ana+x@example.com",
+      canonicalEmail: "ana@example.com",
+    });
+    expect(r.ruleId).toBeUndefined();
+    // aunque una regla allow la habría permitido, y también en denylist
+    expect(ev([], "ana+x@example.com", "denylist", { aliasPolicy: "deny" }).reason).toBe(
+      "alias-not-allowed",
+    );
+    // sin alias, pasa a las reglas
+    expect(ev(rules, "ana@example.com", "allowlist", { aliasPolicy: "deny" }).matchedBy).toBe(
+      "rule",
+    );
+  });
+
+  it("aliasPolicy allow (default): el alias se evalúa normalmente", () => {
+    const rules = [rule({ id: "A", target: "email", operator: "glob", pattern: "*@example.com" })];
+    expect(ev(rules, "ana+x@example.com").decision).toBe("allow");
+    expect(ev(rules, "ana+x@example.com", "allowlist", { aliasPolicy: "allow" }).decision).toBe(
+      "allow",
+    );
+  });
+
+  it("la forma canónica no toca los puntos y conserva la local si quedaría vacía", () => {
+    expect(ev([], "a.b+t@example.com").canonicalEmail).toBe("a.b@example.com");
+    expect(ev([], "+t@example.com").canonicalEmail).toBe("+t@example.com");
+    expect(ev([], "ana@EXAMPLE.com").canonicalEmail).toBe("ana@example.com");
+  });
+
+  it("equals sobre email: coincide el original o el canónico", () => {
+    const rules = [
+      rule({ id: "E", target: "email", operator: "equals", pattern: "ana@example.com" }),
+    ];
+    expect(ev(rules, "ana@example.com").ruleId).toBe("E");
+    expect(ev(rules, "ana+promo@example.com").ruleId).toBe("E"); // canónico
+    const exact = [
+      rule({ id: "X", target: "email", operator: "equals", pattern: "ana+promo@example.com" }),
+    ];
+    expect(ev(exact, "ana+promo@example.com").ruleId).toBe("X"); // original
+    expect(ev(exact, "ana+otra@example.com").reason).toBe("default");
+  });
+
+  it("not_equals exige que NINGUNO (original ni canónico) coincida", () => {
+    const rules = [
+      rule({
+        id: "N",
+        target: "email",
+        operator: "not_equals",
+        pattern: "ana@example.com",
+        effect: "allow",
+      }),
+    ];
+    expect(ev(rules, "bob@example.com").ruleId).toBe("N");
+    expect(ev(rules, "ana@example.com").reason).toBe("default");
+    expect(ev(rules, "ana+x@example.com").reason).toBe("default"); // el canónico coincide
+  });
+
+  it("deny equals sobre el canónico bloquea los alias del mismo buzón", () => {
+    const rules = [
+      rule({
+        id: "D",
+        target: "email",
+        operator: "equals",
+        pattern: "spam@example.com",
+        effect: "deny",
+        priority: 1,
+      }),
+      rule({ id: "A", target: "domain", operator: "equals", pattern: "example.com" }),
+    ];
+    expect(ev(rules, "spam+1@example.com").ruleId).toBe("D");
+    expect(ev(rules, "otro+1@example.com").ruleId).toBe("A");
+  });
+
+  it("el ruleset suspendido sigue ganando sobre la política de alias", () => {
+    expect(
+      ev([], "ana+x@example.com", "allowlist", { suspended: true, aliasPolicy: "deny" }),
+    ).toMatchObject({ decision: "allow", matchedBy: "ruleset-suspended" });
+  });
+
+  it("la traza incluye el motivo de la regla", () => {
+    const rules = [rule({ id: "R", reason: "convenio vigente" }), rule({ id: "S" })];
+    const r = ev(rules, "a@example.com", "allowlist", { trace: true });
+    expect(r.trace?.[0]).toMatchObject({
+      ruleId: "R",
+      status: "matched",
+      reason: "convenio vigente",
+    });
+    expect(r.trace?.[1]?.reason).toBeUndefined();
   });
 });

@@ -25,6 +25,7 @@ function liveApi(t: TestApp, token: () => string) {
   return {
     get: (path: string) => send("get", path),
     post: (path: string, body: Record<string, unknown> = {}) => send("post", path).send(body),
+    put: (path: string, body: Record<string, unknown> = {}) => send("put", path).send(body),
     patch: (path: string, body: Record<string, unknown> = {}) => send("patch", path).send(body),
     delete: (path: string) => send("delete", path),
   };

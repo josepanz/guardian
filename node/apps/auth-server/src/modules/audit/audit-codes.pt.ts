@@ -214,6 +214,25 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     description:
       "{{created}} regras foram importadas para o ruleset de e-mail {{resourceId}} ({{skipped}} ignoradas).",
   },
+  EMAIL_RULES_FLOWS_CHANGED: {
+    name: "Uso de regras de e-mail alterado",
+    description: "Foi alterado onde as regras de e-mail se aplicam nos fluxos próprios do tenant.",
+  },
+  EMAIL_RULES_FLOW_BLOCKED: {
+    name: "E-mail rejeitado pelas regras",
+    description:
+      "O fluxo {{flow}} rejeitou um e-mail com o ruleset {{resourceId}} ({{matchedBy}}, impressão {{emailHash}}).",
+  },
+  EMAIL_RULES_FLOW_SHADOW: {
+    name: "E-mail que as regras teriam rejeitado",
+    description:
+      "Modo sombra: o fluxo {{flow}} teria rejeitado um e-mail com o ruleset {{resourceId}} ({{matchedBy}}, impressão {{emailHash}}); foi deixado passar.",
+  },
+  EMAIL_RULES_FLOW_CONFIG_ERROR: {
+    name: "Erro de configuração das regras de e-mail",
+    description:
+      "O fluxo {{flow}} não conseguiu avaliar o ruleset {{resourceId}} ({{matchedBy}}, impressão {{emailHash}}); em modo enforce foi rejeitado (falha fechada).",
+  },
   CAPTCHA_BYPASS_CHANGED: {
     name: "Bypass do captcha alterado",
     description:

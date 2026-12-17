@@ -10,15 +10,25 @@
 // (4) orden: prioridad asc, deny antes que allow, luego id; la primera que coincide decide; (5) sin
 // coincidencia rige el default del modo (allowlist -> deny, denylist -> allow). Fallo cerrado: una
 // regex que no compila no puede habilitar nada (allow = no coincide) y una `deny` inválida bloquea.
+//
+// Oleada 16a: (a) con `aliasPolicy: deny`, un email con `+etiqueta` en la parte local se rechaza
+// (`alias-not-allowed`) ANTES de evaluar reglas; (b) cada regla de target email se compara contra el
+// email original y contra su forma canónica (sin `+etiqueta`; match si coincide cualquiera) y
+// `not_equals` exige que NINGUNO coincida; (c) la decisión informa `matchedBy`.
 import { globMatch, MAX_PATTERN_LENGTH, regexMatches } from "../jit/rule-matcher";
-import { normalizeEmail, type NormalizedEmail } from "./email-normalizer";
+import { canonicalEmail, hasAlias, normalizeEmail, type NormalizedEmail } from "./email-normalizer";
 
 export type EmailRulesetMode = "allowlist" | "denylist";
 export type EmailRuleTarget = "domain" | "email";
 export type EmailRuleOperator = "equals" | "not_equals" | "suffix" | "glob" | "regex";
 export type EmailRuleEffect = "allow" | "deny";
 export type EmailDecision = "allow" | "deny";
-export type EmailDecisionReason = "rule" | "default" | "malformed" | "ruleset-suspended";
+export type EmailDecisionReason =
+  "rule" | "default" | "malformed" | "ruleset-suspended" | "alias-not-allowed";
+/** Qué mecanismo decidió (oleada 16a). */
+export type EmailMatchedBy =
+  "alias-policy" | "rule" | "default" | "malformed" | "ruleset-suspended";
+export type EmailAliasPolicy = "deny" | "allow";
 
 export interface EmailRuleData {
   /** Id público de la regla (el que sale en las respuestas). */
@@ -35,6 +45,8 @@ export interface EmailRuleData {
   readonly validFrom: Date | null;
   readonly validUntil: Date | null;
   readonly active: boolean;
+  /** Motivo de la regla (oleada 16a); sale en la traza. */
+  readonly reason?: string | null;
 }
 
 export type TraceStatus =
@@ -51,13 +63,21 @@ export interface TraceEntry {
   readonly priority: number;
   readonly effect: EmailRuleEffect;
   readonly status: TraceStatus;
+  /** Motivo de la regla, si lo tiene. */
+  readonly reason?: string;
 }
 
 export interface EmailEvaluation {
   readonly decision: EmailDecision;
   readonly reason: EmailDecisionReason;
+  /** Mecanismo que decidió (`reason` se conserva por compatibilidad). */
+  readonly matchedBy: EmailMatchedBy;
   readonly ruleId?: string;
   readonly version: number;
+  /** Dirección normalizada (dominio en minúsculas/punycode); `null` si es malformada. */
+  readonly normalizedEmail: string | null;
+  /** Forma canónica (sin `+etiqueta`); `null` si es malformada. */
+  readonly canonicalEmail: string | null;
   /** Solo con `trace: true`. */
   readonly trace?: readonly TraceEntry[];
 }
@@ -82,21 +102,18 @@ function windowStatus(
   return "ok";
 }
 
-/** `true`/`false`; `undefined` si la regex no compila (el llamador falla cerrado). */
-export function ruleMatches(rule: EmailRuleData, email: NormalizedEmail): boolean | undefined {
-  const raw = rule.target === "domain" ? email.domain : email.email;
+/** Coincidencia de la regla contra UN valor; `undefined` si la regex no compila. */
+function matchValue(rule: EmailRuleData, raw: string, domainTarget: boolean): boolean | undefined {
   if (rule.pattern.length > MAX_PATTERN_LENGTH) return undefined;
   const fold = !rule.caseSensitive;
   const value = fold ? raw.toLowerCase() : raw;
   const pattern = fold ? rule.pattern.toLowerCase() : rule.pattern;
-  const equals = (): boolean =>
-    value === pattern ||
-    (rule.target === "domain" && rule.matchSubdomains && value.endsWith(`.${pattern}`));
   switch (rule.operator) {
     case "equals":
-      return equals();
     case "not_equals":
-      return !equals();
+      return (
+        value === pattern || (domainTarget && rule.matchSubdomains && value.endsWith(`.${pattern}`))
+      );
     case "suffix":
       return value.endsWith(pattern);
     case "glob":
@@ -106,12 +123,35 @@ export function ruleMatches(rule: EmailRuleData, email: NormalizedEmail): boolea
   }
 }
 
+/**
+ * `true`/`false`; `undefined` si la regex no compila (el llamador falla cerrado). Con target email se
+ * compara el original y el canónico: coincide si coincide cualquiera; `not_equals` coincide solo si
+ * NINGUNO coincide con el patrón.
+ */
+export function ruleMatches(rule: EmailRuleData, email: NormalizedEmail): boolean | undefined {
+  const domainTarget = rule.target === "domain";
+  const values = domainTarget ? [email.domain] : [email.email];
+  if (!domainTarget) {
+    const canonical = canonicalEmail(email).email;
+    if (canonical !== email.email) values.push(canonical);
+  }
+  let any = false;
+  for (const v of values) {
+    const hit = matchValue(rule, v, domainTarget);
+    if (hit === undefined) return undefined;
+    any = any || hit;
+  }
+  return rule.operator === "not_equals" ? !any : any;
+}
+
 export interface EvaluateOptions {
   readonly mode: EmailRulesetMode;
   readonly suspended?: boolean;
   readonly version: number;
   readonly now: Date;
   readonly trace?: boolean;
+  /** `deny`: rechaza los emails con `+etiqueta`; ausente = `allow`. */
+  readonly aliasPolicy?: EmailAliasPolicy;
 }
 
 export function evaluateEmail(
@@ -120,27 +160,46 @@ export function evaluateEmail(
   options: EvaluateOptions,
 ): EmailEvaluation {
   const { version } = options;
+  let normalizedEmail: string | null = null;
+  let canonical: string | null = null;
   const done = (
     decision: EmailDecision,
     reason: EmailDecisionReason,
+    matchedBy: EmailMatchedBy,
     extra: { ruleId?: string; trace?: TraceEntry[] } = {},
   ): EmailEvaluation => ({
     decision,
     reason,
+    matchedBy,
     ...(extra.ruleId === undefined ? {} : { ruleId: extra.ruleId }),
     version,
+    normalizedEmail,
+    canonicalEmail: canonical,
     ...(extra.trace === undefined ? {} : { trace: extra.trace }),
   });
-  if (options.suspended === true) return done("allow", "ruleset-suspended");
   const email = normalizeEmail(rawEmail);
-  if (email === undefined) return done("deny", "malformed");
+  if (email !== undefined) {
+    normalizedEmail = email.email;
+    canonical = canonicalEmail(email).email;
+  }
+  if (options.suspended === true) return done("allow", "ruleset-suspended", "ruleset-suspended");
+  if (email === undefined) return done("deny", "malformed", "malformed");
+  if (options.aliasPolicy === "deny" && hasAlias(email)) {
+    return done("deny", "alias-not-allowed", "alias-policy");
+  }
 
   const ordered = [...rules].sort(compareRules);
   const trace: TraceEntry[] = [];
   let decided: { effect: EmailRuleEffect; ruleId: string } | undefined;
   for (const rule of ordered) {
     const entry = (status: TraceStatus): void => {
-      trace.push({ ruleId: rule.id, priority: rule.priority, effect: rule.effect, status });
+      trace.push({
+        ruleId: rule.id,
+        priority: rule.priority,
+        effect: rule.effect,
+        status,
+        ...(rule.reason === undefined || rule.reason === null ? {} : { reason: rule.reason }),
+      });
     };
     const window = windowStatus(rule, options.now);
     if (window !== "ok") {
@@ -170,8 +229,8 @@ export function evaluateEmail(
   }
   const extra = options.trace === true ? { trace } : {};
   return decided === undefined
-    ? done(defaultDecision(options.mode), "default", extra)
-    : done(decided.effect, "rule", { ruleId: decided.ruleId, ...extra });
+    ? done(defaultDecision(options.mode), "default", "default", extra)
+    : done(decided.effect, "rule", "rule", { ruleId: decided.ruleId, ...extra });
 }
 
 // ------------------------------------------------------------ reglas sin efecto (heurística)

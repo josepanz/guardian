@@ -35,6 +35,12 @@ const T = (
 
 const REASON = { reason: "string" } as const;
 const CLIENT = { clientId: "string", reason: "string" } as const;
+const FLOW_DETAIL = {
+  flow: "string",
+  resourceId: "string",
+  matchedBy: "string",
+  emailHash: "string",
+} as const;
 const CONFIG = { resource: "string", resourceId: "string", verb: "string" } as const;
 
 export const AUDIT_CODES = {
@@ -446,6 +452,34 @@ export const AUDIT_CODES = {
     "{{created}} rules were imported into email ruleset {{resourceId}} ({{skipped}} skipped).",
     { resourceId: "string", created: "integer", skipped: "integer" },
   ),
+  // --- reglas de email en los flujos propios (oleada 16a)
+  EMAIL_RULES_FLOWS_CHANGED: T(
+    "Uso de reglas de email cambiado",
+    "Email rules usage changed",
+    "Se cambió dónde se aplican las reglas de email en los flujos propios del tenant.",
+    "Where email rules apply in the tenant's own flows was changed.",
+  ),
+  EMAIL_RULES_FLOW_BLOCKED: T(
+    "Email rechazado por reglas",
+    "Email rejected by rules",
+    "El flujo {{flow}} rechazó un email con el ruleset {{resourceId}} ({{matchedBy}}, huella {{emailHash}}).",
+    "The {{flow}} flow rejected an email using ruleset {{resourceId}} ({{matchedBy}}, fingerprint {{emailHash}}).",
+    FLOW_DETAIL,
+  ),
+  EMAIL_RULES_FLOW_SHADOW: T(
+    "Email que las reglas habrían rechazado",
+    "Email the rules would have rejected",
+    "Modo sombra: el flujo {{flow}} habría rechazado un email con el ruleset {{resourceId}} ({{matchedBy}}, huella {{emailHash}}); se dejó pasar.",
+    "Shadow mode: the {{flow}} flow would have rejected an email using ruleset {{resourceId}} ({{matchedBy}}, fingerprint {{emailHash}}); it was let through.",
+    FLOW_DETAIL,
+  ),
+  EMAIL_RULES_FLOW_CONFIG_ERROR: T(
+    "Error de configuración de reglas de email",
+    "Email rules configuration error",
+    "El flujo {{flow}} no pudo evaluar el ruleset {{resourceId}} ({{matchedBy}}, huella {{emailHash}}); en modo enforce se rechazó (fallo cerrado).",
+    "The {{flow}} flow could not evaluate ruleset {{resourceId}} ({{matchedBy}}, fingerprint {{emailHash}}); in enforce mode it was rejected (fail closed).",
+    FLOW_DETAIL,
+  ),
   // --- captcha (oleada 15b)
   CAPTCHA_BYPASS_CHANGED: T(
     "Bypass del captcha cambiado",
@@ -601,6 +635,7 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
   if (a.startsWith("admin.notification-providers.")) return "NOTIFICATION_PROVIDER_CHANGED";
   if (a === "admin.captcha-sites.on-suspended") return "CAPTCHA_BYPASS_CHANGED";
   if (a === "admin.email-rules.import") return "EMAIL_RULES_IMPORTED";
+  if (a === "admin.email-rules.flows-update") return "EMAIL_RULES_FLOWS_CHANGED";
   if (a.startsWith("admin.email-rulesets.")) return "EMAIL_RULESET_CHANGED";
   if (a.startsWith("admin.email-rules.")) return "EMAIL_RULES_CHANGED";
   if (a.startsWith("admin.")) {

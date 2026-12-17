@@ -9,6 +9,7 @@ import type { AdminPrincipal } from "../../common/auth/principal";
 import { PolicyViolationException } from "../../common/http/problem.exceptions";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
+import { EmailRuleFlowsService } from "../email-rules/email-rule-flows.service";
 import { SessionService } from "../session/session.service";
 import { PasswordPolicyService } from "../users/password-policy.service";
 import {
@@ -50,6 +51,7 @@ export class AdminUsersService {
     private readonly policy: PasswordPolicyService,
     private readonly sessions: SessionService,
     private readonly audit: AuditService,
+    private readonly emailFlows: EmailRuleFlowsService,
   ) {}
 
   private async find(tenantId: string, publicId: string, withDeleted = false): Promise<User> {
@@ -98,6 +100,15 @@ export class AdminUsersService {
     input: { email: string; displayName?: string | undefined; password?: string | undefined },
   ): Promise<UserView> {
     const email = input.email.trim().toLowerCase();
+    // Reglas de email propias del tenant (oleada 16a): en `enforce`, 422 genérico sin el motivo.
+    const tenant = await this.prisma.tenant.findFirst({ where: { id: caller.tenantId } });
+    if (
+      tenant !== null &&
+      (await this.emailFlows.check(tenant, "adminCreate", email, `user:${caller.userPublicId}`)) ===
+        "deny"
+    ) {
+      throw new PolicyViolationException("EMAIL_NOT_ALLOWED", []);
+    }
     if (input.password !== undefined) {
       const verdict = await this.policy.check(input.password, [email, email.split("@")[0] ?? ""]);
       if (!verdict.ok) throw new PolicyViolationException("PASSWORD_POLICY", verdict.reasons);

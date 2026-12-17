@@ -100,6 +100,14 @@ enum EmailRulesetStatus {
   @@map("email_ruleset_status")
 }
 
+// Política de alias (`usuario+etiqueta@`) de un ruleset de email (oleada 16a).
+enum EmailAliasPolicy {
+  deny
+  allow
+
+  @@map("email_alias_policy")
+}
+
 enum EmailRuleTarget {
   domain
   email
@@ -1688,6 +1696,11 @@ model EmailRuleset {
   mode            EmailRulesetMode   @default(allowlist)
   status          EmailRulesetStatus @default(active)
   version         Int                @default(1)
+  // Oleada 16a: `deny` rechaza los emails con `+etiqueta` en la parte local (default `allow`: no
+  // cambia los rulesets existentes). `ownerClients`: clientIds de API Clients del tenant que pueden
+  // evaluar este ruleset; vacío = cualquier cliente del tenant con el scope.
+  aliasPolicy     EmailAliasPolicy   @default(allow) @map("alias_policy")
+  ownerClients    String[]           @default([]) @map("owner_clients")
   deletedAt       DateTime?          @map("deleted_at") @db.Timestamptz(3)
   createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1726,6 +1739,8 @@ model EmailRule {
   validUntil      DateTime?         @map("valid_until") @db.Timestamptz(3)
   active          Boolean           @default(true)
   description     String?
+  // Motivo de la regla (oleada 16a): por qué existe; se muestra en la traza de "probar".
+  reason          String?
   deletedAt       DateTime?         @map("deleted_at") @db.Timestamptz(3)
   createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)

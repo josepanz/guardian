@@ -465,6 +465,8 @@ export class FakePrisma {
     mode: "allowlist",
     status: "active",
     version: 1,
+    aliasPolicy: "allow",
+    ownerClients: [],
     deletedAt: null,
   }));
   readonly emailRule = new Table([], undefined, () => ({
@@ -476,6 +478,7 @@ export class FakePrisma {
     validUntil: null,
     active: true,
     description: null,
+    reason: null,
     deletedAt: null,
   }));
   readonly identitySource = new Table([["tenantId", "name"]], undefined, () => ({
