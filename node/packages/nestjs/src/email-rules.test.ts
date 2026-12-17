@@ -62,6 +62,32 @@ describe("EmailRulesModule / @CheckEmail", () => {
     expect(JSON.stringify(res.body)).not.toMatch(/interna/);
   });
 
+  it("alias rechazado por el servicio: 422 genérico, sin revelar la política ni la forma canónica", async () => {
+    const a = await boot(
+      new EmailRulesClient({
+        request: () =>
+          Promise.resolve(
+            new Response(
+              JSON.stringify({
+                decision: "deny",
+                reason: "alias-not-allowed",
+                matchedBy: "alias-policy",
+                canonicalEmail: "ana@example.com",
+                version: 1,
+              }),
+              { status: 200 },
+            ),
+          ),
+      }),
+    );
+    const res = await request(srv(a))
+      .post("/users")
+      .send({ email: "ana+x@example.com" })
+      .expect(422);
+    expect(res.body).toMatchObject({ error: "email_not_allowed" });
+    expect(JSON.stringify(res.body)).not.toMatch(/alias|canonical|ana@/);
+  });
+
   it("lee el email de la query si se indica; sin email, fallo cerrado", async () => {
     const a = await boot(new EmailRulesClient({ request: verdict("allow") }));
     await request(srv(a)).get("/users/probe?email=ana@example.com").expect(200);

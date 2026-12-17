@@ -46,4 +46,28 @@ describe("createEmailRulesClient", () => {
     });
     expect((await client.evaluate("alta", "x@example.com")).allowed).toBe(true);
   });
+
+  it("expone matchedBy y canonicalEmail del servicio (opcionales)", async () => {
+    const client = createEmailRulesClient({
+      connection: {
+        baseUrl: "https://guardian.example.com",
+        auth: basic("a", "b"),
+        fetch: () =>
+          Promise.resolve(
+            json({
+              decision: "deny",
+              reason: "alias-not-allowed",
+              matchedBy: "alias-policy",
+              canonicalEmail: "x@example.com",
+              version: 2,
+            }),
+          ),
+      },
+    });
+    expect(await client.evaluate("alta", "x+1@example.com")).toMatchObject({
+      allowed: false,
+      matchedBy: "alias-policy",
+      canonicalEmail: "x@example.com",
+    });
+  });
 });

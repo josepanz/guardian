@@ -12,7 +12,16 @@ import { GuardianError } from "./errors.js";
 export type EmailRulesMode = "off" | "shadow" | "enforce";
 export type EmailRulesFailMode = "closed" | "open";
 export type EmailRulesReason =
-  "rule" | "default" | "malformed" | "ruleset-suspended" | "off" | "unavailable";
+  | "rule"
+  | "default"
+  | "malformed"
+  | "ruleset-suspended"
+  | "alias-not-allowed"
+  | "off"
+  | "unavailable";
+/** Mecanismo que decidió (oleada 16a); ausente si el servidor es anterior o no hubo respuesta. */
+export type EmailRulesMatchedBy =
+  "alias-policy" | "rule" | "default" | "malformed" | "ruleset-suspended";
 /** De dónde salió la decisión. */
 export type EmailRulesSource = "remote" | "cache" | "stale" | "fail-mode" | "off";
 
@@ -20,8 +29,12 @@ export interface EmailRulesDecision {
   /** Lo que dijo el servicio (o el fail mode si no se pudo consultar). */
   readonly decision: "allow" | "deny";
   readonly reason: EmailRulesReason;
+  /** Qué mecanismo decidió: política de alias, regla, default, dirección malformada o ruleset suspendido. */
+  readonly matchedBy?: EmailRulesMatchedBy;
   /** Id público de la regla que decidió (solo para diagnóstico interno; no mostrar al usuario final). */
   readonly ruleId?: string;
+  /** Forma canónica del email (sin `+etiqueta`), tal como la calculó el servicio. Contiene PII: no loguear. */
+  readonly canonicalEmail?: string;
   /** Versión del ruleset con la que se decidió (0 si no hubo respuesta). */
   readonly version: number;
   readonly source: EmailRulesSource;
@@ -34,6 +47,7 @@ export interface EmailRulesLogEvent {
   readonly ruleset: string;
   readonly decision?: "allow" | "deny";
   readonly reason?: EmailRulesReason;
+  readonly matchedBy?: EmailRulesMatchedBy;
   readonly ruleId?: string;
   readonly source: EmailRulesSource;
   /** Código del error (sin mensajes ni contenido de la respuesta). */
@@ -86,12 +100,15 @@ interface Entry {
 interface Remote {
   readonly decision: "allow" | "deny";
   readonly reason: EmailRulesReason;
+  readonly matchedBy?: EmailRulesMatchedBy;
+  readonly canonicalEmail?: string;
   readonly ruleId?: string;
   readonly version: number;
   readonly cacheTtl?: number;
 }
 
-const REASONS = new Set(["rule", "default", "malformed", "ruleset-suspended"]);
+const REASONS = new Set(["rule", "default", "malformed", "ruleset-suspended", "alias-not-allowed"]);
+const MATCHED_BY = new Set(["alias-policy", "rule", "default", "malformed", "ruleset-suspended"]);
 const RULESET = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 function parse(body: unknown): Remote | undefined {
@@ -106,6 +123,10 @@ function parse(body: unknown): Remote | undefined {
     decision: b.decision,
     reason: b.reason as EmailRulesReason,
     version: b.version,
+    ...(typeof b.matchedBy === "string" && MATCHED_BY.has(b.matchedBy)
+      ? { matchedBy: b.matchedBy as EmailRulesMatchedBy }
+      : {}),
+    ...(typeof b.canonicalEmail === "string" ? { canonicalEmail: b.canonicalEmail } : {}),
     ...(typeof b.ruleId === "string" ? { ruleId: b.ruleId } : {}),
     ...(typeof b.cacheTtl === "number" && b.cacheTtl > 0 ? { cacheTtl: b.cacheTtl } : {}),
   };
@@ -215,6 +236,7 @@ export class EmailRulesClient {
         ruleset,
         decision: value.decision,
         reason: value.reason,
+        ...(value.matchedBy === undefined ? {} : { matchedBy: value.matchedBy }),
         ...(value.ruleId === undefined ? {} : { ruleId: value.ruleId }),
         source,
       });
@@ -222,6 +244,8 @@ export class EmailRulesClient {
     return {
       decision: value.decision,
       reason: value.reason,
+      ...(value.matchedBy === undefined ? {} : { matchedBy: value.matchedBy }),
+      ...(value.canonicalEmail === undefined ? {} : { canonicalEmail: value.canonicalEmail }),
       ...(value.ruleId === undefined ? {} : { ruleId: value.ruleId }),
       version: value.version,
       source,
@@ -294,6 +318,8 @@ export class EmailRulesClient {
       value: {
         decision: r.decision,
         reason: r.reason,
+        ...(r.matchedBy === undefined ? {} : { matchedBy: r.matchedBy }),
+        ...(r.canonicalEmail === undefined ? {} : { canonicalEmail: r.canonicalEmail }),
         ...(r.ruleId === undefined ? {} : { ruleId: r.ruleId }),
         version: r.version,
       },

@@ -47,6 +47,29 @@ describe("emailRules (Express)", () => {
     expect(JSON.stringify(res.body)).not.toMatch(/interna|rule/);
   });
 
+  it("alias rechazado por el servicio: 422 genérico, sin revelar la política ni la forma canónica", async () => {
+    const client = new EmailRulesClient({
+      request: () =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              decision: "deny",
+              reason: "alias-not-allowed",
+              matchedBy: "alias-policy",
+              canonicalEmail: "ana@example.com",
+              version: 1,
+            }),
+            { status: 200 },
+          ),
+        ),
+    });
+    const res = await request(appWith(client))
+      .post("/signup")
+      .send({ email: "ana+x@example.com" })
+      .expect(422);
+    expect(res.body).toEqual({ error: "email_not_allowed" });
+  });
+
   it("sin email o de otro tipo se trata como inválido (fallo cerrado)", async () => {
     const request1 = vi.fn(verdict("deny"));
     const client = new EmailRulesClient({ request: request1 });
