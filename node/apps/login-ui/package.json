@@ -1,6 +1,6 @@
 {
   "name": "@josepanz/guardian-login-ui",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "description": "Pantallas hospedadas de login, consentimiento y logout de guardian (React + Vite).",
   "license": "Apache-2.0",

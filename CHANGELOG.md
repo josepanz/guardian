@@ -1,3 +1,15 @@
+## [1.6.0](https://github.com/josepanz/guardian/compare/v1.5.0...v1.6.0) (2026-12-17)
+
+### Features
+
+* **admin-console:** alias, dueños, motivo y flujos propios de reglas de email ([1d52415](https://github.com/josepanz/guardian/commit/1d524150e7d42cc5d4be0670994850ac3e586d61))
+* **admin-console:** captcha con verificados, gracia al rotar, límite por sitio y datos del cliente ([2889979](https://github.com/josepanz/guardian/commit/288997910d21a12113d5f4c480fbd7f3cf9b2261))
+* **auth-server:** alias, motivo, dueños y flujos propios en las reglas de email ([9db22a4](https://github.com/josepanz/guardian/commit/9db22a4f458dd0ae1b65709be74a1cd07b015af5))
+* **auth-server:** validación del proveedor, failover, métricas y datos opcionales del captcha ([d27739a](https://github.com/josepanz/guardian/commit/d27739a23198663fe891cb5c650f8515ed6f6bfe))
+* **captcha-widget:** informa el fallo del proveedor externo y renderiza con acción y cdata ([0f6f385](https://github.com/josepanz/guardian/commit/0f6f385e31070f21149f69fe55cb8446e32dfc13))
+* **core-java:** matchedBy y canonicalEmail en EmailRulesDecision ([3dd0e49](https://github.com/josepanz/guardian/commit/3dd0e498c600c8c29ce79a9f75cb6a78c81fa791))
+* **core-node:** matchedBy y canonicalEmail en la decisión de reglas de email ([f835713](https://github.com/josepanz/guardian/commit/f835713279ad11a310cf9c5e8227f32c364e5a1f))
+
 ## [1.5.0](https://github.com/josepanz/guardian/compare/v1.4.0...v1.5.0) (2026-12-15)
 
 ### Features
