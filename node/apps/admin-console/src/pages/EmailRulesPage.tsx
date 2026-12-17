@@ -21,6 +21,7 @@ import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 import { Tour } from "../tour/Tour";
+import { EmailRuleFlows } from "./EmailRuleFlows";
 import { EmailRulesetDetail } from "./EmailRulesetDetail";
 
 export function EmailRulesPage() {
@@ -69,6 +70,7 @@ function RulesetList(props: { readonly onOpen: (code: string) => void }) {
         code: text(data, "code"),
         name: text(data, "name"),
         mode: text(data, "mode"),
+        aliasPolicy: text(data, "aliasPolicy"),
         ...(description === "" ? {} : { description }),
       });
     }, t("emailRules.created"));
@@ -219,12 +221,24 @@ function RulesetList(props: { readonly onOpen: (code: string) => void }) {
               name="mode"
               options={modes}
             />
+            <Select
+              label={t("emailRules.field.aliasPolicy")}
+              help={t("help.emailRules.alias")}
+              name="aliasPolicy"
+              defaultValue="allow"
+              options={[
+                { value: "allow", label: t("emailRules.alias.allow") },
+                { value: "deny", label: t("emailRules.alias.deny") },
+              ]}
+            />
+            <p className="gd-hint">{t("emailRules.alias.hint")}</p>
             <button className="gd-button" type="submit" disabled={action.busy}>
               {t("emailRules.create")}
             </button>
           </form>
         </Section>
       )}
+      <EmailRuleFlows />
     </>
   );
 }

@@ -194,7 +194,14 @@ describe("dimensiones de métricas acotadas", () => {
         action: "login",
         host: "x.example.net",
       }),
-    ).toEqual({ browser: "chrome", os: "linux", action: "login", hostname: "*.example.net" });
+    ).toEqual({
+      browser: "chrome",
+      os: "linux",
+      action: "login",
+      hostname: "*.example.net",
+      provider: "other",
+      level: "other",
+    });
     expect(
       boundedDims(site, cfg, { browser: "chrome", os: "linux", action: "zzz", host: "otro.org" }),
     ).toMatchObject({ action: "other", hostname: "other" });

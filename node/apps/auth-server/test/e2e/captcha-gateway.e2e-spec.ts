@@ -61,7 +61,7 @@ describe("captcha: gateway con failover (proveedor simulado)", () => {
 
   it("el proveedor acepta: se emite el ticket y el token", async () => {
     const s = await gatewaySite("gw-ok", false);
-    const spy = providerAnswers('{"success":true}');
+    const spy = providerAnswers('{"success":true,"hostname":"app.example.org"}');
     const issued = bodyOf(await issue(t, s.siteKey).expect(200));
     expect(issued.kind).toBe("gateway");
     expect(issued.params).toMatchObject({ provider: "turnstile", siteKey: "0xPUBLICA" });

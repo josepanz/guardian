@@ -203,6 +203,8 @@ export interface CaptchaSite {
   readonly status: string;
   readonly hasGatewaySecret: boolean;
   readonly secretGraceUntil: string | null;
+  /** Verificados / emitidos de las últimas 24 h (0..1); `null` sin emisiones. */
+  readonly verifiedRate: number | null;
   readonly deletedAt: string | null;
 }
 export const captchaSite: Parser<CaptchaSite> = obj<CaptchaSite>({
@@ -213,6 +215,7 @@ export const captchaSite: Parser<CaptchaSite> = obj<CaptchaSite>({
   status: str,
   hasGatewaySecret: bool,
   secretGraceUntil: strOrNull,
+  verifiedRate: withDefault(numOrNull, null),
   deletedAt: withDefault(strOrNull, null),
 });
 

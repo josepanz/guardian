@@ -4,6 +4,8 @@
 // adivinanzas entran en claro solo al validar y se guardan como HMAC (`sealRiddle`).
 import {
   ACTION_RE,
+  DEFAULT_CLIENT_FAILOVER_EXTRA_BITS,
+  DEFAULT_GATEWAY_MIN_SCORE,
   CLICK_MODES,
   ON_SUSPENDED,
   WIDGET_MODES,
@@ -14,6 +16,8 @@ import {
   type GatewaySiteConfig,
   type LadderStep,
   type LocalKindId,
+  type EventsConfig,
+  type RateLimitConfig,
   type RiddleEntry,
   type ScoringConfig,
   type SiteConfig,
@@ -43,7 +47,75 @@ export const DEFAULT_CONFIG: SiteConfig = {
   widget: { mode: "managed" },
   onSuspended: "reject",
   defaultLocale: "es",
+  rateLimit: {},
+  events: { storeClientIp: false, storeUserAgent: false },
 };
+
+const RATE_KEYS = ["issuePerMinute", "redeemPerMinute", "siteverifyPerMinute"] as const;
+const RATE_MAX = 100_000;
+const RETENTION_MAX = 365;
+
+function readRateLimit(raw: unknown): RateLimitConfig {
+  const o = isRecord(raw) ? raw : {};
+  const out: Record<string, number> = {};
+  for (const k of RATE_KEYS) {
+    const v = int(o[k], 1, RATE_MAX);
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+
+function readEvents(raw: unknown): EventsConfig {
+  const o = isRecord(raw) ? raw : {};
+  const retentionDays = int(o.retentionDays, 1, RETENTION_MAX);
+  return {
+    storeClientIp: o.storeClientIp === true,
+    storeUserAgent: o.storeUserAgent === true,
+    ...(retentionDays === undefined ? {} : { retentionDays }),
+  };
+}
+
+/** Reemplazo completo de `rateLimit` (lo no enviado queda sin límite propio). */
+function parseRateLimit(raw: unknown, problems: string[]): RateLimitConfig {
+  if (!isRecord(raw)) {
+    problems.push("rateLimit.invalid");
+    return {};
+  }
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!(RATE_KEYS as readonly string[]).includes(k)) problems.push(`rateLimit.${k}`);
+    else if (int(v, 1, RATE_MAX) === undefined) problems.push(`rateLimit.${k}`);
+    else out[k] = v as number;
+  }
+  return out;
+}
+
+/** Reemplazo completo de `events` (lo no enviado vuelve al default: apagado). */
+function parseEvents(raw: unknown, problems: string[]): EventsConfig {
+  if (!isRecord(raw)) {
+    problems.push("events.invalid");
+    return DEFAULT_CONFIG.events;
+  }
+  let storeClientIp = false;
+  let storeUserAgent = false;
+  let retentionDays: number | undefined;
+  for (const [k, v] of Object.entries(raw)) {
+    if (k === "storeClientIp" || k === "storeUserAgent") {
+      if (typeof v !== "boolean") problems.push(`events.${k}`);
+      else if (k === "storeClientIp") storeClientIp = v;
+      else storeUserAgent = v;
+    } else if (k === "retentionDays") {
+      const days = int(v, 1, RETENTION_MAX);
+      if (days === undefined) problems.push("events.retentionDays");
+      else retentionDays = days;
+    } else problems.push(`events.${k}`);
+  }
+  return {
+    storeClientIp,
+    storeUserAgent,
+    ...(retentionDays === undefined ? {} : { retentionDays }),
+  };
+}
 
 const SCORING_KEYS = [
   "perFailure",
@@ -106,12 +178,42 @@ function parseLadder(raw: unknown): LadderStep[] | undefined {
   return steps;
 }
 
+/** Lectura tolerante: los campos nuevos inválidos o ausentes toman su default seguro. */
 function parseGateway(raw: unknown): GatewaySiteConfig | undefined {
   if (!isRecord(raw) || !isGatewayProvider(raw.provider)) return undefined;
   const { siteKey, failover } = raw;
   if (typeof siteKey !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(siteKey)) return undefined;
   if (typeof failover !== "boolean") return undefined;
-  return { provider: raw.provider, siteKey, failover };
+  return {
+    provider: raw.provider,
+    siteKey,
+    failover,
+    minScore: score(raw.minScore) ?? DEFAULT_GATEWAY_MIN_SCORE,
+    clientFailoverExtraBits:
+      int(raw.clientFailoverExtraBits, 0, 8) ?? DEFAULT_CLIENT_FAILOVER_EXTRA_BITS,
+  };
+}
+
+const score = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1 ? v : undefined;
+
+/** Validación estricta de la API: cada campo nuevo inválido da su propio código. */
+function parseGatewayStrict(raw: unknown, problems: string[]): GatewaySiteConfig | undefined {
+  const before = problems.length;
+  if (isRecord(raw)) {
+    if (raw.minScore !== undefined && score(raw.minScore) === undefined) {
+      problems.push("gateway.minScore");
+    }
+    if (
+      raw.clientFailoverExtraBits !== undefined &&
+      int(raw.clientFailoverExtraBits, 0, 8) === undefined
+    ) {
+      problems.push("gateway.clientFailoverExtraBits");
+    }
+  }
+  const parsed = parseGateway(raw);
+  if (parsed === undefined) problems.push("gateway.invalid");
+  return problems.length > before ? undefined : parsed;
 }
 
 function parseStoredRiddles(raw: unknown): RiddleEntry[] {
@@ -174,6 +276,8 @@ export function readSiteConfig(json: unknown): SiteConfig {
       typeof raw.defaultLocale === "string" && LOCALE_RE.test(raw.defaultLocale)
         ? raw.defaultLocale
         : DEFAULT_CONFIG.defaultLocale,
+    rateLimit: readRateLimit(raw.rateLimit),
+    events: readEvents(raw.events),
   };
 }
 
@@ -302,9 +406,8 @@ export function validateSiteConfigInput(
   }
   let gateway = base.gateway;
   if (raw.gateway !== undefined) {
-    const parsed = parseGateway(raw.gateway);
-    if (parsed === undefined) problems.push("gateway.invalid");
-    else gateway = parsed;
+    const parsed = parseGatewayStrict(raw.gateway, problems);
+    if (parsed !== undefined) gateway = parsed;
   }
   if (ladder.some((s) => s.kind === "gateway") && gateway === undefined) {
     problems.push("ladder.gatewayRequired");
@@ -337,6 +440,9 @@ export function validateSiteConfigInput(
   const onSuspended =
     raw.onSuspended === undefined ? base.onSuspended : oneOf(ON_SUSPENDED, raw.onSuspended);
   if (onSuspended === undefined) problems.push("onSuspended.invalid");
+  const rateLimit =
+    raw.rateLimit === undefined ? base.rateLimit : parseRateLimit(raw.rateLimit, problems);
+  const events = raw.events === undefined ? base.events : parseEvents(raw.events, problems);
   const locale = raw.defaultLocale ?? base.defaultLocale;
   if (typeof locale !== "string" || !LOCALE_RE.test(locale)) problems.push("defaultLocale.invalid");
   if (
@@ -362,6 +468,8 @@ export function validateSiteConfigInput(
     widget,
     onSuspended,
     defaultLocale: locale,
+    rateLimit,
+    events,
   };
   return { ok: true, config };
 }

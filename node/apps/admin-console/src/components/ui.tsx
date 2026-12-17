@@ -163,6 +163,8 @@ export function Check(
 export interface Column<T> {
   readonly header: string;
   readonly cell: (row: T) => ReactNode;
+  /** Ayuda contextual (botón "i") junto al encabezado. */
+  readonly tip?: string;
 }
 
 /** Tabla con el estado de la lista (cargando, vacío, error) y "Cargar más". */
@@ -190,6 +192,7 @@ export function DataTable<T>(props: {
             {columns.map((c) => (
               <th key={c.header} scope="col">
                 {c.header}
+                {c.tip !== undefined && <InfoTip label={c.header} text={c.tip} />}
               </th>
             ))}
           </tr>

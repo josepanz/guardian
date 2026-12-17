@@ -15,6 +15,7 @@ import { HcaptchaAdapter, RecaptchaAdapter, TurnstileAdapter } from "./gateway/g
 import { GatewayService } from "./gateway/gateway.service";
 import { ChallengeKindRegistry } from "./kinds/registry";
 import { RiskService } from "./risk.service";
+import { SiteRateLimiter } from "./site-rate-limiter.service";
 
 const PROVIDERS = [
   CaptchaKeysService,
@@ -27,6 +28,7 @@ const PROVIDERS = [
   CaptchaEnforcementService,
   ChallengeKindRegistry,
   RiskService,
+  SiteRateLimiter,
   TurnstileAdapter,
   HcaptchaAdapter,
   RecaptchaAdapter,

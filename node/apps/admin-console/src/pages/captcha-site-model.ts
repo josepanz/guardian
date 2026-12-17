@@ -1,6 +1,16 @@
 // Modelo de las pestañas de detalle de un sitio de captcha: eventos, analytics e integración.
 // Patrón: funciones puras (parsers defensivos, agregados y plantillas de snippets) sin React.
-import { arrayOf, bool, num, numOrNull, obj, str, strOrNull, type Parser } from "../api/parse";
+import {
+  arrayOf,
+  bool,
+  num,
+  numOrNull,
+  obj,
+  str,
+  strOrNull,
+  withDefault,
+  type Parser,
+} from "../api/parse";
 
 export const OUTCOMES = [
   "issued",
@@ -34,6 +44,9 @@ export interface CaptchaEvent {
   readonly solveMs: number | null;
   readonly score: number | null;
   readonly errorCode: string | null;
+  /** IP y User-Agent en claro: `null` si el sitio no los guarda. */
+  readonly ip: string | null;
+  readonly userAgent: string | null;
 }
 
 const boolOrNull: Parser<boolean | null> = (v) => (v === null ? null : bool(v));
@@ -53,7 +66,25 @@ export const captchaEvent: Parser<CaptchaEvent> = obj<CaptchaEvent>({
   solveMs: numOrNull,
   score: numOrNull,
   errorCode: strOrNull,
+  ip: withDefault(strOrNull, null),
+  userAgent: withDefault(strOrNull, null),
 });
+
+/** `true` si algún evento de la página trae IP o User-Agent en claro (decide mostrar las columnas). */
+export const hasClientData = (events: readonly CaptchaEvent[]): boolean =>
+  events.some((e) => e.ip !== null || e.userAgent !== null);
+
+/** Proveedores y niveles de las métricas (conjuntos cerrados del servidor; `other` = sin dato). */
+export const METRIC_PROVIDERS = ["local", "turnstile", "hcaptcha", "recaptcha"] as const;
+export const METRIC_LEVELS = [
+  "pow",
+  "arithmetic",
+  "riddle",
+  "slider",
+  "gateway",
+  "bypass",
+  "failover",
+] as const;
 
 export interface MetricBucket {
   readonly bucket: string;

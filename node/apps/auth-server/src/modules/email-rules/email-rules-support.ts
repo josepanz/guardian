@@ -21,6 +21,7 @@ export const toRuleData = (r: EmailRule): EmailRuleData => ({
   validFrom: r.validFrom,
   validUntil: r.validUntil,
   active: r.active,
+  reason: r.reason,
 });
 
 /** Ruleset del tenant por `code`; 404 si no existe o está borrado (salvo `deleted`). */

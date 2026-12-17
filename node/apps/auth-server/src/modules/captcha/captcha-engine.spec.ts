@@ -6,6 +6,7 @@ import { buildHarness } from "../../../test/support/harness";
 import { CaptchaKeysService } from "./captcha-keys.service";
 import { escapeHtml, frameCsp, frameHtml } from "./captcha-assets.service";
 import type { SiteConfig } from "./captcha.types";
+import type { GatewayExpectation, GatewayVerifyInput } from "./gateway/gateway.types";
 import { HcaptchaAdapter, RecaptchaAdapter, TurnstileAdapter } from "./gateway/gateway.adapters";
 import {
   frameAncestors,
@@ -72,7 +73,13 @@ describe("hostnames permitidos y frame-ancestors", () => {
     const config: SiteConfig = {
       ...DEFAULT_CONFIG,
       ladder: [{ minScore: 0, kind: "gateway" }],
-      gateway: { provider: "turnstile", siteKey: "k", failover: true },
+      gateway: {
+        provider: "turnstile",
+        siteKey: "k",
+        failover: true,
+        minScore: 0.5,
+        clientFailoverExtraBits: 2,
+      },
     };
     expect(frameCsp(["a.example.com"], config)).toContain("https://challenges.cloudflare.com");
     expect(frameCsp(["a.example.com"], DEFAULT_CONFIG)).not.toContain("cloudflare");
@@ -188,7 +195,13 @@ describe("escalera de riesgo y señales", () => {
         { minScore: 0, kind: "pow" },
         { minScore: 60, kind: "gateway" },
       ],
-      gateway: { provider: "hcaptcha", siteKey: "k", failover: false },
+      gateway: {
+        provider: "hcaptcha",
+        siteKey: "k",
+        failover: false,
+        minScore: 0.5,
+        clientFailoverExtraBits: 2,
+      },
     };
     expect(chooseStep(config, 80, all).kind).toBe("gateway");
     expect(chooseStep(config, 80, (k) => k !== "gateway").kind).toBe("pow");
@@ -257,6 +270,22 @@ describe("adapters del gateway (proveedor simulado)", () => {
     headers: new Headers(),
     body: Buffer.from(body),
   });
+  const expect_: GatewayExpectation = {
+    host: "app.example.com",
+    allowedHosts: ["app.example.com", "*.example.org"],
+    frameHost: "auth.example.com",
+    action: "guardian-captcha",
+    cdata: "cid-123",
+    minScore: 0.5,
+  };
+  const input = (over: Partial<GatewayVerifyInput> = {}): GatewayVerifyInput => ({
+    secret: "s",
+    response: "r",
+    expect: expect_,
+    ...over,
+  });
+  const ok = (extra: Record<string, unknown> = {}): string =>
+    JSON.stringify({ success: true, hostname: "app.example.com", ...extra });
   const adapters = [
     ["turnstile", TurnstileAdapter, "challenges.cloudflare.com"],
     ["hcaptcha", HcaptchaAdapter, "hcaptcha.com"],
@@ -268,14 +297,16 @@ describe("adapters del gateway (proveedor simulado)", () => {
       const request = vi.fn(impl);
       return { adapter: new Adapter({ request } as never), request };
     };
+    const verdict = (body: string, over: Partial<GatewayVerifyInput> = {}) =>
+      make(() => Promise.resolve(reply(200, body))).adapter.verify(input(over));
 
     it("acepta, rechaza y distingue 'no responde'", async () => {
-      const ok = make(() => Promise.resolve(reply(200, '{"success":true}')));
-      expect(ok.adapter.provider).toBe(provider);
-      expect(
-        await ok.adapter.verify({ secret: "s", response: "r", remoteIp: "203.0.113.1" }),
-      ).toEqual({ status: "ok" });
-      const [url, init] = ok.request.mock.calls[0] as unknown as [
+      const good = make(() => Promise.resolve(reply(200, ok())));
+      expect(good.adapter.provider).toBe(provider);
+      expect(await good.adapter.verify(input({ remoteIp: "203.0.113.1" }))).toEqual({
+        status: "ok",
+      });
+      const [url, init] = good.request.mock.calls[0] as unknown as [
         string,
         { body: string; method: string },
       ];
@@ -284,9 +315,7 @@ describe("adapters del gateway (proveedor simulado)", () => {
       expect(init.body).toContain("remoteip=203.0.113.1");
 
       const no = make(() => Promise.resolve(reply(200, '{"success":false,"error-codes":["x"]}')));
-      expect(await no.adapter.verify({ secret: "s", response: "r" })).toEqual({
-        status: "rejected",
-      });
+      expect(await no.adapter.verify(input())).toEqual({ status: "rejected" });
 
       for (const down of [
         make(() => Promise.reject(new OutboundError("TIMEOUT"))),
@@ -295,26 +324,72 @@ describe("adapters del gateway (proveedor simulado)", () => {
         make(() => Promise.resolve(reply(429, "{}"))),
         make(() => Promise.resolve(reply(200, "<html>"))),
       ]) {
-        expect(await down.adapter.verify({ secret: "s", response: "r" })).toEqual({
-          status: "unavailable",
-        });
+        expect(await down.adapter.verify(input())).toEqual({ status: "unavailable" });
       }
     });
 
     it("un error que no es de red no se traga", async () => {
       const boom = make(() => Promise.reject(new Error("bug")));
-      await expect(boom.adapter.verify({ secret: "s", response: "r" })).rejects.toThrow("bug");
+      await expect(boom.adapter.verify(input())).rejects.toThrow("bug");
+    });
+
+    it("hostname: debe ser el host firmado y estar permitido (o el del servidor de captcha)", async () => {
+      expect(await verdict(ok({ hostname: "APP.example.com" }))).toEqual({ status: "ok" });
+      // el widget corre en el iframe de guardian: el proveedor informa ese host
+      expect(await verdict(ok({ hostname: "auth.example.com" }))).toEqual({ status: "ok" });
+      const mismatch = { status: "rejected", code: "gateway-hostname-mismatch" };
+      // permitido por comodín pero distinto del firmado
+      expect(await verdict(ok({ hostname: "otro.example.org" }))).toEqual(mismatch);
+      expect(await verdict(ok({ hostname: "evil.example.net" }))).toEqual(mismatch);
+      expect(await verdict(ok({ hostname: "" }))).toEqual(mismatch);
+      expect(await verdict(JSON.stringify({ success: true }))).toEqual(mismatch);
+      // el comodín cuenta como permitido cuando coincide con el host firmado
+      const wildcard = { ...expect_, host: "x.example.org" };
+      expect(await verdict(ok({ hostname: "x.example.org" }), { expect: wildcard })).toEqual({
+        status: "ok",
+      });
+      // host firmado que ya no está permitido: no vale ni coincidiendo
+      const revoked = { ...expect_, allowedHosts: ["otro.example.com"] };
+      expect(await verdict(ok(), { expect: revoked })).toEqual(mismatch);
+    });
+
+    it("action y cdata: solo si el proveedor los devuelve (no vacíos)", async () => {
+      expect(await verdict(ok({ action: "guardian-captcha", cdata: "cid-123" }))).toEqual({
+        status: "ok",
+      });
+      expect(await verdict(ok({ action: "", cdata: "" }))).toEqual({ status: "ok" });
+      expect(await verdict(ok({ action: "login" }))).toEqual({
+        status: "rejected",
+        code: "gateway-action-mismatch",
+      });
+      expect(await verdict(ok({ cdata: "otro" }))).toEqual({
+        status: "rejected",
+        code: "gateway-cdata-mismatch",
+      });
     });
   });
 
-  it("recaptcha v3: score bajo se rechaza", async () => {
-    const low = new RecaptchaAdapter({
-      request: () => Promise.resolve(reply(200, '{"success":true,"score":0.2}')),
+  it("recaptcha v3: score bajo el umbral configurable se rechaza con su código", async () => {
+    const make = (body: string) =>
+      new RecaptchaAdapter({ request: () => Promise.resolve(reply(200, body)) } as never);
+    const low = make(ok({ score: 0.2 }));
+    expect(await low.verify(input())).toEqual({ status: "rejected", code: "gateway-low-score" });
+    expect(await make(ok({ score: 0.9 })).verify(input())).toEqual({ status: "ok" });
+    // umbral propio del sitio
+    expect(
+      await make(ok({ score: 0.7 })).verify(input({ expect: { ...expect_, minScore: 0.8 } })),
+    ).toEqual({ status: "rejected", code: "gateway-low-score" });
+    expect(
+      await make(ok({ score: 0.3 })).verify(input({ expect: { ...expect_, minScore: 0.1 } })),
+    ).toEqual({ status: "ok" });
+    // v2 no trae score: no se exige
+    expect(await make(ok()).verify(input())).toEqual({ status: "ok" });
+  });
+
+  it("el score solo aplica a recaptcha", async () => {
+    const t = new TurnstileAdapter({
+      request: () => Promise.resolve(reply(200, ok({ score: 0.01 }))),
     } as never);
-    expect(await low.verify({ secret: "s", response: "r" })).toEqual({ status: "rejected" });
-    const high = new RecaptchaAdapter({
-      request: () => Promise.resolve(reply(200, '{"success":true,"score":0.9}')),
-    } as never);
-    expect(await high.verify({ secret: "s", response: "r" })).toEqual({ status: "ok" });
+    expect(await t.verify(input())).toEqual({ status: "ok" });
   });
 });

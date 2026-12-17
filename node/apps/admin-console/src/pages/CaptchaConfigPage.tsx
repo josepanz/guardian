@@ -5,7 +5,18 @@
 // limpian al guardar.
 import { useCallback, useEffect, useMemo, useState, type SyntheticEvent } from "react";
 import { ApiError, tenantPath } from "../api/http";
-import { Alert, Area, Check, Field, Notice, Section, Select } from "../components/ui";
+import { num, record } from "../api/parse";
+import {
+  Alert,
+  Area,
+  Check,
+  ConfirmButton,
+  Field,
+  Notice,
+  Section,
+  Select,
+} from "../components/ui";
+import { InfoTip } from "../components/InfoTip";
 import { Tabs } from "../components/Tabs";
 import { CaptchaAnalyticsPanel } from "./CaptchaAnalyticsPanel";
 import { CaptchaEventsPanel } from "./CaptchaEventsPanel";
@@ -14,6 +25,7 @@ import { DICTIONARIES, type MessageKey } from "../i18n";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 import { Tour } from "../tour/Tour";
+import { percent } from "./captcha-site-model";
 import {
   CLICK_MODES,
   KINDS,
@@ -47,7 +59,7 @@ export function CaptchaConfigPage(props: {
   readonly navigate: (path: string) => void;
 }) {
   const { api, can, tenantId, describe } = useSession();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const canUpdate = can("captcha:update");
   const path = tenantPath(tenantId, `/captcha-sites/${encodeURIComponent(props.siteId)}`);
   const [site, setSite] = useState<SiteDetail | undefined>(undefined);
@@ -62,6 +74,7 @@ export function CaptchaConfigPage(props: {
   const [problems, setProblems] = useState<readonly string[]>([]);
   const [conflict, setConflict] = useState(false);
   const [tab, setTab] = useState("config");
+  const [clearing, setClearing] = useState(false);
 
   const adopt = useCallback((detail: SiteDetail) => {
     const next = formFromConfig(detail.config);
@@ -129,6 +142,22 @@ export function CaptchaConfigPage(props: {
     }
     setNotice(undefined);
     setReviewing(true);
+  }
+
+  /** Borra la IP y el User-Agent en claro ya guardados (auditado por el servidor; fuera del flujo del diff). */
+  async function clearClientData(): Promise<void> {
+    setClearing(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      const res = await api.post(`${path}/events/clear-client-data`, {});
+      const count = num(record(res.body)?.cleared) ?? 0;
+      setNotice(t("captchaCfg.events.cleared", { count }));
+    } catch (e) {
+      setError(describe(e) ?? t("err.generic"));
+    } finally {
+      setClearing(false);
+    }
   }
 
   async function save(event: SyntheticEvent<HTMLFormElement>): Promise<void> {
@@ -476,6 +505,110 @@ export function CaptchaConfigPage(props: {
                 set({ gatewayFailover: e.target.checked });
               }}
             />
+            <Field
+              label={t("captchaCfg.gateway.minScore")}
+              help={t("help.captcha.minScore")}
+              inputMode="decimal"
+              value={form.gatewayMinScore}
+              disabled={ro}
+              onChange={(e) => {
+                set({ gatewayMinScore: e.target.value });
+              }}
+            />
+            <Field
+              label={t("captchaCfg.gateway.extraBits")}
+              help={t("help.captcha.extraBits")}
+              type="number"
+              min={0}
+              max={8}
+              value={form.gatewayExtraBits}
+              disabled={ro}
+              onChange={(e) => {
+                set({ gatewayExtraBits: e.target.value });
+              }}
+            />
+          </Section>
+
+          <Section title={t("captchaCfg.rateLimit")}>
+            <p className="gd-hint">{t("captchaCfg.rateLimit.hint")}</p>
+            <Field
+              label={t("captchaCfg.rate.issue")}
+              type="number"
+              min={1}
+              max={100000}
+              value={form.rateIssue}
+              disabled={ro}
+              onChange={(e) => {
+                set({ rateIssue: e.target.value });
+              }}
+            />
+            <Field
+              label={t("captchaCfg.rate.redeem")}
+              type="number"
+              min={1}
+              max={100000}
+              value={form.rateRedeem}
+              disabled={ro}
+              onChange={(e) => {
+                set({ rateRedeem: e.target.value });
+              }}
+            />
+            <Field
+              label={t("captchaCfg.rate.siteverify")}
+              type="number"
+              min={1}
+              max={100000}
+              value={form.rateSiteverify}
+              disabled={ro}
+              onChange={(e) => {
+                set({ rateSiteverify: e.target.value });
+              }}
+            />
+          </Section>
+
+          <Section title={t("captchaCfg.events")}>
+            <p className="gd-hint">{t("captchaCfg.events.hint")}</p>
+            <Check
+              label={t("captchaCfg.events.storeIp")}
+              checked={form.storeIp}
+              disabled={ro}
+              onChange={(e) => {
+                set({ storeIp: e.target.checked });
+              }}
+            />
+            <Check
+              label={t("captchaCfg.events.storeUa")}
+              checked={form.storeUa}
+              disabled={ro}
+              onChange={(e) => {
+                set({ storeUa: e.target.checked });
+              }}
+            />
+            <Field
+              label={t("captchaCfg.events.retention")}
+              type="number"
+              min={1}
+              max={365}
+              value={form.eventsRetention}
+              disabled={ro}
+              onChange={(e) => {
+                set({ eventsRetention: e.target.value });
+              }}
+            />
+            {(form.storeIp || form.storeUa || initial.storeIp || initial.storeUa) && (
+              <div role="alert" className="gd-alert">
+                <p>{t("captchaCfg.events.warning")}</p>
+              </div>
+            )}
+            {canUpdate && (
+              <ConfirmButton
+                label={t("captchaCfg.events.clear")}
+                disabled={clearing}
+                onConfirm={() => {
+                  void clearClientData();
+                }}
+              />
+            )}
           </Section>
 
           <Section title={t("captchaCfg.riddles")} tour="captcha-riddles">
@@ -700,6 +833,12 @@ export function CaptchaConfigPage(props: {
         </a>
       </p>
       <p>{t("captchaCfg.site", { name: site.name, version: site.version })}</p>
+      <p>
+        {t("captchaCfg.verifiedRate", {
+          value: percent(site.verifiedRate ?? undefined, locale),
+        })}
+        <InfoTip label={t("captcha.col.verifiedRate")} text={t("captcha.verifiedRate.tip")} />
+      </p>
       <Tabs
         label={t("captchaSite.tabs.label")}
         active={tab}

@@ -3,6 +3,9 @@
 // las valida el servicio y responde 422 con códigos cerrados.
 import { Transform, Type } from "class-transformer";
 import {
+  ArrayMaxSize,
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -22,6 +25,8 @@ const TARGETS = ["domain", "email"] as const;
 const OPERATORS = ["equals", "not_equals", "suffix", "glob", "regex"] as const;
 const EFFECTS = ["allow", "deny"] as const;
 const MODES = ["allowlist", "denylist"] as const;
+const ALIAS_POLICIES = ["deny", "allow"] as const;
+const FLOW_MODES = ["off", "shadow", "enforce"] as const;
 const CODE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 const toBool = ({ value }: { value: unknown }): unknown =>
@@ -46,6 +51,20 @@ export class CreateEmailRulesetDto {
   @IsOptional()
   @IsIn(MODES)
   mode?: (typeof MODES)[number];
+
+  /** Default `allow` (no cambia el comportamiento); lo recomendado para altas es `deny`. */
+  @IsOptional()
+  @IsIn(ALIAS_POLICIES)
+  aliasPolicy?: (typeof ALIAS_POLICIES)[number];
+
+  /** clientIds de API Clients del tenant que pueden evaluar el ruleset (máx 20); vacío = todos. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @MaxLength(128, { each: true })
+  ownerClients?: string[];
 }
 
 export class UpdateEmailRulesetDto {
@@ -71,6 +90,18 @@ export class UpdateEmailRulesetDto {
   @IsOptional()
   @IsBoolean()
   invertEffects?: boolean;
+
+  @IsOptional()
+  @IsIn(ALIAS_POLICIES)
+  aliasPolicy?: (typeof ALIAS_POLICIES)[number];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @MaxLength(128, { each: true })
+  ownerClients?: string[];
 }
 
 export class CopyEmailRulesetDto {
@@ -150,6 +181,12 @@ export class EmailRuleDto {
   @IsString()
   @MaxLength(500)
   description?: string | null;
+
+  /** Motivo de la regla (por qué existe), hasta 255. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  reason?: string | null;
 }
 
 export class UpdateEmailRuleDto {
@@ -202,6 +239,12 @@ export class UpdateEmailRuleDto {
   @IsString()
   @MaxLength(500)
   description?: string | null;
+
+  /** Motivo de la regla (por qué existe), hasta 255. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  reason?: string | null;
 }
 
 export class EmailRuleListQuery extends IncludeDeletedQuery {
@@ -266,4 +309,27 @@ export class EvaluateEmailDto {
   @IsString()
   @MaxLength(512)
   email!: string;
+}
+
+export class EmailFlowDto {
+  @IsString()
+  @MaxLength(64)
+  @Matches(CODE)
+  ruleset!: string;
+
+  @IsIn(FLOW_MODES)
+  mode!: (typeof FLOW_MODES)[number];
+}
+
+/** Uso de las reglas de email en los flujos propios (`Tenant.settings.emailRules`). */
+export class EmailRulesFlowsDto {
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EmailFlowDto)
+  register?: EmailFlowDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EmailFlowDto)
+  adminCreate?: EmailFlowDto;
 }

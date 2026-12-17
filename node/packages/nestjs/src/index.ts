@@ -17,7 +17,12 @@ export {
   type CheckEmailOptions,
 } from "./email-rules.js";
 export { EmailNotAllowedError, EmailRulesClient } from "@josepanz/guardian-core";
-export type { EmailRulesClientOptions, EmailRulesDecision } from "@josepanz/guardian-core";
+export type {
+  EmailRulesClientOptions,
+  EmailRulesDecision,
+  EmailRulesMatchedBy,
+  EmailRulesReason,
+} from "@josepanz/guardian-core";
 // Credenciales del core, para armar `credentials` sin otra dependencia.
 export {
   GuardianPipeline,

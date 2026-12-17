@@ -22,6 +22,7 @@ import { AuditService } from "../audit/audit.service";
 import {
   analyzeIneffective,
   defaultDecision,
+  type EmailAliasPolicy,
   type EmailRulesetMode,
   type IneffectiveRule,
 } from "./email-rule-evaluator";
@@ -34,6 +35,10 @@ export interface EmailRulesetView {
   readonly name: string;
   readonly description: string | null;
   readonly mode: EmailRulesetMode;
+  /** `deny` rechaza los emails con `+etiqueta` (recomendado para altas); `allow` los deja pasar. */
+  readonly aliasPolicy: EmailAliasPolicy;
+  /** clientIds de los API Clients que pueden evaluar este ruleset; vacío = cualquiera del tenant. */
+  readonly ownerClients: readonly string[];
   /** `active` | `suspended` | `deleted`. */
   readonly status: string;
   /** Sube en cada cambio del ruleset o de sus reglas. */
@@ -52,6 +57,8 @@ export interface CreateRulesetInput {
   readonly name: string;
   readonly description?: string | null | undefined;
   readonly mode?: EmailRulesetMode | undefined;
+  readonly aliasPolicy?: EmailAliasPolicy | undefined;
+  readonly ownerClients?: readonly string[] | undefined;
 }
 
 export interface UpdateRulesetInput {
@@ -59,6 +66,9 @@ export interface UpdateRulesetInput {
   readonly description?: string | null | undefined;
   readonly status?: "active" | "suspended" | undefined;
   readonly mode?: EmailRulesetMode | undefined;
+  readonly aliasPolicy?: EmailAliasPolicy | undefined;
+  /** Reemplaza la lista de dueños (`[]` la vacía). */
+  readonly ownerClients?: readonly string[] | undefined;
   /** Con cambio de modo: conserva el resultado agregando un catch-all con el default anterior. */
   readonly invertEffects?: boolean | undefined;
 }
@@ -76,6 +86,8 @@ export interface CopyRulesetInput {
 }
 
 const MAX_NAME = 120;
+export const MAX_OWNER_CLIENTS = 20;
+const CLIENT_ID = /^[A-Za-z0-9._~:-]{1,128}$/;
 const MAX_DESCRIPTION = 500;
 
 function validateBasics(code: string | undefined, name: string | undefined): void {
@@ -106,6 +118,8 @@ export class EmailRulesetsService {
       name: r.name,
       description: r.description,
       mode: r.mode,
+      aliasPolicy: r.aliasPolicy,
+      ownerClients: r.ownerClients,
       status: r.deletedAt !== null ? "deleted" : r.status,
       version: r.version,
       ruleCount: counts.total,
@@ -115,6 +129,30 @@ export class EmailRulesetsService {
       updatedAt: r.updatedAt.toISOString(),
       ...(ineffective === undefined ? {} : { ineffective }),
     };
+  }
+
+  /**
+   * Lista de dueños validada: máx 20, sin repetidos y cada uno es el clientId de un API Client vivo del
+   * mismo tenant (422 `ownerClients` si no; nunca se revela si existe en otro tenant).
+   */
+  private async checkOwners(
+    tenantId: string,
+    owners: readonly string[] | undefined,
+  ): Promise<string[] | undefined> {
+    if (owners === undefined) return undefined;
+    const unique = [...new Set(owners)];
+    if (unique.length > MAX_OWNER_CLIENTS || unique.some((o) => !CLIENT_ID.test(o))) {
+      throw new PolicyViolationException("EMAIL_RULESET_INVALID", ["ownerClients"]);
+    }
+    if (unique.length === 0) return [];
+    const found = await this.prisma.apiClient.findMany({
+      where: { tenantId, clientId: { in: unique }, deletedAt: null },
+      select: { clientId: true },
+    });
+    if (found.length !== unique.length) {
+      throw new PolicyViolationException("EMAIL_RULESET_INVALID", ["ownerClients"]);
+    }
+    return unique;
   }
 
   async list(tenantId: string, opts: RulesetListOptions): Promise<Page<EmailRulesetView>> {
@@ -166,6 +204,7 @@ export class EmailRulesetsService {
     if ((input.description ?? "").length > MAX_DESCRIPTION) {
       throw new PolicyViolationException("EMAIL_RULESET_INVALID", ["description"]);
     }
+    const owners = await this.checkOwners(admin.tenantId, input.ownerClients);
     const exists = await this.prisma.emailRuleset.findFirst({
       where: { tenantId: admin.tenantId, code: input.code, deletedAt: null },
     });
@@ -179,6 +218,8 @@ export class EmailRulesetsService {
           name: input.name.trim(),
           description: input.description ?? null,
           mode: input.mode ?? "allowlist",
+          aliasPolicy: input.aliasPolicy ?? "allow",
+          ownerClients: owners ?? [],
         },
       });
     } catch (e) {
@@ -199,6 +240,7 @@ export class EmailRulesetsService {
     if ((input.description ?? "").length > MAX_DESCRIPTION) {
       throw new PolicyViolationException("EMAIL_RULESET_INVALID", ["description"]);
     }
+    const owners = await this.checkOwners(admin.tenantId, input.ownerClients);
     const modeChange = input.mode !== undefined && input.mode !== current.mode;
     if (input.invertEffects === true && !modeChange) {
       throw new PolicyViolationException("EMAIL_RULESET_INVALID", ["invertEffects"]);
@@ -213,6 +255,8 @@ export class EmailRulesetsService {
           ...(input.name === undefined ? {} : { name: input.name.trim() }),
           ...(input.description === undefined ? {} : { description: input.description }),
           ...(input.status === undefined ? {} : { status: input.status }),
+          ...(input.aliasPolicy === undefined ? {} : { aliasPolicy: input.aliasPolicy }),
+          ...(owners === undefined ? {} : { ownerClients: owners }),
           ...(modeChange ? { mode: input.mode } : {}),
           version: { increment: 1 },
         },
@@ -228,6 +272,10 @@ export class EmailRulesetsService {
     if (input.status !== undefined && input.status !== current.status) {
       out.push(input.status === "suspended" ? "suspend" : "activate");
     }
+    if (input.aliasPolicy !== undefined && input.aliasPolicy !== current.aliasPolicy) {
+      out.push("update-alias-policy");
+    }
+    if (input.ownerClients !== undefined) out.push("update-owners");
     if (input.name !== undefined || input.description !== undefined) out.push("update");
     return out.length === 0 ? ["update"] : out;
   }
@@ -311,6 +359,8 @@ export class EmailRulesetsService {
           name: input.name.trim(),
           description: source.description,
           mode: input.mode ?? source.mode,
+          aliasPolicy: source.aliasPolicy,
+          ownerClients: source.ownerClients,
         },
       });
       if (rules.length > 0) {
@@ -329,6 +379,7 @@ export class EmailRulesetsService {
             validUntil: r.validUntil,
             active: r.active,
             description: r.description,
+            reason: r.reason,
           })),
         });
       }

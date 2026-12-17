@@ -12,5 +12,7 @@ export type {
   EmailRulesDecision,
   EmailRulesFailMode,
   EmailRulesLogEvent,
+  EmailRulesMatchedBy,
   EmailRulesMode,
+  EmailRulesReason,
 } from "@josepanz/guardian-core";

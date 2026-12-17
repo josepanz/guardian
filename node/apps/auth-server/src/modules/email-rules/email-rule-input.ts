@@ -17,6 +17,7 @@ export const RULE_EFFECTS: readonly EmailRuleEffect[] = ["allow", "deny"];
 export const MAX_PRIORITY = 100_000;
 export const DEFAULT_PRIORITY = 100;
 export const MAX_DESCRIPTION = 500;
+export const MAX_REASON = 255;
 export const MAX_RULES_PER_RULESET = 5000;
 export const RULESET_CODE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
@@ -32,6 +33,7 @@ export interface RuleInput {
   readonly validUntil?: Date | null | undefined;
   readonly active?: boolean | undefined;
   readonly description?: string | null | undefined;
+  readonly reason?: string | null | undefined;
 }
 
 export interface NormalizedRule {
@@ -46,6 +48,7 @@ export interface NormalizedRule {
   readonly validUntil: Date | null;
   readonly active: boolean;
   readonly description: string | null;
+  readonly reason: string | null;
 }
 
 export type RuleCheck =
@@ -137,6 +140,10 @@ export function checkRule(input: RuleInput): RuleCheck {
   if (description !== null && (description.length > MAX_DESCRIPTION || CONTROL.test(description))) {
     problems.push("description");
   }
+  const reason = input.reason ?? null;
+  if (reason !== null && (reason.length > MAX_REASON || CONTROL.test(reason))) {
+    problems.push("reason");
+  }
   if (problems.length > 0 || pattern === undefined) {
     return { ok: false, problems: [...new Set(problems)] };
   }
@@ -154,6 +161,7 @@ export function checkRule(input: RuleInput): RuleCheck {
       validUntil,
       active: input.active ?? true,
       description: description === null || description === "" ? null : description,
+      reason: reason === null || reason.trim() === "" ? null : reason.trim(),
     },
   };
 }

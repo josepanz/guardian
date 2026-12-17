@@ -8,6 +8,8 @@ import { useSession } from "../state/session";
 import { Tour } from "../tour/Tour";
 import {
   BROWSERS,
+  METRIC_LEVELS,
+  METRIC_PROVIDERS,
   OSES,
   RANGES,
   metricSeries,
@@ -31,18 +33,20 @@ export function CaptchaAnalyticsPanel(props: {
   const [hostname, setHostname] = useState("");
   const [browser, setBrowser] = useState("");
   const [os, setOs] = useState("");
+  const [provider, setProvider] = useState("");
+  const [level, setLevel] = useState("");
   const [result, setResult] = useState<
     { readonly key: string; readonly series: readonly MetricBucket[] } | undefined
   >(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
 
   const path = tenantPath(tenantId, `/captcha-sites/${encodeURIComponent(props.siteId)}/metrics`);
-  const key = JSON.stringify([range, action, hostname, browser, os]);
+  const key = JSON.stringify([range, action, hostname, browser, os, provider, level]);
   useEffect(() => {
     let cancelled = false;
     api
       .get(
-        `${path}${query({ hours: String(RANGES[range]), action, hostname, browser, os })}`,
+        `${path}${query({ hours: String(RANGES[range]), action, hostname, browser, os, provider, level })}`,
         metricSeries,
       )
       .then((series) => {
@@ -56,7 +60,7 @@ export function CaptchaAnalyticsPanel(props: {
     return () => {
       cancelled = true;
     };
-  }, [api, path, key, range, action, hostname, browser, os, describe, t]);
+  }, [api, path, key, range, action, hostname, browser, os, provider, level, describe, t]);
 
   // Mientras llegan los datos de otro filtro, no se muestran los del anterior.
   const current = result?.key === key ? result.series : undefined;
@@ -119,6 +123,33 @@ export function CaptchaAnalyticsPanel(props: {
           options={[all, ...OSES.map((o) => ({ value: o, label: o }))]}
           onChange={(e) => {
             setOs(e.target.value);
+          }}
+        />
+        <Select
+          label={t("captchaSite.analytics.provider")}
+          value={provider}
+          options={[
+            all,
+            ...METRIC_PROVIDERS.map((p) => ({
+              value: p,
+              label: p === "local" ? t("captchaSite.provider.local") : p,
+            })),
+            other,
+          ]}
+          onChange={(e) => {
+            setProvider(e.target.value);
+          }}
+        />
+        <Select
+          label={t("captchaSite.analytics.level")}
+          value={level}
+          options={[
+            all,
+            ...METRIC_LEVELS.map((l) => ({ value: l, label: t(`captchaSite.level.${l}`) })),
+            other,
+          ]}
+          onChange={(e) => {
+            setLevel(e.target.value);
           }}
         />
       </div>

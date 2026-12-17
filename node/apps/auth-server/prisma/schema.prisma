@@ -100,6 +100,14 @@ enum EmailRulesetStatus {
   @@map("email_ruleset_status")
 }
 
+// Política de alias (`usuario+etiqueta@`) de un ruleset de email (oleada 16a).
+enum EmailAliasPolicy {
+  deny
+  allow
+
+  @@map("email_alias_policy")
+}
+
 enum EmailRuleTarget {
   domain
   email
@@ -1268,6 +1276,10 @@ model CaptchaMetricHourly {
   os        String   @default("other")
   action    String   @default("default")
   hostname  String   @default("")
+  // Proveedor que actuó (`local|turnstile|hcaptcha|recaptcha`) y nivel (`pow|arithmetic|riddle|slider|
+  // gateway|bypass|failover`); `other` = sin dato (filas anteriores a esta dimensión).
+  provider  String   @default("other")
+  level     String   @default("other")
   issued    Int      @default(0)
   solved    Int      @default(0)
   failed    Int      @default(0)
@@ -1277,11 +1289,12 @@ model CaptchaMetricHourly {
 
   site CaptchaSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
 
-  @@id([siteId, bucket, browser, os, action, hostname])
+  @@id([siteId, bucket, browser, os, action, hostname, provider, level])
   @@map("captcha_metric_hourly")
 }
 
-// Log de eventos por sitio (oleada 15b). Nunca guarda la IP: solo su HMAC con fecha (`ipH`).
+// Log de eventos por sitio (oleada 15b). Siempre guarda la IP solo como HMAC con fecha (`ipH`); la IP
+// y el User-Agent en claro son opcionales por sitio (oleada 16b).
 // Se escribe con buffer en memoria (se puede perder el buffer si el pod cae) y se purga por
 // `CAPTCHA_EVENTS_RETENTION_DAYS`.
 model CaptchaEvent {
@@ -1301,11 +1314,16 @@ model CaptchaEvent {
   solveMs     Int?     @map("solve_ms")
   score       Int?
   errorCode   String?  @map("error_code")
+  // IP y User-Agent en claro: OPCIONALES por sitio (`config.events`), nulos salvo que el sitio los
+  // active. Datos personales: se borran con la purga por retención o a pedido.
+  ip          String?
+  userAgent   String?  @map("user_agent")
 
   site CaptchaSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
 
   @@index([siteId, ts(sort: Desc)])
   @@index([siteId, ipH])
+  @@index([siteId, ip])
   @@index([ts])
   @@map("captcha_event")
 }
@@ -1688,6 +1706,11 @@ model EmailRuleset {
   mode            EmailRulesetMode   @default(allowlist)
   status          EmailRulesetStatus @default(active)
   version         Int                @default(1)
+  // Oleada 16a: `deny` rechaza los emails con `+etiqueta` en la parte local (default `allow`: no
+  // cambia los rulesets existentes). `ownerClients`: clientIds de API Clients del tenant que pueden
+  // evaluar este ruleset; vacío = cualquier cliente del tenant con el scope.
+  aliasPolicy     EmailAliasPolicy   @default(allow) @map("alias_policy")
+  ownerClients    String[]           @default([]) @map("owner_clients")
   deletedAt       DateTime?          @map("deleted_at") @db.Timestamptz(3)
   createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1726,6 +1749,8 @@ model EmailRule {
   validUntil      DateTime?         @map("valid_until") @db.Timestamptz(3)
   active          Boolean           @default(true)
   description     String?
+  // Motivo de la regla (oleada 16a): por qué existe; se muestra en la traza de "probar".
+  reason          String?
   deletedAt       DateTime?         @map("deleted_at") @db.Timestamptz(3)
   createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)

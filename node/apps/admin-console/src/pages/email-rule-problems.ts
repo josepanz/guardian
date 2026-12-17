@@ -10,6 +10,7 @@ const PROBLEMS = [
   "priority",
   "validity",
   "description",
+  "reason",
   "limit",
   "columns",
   "caseSensitive",

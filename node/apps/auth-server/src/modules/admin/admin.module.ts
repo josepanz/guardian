@@ -4,6 +4,7 @@ import { AuthzModule } from "../authz/authz.module";
 import { OAuthModule } from "../oauth/oauth.module";
 import { OutboundModule } from "../outbound/outbound.module";
 import { MasterKeysModule } from "../master-keys/master-keys.module";
+import { EmailRulesModule } from "../email-rules/email-rules.module";
 import { JitModule } from "../jit/jit.module";
 import { MaintenanceModule } from "../maintenance/maintenance.module";
 import { SigningKeysModule } from "../signing-keys/signing-keys.module";
@@ -60,6 +61,7 @@ const SERVICES = [
     SigningKeysModule,
     MaintenanceModule,
     JitModule,
+    EmailRulesModule,
   ],
   providers: SERVICES,
   exports: SERVICES,
