@@ -185,6 +185,8 @@ const es = {
     "allowlist: solo se aceptan los correos que coinciden. denylist: se rechazan los que coinciden y el resto pasa.",
   "help.emailRules.pattern":
     "Según el operador: texto exacto, sufijo (por ejemplo un dominio), patrón glob (* y ?) o expresión regular RE2. Se valida antes de guardar.",
+  "help.emailRules.alias":
+    "deny: rechaza los correos con +etiqueta (usuario+etiqueta@dominio) antes de evaluar las reglas; evita que una misma persona abra varias cuentas. allow: los trata como cualquier otro correo.",
   "help.emailRules.csv":
     "Una regla por línea con los encabezados del archivo exportado. Las celdas que empiezan con ' se leen sin esa comilla.",
   // Exportar a CSV
@@ -373,6 +375,8 @@ const en = {
     "allowlist: only matching emails are accepted. denylist: matching emails are rejected and the rest pass.",
   "help.emailRules.pattern":
     "Depending on the operator: exact text, suffix (for example a domain), glob pattern (* and ?) or RE2 regular expression. Validated before saving.",
+  "help.emailRules.alias":
+    "deny: rejects emails with +tag (user+tag@domain) before evaluating the rules; stops one person from opening several accounts. allow: treats them like any other email.",
   "help.emailRules.csv":
     "One rule per line with the headers of the exported file. Cells starting with ' are read without that quote.",
   "export.button": "Export CSV",
@@ -559,6 +563,8 @@ const pt = {
     "allowlist: só são aceitos os e-mails que coincidem. denylist: os que coincidem são rejeitados e os demais passam.",
   "help.emailRules.pattern":
     "Conforme o operador: texto exato, sufixo (por exemplo um domínio), padrão glob (* e ?) ou expressão regular RE2. É validado antes de salvar.",
+  "help.emailRules.alias":
+    "deny: rejeita e-mails com +etiqueta (usuario+etiqueta@dominio) antes de avaliar as regras; evita que a mesma pessoa abra várias contas. allow: trata como qualquer outro e-mail.",
   "help.emailRules.csv":
     "Uma regra por linha com os cabeçalhos do arquivo exportado. Células que começam com ' são lidas sem essa aspa.",
   "export.button": "Exportar CSV",

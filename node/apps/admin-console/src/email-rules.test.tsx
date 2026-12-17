@@ -16,6 +16,8 @@ const ruleset = (over: Record<string, unknown> = {}): Record<string, unknown> =>
   name: "Alta de usuarios",
   description: "Quién puede registrarse",
   mode: "allowlist",
+  aliasPolicy: "allow",
+  ownerClients: [],
   status: "active",
   version: 4,
   ruleCount: 2,
@@ -40,6 +42,7 @@ const rule = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   validUntil: null,
   active: true,
   description: null,
+  reason: null,
   status: "active",
   noEffect: null,
   deletedAt: null,
@@ -108,7 +111,7 @@ describe("reglas de email: listado", () => {
           ])
         : undefined,
     );
-    expect(await screen.findByText("alta-usuarios")).toBeInTheDocument();
+    expect(await screen.findByRole("cell", { name: "alta-usuarios" })).toBeInTheDocument();
     expect(screen.getAllByText("2 de 2 activas", { exact: false })).toHaveLength(2);
     expect(
       screen.getByRole("cell", { name: "Lista de bloqueados (denylist)" }),
@@ -142,6 +145,7 @@ describe("reglas de email: listado", () => {
         code: "alta-usuarios",
         name: "Alta de usuarios",
         mode: "denylist",
+        aliasPolicy: "allow",
       });
     });
   });
@@ -150,7 +154,7 @@ describe("reglas de email: listado", () => {
     mount("/email-rules", (c) => (c.method === "GET" ? page([ruleset()]) : undefined), {
       permissions: ["email-rules:read"],
     });
-    await screen.findByText("alta-usuarios");
+    await screen.findByRole("cell", { name: "alta-usuarios" });
     expect(screen.queryByRole("button", { name: "Crear ruleset" })).not.toBeInTheDocument();
   });
 });
@@ -228,6 +232,7 @@ describe("reglas de email: detalle", () => {
         validUntil: null,
         active: true,
         description: null,
+        reason: null,
       });
     });
   });
@@ -371,5 +376,236 @@ describe("reglas de email: detalle", () => {
         mode: "allowlist",
       });
     });
+  });
+});
+
+const apiClientRow = (clientId: string, name: string): Record<string, unknown> => ({
+  id: `id-${clientId}`,
+  clientId,
+  name,
+  consumerId: "c-1",
+  profile: null,
+  allowedAuthModes: ["basic"],
+  scopes: ["email-rules:evaluate"],
+  allowedIps: [],
+  rateLimitPerMinute: 60,
+  burst: 10,
+  expiresAt: null,
+  status: "active",
+  statusReason: null,
+  lastUsedAt: null,
+  deletedAt: null,
+});
+const withClients = (c: Call): Reply | undefined =>
+  c.method === "GET" && c.path.startsWith(`${T}/api-clients`)
+    ? page([apiClientRow("sistema-a", "Sistema A"), apiClientRow("sistema-b", "Sistema B")])
+    : undefined;
+
+describe("reglas de email: alias, motivo y dueños (oleada 16a)", () => {
+  it("el alta permite elegir la política de alias (deny) y la envía", async () => {
+    const user = userEvent.setup();
+    const { calls } = mount("/email-rules", (c) =>
+      c.method === "GET" ? page([]) : { status: 201, body: ruleset() },
+    );
+    await user.type(await screen.findByLabelText("Código (slug)"), "altas");
+    await user.type(screen.getByLabelText("Nombre", { selector: "input[name='name']" }), "Altas");
+    await user.selectOptions(screen.getByLabelText("Política de alias (usuario+etiqueta)"), "deny");
+    await user.click(screen.getByRole("button", { name: "Crear ruleset" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+        code: "altas",
+        name: "Altas",
+        mode: "allowlist",
+        aliasPolicy: "deny",
+      });
+    });
+  });
+
+  it("el detalle cambia la política de alias con un PATCH exacto", async () => {
+    const { user, calls } = await openDetail(withClients);
+    await screen.findByText("mail.example.com");
+    expect(screen.getByText("Política de alias: Permitir alias")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Guardar política de alias" })).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText("Política de alias (usuario+etiqueta)"), "deny");
+    await user.click(screen.getByRole("button", { name: "Guardar política de alias" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ aliasPolicy: "deny" });
+    });
+  });
+
+  it("dueños: multi-selección de API Clients y envío de la lista; conserva los guardados que no están en la lista", async () => {
+    const { user, calls } = await openDetail((c) => {
+      if (c.method === "GET" && c.path === `${RS}/alta-usuarios`) {
+        return { status: 200, body: ruleset({ ownerClients: ["viejo-cliente"] }) };
+      }
+      return withClients(c);
+    });
+    await screen.findByText("mail.example.com");
+    expect(await screen.findByLabelText("Sistema A (sistema-a)")).not.toBeChecked();
+    expect(screen.getByLabelText("viejo-cliente (no disponible en la lista)")).toBeChecked();
+    await user.click(screen.getByLabelText("Sistema A (sistema-a)"));
+    await user.click(screen.getByRole("button", { name: "Guardar dueños" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
+        ownerClients: ["viejo-cliente", "sistema-a"],
+      });
+    });
+  });
+
+  it("sin dueños se explica que cualquier cliente con el scope puede evaluar; sin write no hay botones", async () => {
+    const user = userEvent.setup();
+    mount("/email-rules", detailHandler(withClients), { permissions: ["email-rules:read"] });
+    await user.click(await screen.findByRole("button", { name: "Abrir alta-usuarios" }));
+    expect(
+      await screen.findByText(/Sin dueños: cualquier cliente del tenant con el scope/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Guardar dueños" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Guardar política de alias" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("el motivo de la regla se edita, se envía y se muestra en la tabla", async () => {
+    const { user, calls } = await openDetail((c) =>
+      c.method === "GET" &&
+      c.path.startsWith(`${RS}/alta-usuarios/rules`) &&
+      !c.path.includes("export")
+        ? page([rule({ reason: "Convenio con el cliente" })])
+        : withClients(c),
+    );
+    expect(await screen.findByText("Convenio con el cliente")).toBeInTheDocument();
+    await user.type(
+      screen.getByLabelText("Patrón", { selector: "input[name='pattern']" }),
+      "example.org",
+    );
+    await user.type(screen.getByLabelText("Motivo (por qué existe la regla)"), "  Partner nuevo ");
+    await user.click(screen.getByRole("button", { name: "Crear regla" }));
+    await waitFor(() => {
+      expect(
+        calls.find((c) => c.method === "POST" && c.path.endsWith("/rules"))?.body,
+      ).toMatchObject({ pattern: "example.org", reason: "Partner nuevo" });
+    });
+  });
+
+  it("probar muestra quién decidió, la forma canónica y el motivo de cada regla en la traza", async () => {
+    const { user } = await openDetail((c) =>
+      c.path === `${RS}/alta-usuarios/test`
+        ? {
+            status: 200,
+            body: {
+              decision: "deny",
+              reason: "alias-not-allowed",
+              matchedBy: "alias-policy",
+              ruleId: null,
+              version: 4,
+              normalizedEmail: "ana+x@example.com",
+              canonicalEmail: "ana@example.com",
+              suspended: false,
+              draft: false,
+              trace: [],
+            },
+          }
+        : c.path === `${RS}/alta-usuarios/test-con-traza`
+          ? undefined
+          : withClients(c),
+    );
+    await screen.findByText("mail.example.com");
+    await user.type(screen.getByLabelText("Email a probar"), "ana+x@example.com");
+    await user.click(screen.getByRole("button", { name: "Probar" }));
+    const result = await screen.findByTestId("test-result");
+    expect(
+      within(result).getByText("el email lleva alias (+etiqueta) y el ruleset los rechaza"),
+    ).toBeInTheDocument();
+    expect(within(result).getByText("la política de alias")).toBeInTheDocument();
+    expect(within(result).getByText("ana@example.com")).toBeInTheDocument();
+  });
+
+  it("la traza incluye la columna de motivo cuando alguna regla lo tiene", async () => {
+    const { user } = await openDetail((c) =>
+      c.path === `${RS}/alta-usuarios/test`
+        ? {
+            status: 200,
+            body: {
+              decision: "allow",
+              reason: "rule",
+              matchedBy: "rule",
+              ruleId: "r-1",
+              version: 4,
+              normalizedEmail: "a@example.com",
+              canonicalEmail: "a@example.com",
+              suspended: false,
+              draft: false,
+              trace: [
+                {
+                  ruleId: "r-1",
+                  priority: 10,
+                  effect: "allow",
+                  status: "matched",
+                  reason: "Convenio vigente",
+                },
+              ],
+            },
+          }
+        : withClients(c),
+    );
+    await screen.findByText("mail.example.com");
+    await user.type(screen.getByLabelText("Email a probar"), "a@example.com");
+    await user.click(screen.getByRole("button", { name: "Probar" }));
+    const result = await screen.findByTestId("test-result");
+    expect(
+      within(result).getByRole("columnheader", { name: "Motivo de la regla" }),
+    ).toBeInTheDocument();
+    expect(within(result).getByRole("cell", { name: "Convenio vigente" })).toBeInTheDocument();
+  });
+});
+
+describe("reglas de email: uso en los flujos propios (oleada 16a)", () => {
+  const flowsHandler =
+    (flows: Record<string, unknown>) =>
+    (c: Call): Reply | undefined => {
+      if (c.path === `${T}/email-rules-flows`) {
+        return c.method === "PUT" ? { status: 200, body: flows } : { status: 200, body: flows };
+      }
+      return c.method === "GET"
+        ? page([ruleset(), ruleset({ id: "rs-2", code: "otro" })])
+        : undefined;
+    };
+
+  it("carga la configuración y guarda con un PUT exacto (solo los flujos con ruleset)", async () => {
+    const user = userEvent.setup();
+    const { calls } = mount(
+      "/email-rules",
+      flowsHandler({ register: { ruleset: "alta-usuarios", mode: "shadow" } }),
+    );
+    const registerMode = await screen.findByLabelText("Modo del auto-registro");
+    await waitFor(() => {
+      expect(registerMode).toHaveValue("shadow");
+    });
+    expect(screen.getByLabelText("Ruleset del auto-registro")).toHaveValue("alta-usuarios");
+    expect(screen.getByLabelText("Ruleset del alta por la API de administración")).toHaveValue("");
+    await user.selectOptions(registerMode, "enforce");
+    await user.selectOptions(
+      screen.getByLabelText("Ruleset del alta por la API de administración"),
+      "otro",
+    );
+    await user.selectOptions(
+      screen.getByLabelText("Modo del alta por la API de administración"),
+      "shadow",
+    );
+    await user.click(screen.getByRole("button", { name: "Guardar flujos" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
+        register: { ruleset: "alta-usuarios", mode: "enforce" },
+        adminCreate: { ruleset: "otro", mode: "shadow" },
+      });
+    });
+    expect(calls.find((c) => c.method === "PUT")?.path).toBe(`${T}/email-rules-flows`);
+  });
+
+  it("aclara que no hay flujo de invitaciones y, sin write, no permite guardar", async () => {
+    mount("/email-rules", flowsHandler({}), { permissions: ["email-rules:read"] });
+    expect(await screen.findByText(/no tiene invitaciones por email/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Guardar flujos" })).not.toBeInTheDocument();
+    expect(await screen.findByLabelText("Modo del auto-registro")).toBeDisabled();
   });
 });

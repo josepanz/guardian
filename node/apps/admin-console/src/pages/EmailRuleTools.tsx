@@ -26,7 +26,8 @@ import { Tour } from "../tour/Tour";
 import { draftBody, type RuleDraft } from "./email-rule-draft";
 import { problemLabel } from "./email-rule-problems";
 
-const REASONS = ["rule", "default", "malformed", "ruleset-suspended"] as const;
+const REASONS = ["rule", "default", "malformed", "ruleset-suspended", "alias-not-allowed"] as const;
+const MATCHED_BY = ["alias-policy", "rule", "default", "malformed", "ruleset-suspended"] as const;
 const TRACE = [
   "matched",
   "no_match",
@@ -108,6 +109,16 @@ export function EmailRuleTest(props: {
             <dd>
               {t(`emailRules.test.reason.${REASONS.find((r) => r === result.reason) ?? "rule"}`)}
             </dd>
+            {result.matchedBy !== null && (
+              <>
+                <dt>{t("emailRules.test.matchedBy")}</dt>
+                <dd>
+                  {t(
+                    `emailRules.test.matchedBy.${MATCHED_BY.find((m) => m === result.matchedBy) ?? "rule"}`,
+                  )}
+                </dd>
+              </>
+            )}
             {result.ruleId !== null && (
               <>
                 <dt>{t("emailRules.test.rule")}</dt>
@@ -128,6 +139,14 @@ export function EmailRuleTest(props: {
                 </dd>
               </>
             )}
+            {result.canonicalEmail !== null && (
+              <>
+                <dt>{t("emailRules.test.canonical")}</dt>
+                <dd>
+                  <code>{result.canonicalEmail}</code>
+                </dd>
+              </>
+            )}
             <dt>{t("emailRules.test.version")}</dt>
             <dd>{String(result.version)}</dd>
           </dl>
@@ -140,6 +159,9 @@ export function EmailRuleTest(props: {
                   <th scope="col">{t("emailRules.col.priority")}</th>
                   <th scope="col">{t("emailRules.col.effect")}</th>
                   <th scope="col">{t("emailRules.trace.result")}</th>
+                  {result.trace.some((r) => r.reason !== null) && (
+                    <th scope="col">{t("emailRules.trace.reason")}</th>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -165,6 +187,7 @@ export function EmailRuleTest(props: {
                         `emailRules.trace.${TRACE.find((s) => s === row.status) ?? "no_match"}` as MessageKey,
                       )}
                     </td>
+                    {result.trace.some((r) => r.reason !== null) && <td>{row.reason ?? ""}</td>}
                   </tr>
                 ))}
               </tbody>

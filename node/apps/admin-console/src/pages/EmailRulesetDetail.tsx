@@ -32,6 +32,7 @@ import { useSession } from "../state/session";
 import { Tour } from "../tour/Tour";
 import { draftBody, draftOf, EMPTY_DRAFT, type RuleDraft } from "./email-rule-draft";
 import { EmailRuleImport, EmailRuleTest } from "./EmailRuleTools";
+import { EmailRulesetPolicy } from "./EmailRulesetPolicy";
 import { problemLabel } from "./email-rule-problems";
 import type { MessageKey } from "../i18n";
 
@@ -189,6 +190,13 @@ export function EmailRulesetDetail(props: { readonly code: string; readonly onBa
             status: t(suspended ? "emailRules.status.suspended" : "emailRules.status.active"),
           })}
         </p>
+        <p>
+          {t("emailRules.detail.alias", {
+            policy: t(
+              ruleset.aliasPolicy === "deny" ? "emailRules.alias.deny" : "emailRules.alias.allow",
+            ),
+          })}
+        </p>
         {ruleset.description !== null && <p>{ruleset.description}</p>}
         {suspended && <p className="gd-alert-inline">{t("emailRules.suspendedNotice")}</p>}
         {ruleset.ineffective.length > 0 && (
@@ -291,6 +299,14 @@ export function EmailRulesetDetail(props: { readonly code: string; readonly onBa
         )}
       </Section>
 
+      <EmailRulesetPolicy
+        key={ruleset.version}
+        root={root}
+        ruleset={ruleset}
+        write={write}
+        onChanged={afterChange}
+      />
+
       <Section title={t("emailRules.rules.title", { code })} tour="emailrules-rules">
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
@@ -333,6 +349,10 @@ export function EmailRulesetDetail(props: { readonly code: string; readonly onBa
                   )}
                 </>
               ),
+            },
+            {
+              header: t("emailRules.col.reason"),
+              cell: (r) => r.reason ?? t("common.none"),
             },
             {
               header: t("emailRules.col.flags"),
@@ -540,6 +560,15 @@ export function EmailRulesetDetail(props: { readonly code: string; readonly onBa
               value={draft.description}
               onChange={(e) => {
                 set("description", e.target.value);
+              }}
+            />
+            <Field
+              label={t("emailRules.form.reason")}
+              name="reason"
+              maxLength={255}
+              value={draft.reason}
+              onChange={(e) => {
+                set("reason", e.target.value);
               }}
             />
             {check !== undefined && (

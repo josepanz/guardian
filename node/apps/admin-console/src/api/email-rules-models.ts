@@ -15,6 +15,7 @@ import {
 } from "./parse";
 
 export type EmailMode = "allowlist" | "denylist";
+export type AliasPolicy = "allow" | "deny";
 
 export interface IneffectiveRule {
   readonly ruleId: string;
@@ -31,6 +32,10 @@ export interface EmailRuleset {
   readonly name: string;
   readonly description: string | null;
   readonly mode: EmailMode;
+  /** `deny` rechaza los emails con `+etiqueta`; `allow` (default) los deja pasar. */
+  readonly aliasPolicy: AliasPolicy;
+  /** clientIds de los API Clients dueños; vacío = cualquier cliente del tenant con el scope. */
+  readonly ownerClients: readonly string[];
   /** `active` | `suspended` | `deleted`. */
   readonly status: string;
   readonly version: number;
@@ -40,12 +45,15 @@ export interface EmailRuleset {
   readonly ineffective: readonly IneffectiveRule[];
 }
 const mode: Parser<EmailMode> = (v) => (v === "allowlist" || v === "denylist" ? v : undefined);
+const aliasPolicy: Parser<AliasPolicy> = (v) => (v === "allow" || v === "deny" ? v : undefined);
 export const emailRuleset: Parser<EmailRuleset> = obj<EmailRuleset>({
   id: str,
   code: str,
   name: str,
   description: withDefault(strOrNull, null),
   mode,
+  aliasPolicy: withDefault(aliasPolicy, "allow"),
+  ownerClients: withDefault(strings, []),
   status: str,
   version: num,
   ruleCount: withDefault(num, 0),
@@ -67,6 +75,8 @@ export interface EmailRule {
   readonly validUntil: string | null;
   readonly active: boolean;
   readonly description: string | null;
+  /** Motivo de la regla (por qué existe). */
+  readonly reason: string | null;
   readonly status: string;
   /** Motivo por el que la regla no cambia ninguna decisión; `null` si decide algo. */
   readonly noEffect: string | null;
@@ -89,6 +99,7 @@ export const emailRule: Parser<EmailRule> = obj<EmailRule>({
   validUntil: withDefault(strOrNull, null),
   active: bool,
   description: withDefault(strOrNull, null),
+  reason: withDefault(strOrNull, null),
   status: str,
   noEffect,
   deletedAt: withDefault(strOrNull, null),
@@ -99,10 +110,14 @@ export interface TraceEntry {
   readonly priority: number;
   readonly effect: string;
   readonly status: string;
+  readonly reason: string | null;
 }
 export interface EmailTestResult {
   readonly decision: string;
   readonly reason: string;
+  /** Mecanismo que decidió (`alias-policy`, `rule`, `default`, `malformed`, `ruleset-suspended`). */
+  readonly matchedBy: string | null;
+  readonly canonicalEmail: string | null;
   readonly ruleId: string | null;
   readonly version: number;
   readonly normalizedEmail: string | null;
@@ -115,10 +130,13 @@ const traceEntry: Parser<TraceEntry> = obj<TraceEntry>({
   priority: num,
   effect: str,
   status: str,
+  reason: withDefault(strOrNull, null),
 });
 export const emailTestResult: Parser<EmailTestResult> = obj<EmailTestResult>({
   decision: str,
   reason: str,
+  matchedBy: withDefault(strOrNull, null),
+  canonicalEmail: withDefault(strOrNull, null),
   ruleId: withDefault(strOrNull, null),
   version: num,
   normalizedEmail: withDefault(strOrNull, null),
@@ -173,4 +191,28 @@ export const patternCheck: Parser<PatternCheck> = (v) => {
     problems: strings(r.problems) ?? [],
     pattern: str(record(r.normalized)?.pattern) ?? null,
   };
+};
+
+export type FlowMode = "off" | "shadow" | "enforce";
+export interface EmailFlow {
+  readonly ruleset: string;
+  readonly mode: FlowMode;
+}
+/** Uso de las reglas en los flujos propios de guardian (`settings.emailRules` del tenant). */
+export interface EmailFlows {
+  readonly register: EmailFlow | null;
+  readonly adminCreate: EmailFlow | null;
+}
+const flowMode: Parser<FlowMode> = (v) =>
+  v === "off" || v === "shadow" || v === "enforce" ? v : undefined;
+const flow = (v: unknown): EmailFlow | null => {
+  const r = record(v);
+  const ruleset = str(r?.ruleset);
+  const m = flowMode(r?.mode);
+  return ruleset === undefined || m === undefined ? null : { ruleset, mode: m };
+};
+export const emailFlows: Parser<EmailFlows> = (v) => {
+  const r = record(v);
+  if (r === undefined) return undefined;
+  return { register: flow(r.register), adminCreate: flow(r.adminCreate) };
 };
