@@ -1,6 +1,6 @@
 {
   "name": "@josepanz/guardian-captcha-widget",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Widget de captcha de guardian: web component, adapter React, PoW en Web Workers e iframe aislado.",
   "license": "Apache-2.0",
   "type": "module",
