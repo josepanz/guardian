@@ -585,7 +585,7 @@ export class FakePrisma {
   readonly captchaRedemption = new Table([["cid"]]);
   readonly captchaFailure = new Table();
   readonly captchaMetricHourly = new Table(
-    [["siteId", "bucket", "browser", "os", "action", "hostname"]],
+    [["siteId", "bucket", "browser", "os", "action", "hostname", "provider", "level"]],
     undefined,
     () => ({
       issued: 0,

@@ -238,5 +238,10 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     description:
       "O comportamento do site de captcha {{resourceId}} quando suspenso foi alterado ({{reason}}).",
   },
+  CAPTCHA_CLIENT_DATA_CLEARED: {
+    name: "IP e User-Agent do captcha apagados",
+    description:
+      "O IP e o User-Agent em claro guardados nos eventos do site de captcha {{resourceId}} foram apagados ({{reason}}).",
+  },
   OTHER_EVENT: { name: "Evento", description: "Evento de segurança ({{action}})." },
 };

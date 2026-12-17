@@ -38,13 +38,22 @@ import { RequirePermissions } from "../../common/decorators/require-permissions.
 import type { Page } from "../../modules/admin/admin-support";
 import {
   EVENT_OUTCOMES,
+  InvalidEventFilterError,
   type EventOutcome,
   type EventsPage,
 } from "../../modules/captcha/captcha-events.service";
-import type { MetricBucketView } from "../../modules/captcha/captcha-metrics.service";
+import {
+  METRIC_LEVELS,
+  METRIC_PROVIDERS,
+  type MetricBucketView,
+} from "../../modules/captcha/captcha-metrics.service";
 import { ACTION_RE } from "../../modules/captcha/captcha.types";
 import { BROWSERS, OSES } from "../../modules/captcha/ua";
-import { CaptchaSiteService, type SiteView } from "../../modules/captcha/captcha-site.service";
+import {
+  CaptchaSiteService,
+  MAX_GRACE_HOURS,
+  type SiteView,
+} from "../../modules/captcha/captcha-site.service";
 import { AdminVisibilityService } from "../../modules/admin/admin-visibility.service";
 import { IncludeDeletedQuery } from "./admin-dto";
 
@@ -114,6 +123,16 @@ export class UpdateQuery {
   dryRun?: "true" | "false";
 }
 
+/** Cuerpo opcional de las rotaciones: gracia elegida en horas (sin valor, rige la global). */
+export class RotateDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(MAX_GRACE_HOURS)
+  graceHours?: number;
+}
+
 /** Versión de un `If-Match` (`"3"`, `W/"3"` o `3`); `undefined` si no vino o es `*` (sin condición). */
 function parseIfMatch(raw: string | undefined): number | undefined {
   const v = raw?.trim();
@@ -148,6 +167,16 @@ export class MetricsQuery {
   @IsOptional()
   @IsIn(OSES)
   os?: string;
+
+  /** Proveedor que actuó (`other` = sin dato, p. ej. métricas anteriores a esta dimensión). */
+  @IsOptional()
+  @IsIn([...METRIC_PROVIDERS, "other"])
+  provider?: string;
+
+  /** Nivel servido (`failover` = desafío local endurecido tras un fallo del proveedor). */
+  @IsOptional()
+  @IsIn([...METRIC_LEVELS, "other"])
+  level?: string;
 }
 
 const toList = ({ value }: { value: unknown }): unknown =>
@@ -183,6 +212,24 @@ export class EventsQuery {
   @IsOptional()
   @IsUUID()
   sameIpAs?: string;
+
+  /** IP exacta en claro (v4 o v6); solo coincide con eventos de sitios que la guardan. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  ip?: string;
+
+  /** Prefijo de IP con punto o dos puntos final (`10.1.`, `2001:db8:`). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  ipPrefix?: string;
+
+  /** Texto contenido en el User-Agent guardado (sin regex; máx. 100). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  userAgent?: string;
 
   @IsOptional()
   @IsString()
@@ -273,8 +320,9 @@ export class AdminCaptchaController {
   async rotateSecret(
     @CurrentAdmin() admin: AdminPrincipal,
     @Param("siteId") siteId: string,
+    @Body() dto: RotateDto,
   ): Promise<unknown> {
-    const { site, secret } = await this.sites.rotateSecret(admin, siteId);
+    const { site, secret } = await this.sites.rotateSecret(admin, siteId, dto.graceHours);
     return { ...site, secret };
   }
 
@@ -284,8 +332,9 @@ export class AdminCaptchaController {
   rotateSiteKey(
     @CurrentAdmin() admin: AdminPrincipal,
     @Param("siteId") siteId: string,
+    @Body() dto: RotateDto,
   ): Promise<SiteView> {
-    return this.sites.rotateSiteKey(admin, siteId);
+    return this.sites.rotateSiteKey(admin, siteId, dto.graceHours);
   }
 
   @Get(":siteId/metrics")
@@ -300,6 +349,8 @@ export class AdminCaptchaController {
       hostname: q.hostname,
       browser: q.browser,
       os: q.os,
+      provider: q.provider,
+      level: q.level,
     });
   }
 
@@ -311,6 +362,24 @@ export class AdminCaptchaController {
     @Param("siteId") siteId: string,
     @Query() q: EventsQuery,
   ): Promise<EventsPage> {
+    return this.listEvents(admin, siteId, q);
+  }
+
+  private async listEvents(
+    admin: AdminPrincipal,
+    siteId: string,
+    q: EventsQuery,
+  ): Promise<EventsPage> {
+    try {
+      return await this.queryEvents(admin, siteId, q);
+    } catch (e) {
+      // Filtro de IP/UA inválido: 400 genérico (sin devolver el valor recibido).
+      if (e instanceof InvalidEventFilterError) throw new BadRequestException(e.filter);
+      throw e;
+    }
+  }
+
+  private queryEvents(admin: AdminPrincipal, siteId: string, q: EventsQuery): Promise<EventsPage> {
     return this.sites.eventsOf(admin.tenantId, siteId, {
       outcomes: q.outcome,
       hostname: q.hostname,
@@ -318,9 +387,26 @@ export class AdminCaptchaController {
       from: q.from === undefined ? undefined : new Date(q.from),
       to: q.to === undefined ? undefined : new Date(q.to),
       sameIpAs: q.sameIpAs,
+      ip: q.ip,
+      ipPrefix: q.ipPrefix,
+      userAgent: q.userAgent,
       cursor: q.cursor,
       limit: q.limit,
     });
+  }
+
+  /**
+   * Borra la IP y el User-Agent en claro ya guardados en los eventos del sitio (queda el resto del
+   * evento y su `ipH`). Auditado. Responde `{ cleared }` con la cantidad de eventos limpiados.
+   */
+  @Post(":siteId/events/clear-client-data")
+  @HttpCode(200)
+  @RequirePermissions("captcha:update")
+  async clearClientData(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("siteId") siteId: string,
+  ): Promise<{ cleared: number }> {
+    return { cleared: await this.sites.clearClientData(admin, siteId) };
   }
 
   @Delete(":siteId")

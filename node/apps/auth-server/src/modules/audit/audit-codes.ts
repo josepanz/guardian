@@ -488,6 +488,13 @@ export const AUDIT_CODES = {
     "The behavior of captcha site {{resourceId}} while suspended was changed ({{reason}}).",
     { resourceId: "string", reason: "string" },
   ),
+  CAPTCHA_CLIENT_DATA_CLEARED: T(
+    "IP y User-Agent del captcha borrados",
+    "Captcha client data cleared",
+    "Se borraron la IP y el User-Agent en claro guardados en los eventos del sitio de captcha {{resourceId}} ({{reason}}).",
+    "The plain IP and User-Agent stored in the events of captcha site {{resourceId}} were deleted ({{reason}}).",
+    { resourceId: "string", reason: "string" },
+  ),
   // --- sin clasificar (acción que el catálogo todavía no conoce)
   OTHER_EVENT: T(
     "Evento",
@@ -634,6 +641,7 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
   if (a.startsWith("mfa.enroll.")) return ok(e) ? "MFA_ENROLLED" : "MFA_ENROLL_FAILED";
   if (a.startsWith("admin.notification-providers.")) return "NOTIFICATION_PROVIDER_CHANGED";
   if (a === "admin.captcha-sites.on-suspended") return "CAPTCHA_BYPASS_CHANGED";
+  if (a === "admin.captcha-sites.clear-client-data") return "CAPTCHA_CLIENT_DATA_CLEARED";
   if (a === "admin.email-rules.import") return "EMAIL_RULES_IMPORTED";
   if (a === "admin.email-rules.flows-update") return "EMAIL_RULES_FLOWS_CHANGED";
   if (a.startsWith("admin.email-rulesets.")) return "EMAIL_RULESET_CHANGED";

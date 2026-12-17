@@ -6,7 +6,8 @@
 // tokens revocados ya vencidos, bloqueos por IP fuera de ventana y refresh tokens vencidos hace
 // más de `PURGE_REFRESH_RETENTION_SECONDS` (se conservan un tiempo para detectar reuso tardío).
 // Además los eventos del feed de revocaciones más viejos que `CREDENTIAL_EVENT_RETENTION_SECONDS`.
-// Del captcha: canjes vencidos, fallos fuera de la ventana de riesgo, métricas horarias y eventos viejos.
+// Del captcha: canjes vencidos, fallos fuera de la ventana de riesgo, métricas horarias y eventos viejos
+// (con la retención propia de cada sitio, `events.retentionDays`, si es menor que la global).
 // También marca como `expired` los pedidos maker-checker vencidos. Solo registra conteos.
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
@@ -14,6 +15,7 @@ import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { ADVISORY_LOCKS } from "../../core/prisma/advisory-locks";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import { readSiteConfig } from "../captcha/site-config";
 import { LoginPolicyService } from "../login-policy/login-policy.service";
 
 export type PurgeResult =
@@ -52,6 +54,26 @@ export class PurgeService {
     const { count } = await tx.dataAuditLog.deleteMany({ where: { seq: { lte: boundary.seq } } });
     await tx.$queryRaw`SELECT set_config('guardian.purge', 'off', true)`;
     return count;
+  }
+
+  /**
+   * Retención propia de cada sitio (`config.events.retentionDays`): sus eventos más viejos se van
+   * antes que con el tope global. Nunca más tarde que el global (`CAPTCHA_EVENTS_RETENTION_DAYS`).
+   */
+  private async purgeSiteEvents(tx: Prisma.TransactionClient, now: Date): Promise<number> {
+    const globalDays = this.config.captcha.eventsRetentionDays;
+    // Pocos sitios por instalación: se lee la config de todos y se decide en memoria (sin filtro JSON).
+    const sites = await tx.captchaSite.findMany({ select: { id: true, config: true } });
+    let total = 0;
+    for (const site of sites) {
+      const days = readSiteConfig(site.config).events.retentionDays;
+      if (days === undefined || days >= globalDays) continue;
+      const cutoff = new Date(now.getTime() - days * 86_400_000);
+      total += (
+        await tx.captchaEvent.deleteMany({ where: { siteId: site.id, ts: { lt: cutoff } } })
+      ).count;
+    }
+    return total;
   }
 
   async run(): Promise<PurgeResult> {
@@ -115,6 +137,7 @@ export class PurgeService {
           loginIpLock: (await tx.loginIpLock.deleteMany({ where: { updatedAt: { lt: ipCutoff } } }))
             .count,
         };
+        counts.captchaEventSiteRetention = await this.purgeSiteEvents(tx, now);
         counts.dataAuditLog = await this.purgeDataAudit(tx, now);
         counts.makerCheckerExpired = (
           await tx.makerCheckerRequest.updateMany({
