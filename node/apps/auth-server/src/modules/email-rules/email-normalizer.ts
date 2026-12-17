@@ -57,3 +57,18 @@ export function normalizeEmail(raw: string): NormalizedEmail | undefined {
   if (Buffer.byteLength(email, "utf8") > MAX_EMAIL_LENGTH) return undefined;
   return { local, domain, email };
 }
+
+/**
+ * Forma canónica (oleada 16a): la parte local sin `+etiqueta` (todo desde el primer `+`) y el dominio
+ * ya normalizado. NO toca los puntos (en el servidor de correo pueden ser significativos). Si quitar
+ * la etiqueta dejara la parte local vacía (`+x@dominio`), se conserva la original.
+ */
+export function canonicalEmail(email: NormalizedEmail): NormalizedEmail {
+  const plus = email.local.indexOf("+");
+  if (plus < 1) return email;
+  const local = email.local.slice(0, plus);
+  return { local, domain: email.domain, email: `${local}@${email.domain}` };
+}
+
+/** `true` si la parte local lleva una etiqueta `+` (alias). */
+export const hasAlias = (email: NormalizedEmail): boolean => email.local.includes("+");

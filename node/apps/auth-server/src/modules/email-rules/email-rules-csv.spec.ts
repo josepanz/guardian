@@ -1,4 +1,4 @@
-import { csvCell, parseCsv, readRuleTable, toCsv } from "./email-rules-csv";
+import { CSV_COLUMNS, csvCell, parseCsv, readRuleTable, toCsv } from "./email-rules-csv";
 
 describe("csv de reglas de email", () => {
   it.each(["=1+1", "+cmd", "-2", "@SUM(A1)", "\tx", "\rx"])(
@@ -54,5 +54,15 @@ describe("csv de reglas de email", () => {
       problem: "bad_header",
     });
     expect(readRuleTable("")).toEqual({ ok: false, problem: "empty" });
+  });
+
+  it("la columna reason es la última y es opcional al importar", () => {
+    expect(CSV_COLUMNS.at(-1)).toBe("reason");
+    const sin = readRuleTable("target,operator,pattern,effect\ndomain,equals,example.com,allow\n");
+    expect(sin.ok && sin.rows[0]?.cells.reason).toBeFalsy();
+    const con = readRuleTable(
+      'target,operator,pattern,effect,reason\ndomain,equals,example.com,allow,"convenio, 2026"\n',
+    );
+    expect(con.ok && con.rows[0]?.cells.reason).toBe("convenio, 2026");
   });
 });

@@ -1,4 +1,4 @@
-import { normalizeDomain, normalizeEmail } from "./email-normalizer";
+import { canonicalEmail, hasAlias, normalizeDomain, normalizeEmail } from "./email-normalizer";
 
 describe("normalizeEmail", () => {
   it("recorta, pasa el dominio a minúsculas y no toca la parte local", () => {
@@ -56,5 +56,27 @@ describe("normalizeDomain", () => {
     expect(normalizeDomain("Example.ORG.")).toBe("example.org");
     expect(normalizeDomain("nodot")).toBeUndefined();
     expect(normalizeDomain("")).toBeUndefined();
+  });
+});
+
+describe("canonicalEmail / hasAlias (oleada 16a)", () => {
+  const n = (raw: string) => {
+    const e = normalizeEmail(raw);
+    if (e === undefined) throw new Error("inválido");
+    return e;
+  };
+
+  it("quita todo desde el primer + y no toca los puntos ni las mayúsculas de la parte local", () => {
+    expect(canonicalEmail(n("Ana.P+promo+2@Example.com")).email).toBe("Ana.P@example.com");
+    expect(canonicalEmail(n("ana@example.com")).email).toBe("ana@example.com");
+  });
+
+  it("si la parte local quedaría vacía, conserva la original", () => {
+    expect(canonicalEmail(n("+x@example.com")).email).toBe("+x@example.com");
+  });
+
+  it("hasAlias detecta el +", () => {
+    expect(hasAlias(n("a+b@example.com"))).toBe(true);
+    expect(hasAlias(n("a@example.com"))).toBe(false);
   });
 });

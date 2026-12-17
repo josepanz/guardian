@@ -7,6 +7,7 @@
 import { CaptchaApi, isWebdriver, type Challenge, type InteractionSignals } from "./api";
 import type { Execution, WidgetMode, WidgetSize } from "./options";
 import { t } from "./i18n";
+import { providerFailure, providerParamsOf, runProvider } from "./gateway-provider";
 import { isTrustedMessage, NAMESPACE, parseParentMessage, type FrameMessage } from "./protocol";
 import { solvePow } from "./pow";
 import { framePalette, type FramePalette, type ThemeTokens } from "./theme";
@@ -518,47 +519,12 @@ export class FrameApp {
     });
   }
 
-  /** Dibuja el widget del proveedor (modo gateway). Si no carga, avisa al servidor para el failover. */
+  /** Dibuja el widget del proveedor (modo gateway). Si falla en el navegador, informa el motivo al servidor. */
   private collectGateway(c: Challenge): Promise<unknown> {
-    const { provider, siteKey, scriptUrl } = c.params;
-    if (
-      typeof provider !== "string" ||
-      typeof siteKey !== "string" ||
-      typeof scriptUrl !== "string"
-    ) {
-      return Promise.resolve({ unavailable: true });
-    }
-    return new Promise((resolve) => {
-      const slot = el("div");
-      this.box.replaceChildren(slot);
-      const script = document.createElement("script");
-      script.src = scriptUrl;
-      script.async = true;
-      script.onerror = (): void => {
-        resolve({ unavailable: true });
-      };
-      script.onload = (): void => {
-        const lib = (window as unknown as Record<string, unknown>)[
-          provider === "recaptcha" ? "grecaptcha" : provider
-        ];
-        const render = (
-          lib as { render?: (n: HTMLElement, o: Record<string, unknown>) => unknown } | undefined
-        )?.render;
-        if (render === undefined) {
-          resolve({ unavailable: true });
-          return;
-        }
-        render.call(lib, slot, {
-          sitekey: siteKey,
-          callback: (token: string): void => {
-            resolve({ token });
-          },
-          "error-callback": (): void => {
-            resolve({ unavailable: true });
-          },
-        });
-      };
-      document.head.append(script);
-    });
+    const params = providerParamsOf(c.params);
+    if (params === undefined) return Promise.resolve(providerFailure("provider-error"));
+    const slot = el("div");
+    this.box.replaceChildren(slot);
+    return runProvider(slot, params);
   }
 }

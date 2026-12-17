@@ -16,6 +16,30 @@ export type OnSuspended = (typeof ON_SUSPENDED)[number];
 /** Nivel que reporta un sitio suspendido con `onSuspended: bypass` (no es un escalón de la escalera). */
 export const BYPASS_KIND = "bypass";
 
+/**
+ * Convención del modo gateway: el widget renderiza el proveedor con esta `action` fija y `cdata` =
+ * id del desafío (solo Turnstile los admite y los devuelve). El servidor los exige si el proveedor
+ * los devuelve en el siteverify.
+ */
+export const GATEWAY_ACTION = "guardian-captcha";
+/** Por defecto reCAPTCHA v3 se acepta desde este puntaje (0..1). */
+export const DEFAULT_GATEWAY_MIN_SCORE = 0.5;
+/** Bits extra de PoW del desafío local endurecido que sigue a un fallo del proveedor en el navegador. */
+export const DEFAULT_CLIENT_FAILOVER_EXTRA_BITS = 2;
+
+/** Motivos con los que el widget informa que el proveedor externo falló en el navegador. */
+export const PROVIDER_FAILURES = [
+  "turnstile-load-failed",
+  "hcaptcha-load-failed",
+  "recaptcha-load-failed",
+  "provider-error",
+  "provider-expired",
+  "host-unavailable",
+] as const;
+export type ProviderFailure = (typeof PROVIDER_FAILURES)[number];
+export const isProviderFailure = (v: unknown): v is ProviderFailure =>
+  (PROVIDER_FAILURES as readonly unknown[]).includes(v);
+
 export const ACTION_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 export const DEFAULT_ACTION = "default";
 
@@ -52,8 +76,27 @@ export interface GatewaySiteConfig {
   readonly provider: GatewayProviderId;
   /** Sitekey pública del proveedor (la secreta va cifrada en `captcha_site.gateway_secret`). */
   readonly siteKey: string;
-  /** Si el proveedor no responde, se permite caer al motor local. */
+  /** Si el proveedor no responde (o falla en el navegador), se permite caer al motor local. */
   readonly failover: boolean;
+  /** reCAPTCHA v3: puntaje mínimo (0..1) cuando el proveedor lo devuelve. */
+  readonly minScore: number;
+  /** Bits extra de PoW del desafío local endurecido tras un fallo del proveedor en el navegador. */
+  readonly clientFailoverExtraBits: number;
+}
+
+/** Límite OPCIONAL por sitio e IP (por minuto). Sin valor, rige solo el límite global. */
+export interface RateLimitConfig {
+  readonly issuePerMinute?: number;
+  readonly redeemPerMinute?: number;
+  readonly siteverifyPerMinute?: number;
+}
+
+/** Datos del cliente en claro en los eventos: apagado por defecto (son datos personales). */
+export interface EventsConfig {
+  readonly storeClientIp: boolean;
+  readonly storeUserAgent: boolean;
+  /** Retención de los eventos del sitio; la purga aplica el menor entre esto y el tope global. */
+  readonly retentionDays?: number;
 }
 
 /** Pesos (0..100) que suma cada señal al puntaje de riesgo; 0 la apaga. */
@@ -86,6 +129,8 @@ export interface SiteConfig {
   /** Qué hace el sitio mientras está suspendido: rechazar (default) o dejar pasar (kill switch). */
   readonly onSuspended: OnSuspended;
   readonly defaultLocale: string;
+  readonly rateLimit: RateLimitConfig;
+  readonly events: EventsConfig;
 }
 
 /** Resultado de verificar la respuesta de un desafío. */

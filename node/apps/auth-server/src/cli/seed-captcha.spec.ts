@@ -96,6 +96,37 @@ describe("applyCaptchaSites", () => {
     expect(sitesOf(prisma)).toHaveLength(1);
   });
 
+  it("acepta las secciones de 16b (gateway ampliado, rateLimit, events), es idempotente y rechaza inválidos", async () => {
+    const { prisma, run } = await setup();
+    const site: CaptchaSiteSeed = {
+      ...SITE,
+      config: {
+        ladder: [
+          { minScore: 0, kind: "pow" },
+          { minScore: 50, kind: "gateway" },
+        ],
+        gateway: {
+          provider: "recaptcha",
+          siteKey: "pub",
+          failover: true,
+          minScore: 0.7,
+          clientFailoverExtraBits: 3,
+        },
+        rateLimit: { issuePerMinute: 20, siteverifyPerMinute: 200 },
+        events: { storeClientIp: true, storeUserAgent: false, retentionDays: 14 },
+      },
+    };
+    await run([site]);
+    const cfg = readSiteConfig(sitesOf(prisma)[0]?.config);
+    expect(cfg.gateway).toMatchObject({ minScore: 0.7, clientFailoverExtraBits: 3 });
+    expect(cfg.rateLimit).toEqual({ issuePerMinute: 20, siteverifyPerMinute: 200 });
+    expect(cfg.events).toEqual({ storeClientIp: true, storeUserAgent: false, retentionDays: 14 });
+    expect((await run([site])).report).toMatchObject({ updated: 0, unchanged: 1 });
+    const bad = { ...SITE, name: "malo", config: { events: { retentionDays: 0 } } };
+    await expect(run([bad])).rejects.toBeInstanceOf(SeedCaptchaConfigError);
+    expect(sitesOf(prisma)).toHaveLength(1);
+  });
+
   it("sin cambios: no escribe (aud_version intacto) y no genera secretas ni eventos", async () => {
     const { prisma, run, captured } = await setup();
     await run([SITE]);

@@ -29,6 +29,7 @@ import {
   type TenantCaptchaPolicy,
 } from "../modules/captcha/captcha-enforcement.service";
 import { CaptchaSiteService } from "../modules/captcha/captcha-site.service";
+import { runWithClientUserAgent } from "../modules/captcha/client-context";
 import {
   CaptchaService,
   type IssueResult,
@@ -54,16 +55,18 @@ export class CaptchaController {
   @HttpCode(200)
   @Throttle(captchaThrottle("issue"))
   issue(@Req() req: Request, @Body() dto: IssueDto): Promise<IssueResult> {
-    return this.captcha.issue(
-      {
-        siteKey: dto.sitekey,
-        host: dto.host,
-        action: dto.action,
-        locale: dto.locale,
-        honeypot: dto.hp,
-      },
-      req.ip,
-      { userAgent: req.get("user-agent"), acceptLanguage: req.get("accept-language") },
+    return runWithClientUserAgent(req.get("user-agent"), () =>
+      this.captcha.issue(
+        {
+          siteKey: dto.sitekey,
+          host: dto.host,
+          action: dto.action,
+          locale: dto.locale,
+          honeypot: dto.hp,
+        },
+        req.ip,
+        { userAgent: req.get("user-agent"), acceptLanguage: req.get("accept-language") },
+      ),
     );
   }
 
@@ -71,9 +74,11 @@ export class CaptchaController {
   @HttpCode(200)
   @Throttle(captchaThrottle("redeem"))
   solve(@Req() req: Request, @Body() dto: SolveDto): Promise<SolveResult> {
-    return this.captcha.solve(
-      { siteKey: dto.sitekey, challenge: dto.challenge, answer: dto.answer, honeypot: dto.hp },
-      req.ip,
+    return runWithClientUserAgent(req.get("user-agent"), () =>
+      this.captcha.solve(
+        { siteKey: dto.sitekey, challenge: dto.challenge, answer: dto.answer, honeypot: dto.hp },
+        req.ip,
+      ),
     );
   }
 
@@ -84,9 +89,11 @@ export class CaptchaController {
     @Req() req: Request,
     @Body() dto: RedeemDto,
   ): Promise<{ token: string; expiresAt: number }> {
-    return this.captcha.redeem(
-      { siteKey: dto.sitekey, ticket: dto.ticket, signals: dto.signals },
-      req.ip,
+    return runWithClientUserAgent(req.get("user-agent"), () =>
+      this.captcha.redeem(
+        { siteKey: dto.sitekey, ticket: dto.ticket, signals: dto.signals },
+        req.ip,
+      ),
     );
   }
 

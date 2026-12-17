@@ -4,10 +4,13 @@
 //  - El buffer tiene tope (`BUFFER_CAP`): superado, los eventos nuevos se descartan (y se cuentan).
 //  - Si el pod cae (o la base no responde al volcar), se PIERDE a lo sumo el buffer pendiente (~2 s
 //    de eventos): es telemetría, no auditoría. La auditoría de verdad es `audit_event`.
-//  - Nunca guarda la IP: solo `ipH` (HMAC con fecha, mismo esquema de GCT-1) y buckets de navegador/SO.
+//  - Siempre guarda `ipH` (HMAC con fecha, mismo esquema de GCT-1) y buckets de navegador/SO. La IP y el
+//    User-Agent en claro son OPCIONALES por sitio (`config.events`, apagado por defecto): el llamador
+//    decide si los pasa; este servicio solo los trunca (IP 64, UA 512).
 import { Injectable, Logger, type OnModuleDestroy } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import { normalizeIp, normalizeIpPrefix, userAgentNeedle } from "./client-ip";
 
 export const EVENT_OUTCOMES = [
   "issued",
@@ -46,6 +49,10 @@ export interface CaptchaEventInput {
   readonly solveMs?: number | undefined;
   readonly score?: number | undefined;
   readonly errorCode?: string | undefined;
+  /** IP en claro, ya canónica; solo si el sitio activó `events.storeClientIp`. */
+  readonly ip?: string | undefined;
+  /** User-Agent en claro; solo si el sitio activó `events.storeUserAgent`. */
+  readonly userAgent?: string | undefined;
 }
 
 export interface EventView {
@@ -63,6 +70,16 @@ export interface EventView {
   readonly solveMs: number | null;
   readonly score: number | null;
   readonly errorCode: string | null;
+  /** `null` si el sitio no guardó la IP en claro. */
+  readonly ip: string | null;
+  readonly userAgent: string | null;
+}
+
+export class InvalidEventFilterError extends Error {
+  constructor(readonly filter: "ip" | "ipPrefix" | "userAgent") {
+    super(`INVALID_EVENT_FILTER:${filter}`);
+    this.name = "InvalidEventFilterError";
+  }
 }
 
 export interface EventFilters {
@@ -73,6 +90,12 @@ export interface EventFilters {
   readonly to?: Date | undefined;
   /** Id de un evento: solo los de la misma IP (mismo `ipH`, es decir, el mismo día UTC). */
   readonly sameIpAs?: string | undefined;
+  /** IP exacta en claro (v4 o v6); solo coincide con eventos que la guardaron. */
+  readonly ip?: string | undefined;
+  /** Prefijo de IP (`10.1.` o `2001:db8:`) sobre las guardadas en claro. */
+  readonly ipPrefix?: string | undefined;
+  /** Texto contenido en el User-Agent guardado (sin distinguir mayúsculas; sin regex). */
+  readonly userAgent?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
 }
@@ -130,6 +153,8 @@ export class CaptchaEventsService implements OnModuleDestroy {
       solveMs: ev.solveMs ?? null,
       score: ev.score ?? null,
       errorCode: ev.errorCode?.slice(0, 64) ?? null,
+      ip: ev.ip?.slice(0, 64) ?? null,
+      userAgent: ev.userAgent?.slice(0, 512) ?? null,
     });
     this.ensureTimer();
     if (this.buffer.length >= FLUSH_BATCH) void this.flush();
@@ -175,6 +200,19 @@ export class CaptchaEventsService implements OnModuleDestroy {
     await this.flush();
   }
 
+  /**
+   * Borra la IP y el User-Agent en claro ya guardados de un sitio (el `ipH` y el resto del evento
+   * se conservan). Devuelve cuántos eventos tenían alguno de los dos.
+   */
+  async clearClientData(siteId: string): Promise<number> {
+    await this.flush(); // lo pendiente en el buffer también cuenta
+    const { count } = await this.prisma.captchaEvent.updateMany({
+      where: { siteId, OR: [{ ip: { not: null } }, { userAgent: { not: null } }] },
+      data: { ip: null, userAgent: null },
+    });
+    return count;
+  }
+
   async list(siteId: string, f: EventFilters): Promise<EventsPage> {
     const limit = Math.min(Math.max(f.limit ?? 50, 1), EVENTS_PAGE_MAX);
     const and: Prisma.CaptchaEventWhereInput[] = [];
@@ -185,6 +223,22 @@ export class CaptchaEventsService implements OnModuleDestroy {
       // Sin referencia (o sin IP conocida) el filtro no devuelve nada: nunca "todo".
       if (ref === null || ref.ipH === "") return { items: [], nextCursor: null };
       and.push({ ipH: ref.ipH });
+    }
+    // Filtros por IP/UA en claro: valores validados (un valor inválido es un error, nunca "todo").
+    if (f.ip !== undefined) {
+      const ip = normalizeIp(f.ip);
+      if (ip === undefined) throw new InvalidEventFilterError("ip");
+      and.push({ ip });
+    }
+    if (f.ipPrefix !== undefined) {
+      const prefix = normalizeIpPrefix(f.ipPrefix);
+      if (prefix === undefined) throw new InvalidEventFilterError("ipPrefix");
+      and.push({ ip: { startsWith: prefix } });
+    }
+    if (f.userAgent !== undefined) {
+      const needle = userAgentNeedle(f.userAgent);
+      if (needle === undefined) throw new InvalidEventFilterError("userAgent");
+      and.push({ userAgent: { contains: needle, mode: "insensitive" } });
     }
     const cursor = decodeEventCursor(f.cursor);
     if (cursor !== undefined) {
@@ -231,6 +285,8 @@ export class CaptchaEventsService implements OnModuleDestroy {
         solveMs: r.solveMs,
         score: r.score,
         errorCode: r.errorCode,
+        ip: r.ip,
+        userAgent: r.userAgent,
       })),
       nextCursor: last === undefined ? null : encodeCursor(last.ts, last.id),
     };

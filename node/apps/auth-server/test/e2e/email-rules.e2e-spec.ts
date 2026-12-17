@@ -24,6 +24,7 @@ describe("reglas de email (e2e, sin base)", () => {
   let evaluator: CreatedClient;
   let evaluatorB: CreatedClient;
   let noScope: CreatedClient;
+  let noScopeWithEvaluate: CreatedClient;
   const rs = (code = ""): string => `${w.base}/email-rulesets${code === "" ? "" : `/${code}`}`;
   const rules = (code: string, tail = ""): string => `${rs(code)}/rules${tail}`;
 
@@ -40,6 +41,11 @@ describe("reglas de email (e2e, sin base)", () => {
       name: "sin-scope",
       allowedAuthModes: ["basic"],
       scopes: ["reports:read"],
+    });
+    noScopeWithEvaluate = await createClient(w, {
+      name: "sistema-c",
+      allowedAuthModes: ["basic"],
+      scopes: ["email-rules:evaluate"],
     });
     evaluatorB = await createClient(other, {
       name: "sistema-b",
@@ -519,7 +525,7 @@ describe("reglas de email (e2e, sin base)", () => {
       expect(text).toContain("'=cmd|'/c calc'!A1@*");
       expect(text).toContain("'@evil");
       expect(text.split("\r\n")[0]).toBe(
-        "target,operator,pattern,effect,priority,caseSensitive,matchSubdomains,validFrom,validUntil,active,description",
+        "target,operator,pattern,effect,priority,caseSensitive,matchSubdomains,validFrom,validUntil,active,description,reason",
       );
       await create("ex-back");
       const back = bodyOf(
@@ -596,6 +602,157 @@ describe("reglas de email (e2e, sin base)", () => {
       const after = bodyOf(await evaluate(evaluator, "vc-demo", "a@example.com").expect(200));
       expect(Number(after.version)).toBe(v1 + 1);
       expect(after.decision).toBe("allow");
+    });
+  });
+  describe("alias, motivo por regla y dueños del ruleset (oleada 16a)", () => {
+    it("aliasPolicy: default allow; con deny rechaza el +etiqueta con alias-not-allowed y matchedBy", async () => {
+      const created = await create("al-demo");
+      expect(created).toMatchObject({ aliasPolicy: "allow", ownerClients: [] });
+      await addRule("al-demo", { target: "domain", operator: "equals", pattern: "example.com" });
+      const allow = bodyOf(await evaluate(evaluator, "al-demo", "ana+x@example.com").expect(200));
+      expect(allow).toMatchObject({
+        decision: "allow",
+        reason: "rule",
+        matchedBy: "rule",
+        normalizedEmail: "ana+x@example.com",
+        canonicalEmail: "ana@example.com",
+      });
+      await w.admin.patch(rs("al-demo"), { aliasPolicy: "deny" }).expect(200);
+      const deny = bodyOf(await evaluate(evaluator, "al-demo", "ana+x@example.com").expect(200));
+      expect(deny).toMatchObject({
+        decision: "deny",
+        reason: "alias-not-allowed",
+        matchedBy: "alias-policy",
+        canonicalEmail: "ana@example.com",
+      });
+      expect(deny.ruleId).toBeUndefined();
+      expect(
+        bodyOf(await evaluate(evaluator, "al-demo", "ana@example.com").expect(200)),
+      ).toMatchObject({ decision: "allow", matchedBy: "rule" });
+      const m = bodyOf(await evaluate(evaluator, "al-demo", "sin-arroba").expect(200));
+      expect(m).toMatchObject({ matchedBy: "malformed", normalizedEmail: null });
+      await w.admin.patch(rs("al-demo"), { aliasPolicy: "otra" }).expect(400);
+      const ev = t.prisma.auditEvent.rows.find(
+        (r) => r.action === "admin.email-rulesets.update-alias-policy",
+      );
+      expect(ev).toBeDefined();
+    });
+
+    it("el canónico cuenta en las reglas de email: equals y not_equals", async () => {
+      await create("ca-demo");
+      await addRule("ca-demo", {
+        target: "email",
+        operator: "equals",
+        pattern: "vip@example.com",
+        priority: 1,
+      });
+      expect(
+        bodyOf(await evaluate(evaluator, "ca-demo", "vip+promo@example.com").expect(200)),
+      ).toMatchObject({ decision: "allow", matchedBy: "rule" });
+      await create("ca-neg", { mode: "denylist" });
+      await addRule("ca-neg", {
+        target: "email",
+        operator: "not_equals",
+        pattern: "vip@example.com",
+        effect: "deny",
+      });
+      // vip+x: el canónico coincide con el patrón, así que not_equals NO aplica (queda el default allow)
+      expect(
+        bodyOf(await evaluate(evaluator, "ca-neg", "vip+x@example.com").expect(200)),
+      ).toMatchObject({ decision: "allow", reason: "default" });
+      expect(
+        bodyOf(await evaluate(evaluator, "ca-neg", "otro@example.com").expect(200)),
+      ).toMatchObject({ decision: "deny", reason: "rule" });
+    });
+
+    it("reason por regla: alta, edición, validación, traza de probar y CSV ida y vuelta", async () => {
+      await create("rs-demo");
+      const r = await addRule("rs-demo", {
+        target: "domain",
+        operator: "equals",
+        pattern: "example.com",
+        reason: "Convenio con el cliente",
+      });
+      expect(r.reason).toBe("Convenio con el cliente");
+      await w.admin
+        .post(rules("rs-demo"), {
+          effect: "allow",
+          target: "domain",
+          operator: "equals",
+          pattern: "example.org",
+          reason: "x".repeat(256),
+        })
+        .expect(400);
+      const upd = bodyOf(
+        await w.admin
+          .patch(rules("rs-demo", `/${String(r.id)}`), { reason: "Convenio 2026" })
+          .expect(200),
+      );
+      expect(upd.reason).toBe("Convenio 2026");
+      const test = bodyOf(
+        await w.admin.post(`${rs("rs-demo")}/test`, { email: "a@example.com" }).expect(200),
+      );
+      const trace = list(test.trace);
+      expect(trace[0]).toMatchObject({ status: "matched", reason: "Convenio 2026" });
+      expect(test).toMatchObject({ matchedBy: "rule", canonicalEmail: "a@example.com" });
+      const csv = (await w.admin.get(rules("rs-demo", "/export")).expect(200)).text;
+      expect(csv.split("\r\n")[1]).toContain("Convenio 2026");
+      await create("rs-back");
+      await w.admin.post(rules("rs-back", "/import"), { csv }).expect(200);
+      expect(list(bodyOf(await w.admin.get(rules("rs-back")).expect(200)).items)[0]?.reason).toBe(
+        "Convenio 2026",
+      );
+      // un CSV anterior, sin la columna reason, sigue importando
+      await create("rs-old");
+      const old = await w.admin
+        .post(rules("rs-old", "/import"), {
+          csv: "target,operator,pattern,effect\ndomain,equals,example.com,allow\n",
+        })
+        .expect(200);
+      expect(bodyOf(old)).toMatchObject({ applied: true, toCreate: 1 });
+    });
+
+    it("ownerClients: valida existencia en el tenant, y solo los dueños evalúan (404 genérico al resto)", async () => {
+      await create("ow-demo");
+      await w.admin.patch(rs("ow-demo"), { ownerClients: ["no-existe"] }).expect(422);
+      // un cliente de OTRO tenant tampoco vale
+      await w.admin.patch(rs("ow-demo"), { ownerClients: [evaluatorB.clientId] }).expect(422);
+      await w.admin
+        .patch(rs("ow-demo"), {
+          ownerClients: Array.from({ length: 21 }, (_, i) => `c${String(i)}`),
+        })
+        .expect(400);
+      const set = bodyOf(
+        await w.admin.patch(rs("ow-demo"), { ownerClients: [evaluator.clientId] }).expect(200),
+      );
+      expect(set.ownerClients).toEqual([evaluator.clientId]);
+      await evaluate(evaluator, "ow-demo", "a@example.com").expect(200);
+      const foreign = await evaluate(noScopeWithEvaluate, "ow-demo", "a@example.com").expect(404);
+      const missing = await evaluate(noScopeWithEvaluate, "no-existe", "a@example.com").expect(404);
+      expect({ ...foreign.body, traceId: "" }).toEqual({ ...missing.body, traceId: "" });
+      // vacío = como hoy: cualquier cliente del tenant con el scope
+      await w.admin.patch(rs("ow-demo"), { ownerClients: [] }).expect(200);
+      await evaluate(noScopeWithEvaluate, "ow-demo", "a@example.com").expect(200);
+      expect(
+        t.prisma.auditEvent.rows.some((r) => r.action === "admin.email-rulesets.update-owners"),
+      ).toBe(true);
+    });
+
+    it("copiar un ruleset conserva aliasPolicy, dueños y motivos", async () => {
+      await create("cq-src", { aliasPolicy: "deny", ownerClients: [evaluator.clientId] });
+      await addRule("cq-src", {
+        target: "domain",
+        operator: "equals",
+        pattern: "example.com",
+        reason: "motivo",
+      });
+      const copy = bodyOf(
+        await w.admin.post(`${rs("cq-src")}/copy`, { code: "cq-dst", name: "Copia" }).expect(201),
+      );
+      expect(copy).toMatchObject({ aliasPolicy: "deny", ownerClients: [evaluator.clientId] });
+      expect(list(bodyOf(await w.admin.get(rules("cq-dst")).expect(200)).items)[0]?.reason).toBe(
+        "motivo",
+      );
     });
   });
 });

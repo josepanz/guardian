@@ -2,14 +2,45 @@
 // implementa `verify` detrás de la misma interfaz; el motor no conoce sus formatos.
 import type { GatewayProviderId } from "../captcha.types";
 
-/** `unavailable` = el proveedor no respondió (timeout, red, 5xx, circuito abierto, respuesta ilegible). */
+/** Código de evento cuando el proveedor dijo `success` pero la respuesta no cumple lo esperado. */
+export type GatewayFailure =
+  | "gateway-hostname-mismatch"
+  | "gateway-action-mismatch"
+  | "gateway-cdata-mismatch"
+  | "gateway-low-score";
+
+/**
+ * `unavailable` = el proveedor no respondió (timeout, red, 5xx, circuito abierto, respuesta ilegible).
+ * `rejected` puede traer `code` si el proveedor aceptó pero la respuesta incumple las expectativas.
+ */
 export type GatewayVerdict =
-  { readonly status: "ok" } | { readonly status: "rejected" } | { readonly status: "unavailable" };
+  | { readonly status: "ok" }
+  | { readonly status: "rejected"; readonly code?: GatewayFailure }
+  | { readonly status: "unavailable" };
+
+/** Lo que el servidor exige de la respuesta del proveedor (nada de esto sale del cliente). */
+export interface GatewayExpectation {
+  /** Host firmado en el desafío. */
+  readonly host: string;
+  /** Hostnames permitidos del sitio (patrones exactos o `*.dominio`). */
+  readonly allowedHosts: readonly string[];
+  /**
+   * Hostname del propio servidor de captcha: el widget del proveedor corre en el iframe de guardian,
+   * así que el proveedor suele informar ESE hostname y no el de la página que lo embebe.
+   */
+  readonly frameHost?: string | undefined;
+  readonly action: string;
+  /** Id del desafío (`cdata`). */
+  readonly cdata: string;
+  /** Puntaje mínimo (reCAPTCHA v3). */
+  readonly minScore: number;
+}
 
 export interface GatewayVerifyInput {
   readonly secret: string;
   readonly response: string;
   readonly remoteIp?: string | undefined;
+  readonly expect: GatewayExpectation;
 }
 
 export interface GatewayAdapter {

@@ -14,6 +14,7 @@ export interface RuleDraft {
   readonly validUntil: string;
   readonly active: boolean;
   readonly description: string;
+  readonly reason: string;
 }
 
 export const EMPTY_DRAFT: RuleDraft = {
@@ -28,6 +29,7 @@ export const EMPTY_DRAFT: RuleDraft = {
   validUntil: "",
   active: true,
   description: "",
+  reason: "",
 };
 
 const pad = (n: number): string => String(n).padStart(2, "0");
@@ -58,6 +60,7 @@ export const draftOf = (r: EmailRule): RuleDraft => ({
   validUntil: isoToInput(r.validUntil),
   active: r.active,
   description: r.description ?? "",
+  reason: r.reason ?? "",
 });
 
 /** Cuerpo de la API; el servidor decide si es válido (422 con códigos cerrados). */
@@ -75,5 +78,6 @@ export function draftBody(d: RuleDraft): Record<string, unknown> {
     validUntil: inputToIso(d.validUntil),
     active: d.active,
     description: d.description.trim() === "" ? null : d.description.trim(),
+    reason: d.reason.trim() === "" ? null : d.reason.trim(),
   };
 }

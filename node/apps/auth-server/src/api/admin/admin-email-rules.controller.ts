@@ -59,6 +59,7 @@ function toInput(dto: RuleBody): Partial<RuleInput> {
     ...(dto.validUntil === undefined ? {} : { validUntil: date(dto.validUntil) }),
     ...(dto.active === undefined ? {} : { active: dto.active }),
     ...(dto.description === undefined ? {} : { description: dto.description }),
+    ...(dto.reason === undefined ? {} : { reason: dto.reason }),
   };
 }
 

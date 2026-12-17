@@ -34,6 +34,7 @@ Son públicos, no pasan por el rate limit y no devuelven detalles internos.
 - El `traceId` que recibe el cliente en un error correlaciona con el log del server y con los eventos de auditoría (`GET /v1/admin/tenants/:tenantId/audit?traceId=...`).
 - En el arranque se emiten warnings que conviene revisar tras cada despliegue: variables legadas (`DATABASE_URL`, `REDIS_URL`) en uso, `Redis no configurado: se usa memoria por pod`, `GUARDIAN_MASTER_KEY_BOOTSTRAP=true` (apagar tras el primer arranque) y modos `open`/`shadow` elegidos explícitamente.
 - Los servicios que usan las librerías de guardian pueden emitir eventos `shadow` (una línea JSON con `check`, `result`, `reason`, `route`, `clientId`) mientras migran de `off` a `enforce`: ver [10.7](10-modos-de-integracion.md#107-migración-progresiva-off--shadow--enforce). Alertá sobre las denegaciones nuevas, no sobre los allow.
+- Reglas de email en los flujos propios ([4b, 21.1](04b-api-administracion.md#211-reglas-de-email-en-los-flujos-propios-de-guardian-por-tenant)): un ruleset configurado que no existe (o falla al evaluar) deja un log de **error** `Error de configuración: el ruleset "<code>" del flujo <flujo> no existe (tenant <id>, modo <modo>)` y el evento de auditoría `EMAIL_RULES_FLOW_CONFIG_ERROR`; en `enforce` el alta se rechaza (fallo cerrado), así que conviene alertar sobre esa línea. Los logs y la auditoría nunca llevan el email: solo `emailHash` (HMAC con clave, 16 hex).
 - La línea `Master keys cargadas: v1=verify-only(kcv ..) v2=active(kcv ..)` muestra versión, estado y KCV de cada ROOT: compararla con el acta de la ceremonia.
 
 ### OpenTelemetry
@@ -145,7 +146,7 @@ El secreto se muestra una sola vez. La revocación se propaga a los validadores 
 
 ### Sitekey y secreta de captcha
 
-`POST /v1/admin/tenants/:tenantId/captcha-sites/:siteId/rotate-secret` y `.../rotate-sitekey`. Usá el período de gracia solo si no hay abuso activo.
+`POST /v1/admin/tenants/:tenantId/captcha-sites/:siteId/rotate-secret` y `.../rotate-sitekey`. Usá el período de gracia solo si no hay abuso activo. Cada rotación acepta `{ "graceHours": 0..168 }` para elegir la gracia de esa rotación (`0` corta la anterior al instante, ideal ante una filtración; sin valor rige `CAPTCHA_SECRET_GRACE_SECONDS` o `CAPTCHA_SITEKEY_GRACE_SECONDS`) y la elegida queda en la auditoría. El panel tiene el campo "Gracia al rotar".
 
 ### GitOps con Argo CD (seed declarativo)
 
@@ -227,6 +228,15 @@ El job de purga corre en el server (`PURGE_ENABLED`, por defecto `true`) o, en K
 | Eventos de captcha por sitio              | `CAPTCHA_EVENTS_RETENTION_DAYS`      | 1 a 365        | 30      |
 
 Los eventos de captcha (`captcha_event`) se purgan por `ts` con la misma tarea. Se escriben con buffer en memoria (cada 2 s o 200 eventos): ante la caída de un pod se pierde, a lo sumo, ese buffer; no es un registro de auditoría. Si la tabla crece por un ataque, bajá la retención (el borrado es por rango de `ts`, con índice).
+
+**Privacidad: IP y User-Agent en claro (opcional).** Por defecto `captcha_event` guarda solo `ipH` (HMAC de la IP con la fecha, que no se puede revertir ni cruzar entre días) y navegador y sistema en categorías gruesas. Cada sitio puede activar `events.storeClientIp` y `events.storeUserAgent` para investigar abusos; entonces se guardan `ip` y `user_agent` (nulos en el resto de los eventos) y el panel muestra sus columnas y filtros. Son **datos personales**:
+
+- guardian no decide la **base legal** ni redacta el aviso de privacidad: esa responsabilidad es de quien opera el sitio. Activalo solo con un motivo concreto (seguridad, prevención de fraude) y documentalo en tu política;
+- definí una **retención corta**: `events.retentionDays` (1 a 365) en el sitio. La purga borra los eventos del sitio más viejos que `min(events.retentionDays, CAPTCHA_EVENTS_RETENTION_DAYS)`; un valor mayor al global no lo alarga (aplica el global) y los eventos viejos del sitio se van completos, no solo la IP;
+- apagar la opción solo frena los **nuevos** eventos. Lo ya guardado se borra con `POST .../events/clear-client-data` (o el botón "Borrar IP y User-Agent ya guardados" de la configuración del sitio), que deja el resto del evento y su `ipH`, y queda auditado (`CAPTCHA_CLIENT_DATA_CLEARED`);
+- el acceso a esos datos es el permiso `captcha:read`; restringilo como al resto de los datos personales y no los expongas en logs ni dashboards. El servidor nunca los escribe en sus logs.
+
+Los sitios con `events.retentionDays` se revisan en cada corrida de la purga (se lee la configuración de todos los sitios y se decide en memoria).
 
 La purga elimina además filas vencidas de jti, PAR, interacciones OAuth, códigos de autorización, tokens de usuario, transacciones de federación, sesiones SSO, tokens revocados, redenciones y fallos de captcha y bloqueos por IP. La única excepción al append-only de `data_audit_log` es esta purga por retención, que recorta el prefijo más viejo. La purga no toca `audit_event`.
 

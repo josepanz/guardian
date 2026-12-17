@@ -6,7 +6,14 @@
 import { Injectable } from "@nestjs/common";
 import { jsonObjectOf, OutboundError, OutboundService } from "../../outbound/outbound.service";
 import type { GatewayProviderId } from "../captcha.types";
-import type { GatewayAdapter, GatewayVerdict, GatewayVerifyInput } from "./gateway.types";
+import type {
+  GatewayAdapter,
+  GatewayExpectation,
+  GatewayFailure,
+  GatewayVerdict,
+  GatewayVerifyInput,
+} from "./gateway.types";
+import { checkProviderBody } from "./provider-checks";
 
 @Injectable()
 export abstract class FormGatewayAdapter implements GatewayAdapter {
@@ -20,6 +27,12 @@ export abstract class FormGatewayAdapter implements GatewayAdapter {
   protected accepts(body: Readonly<Record<string, unknown>>): boolean {
     return body.success === true;
   }
+
+  /** Reglas propias de un proveedor, además de hostname/action/cdata (que valen para los tres). */
+  protected readonly extraCheck?: (
+    body: Readonly<Record<string, unknown>>,
+    expect: GatewayExpectation,
+  ) => GatewayFailure | undefined;
 
   async verify(input: GatewayVerifyInput): Promise<GatewayVerdict> {
     const form = new URLSearchParams({ secret: input.secret, response: input.response });
@@ -37,7 +50,10 @@ export abstract class FormGatewayAdapter implements GatewayAdapter {
       if (res.status === 429 || res.status >= 500) return { status: "unavailable" };
       const body = jsonObjectOf(res);
       if (body === undefined) return { status: "unavailable" };
-      return this.accepts(body) ? { status: "ok" } : { status: "rejected" };
+      if (!this.accepts(body)) return { status: "rejected" };
+      const failure =
+        checkProviderBody(body, input.expect) ?? this.extraCheck?.(body, input.expect);
+      return failure === undefined ? { status: "ok" } : { status: "rejected", code: failure };
     } catch (e) {
       if (e instanceof OutboundError) return { status: "unavailable" };
       throw e;
