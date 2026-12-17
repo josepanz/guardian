@@ -971,7 +971,7 @@ sequenceDiagram
     G-->>U: 202 {} (y el email de verificación)
   else no permitido (enforce)
     G->>A: EMAIL_RULES_FLOW_BLOCKED (emailHash, sin el email)
-    G-->>U: 202 {} (idéntico; no se crea nada ni se envía nada)
+    G-->>U: 202 vacío (idéntico, no se crea ni se envía nada)
   end
 ```
 
