@@ -827,7 +827,7 @@ curl -s https://auth.example.com/v1/credentials/verify \
 
 ### POST /v1/email-rules/evaluate
 
-Pregunta si un email está permitido por un **ruleset de email** del tenant del cliente (p. ej. "¿puede registrarse esta dirección en mi sistema?"). Se autentica como API Client (Basic, API key, GRS-1 o Bearer `client_credentials`) con el scope **`email-rules:evaluate`**. El cliente solo ve los rulesets de **su** tenant: uno ajeno, inexistente o borrado es el mismo `404`. Los rulesets se administran en [4b, sección 21](04b-api-administracion.md#21-reglas-de-email-por-tenant) y en la pantalla de [reglas de email](06-pantallas.md#reglas-de-email--admin-email-rules).
+Pregunta si un email está permitido por un **ruleset de email** del tenant del cliente (p. ej. "¿puede registrarse esta dirección en mi sistema?"). Se autentica como API Client (Basic, API key, GRS-1 o Bearer `client_credentials`) con el scope **`email-rules:evaluate`**. El cliente solo ve los rulesets de **su** tenant: uno ajeno, inexistente o borrado es el mismo `404`; y si el ruleset define **dueños** (`ownerClients`), un cliente que no esté en la lista recibe también ese mismo `404` genérico. Los rulesets se administran en [4b, sección 21](04b-api-administracion.md#21-reglas-de-email-por-tenant) y en la pantalla de [reglas de email](06-pantallas.md#reglas-de-email--admin-email-rules).
 
 Cuerpo (todo campo no listado es 400): `ruleset` (el `code` del ruleset, `^[a-z0-9]+(-[a-z0-9]+)*$`, hasta 64) y `email` (hasta 512 caracteres).
 
@@ -838,18 +838,43 @@ curl -s https://auth.example.com/v1/email-rules/evaluate \
 ```
 
 ```json
-{ "decision": "allow", "reason": "rule", "ruleId": "r_EXAMPLE", "version": 7, "cacheTtl": 300 }
+{
+  "decision": "allow",
+  "reason": "rule",
+  "matchedBy": "rule",
+  "ruleId": "r_EXAMPLE",
+  "version": 7,
+  "normalizedEmail": "Ana.Perez@example.com",
+  "canonicalEmail": "Ana.Perez@example.com",
+  "cacheTtl": 300
+}
 ```
 
-| Campo      | Significado                                                                                                                                     |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `decision` | `allow` o `deny`.                                                                                                                               |
-| `reason`   | `rule` (decidió una regla), `default` (ninguna coincidió: rige el default del modo), `malformed` (el email no es válido) o `ruleset-suspended`. |
-| `ruleId`   | Id público de la regla que decidió; solo con `reason: "rule"`. Es para diagnóstico interno: **no se lo muestres al usuario final**.             |
-| `version`  | Sube con cada cambio del ruleset o de sus reglas: usala como clave de caché.                                                                    |
-| `cacheTtl` | Segundos que conviene cachear: 300 si es allow, 60 si es deny, 15 si el ruleset está suspendido.                                                |
+Con el ruleset en `aliasPolicy: "deny"` y el email `ana+promo@example.com`:
 
-**Semántica.** (1) Si el ruleset está **suspendido** es un interruptor de emergencia: responde `allow` con `ruleset-suspended`, sin mirar el email. (2) El email se **normaliza**: recorte de bordes, exactamente un `@`, parte local de 1 a 64 octetos (no se modifica ni se pasa a minúsculas), total de hasta 254, dominio en minúsculas sin punto final, IDN convertido a punycode y sintaxis de hostname con al menos dos etiquetas; si no cumple, `deny` con `malformed`. (3) Candidatas: reglas activas, no borradas y vigentes (`[validFrom, validUntil)`). (4) Orden: prioridad ascendente, a igual prioridad `deny` antes que `allow`, luego id. (5) La **primera coincidencia** decide. (6) Sin coincidencia: `allowlist` niega y `denylist` permite. Las regex corren con RE2 (sin retroceso) y fallan cerrado: una `allow` con regex inválida no habilita nada y una `deny` inválida bloquea.
+```json
+{
+  "decision": "deny",
+  "reason": "alias-not-allowed",
+  "matchedBy": "alias-policy",
+  "version": 8,
+  "normalizedEmail": "ana+promo@example.com",
+  "canonicalEmail": "ana@example.com",
+  "cacheTtl": 60
+}
+```
+
+| Campo                               | Significado                                                                                                                                                                                                                     |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `decision`                          | `allow` o `deny`.                                                                                                                                                                                                               |
+| `reason`                            | `rule` (decidió una regla), `default` (ninguna coincidió: rige el default del modo), `malformed` (el email no es válido), `ruleset-suspended` o `alias-not-allowed` (política de alias `deny`). Se conserva por compatibilidad. |
+| `matchedBy`                         | Qué mecanismo decidió: `alias-policy`, `rule`, `default`, `malformed` o `ruleset-suspended`. Los clientes anteriores lo ignoran.                                                                                                |
+| `normalizedEmail`, `canonicalEmail` | Dirección normalizada (dominio en minúsculas/punycode) y su **forma canónica** (parte local sin `+etiqueta`, sin tocar los puntos); `null` si el email es malformado. Contienen datos personales: no los registres.             |
+| `ruleId`                            | Id público de la regla que decidió; solo con `reason: "rule"`. Es para diagnóstico interno: **no se lo muestres al usuario final**.                                                                                             |
+| `version`                           | Sube con cada cambio del ruleset o de sus reglas: usala como clave de caché.                                                                                                                                                    |
+| `cacheTtl`                          | Segundos que conviene cachear: 300 si es allow, 60 si es deny, 15 si el ruleset está suspendido.                                                                                                                                |
+
+**Semántica.** (1) Si el ruleset está **suspendido** es un interruptor de emergencia: responde `allow` con `ruleset-suspended`, sin mirar el email. (2) El email se **normaliza**: recorte de bordes, exactamente un `@`, parte local de 1 a 64 octetos (no se modifica ni se pasa a minúsculas), total de hasta 254, dominio en minúsculas sin punto final, IDN convertido a punycode y sintaxis de hostname con al menos dos etiquetas; si no cumple, `deny` con `malformed`. (3) **Política de alias**: con `aliasPolicy: "deny"`, un email cuya parte local tiene `+` se rechaza (`alias-not-allowed`, `matchedBy: "alias-policy"`) **antes** de evaluar las reglas; con `allow` (el default de los rulesets existentes) no pasa nada especial. (4) Candidatas: reglas activas, no borradas y vigentes (`[validFrom, validUntil)`). (5) Orden: prioridad ascendente, a igual prioridad `deny` antes que `allow`, luego id. (6) La **primera coincidencia** decide; cada regla de `target: email` se compara contra el email **original** y contra su forma **canónica** (la coincidencia de cualquiera de los dos cuenta; `not_equals` exige que **ninguno** coincida). (7) Sin coincidencia: `allowlist` niega y `denylist` permite. Las regex corren con RE2 (sin retroceso) y fallan cerrado: una `allow` con regex inválida no habilita nada y una `deny` inválida bloquea.
 
 Errores: 400 (cuerpo mal formado), 401 (credencial ausente o inválida), 403 (falta el scope), 404 (ruleset de otro tenant, inexistente o borrado), 429 (rate limit del cliente, con `Retry-After`: el mismo `rateLimitPerMinute` y `burst` del API Client y el throttler global). La respuesta lleva `Cache-Control: no-store`: el que cachea es el cliente (ver [9.6.1](09-librerias-node.md#961-reglas-de-email) y [Java](08-librerias-java.md#reglas-de-email-en-java)).
 

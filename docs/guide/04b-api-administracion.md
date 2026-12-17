@@ -63,136 +63,138 @@ export T="V1StGXR8_Z5jdHi6B-myT"                    # id público del tenant
 
 ### 2.1 Por tenant (`/v1/admin/tenants/:tenantId/...`)
 
-| Método    | Ruta                                                       | Permiso                                           | Notas                                                           |
-| --------- | ---------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------- |
-| GET       | `/v1/admin/tenants`                                        | `tenants:read`                                    | `includeDeleted`                                                |
-| POST      | `/v1/admin/tenants`                                        | `tenants:create`                                  | SU, MC (201 o 202)                                              |
-| POST      | `/v1/admin/tenants/:deletedTenant/restore`                 | `tenants:update`                                  | SU                                                              |
-| GET       | `/v1/admin/tenants/:tenantId`                              | `tenants:read`                                    |                                                                 |
-| PATCH     | `/v1/admin/tenants/:tenantId`                              | `tenants:update`                                  | SU                                                              |
-| DELETE    | `/v1/admin/tenants/:tenantId`                              | `tenants:delete`                                  | 204, lógico                                                     |
-| GET       | `.../memberships`                                          | `memberships:read`                                |                                                                 |
-| PUT       | `.../memberships/:userId`                                  | `memberships:create`                              | 204                                                             |
-| DELETE    | `.../memberships/:userId`                                  | `memberships:delete`                              | 204                                                             |
-| GET       | `.../users`                                                | `users:read`                                      | `includeDeleted`                                                |
-| POST      | `.../users`                                                | `users:create`                                    | 201                                                             |
-| GET       | `.../users/:userId`                                        | `users:read`                                      |                                                                 |
-| PATCH     | `.../users/:userId`                                        | `users:update`                                    |                                                                 |
-| DELETE    | `.../users/:userId`                                        | `users:delete`                                    | 204, lógico                                                     |
-| POST      | `.../users/:userId/restore`                                | `users:update`                                    | vuelve `disabled`                                               |
-| PUT       | `.../users/:userId/roles/:roleId`                          | `roles:assign`                                    | MC (200 o 202)                                                  |
-| DELETE    | `.../users/:userId/roles/:roleId`                          | `roles:assign`                                    | 204                                                             |
-| POST      | `.../users/:userId/permissions`                            | `permissions:assign`                              | MC (201 o 202)                                                  |
-| DELETE    | `.../users/:userId/permissions/:permissionId`              | `permissions:assign`                              | 204                                                             |
-| GET       | `.../roles`                                                | `roles:read`                                      | `includeDeleted`                                                |
-| POST      | `.../roles`                                                | `roles:create`                                    | 201                                                             |
-| GET       | `.../roles/:roleId`                                        | `roles:read`                                      |                                                                 |
-| PATCH     | `.../roles/:roleId`                                        | `roles:update`                                    |                                                                 |
-| PUT       | `.../roles/:roleId/permissions`                            | `roles:update`                                    | reemplaza el conjunto                                           |
-| POST      | `.../roles/:roleId/restore`                                | `roles:update`                                    |                                                                 |
-| DELETE    | `.../roles/:roleId`                                        | `roles:delete`                                    | 204                                                             |
-| GET       | `.../identity-sources`                                     | `identity-sources:read`                           | `includeDeleted`                                                |
-| POST      | `.../identity-sources`                                     | `identity-sources:create`                         | SU, 201                                                         |
-| GET       | `.../identity-sources/:sourceId`                           | `identity-sources:read`                           |                                                                 |
-| PATCH     | `.../identity-sources/:sourceId`                           | `identity-sources:update`                         | SU                                                              |
-| DELETE    | `.../identity-sources/:sourceId`                           | `identity-sources:delete`                         | 204                                                             |
-| GET       | `.../identity-sources/:sourceId/rules`                     | `identity-sources:read`                           | `includeDeleted`                                                |
-| POST      | `.../identity-sources/:sourceId/rules`                     | `identity-sources:update`                         | 201                                                             |
-| PATCH     | `.../identity-sources/:sourceId/rules/:ruleId`             | `identity-sources:update`                         |                                                                 |
-| DELETE    | `.../identity-sources/:sourceId/rules/:ruleId`             | `identity-sources:update`                         | 204                                                             |
-| GET       | `.../identity-sources/:sourceId/map-rules`                 | `identity-sources:read`                           | `includeDeleted`                                                |
-| POST      | `.../identity-sources/:sourceId/map-rules`                 | `identity-sources:update`                         | SU, 201                                                         |
-| PATCH     | `.../identity-sources/:sourceId/map-rules/:ruleId`         | `identity-sources:update`                         | SU                                                              |
-| DELETE    | `.../identity-sources/:sourceId/map-rules/:ruleId`         | `identity-sources:update`                         | 204                                                             |
-| POST      | `.../identity-sources/:sourceId/map-rules/:ruleId/restore` | `identity-sources:update`                         | vuelve inhabilitada                                             |
-| GET       | `.../clients`                                              | `clients:read`                                    | `includeDeleted`                                                |
-| POST      | `.../clients`                                              | `clients:create`                                  | SU, 201, secreto una vez                                        |
-| GET       | `.../clients/:clientId`                                    | `clients:read`                                    |                                                                 |
-| PATCH     | `.../clients/:clientId`                                    | `clients:update`                                  | SU                                                              |
-| PATCH     | `.../clients/:clientId/status`                             | `clients:update`                                  | `active` o `suspended`                                          |
-| DELETE    | `.../clients/:clientId`                                    | `clients:delete`                                  | 204, lógico, revoca credenciales                                |
-| POST      | `.../clients/:clientId/restore`                            | `clients:update`                                  | vuelve `suspended` y sin credenciales                           |
-| POST      | `.../clients/:clientId/secret`                             | `clients:update`                                  | SU, rota, `graceSeconds`, secreto una vez                       |
-| POST      | `.../clients/:clientId/jwks`                               | `clients:update`                                  | SU, 201, agrega una clave pública                               |
-| POST      | `.../clients/:clientId/jwks/:kid/retire`                   | `clients:update`                                  | `graceSeconds`                                                  |
-| GET       | `.../trusted-issuers`                                      | `trusted-issuers:read`                            | `includeDeleted`                                                |
-| POST      | `.../trusted-issuers`                                      | `trusted-issuers:create`                          | SU, 201                                                         |
-| GET       | `.../trusted-issuers/:issuerId`                            | `trusted-issuers:read`                            |                                                                 |
-| PATCH     | `.../trusted-issuers/:issuerId`                            | `trusted-issuers:update`                          | SU, reemplaza la JWKS si se envía                               |
-| PATCH     | `.../trusted-issuers/:issuerId/status`                     | `trusted-issuers:update`                          | `active` o `suspended`                                          |
-| DELETE    | `.../trusted-issuers/:issuerId`                            | `trusted-issuers:delete`                          | 204, lógico                                                     |
-| POST      | `.../trusted-issuers/:issuerId/restore`                    | `trusted-issuers:update`                          | vuelve `suspended`                                              |
-| GET       | `.../email-rulesets`                                       | `email-rules:read`                                | `q`, `status`, `mode`, `includeDeleted`                         |
-| POST      | `.../email-rulesets`                                       | `email-rules:write`                               | 201                                                             |
-| POST      | `.../email-rulesets/validate-pattern`                      | `email-rules:read`                                | no guarda nada                                                  |
-| GET       | `.../email-rulesets/:code`                                 | `email-rules:read`                                | incluye `ineffective`                                           |
-| PATCH     | `.../email-rulesets/:code`                                 | `email-rules:write`                               | `status`, `mode` (+ `invertEffects`)                            |
-| DELETE    | `.../email-rulesets/:code`                                 | `email-rules:write`                               | 204, lógico                                                     |
-| POST      | `.../email-rulesets/:code/restore`                         | `email-rules:write`                               | 409 si el `code` lo ocupa otro vivo                             |
-| POST      | `.../email-rulesets/:code/copy`                            | `email-rules:write`                               | 201                                                             |
-| POST      | `.../email-rulesets/:code/test`                            | `email-rules:read`                                | traza; `draftRule` opcional                                     |
-| GET       | `.../email-rulesets/:code/rules`                           | `email-rules:read`                                | `q`, `effect`, `target`, `operator`, `active`, `includeDeleted` |
-| POST      | `.../email-rulesets/:code/rules`                           | `email-rules:write`                               | 201                                                             |
-| PATCH     | `.../email-rulesets/:code/rules/:ruleId`                   | `email-rules:write`                               |                                                                 |
-| DELETE    | `.../email-rulesets/:code/rules/:ruleId`                   | `email-rules:write`                               | 204, lógico                                                     |
-| POST      | `.../email-rulesets/:code/rules/:ruleId/restore`           | `email-rules:write`                               | vuelve inactiva                                                 |
-| POST      | `.../email-rulesets/:code/rules/import`                    | `email-rules:write`                               | `dryRun`; todo o nada                                           |
-| GET       | `.../email-rulesets/:code/rules/export`                    | `email-rules:read`                                | `text/csv`                                                      |
-| GET       | `.../webhooks`                                             | `webhooks:read`                                   | `includeDeleted`                                                |
-| POST      | `.../webhooks`                                             | `webhooks:create`                                 | SU, 201, clave de firma una vez                                 |
-| GET       | `.../webhooks/:webhookId`                                  | `webhooks:read`                                   |                                                                 |
-| PATCH     | `.../webhooks/:webhookId`                                  | `webhooks:update`                                 |                                                                 |
-| PATCH     | `.../webhooks/:webhookId/status`                           | `webhooks:update`                                 | `active`, `paused` o `disabled`                                 |
-| POST      | `.../webhooks/:webhookId/rotate-secret`                    | `webhooks:update`                                 | SU, clave nueva una vez                                         |
-| DELETE    | `.../webhooks/:webhookId`                                  | `webhooks:delete`                                 | 204, lógico                                                     |
-| POST      | `.../webhooks/:webhookId/restore`                          | `webhooks:update`                                 | SU, vuelve `disabled` y rota la clave                           |
-| GET       | `.../consumers`                                            | `consumers:read`                                  | `includeDeleted`                                                |
-| POST      | `.../consumers`                                            | `consumers:create`                                | 201                                                             |
-| GET/PATCH | `.../consumers/:consumerId`                                | `consumers:read` / `consumers:update`             |                                                                 |
-| DELETE    | `.../consumers/:consumerId`                                | `consumers:delete`                                | 204                                                             |
-| POST      | `.../consumers/:consumerId/restore`                        | `consumers:update`                                |                                                                 |
-| GET       | `.../sources`                                              | `sources:read`                                    | `includeDeleted`                                                |
-| POST      | `.../sources`                                              | `sources:create`                                  | 201                                                             |
-| GET/PATCH | `.../sources/:sourceId`                                    | `sources:read` / `sources:update`                 |                                                                 |
-| DELETE    | `.../sources/:sourceId`                                    | `sources:delete`                                  | 204                                                             |
-| POST      | `.../sources/:sourceId/restore`                            | `sources:update`                                  |                                                                 |
-| GET       | `.../client-profiles`                                      | `client-profiles:read`                            | `includeDeleted`                                                |
-| POST      | `.../client-profiles`                                      | `client-profiles:create`                          | 201                                                             |
-| GET/PATCH | `.../client-profiles/:profileId`                           | `client-profiles:read` / `client-profiles:update` |                                                                 |
-| DELETE    | `.../client-profiles/:profileId`                           | `client-profiles:delete`                          | 204                                                             |
-| GET       | `.../api-clients`                                          | `api-clients:read`                                | `status`, `consumerId`, `includeDeleted`                        |
-| POST      | `.../api-clients`                                          | `api-clients:create`                              | 201, devuelve credenciales                                      |
-| GET       | `.../api-clients/:clientId`                                | `api-clients:read`                                |                                                                 |
-| PATCH     | `.../api-clients/:clientId`                                | `api-clients:update`                              |                                                                 |
-| DELETE    | `.../api-clients/:clientId`                                | `api-clients:delete`                              | 204                                                             |
-| POST      | `.../api-clients/:clientId/restore`                        | `api-clients:update`                              |                                                                 |
-| POST      | `.../api-clients/:clientId/status`                         | `api-clients:update`                              | activar, suspender, revocar                                     |
-| POST      | `.../api-clients/:clientId/secret/regenerate`              | `api-clients:update`                              | `graceSeconds`                                                  |
-| GET       | `.../api-clients/:clientId/credentials`                    | `api-clients:read`                                |                                                                 |
-| POST      | `.../api-clients/:clientId/credentials`                    | `api-clients:update`                              | 201                                                             |
-| POST      | `.../api-clients/:clientId/credentials/:kid/rotate`        | `api-clients:update`                              |                                                                 |
-| POST      | `.../api-clients/:clientId/credentials/:kid/revoke`        | `api-clients:update`                              | 204                                                             |
-| GET       | `.../captcha-sites`                                        | `captcha:read`                                    | `includeDeleted`                                                |
-| POST      | `.../captcha-sites`                                        | `captcha:create`                                  | 201, devuelve `secret`                                          |
-| GET/PATCH | `.../captcha-sites/:siteId`                                | `captcha:read` / `captcha:update`                 |                                                                 |
-| DELETE    | `.../captcha-sites/:siteId`                                | `captcha:delete`                                  | 204                                                             |
-| POST      | `.../captcha-sites/:siteId/restore`                        | `captcha:update`                                  |                                                                 |
-| POST      | `.../captcha-sites/:siteId/rotate-secret`                  | `captcha:update`                                  |                                                                 |
-| POST      | `.../captcha-sites/:siteId/rotate-sitekey`                 | `captcha:update`                                  |                                                                 |
-| GET       | `.../captcha-sites/:siteId/metrics`                        | `captcha:read`                                    | `hours` 1 a 720                                                 |
-| GET       | `.../login-policy`                                         | `login-policy:read`                               |                                                                 |
-| PUT       | `.../login-policy`                                         | `login-policy:update`                             | SU                                                              |
-| GET       | `.../branding`                                             | `branding:read`                                   |                                                                 |
-| PUT       | `.../branding`                                             | `branding:update`                                 |                                                                 |
-| GET       | `.../maker-checker`                                        | `maker-checker:read`                              | `status`                                                        |
-| GET       | `.../maker-checker/policy`                                 | `maker-checker:read`                              | política del tenant                                             |
-| PUT       | `.../maker-checker/policy`                                 | `maker-checker:configure`                         | SU, reemplaza la política                                       |
-| POST      | `.../maker-checker/:requestId/approve`                     | `maker-checker:approve`                           | el checker no puede ser el maker                                |
-| POST      | `.../maker-checker/:requestId/reject`                      | `maker-checker:approve`                           |                                                                 |
-| GET       | `.../notifications`                                        | `notifications:read`                              | ledger de envíos                                                |
-| GET       | `.../audit`                                                | `audit:read`                                      | `includeData` exige `data-audit:read`                           |
-| POST      | `.../audit/verify`                                         | `audit:verify`                                    |                                                                 |
-| GET       | `.../data-audit`                                           | `data-audit:read`                                 |                                                                 |
+| Método    | Ruta                                                       | Permiso                                           | Notas                                                               |
+| --------- | ---------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------- |
+| GET       | `/v1/admin/tenants`                                        | `tenants:read`                                    | `includeDeleted`                                                    |
+| POST      | `/v1/admin/tenants`                                        | `tenants:create`                                  | SU, MC (201 o 202)                                                  |
+| POST      | `/v1/admin/tenants/:deletedTenant/restore`                 | `tenants:update`                                  | SU                                                                  |
+| GET       | `/v1/admin/tenants/:tenantId`                              | `tenants:read`                                    |                                                                     |
+| PATCH     | `/v1/admin/tenants/:tenantId`                              | `tenants:update`                                  | SU                                                                  |
+| DELETE    | `/v1/admin/tenants/:tenantId`                              | `tenants:delete`                                  | 204, lógico                                                         |
+| GET       | `.../memberships`                                          | `memberships:read`                                |                                                                     |
+| PUT       | `.../memberships/:userId`                                  | `memberships:create`                              | 204                                                                 |
+| DELETE    | `.../memberships/:userId`                                  | `memberships:delete`                              | 204                                                                 |
+| GET       | `.../users`                                                | `users:read`                                      | `includeDeleted`                                                    |
+| POST      | `.../users`                                                | `users:create`                                    | 201                                                                 |
+| GET       | `.../users/:userId`                                        | `users:read`                                      |                                                                     |
+| PATCH     | `.../users/:userId`                                        | `users:update`                                    |                                                                     |
+| DELETE    | `.../users/:userId`                                        | `users:delete`                                    | 204, lógico                                                         |
+| POST      | `.../users/:userId/restore`                                | `users:update`                                    | vuelve `disabled`                                                   |
+| PUT       | `.../users/:userId/roles/:roleId`                          | `roles:assign`                                    | MC (200 o 202)                                                      |
+| DELETE    | `.../users/:userId/roles/:roleId`                          | `roles:assign`                                    | 204                                                                 |
+| POST      | `.../users/:userId/permissions`                            | `permissions:assign`                              | MC (201 o 202)                                                      |
+| DELETE    | `.../users/:userId/permissions/:permissionId`              | `permissions:assign`                              | 204                                                                 |
+| GET       | `.../roles`                                                | `roles:read`                                      | `includeDeleted`                                                    |
+| POST      | `.../roles`                                                | `roles:create`                                    | 201                                                                 |
+| GET       | `.../roles/:roleId`                                        | `roles:read`                                      |                                                                     |
+| PATCH     | `.../roles/:roleId`                                        | `roles:update`                                    |                                                                     |
+| PUT       | `.../roles/:roleId/permissions`                            | `roles:update`                                    | reemplaza el conjunto                                               |
+| POST      | `.../roles/:roleId/restore`                                | `roles:update`                                    |                                                                     |
+| DELETE    | `.../roles/:roleId`                                        | `roles:delete`                                    | 204                                                                 |
+| GET       | `.../identity-sources`                                     | `identity-sources:read`                           | `includeDeleted`                                                    |
+| POST      | `.../identity-sources`                                     | `identity-sources:create`                         | SU, 201                                                             |
+| GET       | `.../identity-sources/:sourceId`                           | `identity-sources:read`                           |                                                                     |
+| PATCH     | `.../identity-sources/:sourceId`                           | `identity-sources:update`                         | SU                                                                  |
+| DELETE    | `.../identity-sources/:sourceId`                           | `identity-sources:delete`                         | 204                                                                 |
+| GET       | `.../identity-sources/:sourceId/rules`                     | `identity-sources:read`                           | `includeDeleted`                                                    |
+| POST      | `.../identity-sources/:sourceId/rules`                     | `identity-sources:update`                         | 201                                                                 |
+| PATCH     | `.../identity-sources/:sourceId/rules/:ruleId`             | `identity-sources:update`                         |                                                                     |
+| DELETE    | `.../identity-sources/:sourceId/rules/:ruleId`             | `identity-sources:update`                         | 204                                                                 |
+| GET       | `.../identity-sources/:sourceId/map-rules`                 | `identity-sources:read`                           | `includeDeleted`                                                    |
+| POST      | `.../identity-sources/:sourceId/map-rules`                 | `identity-sources:update`                         | SU, 201                                                             |
+| PATCH     | `.../identity-sources/:sourceId/map-rules/:ruleId`         | `identity-sources:update`                         | SU                                                                  |
+| DELETE    | `.../identity-sources/:sourceId/map-rules/:ruleId`         | `identity-sources:update`                         | 204                                                                 |
+| POST      | `.../identity-sources/:sourceId/map-rules/:ruleId/restore` | `identity-sources:update`                         | vuelve inhabilitada                                                 |
+| GET       | `.../clients`                                              | `clients:read`                                    | `includeDeleted`                                                    |
+| POST      | `.../clients`                                              | `clients:create`                                  | SU, 201, secreto una vez                                            |
+| GET       | `.../clients/:clientId`                                    | `clients:read`                                    |                                                                     |
+| PATCH     | `.../clients/:clientId`                                    | `clients:update`                                  | SU                                                                  |
+| PATCH     | `.../clients/:clientId/status`                             | `clients:update`                                  | `active` o `suspended`                                              |
+| DELETE    | `.../clients/:clientId`                                    | `clients:delete`                                  | 204, lógico, revoca credenciales                                    |
+| POST      | `.../clients/:clientId/restore`                            | `clients:update`                                  | vuelve `suspended` y sin credenciales                               |
+| POST      | `.../clients/:clientId/secret`                             | `clients:update`                                  | SU, rota, `graceSeconds`, secreto una vez                           |
+| POST      | `.../clients/:clientId/jwks`                               | `clients:update`                                  | SU, 201, agrega una clave pública                                   |
+| POST      | `.../clients/:clientId/jwks/:kid/retire`                   | `clients:update`                                  | `graceSeconds`                                                      |
+| GET       | `.../trusted-issuers`                                      | `trusted-issuers:read`                            | `includeDeleted`                                                    |
+| POST      | `.../trusted-issuers`                                      | `trusted-issuers:create`                          | SU, 201                                                             |
+| GET       | `.../trusted-issuers/:issuerId`                            | `trusted-issuers:read`                            |                                                                     |
+| PATCH     | `.../trusted-issuers/:issuerId`                            | `trusted-issuers:update`                          | SU, reemplaza la JWKS si se envía                                   |
+| PATCH     | `.../trusted-issuers/:issuerId/status`                     | `trusted-issuers:update`                          | `active` o `suspended`                                              |
+| DELETE    | `.../trusted-issuers/:issuerId`                            | `trusted-issuers:delete`                          | 204, lógico                                                         |
+| POST      | `.../trusted-issuers/:issuerId/restore`                    | `trusted-issuers:update`                          | vuelve `suspended`                                                  |
+| GET       | `.../email-rulesets`                                       | `email-rules:read`                                | `q`, `status`, `mode`, `includeDeleted`                             |
+| POST      | `.../email-rulesets`                                       | `email-rules:write`                               | 201                                                                 |
+| POST      | `.../email-rulesets/validate-pattern`                      | `email-rules:read`                                | no guarda nada                                                      |
+| GET       | `.../email-rulesets/:code`                                 | `email-rules:read`                                | incluye `ineffective`                                               |
+| PATCH     | `.../email-rulesets/:code`                                 | `email-rules:write`                               | `status`, `mode` (+ `invertEffects`), `aliasPolicy`, `ownerClients` |
+| DELETE    | `.../email-rulesets/:code`                                 | `email-rules:write`                               | 204, lógico                                                         |
+| POST      | `.../email-rulesets/:code/restore`                         | `email-rules:write`                               | 409 si el `code` lo ocupa otro vivo                                 |
+| POST      | `.../email-rulesets/:code/copy`                            | `email-rules:write`                               | 201                                                                 |
+| GET       | `.../email-rules-flows`                                    | `email-rules:read`                                | reglas de email en los flujos propios (§21.1)                       |
+| PUT       | `.../email-rules-flows`                                    | `email-rules:write`                               | `register`, `adminCreate`: `{ ruleset, mode }`; reemplaza           |
+| POST      | `.../email-rulesets/:code/test`                            | `email-rules:read`                                | traza; `draftRule` opcional                                         |
+| GET       | `.../email-rulesets/:code/rules`                           | `email-rules:read`                                | `q`, `effect`, `target`, `operator`, `active`, `includeDeleted`     |
+| POST      | `.../email-rulesets/:code/rules`                           | `email-rules:write`                               | 201                                                                 |
+| PATCH     | `.../email-rulesets/:code/rules/:ruleId`                   | `email-rules:write`                               |                                                                     |
+| DELETE    | `.../email-rulesets/:code/rules/:ruleId`                   | `email-rules:write`                               | 204, lógico                                                         |
+| POST      | `.../email-rulesets/:code/rules/:ruleId/restore`           | `email-rules:write`                               | vuelve inactiva                                                     |
+| POST      | `.../email-rulesets/:code/rules/import`                    | `email-rules:write`                               | `dryRun`; todo o nada                                               |
+| GET       | `.../email-rulesets/:code/rules/export`                    | `email-rules:read`                                | `text/csv`                                                          |
+| GET       | `.../webhooks`                                             | `webhooks:read`                                   | `includeDeleted`                                                    |
+| POST      | `.../webhooks`                                             | `webhooks:create`                                 | SU, 201, clave de firma una vez                                     |
+| GET       | `.../webhooks/:webhookId`                                  | `webhooks:read`                                   |                                                                     |
+| PATCH     | `.../webhooks/:webhookId`                                  | `webhooks:update`                                 |                                                                     |
+| PATCH     | `.../webhooks/:webhookId/status`                           | `webhooks:update`                                 | `active`, `paused` o `disabled`                                     |
+| POST      | `.../webhooks/:webhookId/rotate-secret`                    | `webhooks:update`                                 | SU, clave nueva una vez                                             |
+| DELETE    | `.../webhooks/:webhookId`                                  | `webhooks:delete`                                 | 204, lógico                                                         |
+| POST      | `.../webhooks/:webhookId/restore`                          | `webhooks:update`                                 | SU, vuelve `disabled` y rota la clave                               |
+| GET       | `.../consumers`                                            | `consumers:read`                                  | `includeDeleted`                                                    |
+| POST      | `.../consumers`                                            | `consumers:create`                                | 201                                                                 |
+| GET/PATCH | `.../consumers/:consumerId`                                | `consumers:read` / `consumers:update`             |                                                                     |
+| DELETE    | `.../consumers/:consumerId`                                | `consumers:delete`                                | 204                                                                 |
+| POST      | `.../consumers/:consumerId/restore`                        | `consumers:update`                                |                                                                     |
+| GET       | `.../sources`                                              | `sources:read`                                    | `includeDeleted`                                                    |
+| POST      | `.../sources`                                              | `sources:create`                                  | 201                                                                 |
+| GET/PATCH | `.../sources/:sourceId`                                    | `sources:read` / `sources:update`                 |                                                                     |
+| DELETE    | `.../sources/:sourceId`                                    | `sources:delete`                                  | 204                                                                 |
+| POST      | `.../sources/:sourceId/restore`                            | `sources:update`                                  |                                                                     |
+| GET       | `.../client-profiles`                                      | `client-profiles:read`                            | `includeDeleted`                                                    |
+| POST      | `.../client-profiles`                                      | `client-profiles:create`                          | 201                                                                 |
+| GET/PATCH | `.../client-profiles/:profileId`                           | `client-profiles:read` / `client-profiles:update` |                                                                     |
+| DELETE    | `.../client-profiles/:profileId`                           | `client-profiles:delete`                          | 204                                                                 |
+| GET       | `.../api-clients`                                          | `api-clients:read`                                | `status`, `consumerId`, `includeDeleted`                            |
+| POST      | `.../api-clients`                                          | `api-clients:create`                              | 201, devuelve credenciales                                          |
+| GET       | `.../api-clients/:clientId`                                | `api-clients:read`                                |                                                                     |
+| PATCH     | `.../api-clients/:clientId`                                | `api-clients:update`                              |                                                                     |
+| DELETE    | `.../api-clients/:clientId`                                | `api-clients:delete`                              | 204                                                                 |
+| POST      | `.../api-clients/:clientId/restore`                        | `api-clients:update`                              |                                                                     |
+| POST      | `.../api-clients/:clientId/status`                         | `api-clients:update`                              | activar, suspender, revocar                                         |
+| POST      | `.../api-clients/:clientId/secret/regenerate`              | `api-clients:update`                              | `graceSeconds`                                                      |
+| GET       | `.../api-clients/:clientId/credentials`                    | `api-clients:read`                                |                                                                     |
+| POST      | `.../api-clients/:clientId/credentials`                    | `api-clients:update`                              | 201                                                                 |
+| POST      | `.../api-clients/:clientId/credentials/:kid/rotate`        | `api-clients:update`                              |                                                                     |
+| POST      | `.../api-clients/:clientId/credentials/:kid/revoke`        | `api-clients:update`                              | 204                                                                 |
+| GET       | `.../captcha-sites`                                        | `captcha:read`                                    | `includeDeleted`                                                    |
+| POST      | `.../captcha-sites`                                        | `captcha:create`                                  | 201, devuelve `secret`                                              |
+| GET/PATCH | `.../captcha-sites/:siteId`                                | `captcha:read` / `captcha:update`                 |                                                                     |
+| DELETE    | `.../captcha-sites/:siteId`                                | `captcha:delete`                                  | 204                                                                 |
+| POST      | `.../captcha-sites/:siteId/restore`                        | `captcha:update`                                  |                                                                     |
+| POST      | `.../captcha-sites/:siteId/rotate-secret`                  | `captcha:update`                                  |                                                                     |
+| POST      | `.../captcha-sites/:siteId/rotate-sitekey`                 | `captcha:update`                                  |                                                                     |
+| GET       | `.../captcha-sites/:siteId/metrics`                        | `captcha:read`                                    | `hours` 1 a 720                                                     |
+| GET       | `.../login-policy`                                         | `login-policy:read`                               |                                                                     |
+| PUT       | `.../login-policy`                                         | `login-policy:update`                             | SU                                                                  |
+| GET       | `.../branding`                                             | `branding:read`                                   |                                                                     |
+| PUT       | `.../branding`                                             | `branding:update`                                 |                                                                     |
+| GET       | `.../maker-checker`                                        | `maker-checker:read`                              | `status`                                                            |
+| GET       | `.../maker-checker/policy`                                 | `maker-checker:read`                              | política del tenant                                                 |
+| PUT       | `.../maker-checker/policy`                                 | `maker-checker:configure`                         | SU, reemplaza la política                                           |
+| POST      | `.../maker-checker/:requestId/approve`                     | `maker-checker:approve`                           | el checker no puede ser el maker                                    |
+| POST      | `.../maker-checker/:requestId/reject`                      | `maker-checker:approve`                           |                                                                     |
+| GET       | `.../notifications`                                        | `notifications:read`                              | ledger de envíos                                                    |
+| GET       | `.../audit`                                                | `audit:read`                                      | `includeData` exige `data-audit:read`                               |
+| POST      | `.../audit/verify`                                         | `audit:verify`                                    |                                                                     |
+| GET       | `.../data-audit`                                           | `data-audit:read`                                 |                                                                     |
 
 ### 2.2 Globales y de plataforma
 
@@ -347,7 +349,7 @@ curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/users" \
   -d '{"email":"ana@example.com","displayName":"Ana","password":"una-clave-larga-de-ejemplo-9"}'
 ```
 
-Errores: **409** (email duplicado; desactivarse o borrarse a uno mismo), **422** `PASSWORD_POLICY` con `reasons` (largo, contraseña filtrada si `HIBP_ENABLED`, etc.). Crear el usuario genera credencial y membresía en una transacción. Desactivar o borrar revoca sus sesiones. `restore` lo devuelve `disabled`.
+Errores: **409** (email duplicado; desactivarse o borrarse a uno mismo), **422** `PASSWORD_POLICY` con `reasons` (largo, contraseña filtrada si `HIBP_ENABLED`, etc.), **422** `EMAIL_NOT_ALLOWED` (sin `reasons`) si el tenant aplica un ruleset de email al alta por la API de administración en modo `enforce` y el email no pasa ([21.1](#211-reglas-de-email-en-los-flujos-propios-de-guardian-por-tenant)). Crear el usuario genera credencial y membresía en una transacción. Desactivar o borrar revoca sus sesiones. `restore` lo devuelve `disabled`.
 
 ### 5.1 Roles
 
@@ -1110,11 +1112,15 @@ Error: **422** `WEBHOOK_INVALID` con `reasons` (`name`, `url`, `events`, `maxRet
 
 ## 21. Reglas de email (por tenant)
 
-Un **ruleset** es una lista de reglas allow/deny sobre emails (o sus dominios) que otros sistemas consultan con [`POST /v1/email-rules/evaluate`](04a-api-publica.md#post-v1email-rulesevaluate) para decidir, por ejemplo, quién puede registrarse. La semántica (normalización, orden, primera coincidencia, defaults, suspendido, malformado) está en esa sección; acá, la administración. Reutiliza el evaluador de reglas de JIT (glob iterativo, RE2, deny antes que allow), así que ambos se comportan igual. Permisos: `email-rules:read` y `email-rules:write` (el catálogo da `email-rules:*` al rol `admin`). Todo cambio queda en la auditoría (`EMAIL_RULESET_CHANGED`, `EMAIL_RULES_CHANGED`, `EMAIL_RULES_IMPORTED`) y en la auditoría de datos (las tablas `email_ruleset` y `email_rule` tienen las columnas y el trigger estándar).
+Un **ruleset** es una lista de reglas allow/deny sobre emails (o sus dominios) que otros sistemas consultan con [`POST /v1/email-rules/evaluate`](04a-api-publica.md#post-v1email-rulesevaluate) para decidir, por ejemplo, quién puede registrarse. La semántica (normalización, orden, primera coincidencia, defaults, suspendido, malformado) está en esa sección; acá, la administración. Reutiliza el evaluador de reglas de JIT (glob iterativo, RE2, deny antes que allow), así que ambos se comportan igual. Permisos: `email-rules:read` y `email-rules:write` (el catálogo da `email-rules:*` al rol `admin`). Todo cambio queda en la auditoría (`EMAIL_RULESET_CHANGED`, `EMAIL_RULES_CHANGED`, `EMAIL_RULES_IMPORTED`, `EMAIL_RULES_FLOWS_CHANGED`) y en la auditoría de datos (las tablas `email_ruleset` y `email_rule` tienen las columnas y el trigger estándar).
 
-**Ruleset** (`EmailRulesetView`): `{ id, code, name, description, mode, status, version, ruleCount, activeRuleCount, deletedAt, createdAt, updatedAt, ineffective? }`. `code` es un slug único por tenant entre los vivos (`^[a-z0-9]+(-[a-z0-9]+)*$`, hasta 64); `mode` es `allowlist` (lo que no coincide se niega) o `denylist` (se permite); `status` es `active`, `suspended` o `deleted`. `version` sube en cada cambio del ruleset **o de sus reglas**. `suspended` es el interruptor de emergencia: la API de evaluación responde `allow` con `ruleset-suspended`. Borrar es lógico y `restore` lo devuelve como estaba (409 si otro ruleset vivo ya usa el `code`).
+**Ruleset** (`EmailRulesetView`): `{ id, code, name, description, mode, aliasPolicy, ownerClients, status, version, ruleCount, activeRuleCount, deletedAt, createdAt, updatedAt, ineffective? }`. `code` es un slug único por tenant entre los vivos (`^[a-z0-9]+(-[a-z0-9]+)*$`, hasta 64); `mode` es `allowlist` (lo que no coincide se niega) o `denylist` (se permite); `status` es `active`, `suspended` o `deleted`. `version` sube en cada cambio del ruleset **o de sus reglas**. `suspended` es el interruptor de emergencia: la API de evaluación responde `allow` con `ruleset-suspended`. Borrar es lógico y `restore` lo devuelve como estaba (409 si otro ruleset vivo ya usa el `code`).
 
-**Regla** (`EmailRuleView`): `{ id, target, operator, pattern, caseSensitive, matchSubdomains, effect, priority, validFrom, validUntil, active, description, status, noEffect, deletedAt }`.
+**Política de alias** (`aliasPolicy`, oleada 16a): `allow` (default; **no cambia** el comportamiento de los rulesets existentes) o `deny`. Con `deny`, un email cuya parte local tiene `+` (`ana+promo@example.com`) se rechaza con `reason: "alias-not-allowed"` **antes** de evaluar las reglas; **lo recomendado para rulesets de altas es `deny`**, porque evita que una misma persona abra varias cuentas con alias de un mismo buzón. La **forma canónica** es la parte local sin `+etiqueta` (todo desde el primer `+`; los puntos no se tocan; si quedara vacía se conserva la original) con el dominio ya normalizado. Cada regla de `target: email` se compara contra el original **y** contra el canónico (coincide si coincide cualquiera) y `not_equals` exige que **ninguno** coincida; las de `target: domain` no cambian. Se cambia con `PATCH` (`{ "aliasPolicy": "deny" }`; verbo de auditoría `update-alias-policy`) o al crear/copiar.
+
+**Dueños** (`ownerClients`, oleada 16a): lista **opcional** de `clientId` de API Clients del mismo tenant (hasta **20**, sin repetidos; un cliente `client_credentials` se autentica como el API Client al que está asociado, así que se lista por el `clientId` del API Client). **Vacío o ausente = como hasta hoy**: cualquier cliente del tenant con el scope `email-rules:evaluate` evalúa el ruleset. Si está definido, la evaluación desde otro cliente responde el mismo `404` genérico que un ruleset inexistente. Al guardar se valida que cada uno exista y esté vivo en el tenant (si no, **422** `EMAIL_RULESET_INVALID` con `reasons: ["ownerClients"]`; nunca se revela si existe en otro tenant). `PATCH { "ownerClients": [] }` los vacía; el verbo de auditoría es `update-owners`. Copiar un ruleset conserva `aliasPolicy` y `ownerClients`.
+
+**Regla** (`EmailRuleView`): `{ id, target, operator, pattern, caseSensitive, matchSubdomains, effect, priority, validFrom, validUntil, active, description, reason, status, noEffect, deletedAt }`.
 
 | Campo                     | Valores y reglas                                                                                                                                                                                                                                                                                              |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1126,8 +1132,9 @@ Un **ruleset** es una lista de reglas allow/deny sobre emails (o sus dominios) q
 | `effect`, `priority`      | `allow` o `deny`; prioridad 0 a 100000 (default 100; menor se evalúa antes).                                                                                                                                                                                                                                  |
 | `validFrom`, `validUntil` | Vigencia `[desde, hasta)` en ISO 8601; sin cota = abierta. `hasta` debe ser posterior a `desde`.                                                                                                                                                                                                              |
 | `active`, `description`   | Activa (default `true`); descripción de hasta 500.                                                                                                                                                                                                                                                            |
+| `reason`                  | Motivo de la regla (por qué existe), hasta 255, opcional (oleada 16a). Sale en el CSV, en la tabla del panel y en la traza de "probar"; se edita con `PATCH` (`null` o vacío lo borra).                                                                                                                       |
 
-Un par `(target, operator, lower(pattern))` no se repite entre las reglas vivas (409; índice único parcial). Hasta **5000** reglas vivas por ruleset (422 `limit`). Error de validación: **422** `EMAIL_RULE_INVALID` o `EMAIL_RULESET_INVALID` con `reasons` cerradas (`target`, `operator`, `effect`, `pattern`, `matchSubdomains`, `priority`, `validity`, `description`, `limit`, `code`, `name`, `invertEffects`); nunca se refleja el valor.
+Un par `(target, operator, lower(pattern))` no se repite entre las reglas vivas (409; índice único parcial). Hasta **5000** reglas vivas por ruleset (422 `limit`). Error de validación: **422** `EMAIL_RULE_INVALID` o `EMAIL_RULESET_INVALID` con `reasons` cerradas (`target`, `operator`, `effect`, `pattern`, `matchSubdomains`, `priority`, `validity`, `description`, `reason`, `limit`, `code`, `name`, `invertEffects`, `ownerClients`); nunca se refleja el valor.
 
 ```bash
 # crear un ruleset allowlist y una regla
@@ -1144,17 +1151,46 @@ curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/email-rulesets/alta-usuarios/rules
 1. `default-effect`: el efecto de la regla es el default del modo (`deny` en `allowlist`, `allow` en `denylist`) y **ninguna regla posterior** en el orden de evaluación tiene el efecto contrario; es lo único que podría necesitar de ella. Quitarla no cambia ninguna decisión.
 2. `shadowed`: otra regla **anterior**, siempre vigente y sin `caseSensitive`, la cubre por completo (mismo `target`; un `suffix` que termina igual, un `equals` idéntico con o sin subdominios, o un `glob` `*`), así que nunca decide.
 
-**Probar** (`POST .../email-rulesets/:code/test`, `{ "email": "...", "draftRule"?: {...} }`): evalúa con las reglas vigentes más, si se envía, una regla **borrador** (el mismo cuerpo que el alta; no se guarda; su id es `draft`). Devuelve `{ decision, reason, ruleId?, version, normalizedEmail, suspended, draft, trace }`; `trace` lista cada regla en orden con `status`: `matched`, `no_match`, `invalid_pattern` (falla cerrado), `inactive`, `not_yet_valid`, `expired` o `not_reached` (ya se decidió antes). Con el ruleset suspendido la prueba sigue mostrando lo que dirían las reglas (`suspended: true`), aunque en producción la respuesta sería `allow`.
+**Probar** (`POST .../email-rulesets/:code/test`, `{ "email": "...", "draftRule"?: {...} }`): evalúa con las reglas vigentes más, si se envía, una regla **borrador** (el mismo cuerpo que el alta; no se guarda; su id es `draft`). Devuelve `{ decision, reason, matchedBy, ruleId?, version, normalizedEmail, canonicalEmail, suspended, draft, trace }`; `trace` lista cada regla en orden (con su `reason` si tiene) con `status`: `matched`, `no_match`, `invalid_pattern` (falla cerrado), `inactive`, `not_yet_valid`, `expired` o `not_reached` (ya se decidió antes). Con el ruleset suspendido la prueba sigue mostrando lo que dirían las reglas (`suspended: true`), aunque en producción la respuesta sería `allow`.
 
 **Validar un patrón** (`POST .../email-rulesets/validate-pattern`, mismo cuerpo que una regla): `{ valid, problems, normalized? }`, sin guardar.
 
-**Importar** (`POST .../email-rulesets/:code/rules/import`): `{ "csv": "..." }` **o** `{ "fromRuleset": "<code>" }` (copia las reglas vivas de otro ruleset del tenant), más `"dryRun": true|false`. El CSV tiene encabezado obligatorio con `target,operator,pattern,effect` y, opcionales, `priority,caseSensitive,matchSubdomains,validFrom,validUntil,active,description`; hasta **5000 filas** y **1 MiB**. Respuesta: `{ dryRun, applied, total, toCreate, duplicates, errorCount, preview }`, con `preview` de las primeras 200 filas (`line`, `status`: `create` | `duplicate` | `error`, `problems`). Los **duplicados** (contra lo existente o dentro del archivo) se omiten; las **filas con error** bloquean: aplicar es **todo o nada** (422 `EMAIL_RULE_INVALID` con `errors` y nada cambia), así que el flujo es `dryRun: true`, corregir y recién después aplicar. La importación sube la `version` una sola vez.
+**Importar** (`POST .../email-rulesets/:code/rules/import`): `{ "csv": "..." }` **o** `{ "fromRuleset": "<code>" }` (copia las reglas vivas de otro ruleset del tenant), más `"dryRun": true|false`. El CSV tiene encabezado obligatorio con `target,operator,pattern,effect` y, opcionales, `priority,caseSensitive,matchSubdomains,validFrom,validUntil,active,description,reason` (`reason` va **al final**; un CSV anterior sin esa columna se importa igual); hasta **5000 filas** y **1 MiB**. Respuesta: `{ dryRun, applied, total, toCreate, duplicates, errorCount, preview }`, con `preview` de las primeras 200 filas (`line`, `status`: `create` | `duplicate` | `error`, `problems`). Los **duplicados** (contra lo existente o dentro del archivo) se omiten; las **filas con error** bloquean: aplicar es **todo o nada** (422 `EMAIL_RULE_INVALID` con `errors` y nada cambia), así que el flujo es `dryRun: true`, corregir y recién después aplicar. La importación sube la `version` una sola vez.
 
 > El cuerpo de la importación por CSV puede pesar hasta ~1 MiB: `BODY_LIMIT_BYTES` (por defecto 100 KiB, [capítulo 3](03-configuracion.md)) tiene que ser mayor (por ejemplo `2097152`) para que el servidor lo acepte.
 
 **Exportar** (`GET .../email-rulesets/:code/rules/export`): CSV (`text/csv`) de las reglas vivas, en orden de evaluación y con las mismas columnas. Protege contra la **inyección de fórmulas**: toda celda que empieza con `=`, `+`, `-`, `@`, tab o CR se prefija con `'` para que una planilla no la ejecute; al importar, ese prefijo se quita, así que exportar e importar de nuevo no pierde nada.
 
 **Copiar** (`POST .../email-rulesets/:code/copy`, `{ code, name, mode? }`): crea otro ruleset con las reglas vivas (versión 1); 409 si el `code` ya existe.
+
+### 21.1 Reglas de email en los flujos propios de guardian (por tenant)
+
+Además de que otros sistemas las consulten, el propio guardian puede aplicar un ruleset en dos flujos. La configuración vive en `Tenant.settings.emailRules` y se administra con `GET`/`PUT /v1/admin/tenants/:tenantId/email-rules-flows` (permisos `email-rules:read` / `email-rules:write`; el `PUT` **reemplaza** el documento y un flujo ausente queda sin regla):
+
+```json
+{
+  "register": { "ruleset": "altas-publicas", "mode": "enforce" },
+  "adminCreate": { "ruleset": "altas-publicas", "mode": "shadow" }
+}
+```
+
+| Flujo         | Punto donde se aplica                                                                                                                   | `enforce` rechaza con                                                                                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `register`    | Auto-registro público `POST /v1/tenants/:slug/register` ([4a](04a-api-publica.md)).                                                     | La respuesta **uniforme** de siempre: `202 {}`, sin crear la cuenta ni mandar ningún email (anti-enumeración). |
+| `adminCreate` | Alta de usuario por la API de administración, `POST /v1/admin/tenants/:tenantId/users` ([sección 5](#5-usuarios-roles-y-asignaciones)). | `422` genérico con `code: "EMAIL_NOT_ALLOWED"` y `reasons: []` (no dice qué regla ni por qué).                 |
+
+`mode`: `off` (o ausente: comportamiento de siempre), `shadow` (evalúa y **audita** lo que habría rechazado, pero deja pasar) o `enforce`. El evaluador es el interno (sin HTTP ni `ownerClients`) y respeta el kill switch: un ruleset **suspendido** deja pasar todo. **Fallo cerrado**: en `enforce`, un ruleset inexistente o un error al evaluarlo **rechaza** y deja un log de error de configuración (y el evento `EMAIL_RULES_FLOW_CONFIG_ERROR`); en `shadow` deja pasar. Al guardar se valida el formato y que el ruleset exista (**422** `EMAIL_RULES_FLOWS_INVALID`, `reasons`: `register`, `register.ruleset`, `adminCreate`, `adminCreate.ruleset`), salvo en `off`.
+
+**No hay flujo `invite`**: guardian no tiene invitaciones por email (las membresías se agregan a usuarios que ya existen), así que enviar `invite` es 400. El **aprovisionamiento JIT** tampoco: ya tiene sus reglas por fuente de identidad ([sección 6.1](#61-reglas-de-aprovisionamiento-jit)).
+
+**Auditoría** (sin el email en claro: lleva `emailHash`, un HMAC con clave truncado a 16 hex, estable por tenant, que sirve para correlacionar): `EMAIL_RULES_FLOW_BLOCKED` (`enforce` rechazó), `EMAIL_RULES_FLOW_SHADOW` (`shadow` habría rechazado), `EMAIL_RULES_FLOW_CONFIG_ERROR` (ruleset inexistente o falla al evaluar) y `EMAIL_RULES_FLOWS_CHANGED` (alguien cambió la configuración). El detalle tiene `flow`, `resourceId` (el `code` del ruleset), `matchedBy` y `emailHash`; los textos están en es/en/pt.
+
+```bash
+curl -sS -X PUT "$ISSUER/v1/admin/tenants/$T/email-rules-flows" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"register":{"ruleset":"altas-publicas","mode":"shadow"}}'
+```
+
+> En el registro, un `enforce` y un alta aceptada tardan casi lo mismo, pero no es una garantía de tiempo constante: lo que la respuesta nunca revela es **si la cuenta existe**; que el email no pase las reglas puede inferirse por la ausencia del email de verificación, que es el comportamiento esperado.
 
 ## 22. Discrepancias respecto del plan
 
