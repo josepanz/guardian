@@ -15,6 +15,7 @@ import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
+import { EmailRuleFlowsService } from "../email-rules/email-rule-flows.service";
 import { asConfig, cfgBool, cfgObject } from "../identity/source-config";
 import { NotificationPort } from "../notifications/notification.port";
 import { SessionService } from "../session/session.service";
@@ -40,6 +41,7 @@ export class AccountService {
     private readonly notifications: NotificationPort,
     private readonly sessions: SessionService,
     private readonly audit: AuditService,
+    private readonly emailFlows: EmailRuleFlowsService,
   ) {}
 
   private async tenantOr404(slug: string): Promise<Tenant> {
@@ -90,6 +92,10 @@ export class AccountService {
     const verdict = await this.policy.check(input.password, [email, email.split("@")[0] ?? ""]);
     if (!verdict.ok) throw new PolicyViolationException("PASSWORD_POLICY", verdict.reasons);
     const passwordHash = await hashPassword(input.password); // siempre: parejo exista o no la cuenta
+
+    // Reglas de email propias del tenant (oleada 16a). En `enforce` un email no permitido responde
+    // IGUAL que uno aceptado (202, anti-enumeración): no se crea nada ni se envía nada.
+    if ((await this.emailFlows.check(tenant, "register", email)) === "deny") return;
 
     const existing = await this.prisma.user.findFirst({ where: { tenantId: tenant.id, email } });
     if (existing !== null) {

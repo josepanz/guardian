@@ -224,4 +224,57 @@ describe("EmailRulesClient", () => {
       "INVALID_PARAMS",
     );
   });
+
+  it("expone matchedBy y canonicalEmail (opcionales) y acepta alias-not-allowed", async () => {
+    const { client } = setup([
+      () =>
+        reply({
+          decision: "deny",
+          reason: "alias-not-allowed",
+          matchedBy: "alias-policy",
+          canonicalEmail: "ana@example.com",
+          normalizedEmail: "ana+x@example.com",
+          version: 3,
+        }),
+    ]);
+    const r = await client.evaluate("alta", "ana+x@example.com");
+    expect(r).toMatchObject({
+      decision: "deny",
+      reason: "alias-not-allowed",
+      matchedBy: "alias-policy",
+      canonicalEmail: "ana@example.com",
+      allowed: false,
+      source: "remote",
+    });
+    await expect(client.assertAllowed("alta", "ana+x@example.com")).rejects.toBeInstanceOf(
+      EmailNotAllowedError,
+    );
+  });
+
+  it("compatibilidad: un servidor anterior (sin matchedBy ni canonicalEmail) sigue funcionando", async () => {
+    const { client } = setup([() => allow()]);
+    const r = await client.evaluate("alta", "a@example.com");
+    expect(r.matchedBy).toBeUndefined();
+    expect(r.canonicalEmail).toBeUndefined();
+    expect(r.allowed).toBe(true);
+  });
+
+  it("el log de shadow lleva matchedBy pero nunca el email ni su forma canónica", async () => {
+    const { client, logs } = setup(
+      [
+        () =>
+          reply({
+            decision: "deny",
+            reason: "alias-not-allowed",
+            matchedBy: "alias-policy",
+            canonicalEmail: "ana@example.com",
+            version: 1,
+          }),
+      ],
+      { mode: "shadow" },
+    );
+    await client.evaluate("alta", "ana+x@example.com");
+    expect(logs[0]).toMatchObject({ event: "shadow", matchedBy: "alias-policy" });
+    expect(JSON.stringify(logs)).not.toContain("ana");
+  });
 });

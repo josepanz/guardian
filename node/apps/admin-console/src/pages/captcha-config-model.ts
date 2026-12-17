@@ -2,7 +2,17 @@
 // precarga de la config que devuelve el servidor, y de él se derivan las SECCIONES a enviar (solo
 // las que cambiaron). Las respuestas de las adivinanzas son de solo escritura: el servidor nunca las
 // devuelve (solo su cantidad y referencias opacas `r1..rN`); acá solo existen mientras se escriben.
-import { bool, isRecord, num, obj, str, strings, type Json, type Parser } from "../api/parse";
+import {
+  bool,
+  isRecord,
+  num,
+  numOrNull,
+  obj,
+  str,
+  strings,
+  type Json,
+  type Parser,
+} from "../api/parse";
 
 export const LOCAL_KINDS = ["pow", "arithmetic", "riddle", "slider"] as const;
 export const KINDS = [...LOCAL_KINDS, "gateway"] as const;
@@ -40,6 +50,8 @@ export interface SiteDetail {
   readonly status: string;
   readonly version: number;
   readonly hasGatewaySecret: boolean;
+  /** Verificados / emitidos de las últimas 24 h (0..1); `null` sin emisiones. */
+  readonly verifiedRate: number | null;
   readonly config: Json;
 }
 const orDefault =
@@ -54,6 +66,7 @@ export const siteDetail: Parser<SiteDetail> = obj<SiteDetail>({
   status: orDefault(str, "active"),
   version: num,
   hasGatewaySecret: bool,
+  verifiedRate: orDefault(numOrNull, null),
   config: (v) => (isRecord(v) ? v : undefined),
 });
 
@@ -98,6 +111,17 @@ export interface FormState {
   readonly gatewayProvider: string;
   readonly gatewaySiteKey: string;
   readonly gatewayFailover: boolean;
+  /** reCAPTCHA v3: puntaje mínimo (0 a 1) y bits extra del failover endurecido (0 a 8). */
+  readonly gatewayMinScore: string;
+  readonly gatewayExtraBits: string;
+  /** Límite de tasa por sitio e IP: vacío = sin límite propio. */
+  readonly rateIssue: string;
+  readonly rateRedeem: string;
+  readonly rateSiteverify: string;
+  /** Datos del cliente en claro en los eventos (apagados por defecto) y retención propia. */
+  readonly storeIp: boolean;
+  readonly storeUa: boolean;
+  readonly eventsRetention: string;
   readonly riddles: readonly RiddleDraft[];
 }
 
@@ -111,6 +135,8 @@ export function formFromConfig(config: Json): FormState {
   const slider = rec(config.slider);
   const min = rec(config.minSolveMs);
   const gateway = rec(config.gateway);
+  const rate = rec(config.rateLimit);
+  const events = rec(config.events);
   const ladder = Array.isArray(config.ladder) ? (config.ladder as unknown[]) : [];
   const riddles = Array.isArray(config.riddles) ? (config.riddles as unknown[]) : [];
   return {
@@ -139,6 +165,14 @@ export function formFromConfig(config: Json): FormState {
     gatewayProvider: asText(gateway.provider, PROVIDERS[0]),
     gatewaySiteKey: asText(gateway.siteKey, ""),
     gatewayFailover: gateway.failover === true,
+    gatewayMinScore: asText(gateway.minScore, "0.5"),
+    gatewayExtraBits: asText(gateway.clientFailoverExtraBits, "2"),
+    rateIssue: asText(rate.issuePerMinute, ""),
+    rateRedeem: asText(rate.redeemPerMinute, ""),
+    rateSiteverify: asText(rate.siteverifyPerMinute, ""),
+    storeIp: events.storeClientIp === true,
+    storeUa: events.storeUserAgent === true,
+    eventsRetention: asText(events.retentionDays, ""),
     riddles: riddles.flatMap((r, i) => {
       const o = rec(r);
       const id = str(o.id);
@@ -166,6 +200,12 @@ export const answerLines = (text: string): string[] =>
 
 const intOf = (text: string): number | undefined =>
   /^-?\d{1,9}$/.test(text.trim()) ? Number(text.trim()) : undefined;
+
+/** Puntaje 0 a 1 (`0`, `0.5`, `1`, `1.0`); `undefined` si no es un decimal de ese rango. */
+const scoreOf = (text: string): number | undefined => {
+  const t = text.trim().replace(",", ".");
+  return /^(?:0(?:\.\d{1,4})?|1(?:\.0{1,4})?)$/.test(t) ? Number(t) : undefined;
+};
 
 export interface Sections {
   /** Valor de cada sección tal como viajaría (solo secciones válidas). */
@@ -252,12 +292,44 @@ export function sectionsOf(form: FormState): Sections {
   if (LOCALE_RE.test(form.defaultLocale)) values.defaultLocale = form.defaultLocale;
   else bad("defaultLocale.invalid");
   if (form.gatewaySiteKey.trim() !== "") {
+    const minScore = scoreOf(form.gatewayMinScore);
+    const extraBits = intOf(form.gatewayExtraBits);
+    if (minScore === undefined) bad("gateway.minScore");
+    if (extraBits === undefined || extraBits < 0 || extraBits > 8) {
+      bad("gateway.clientFailoverExtraBits");
+    }
     values.gateway = {
       provider: form.gatewayProvider,
       siteKey: form.gatewaySiteKey.trim(),
       failover: form.gatewayFailover,
+      ...(minScore === undefined ? {} : { minScore }),
+      ...(extraBits === undefined ? {} : { clientFailoverExtraBits: extraBits }),
     };
   }
+  const rateLimit: Record<string, number> = {};
+  for (const [field, key] of [
+    [form.rateIssue, "issuePerMinute"],
+    [form.rateRedeem, "redeemPerMinute"],
+    [form.rateSiteverify, "siteverifyPerMinute"],
+  ] as const) {
+    if (field.trim() === "") continue;
+    const v = intOf(field);
+    if (v === undefined || v < 1 || v > 100_000) bad(`rateLimit.${key}`);
+    else rateLimit[key] = v;
+  }
+  values.rateLimit = rateLimit;
+  const retention = form.eventsRetention.trim() === "" ? undefined : intOf(form.eventsRetention);
+  if (
+    form.eventsRetention.trim() !== "" &&
+    (retention === undefined || retention < 1 || retention > 365)
+  ) {
+    bad("events.retentionDays");
+  }
+  values.events = {
+    storeClientIp: form.storeIp,
+    storeUserAgent: form.storeUa,
+    ...(retention === undefined ? {} : { retentionDays: retention }),
+  };
   const items = form.riddles.map((r) => riddleItem(r, errors));
   if (new Set(form.riddles.map((r) => r.id)).size !== form.riddles.length) {
     bad("riddles.duplicateIds");

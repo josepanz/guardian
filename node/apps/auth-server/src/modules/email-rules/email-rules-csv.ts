@@ -4,6 +4,8 @@
 // importar, ese prefijo se quita (ida y vuelta sin pérdida). Importación: RFC 4180 (comillas dobles,
 // comas y saltos de línea dentro de celdas entrecomilladas, CRLF o LF), BOM tolerado, tope de tamaño
 // y de filas; los errores son por línea con códigos cerrados (nunca el contenido recibido).
+// La columna `reason` (oleada 16a) va al final y es opcional al importar (un CSV anterior sin ella
+// sigue siendo válido).
 export const CSV_COLUMNS = [
   "target",
   "operator",
@@ -16,6 +18,7 @@ export const CSV_COLUMNS = [
   "validUntil",
   "active",
   "description",
+  "reason",
 ] as const;
 export type CsvColumn = (typeof CSV_COLUMNS)[number];
 

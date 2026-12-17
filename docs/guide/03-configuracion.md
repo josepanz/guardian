@@ -197,6 +197,8 @@ En producción, sin ningún proveedor real configurado (ni en base ni en entorno
 | `CAPTCHA_REDEEM_RATE_LIMIT`      | `60`    | 1 a 100000  | Límite de resoluciones de desafío.                              |
 | `CAPTCHA_SITEVERIFY_RATE_LIMIT`  | `300`   | 1 a 100000  | Límite de llamadas a `siteverify`.                              |
 
+La oleada 16b **no agrega variables de entorno**: lo nuevo es por sitio (panel o `PATCH`, [4b §8](04b-api-administracion.md)) y convive con estas. Las gracias `CAPTCHA_SECRET_GRACE_SECONDS` y `CAPTCHA_SITEKEY_GRACE_SECONDS` son el **default** de cada rotación: se pueden pisar con `graceHours` (0 a 168) al rotar. `CAPTCHA_ISSUE_RATE_LIMIT`, `CAPTCHA_REDEEM_RATE_LIMIT` y `CAPTCHA_SITEVERIFY_RATE_LIMIT` siguen rigiendo siempre; el `rateLimit` de un sitio es un límite **adicional** por sitio e IP (sin configurar, no cambia nada). `CAPTCHA_EVENTS_RETENTION_DAYS` es el tope global de retención de eventos: la `events.retentionDays` de un sitio solo puede acortarla.
+
 ## 3.11 Purga, auditoría de datos y retención
 
 | Variable                                      | Default  | Rango / valores | Efecto                                                                                                             |

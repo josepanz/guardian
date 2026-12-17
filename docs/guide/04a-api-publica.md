@@ -827,7 +827,7 @@ curl -s https://auth.example.com/v1/credentials/verify \
 
 ### POST /v1/email-rules/evaluate
 
-Pregunta si un email está permitido por un **ruleset de email** del tenant del cliente (p. ej. "¿puede registrarse esta dirección en mi sistema?"). Se autentica como API Client (Basic, API key, GRS-1 o Bearer `client_credentials`) con el scope **`email-rules:evaluate`**. El cliente solo ve los rulesets de **su** tenant: uno ajeno, inexistente o borrado es el mismo `404`. Los rulesets se administran en [4b, sección 21](04b-api-administracion.md#21-reglas-de-email-por-tenant) y en la pantalla de [reglas de email](06-pantallas.md#reglas-de-email--admin-email-rules).
+Pregunta si un email está permitido por un **ruleset de email** del tenant del cliente (p. ej. "¿puede registrarse esta dirección en mi sistema?"). Se autentica como API Client (Basic, API key, GRS-1 o Bearer `client_credentials`) con el scope **`email-rules:evaluate`**. El cliente solo ve los rulesets de **su** tenant: uno ajeno, inexistente o borrado es el mismo `404`; y si el ruleset define **dueños** (`ownerClients`), un cliente que no esté en la lista recibe también ese mismo `404` genérico. Los rulesets se administran en [4b, sección 21](04b-api-administracion.md#21-reglas-de-email-por-tenant) y en la pantalla de [reglas de email](06-pantallas.md#reglas-de-email--admin-email-rules).
 
 Cuerpo (todo campo no listado es 400): `ruleset` (el `code` del ruleset, `^[a-z0-9]+(-[a-z0-9]+)*$`, hasta 64) y `email` (hasta 512 caracteres).
 
@@ -838,18 +838,43 @@ curl -s https://auth.example.com/v1/email-rules/evaluate \
 ```
 
 ```json
-{ "decision": "allow", "reason": "rule", "ruleId": "r_EXAMPLE", "version": 7, "cacheTtl": 300 }
+{
+  "decision": "allow",
+  "reason": "rule",
+  "matchedBy": "rule",
+  "ruleId": "r_EXAMPLE",
+  "version": 7,
+  "normalizedEmail": "Ana.Perez@example.com",
+  "canonicalEmail": "Ana.Perez@example.com",
+  "cacheTtl": 300
+}
 ```
 
-| Campo      | Significado                                                                                                                                     |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `decision` | `allow` o `deny`.                                                                                                                               |
-| `reason`   | `rule` (decidió una regla), `default` (ninguna coincidió: rige el default del modo), `malformed` (el email no es válido) o `ruleset-suspended`. |
-| `ruleId`   | Id público de la regla que decidió; solo con `reason: "rule"`. Es para diagnóstico interno: **no se lo muestres al usuario final**.             |
-| `version`  | Sube con cada cambio del ruleset o de sus reglas: usala como clave de caché.                                                                    |
-| `cacheTtl` | Segundos que conviene cachear: 300 si es allow, 60 si es deny, 15 si el ruleset está suspendido.                                                |
+Con el ruleset en `aliasPolicy: "deny"` y el email `ana+promo@example.com`:
 
-**Semántica.** (1) Si el ruleset está **suspendido** es un interruptor de emergencia: responde `allow` con `ruleset-suspended`, sin mirar el email. (2) El email se **normaliza**: recorte de bordes, exactamente un `@`, parte local de 1 a 64 octetos (no se modifica ni se pasa a minúsculas), total de hasta 254, dominio en minúsculas sin punto final, IDN convertido a punycode y sintaxis de hostname con al menos dos etiquetas; si no cumple, `deny` con `malformed`. (3) Candidatas: reglas activas, no borradas y vigentes (`[validFrom, validUntil)`). (4) Orden: prioridad ascendente, a igual prioridad `deny` antes que `allow`, luego id. (5) La **primera coincidencia** decide. (6) Sin coincidencia: `allowlist` niega y `denylist` permite. Las regex corren con RE2 (sin retroceso) y fallan cerrado: una `allow` con regex inválida no habilita nada y una `deny` inválida bloquea.
+```json
+{
+  "decision": "deny",
+  "reason": "alias-not-allowed",
+  "matchedBy": "alias-policy",
+  "version": 8,
+  "normalizedEmail": "ana+promo@example.com",
+  "canonicalEmail": "ana@example.com",
+  "cacheTtl": 60
+}
+```
+
+| Campo                               | Significado                                                                                                                                                                                                                     |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `decision`                          | `allow` o `deny`.                                                                                                                                                                                                               |
+| `reason`                            | `rule` (decidió una regla), `default` (ninguna coincidió: rige el default del modo), `malformed` (el email no es válido), `ruleset-suspended` o `alias-not-allowed` (política de alias `deny`). Se conserva por compatibilidad. |
+| `matchedBy`                         | Qué mecanismo decidió: `alias-policy`, `rule`, `default`, `malformed` o `ruleset-suspended`. Los clientes anteriores lo ignoran.                                                                                                |
+| `normalizedEmail`, `canonicalEmail` | Dirección normalizada (dominio en minúsculas/punycode) y su **forma canónica** (parte local sin `+etiqueta`, sin tocar los puntos); `null` si el email es malformado. Contienen datos personales: no los registres.             |
+| `ruleId`                            | Id público de la regla que decidió; solo con `reason: "rule"`. Es para diagnóstico interno: **no se lo muestres al usuario final**.                                                                                             |
+| `version`                           | Sube con cada cambio del ruleset o de sus reglas: usala como clave de caché.                                                                                                                                                    |
+| `cacheTtl`                          | Segundos que conviene cachear: 300 si es allow, 60 si es deny, 15 si el ruleset está suspendido.                                                                                                                                |
+
+**Semántica.** (1) Si el ruleset está **suspendido** es un interruptor de emergencia: responde `allow` con `ruleset-suspended`, sin mirar el email. (2) El email se **normaliza**: recorte de bordes, exactamente un `@`, parte local de 1 a 64 octetos (no se modifica ni se pasa a minúsculas), total de hasta 254, dominio en minúsculas sin punto final, IDN convertido a punycode y sintaxis de hostname con al menos dos etiquetas; si no cumple, `deny` con `malformed`. (3) **Política de alias**: con `aliasPolicy: "deny"`, un email cuya parte local tiene `+` se rechaza (`alias-not-allowed`, `matchedBy: "alias-policy"`) **antes** de evaluar las reglas; con `allow` (el default de los rulesets existentes) no pasa nada especial. (4) Candidatas: reglas activas, no borradas y vigentes (`[validFrom, validUntil)`). (5) Orden: prioridad ascendente, a igual prioridad `deny` antes que `allow`, luego id. (6) La **primera coincidencia** decide; cada regla de `target: email` se compara contra el email **original** y contra su forma **canónica** (la coincidencia de cualquiera de los dos cuenta; `not_equals` exige que **ninguno** coincida). (7) Sin coincidencia: `allowlist` niega y `denylist` permite. Las regex corren con RE2 (sin retroceso) y fallan cerrado: una `allow` con regex inválida no habilita nada y una `deny` inválida bloquea.
 
 Errores: 400 (cuerpo mal formado), 401 (credencial ausente o inválida), 403 (falta el scope), 404 (ruleset de otro tenant, inexistente o borrado), 429 (rate limit del cliente, con `Retry-After`: el mismo `rateLimitPerMinute` y `burst` del API Client y el throttler global). La respuesta lleva `Cache-Control: no-store`: el que cachea es el cliente (ver [9.6.1](09-librerias-node.md#961-reglas-de-email) y [Java](08-librerias-java.md#reglas-de-email-en-java)).
 
@@ -919,7 +944,7 @@ Con Redis, el stream funciona entre réplicas; sin Redis, solo ve eventos de su 
 
 El widget (`@josepanz/guardian-captcha-widget`, ver [09-librerias-node.md](09-librerias-node.md)) usa `issue`, `solve` y `redeem` desde un iframe aislado; el backend del sitio verifica con `siteverify`. Los flujos están en [05-flujos.md](05-flujos.md). Todos son públicos, con rate limit propio por familia y errores genéricos. `action` debe cumplir `^[a-z][a-z0-9_-]{0,31}$`.
 
-**Rate limit.** Los cuatro endpoints (`issue`, `solve`, `redeem`, `siteverify`) tienen límite propio por minuto e IP, independiente del límite global y del de formularios: `CAPTCHA_ISSUE_RATE_LIMIT` (`issue`), `CAPTCHA_REDEEM_RATE_LIMIT` (`solve` y `redeem`) y `CAPTCHA_SITEVERIFY_RATE_LIMIT` (`siteverify`); ver [3. Configuración](03-configuracion.md). Además, la escalera de riesgo sube la dificultad con los fallos recientes de esa IP (hash con fecha) y el sitio. No hay un límite adicional por sitio e IP: el límite por IP más la escalera ya lo cubren.
+**Rate limit.** Los cuatro endpoints (`issue`, `solve`, `redeem`, `siteverify`) tienen límite propio por minuto e IP, independiente del límite global y del de formularios: `CAPTCHA_ISSUE_RATE_LIMIT` (`issue`), `CAPTCHA_REDEEM_RATE_LIMIT` (`solve` y `redeem`) y `CAPTCHA_SITEVERIFY_RATE_LIMIT` (`siteverify`); ver [3. Configuración](03-configuracion.md). Además, la escalera de riesgo sube la dificultad con los fallos recientes de esa IP (hash con fecha) y el sitio. Cada sitio puede sumar un límite propio **opcional** por IP (`rateLimit.issuePerMinute`, `redeemPerMinute` y `siteverifyPerMinute`, ver [4b §8](04b-api-administracion.md)): sin configurarlo rige solo el global; al superarlo el endpoint responde **429** con `Retry-After` (segundos hasta que cierre la ventana de 60 s). El contador es distribuido si hay Redis y, sin él, por pod. Cuenta también los sellos inválidos, que es justo lo que hace un ataque.
 
 ### Flujo completo con la casilla
 
@@ -974,6 +999,28 @@ curl -s https://auth.example.com/captcha/v1/issue -H "Content-Type: application/
 
 Cuerpo: `sitekey`, `challenge` (1 a 4096), `answer` (obligatorio; el tipo depende de `kind`), `hp?`. Responde `{ "success": true, "ticket": "..." }` o `{ "success": false, "next": { ...nuevo desafío... } }` (el siguiente escalón; sin `next` si no hay).
 
+#### Desafío `gateway` (proveedor externo)
+
+El desafío `gateway` trae `params: { provider, siteKey, scriptUrl, action, cdata }`. **Convención:** el widget renderiza el proveedor con la `action` fija `guardian-captcha` y `cdata` = el id del desafío (`params.cdata`); solo Turnstile los admite y los devuelve, hCaptcha y reCAPTCHA los ignoran. La `answer` es `{ "token": "<token del proveedor>" }`. El servidor lo confirma contra el `siteverify` del proveedor y, además de `success: true`, **exige**:
+
+| Campo del proveedor | Regla                                                                                                                                                                                                                                                                                          | `errorCode` del evento      |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `hostname`          | Obligatorio. Debe ser el host firmado en el desafío **y** estar entre los hosts permitidos del sitio (mismo comodín `*.dominio` que el resto), o el hostname del propio servidor de captcha (el widget del proveedor corre en el iframe de guardian, así que el proveedor suele informar ese). | `gateway-hostname-mismatch` |
+| `action`            | Si el proveedor la devuelve (no vacía), debe ser `guardian-captcha`.                                                                                                                                                                                                                           | `gateway-action-mismatch`   |
+| `cdata`             | Si el proveedor lo devuelve (no vacío), debe ser el id del desafío: liga el token del proveedor a este desafío.                                                                                                                                                                                | `gateway-cdata-mismatch`    |
+| `score` (reCAPTCHA) | Si lo devuelve, debe ser mayor o igual a `gateway.minScore` (0 a 1, default 0,5).                                                                                                                                                                                                              | `gateway-low-score`         |
+
+Cada incumplimiento es un **fallo**: no hay ticket, la IP suma un fallo para la escalera de riesgo y queda un evento `failed` con ese `errorCode`. Nunca se registra el token del proveedor.
+
+#### Fallo del proveedor en el navegador (`providerFailed`)
+
+Si el script del proveedor no carga, da error, vence el token o no responde, el widget contesta el `solve` con `{ "unavailable": true, "providerFailed": "<motivo>" }`. Motivos: `turnstile-load-failed`, `hcaptcha-load-failed`, `recaptcha-load-failed`, `provider-error`, `provider-expired` y `host-unavailable` (el script no terminó de cargar en 15 s). Es una afirmación del cliente: **nunca aprueba**.
+
+- Con `gateway.failover: true`, el servidor responde `{ "success": false, "next": {...} }` con un desafío **local endurecido**: PoW con los bits del máximo del sitio más `gateway.clientFailoverExtraBits` (default 2, tope 24), `interaction: "click"` (casilla forzada), suma un fallo a la IP y deja el evento `failed` con `errorCode: gateway-client-failover`. En las métricas ese desafío cuenta en el nivel `failover`. Se resuelve y se canjea como cualquier otro, y su canje exige la casilla.
+- Con `gateway.failover: false`, **rechazo**: `{ "success": false }` sin `next` (evento `errorCode: unavailable`, también suma un fallo).
+
+El informe viaja en `solve` (es la llamada que ya lleva la respuesta del desafío `gateway`); `issue` y `redeem` no lo reciben. Un motivo desconocido se ignora y, al no haber token, el `solve` falla como un token ausente. Si el que no responde es el **servidor** del proveedor (timeout, 5xx), con failover se cae al motor local en su escalón más alto, sin endurecer (evento `gateway_unavailable`).
+
 ### POST /captcha/v1/redeem
 
 Cuerpo: `sitekey`, `ticket` (1 a 4096) y `signals?`. Canjea el ticket por el **token de un solo uso** GCT-1 que el formulario manda al backend.
@@ -1015,7 +1062,7 @@ curl -s https://auth.example.com/captcha/v1/siteverify \
 }
 ```
 
-`metadata.bypass: true` aparece solo con el token de un sitio suspendido con `onSuspended: bypass` (`kind: "bypass"`). `cdata` queda vacío: el token GCT-1 no lleva datos de cliente.
+El contrato de `siteverify` no cambia con el modo gateway ni con el failover endurecido: el token GCT-1 es el mismo (no distingue si el desafío fue el del proveedor o un PoW de respaldo). `metadata.bypass: true` aparece solo con el token de un sitio suspendido con `onSuspended: bypass` (`kind: "bypass"`). `cdata` queda vacío: el token GCT-1 no lleva datos de cliente.
 
 Un token inválido o ya usado responde `200` con:
 

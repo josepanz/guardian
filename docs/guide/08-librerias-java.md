@@ -1706,6 +1706,8 @@ if (!d.allowed()) {
 }
 ```
 
+`EmailRulesDecision` expone además, **opcionales** (`null` si el servidor es anterior o no hubo respuesta), `matchedBy()` (`alias-policy`, `rule`, `default`, `malformed` o `ruleset-suspended`) y `canonicalEmail()` (el email sin `+etiqueta`; es un dato personal, no lo registres). `reason()` puede ser ahora también `alias-not-allowed` (el ruleset tiene la política de alias en `deny` y el email lleva `+etiqueta`); el `toString()` y el log de `SHADOW` incluyen `matchedBy` pero nunca el email. Ver [4a](04a-api-publica.md#post-v1email-rulesevaluate).
+
 El cliente usa `Authorization` Basic; para otro esquema (API key, Bearer) pasá un `Supplier<String>` que devuelva el valor del header. Para migrar con seguridad: `shadow` (compará `decisionIsAllow()` con lo que hacías antes y mirá el log, que no incluye emails), después `enforce` con `fail-mode: closed`.
 
 ## M2M en Java

@@ -18,7 +18,6 @@ import {
   type EmailEvaluation,
   type IneffectiveRule,
 } from "./email-rule-evaluator";
-import { normalizeEmail } from "./email-normalizer";
 import {
   checkRule,
   MAX_RULES_PER_RULESET,
@@ -48,6 +47,8 @@ export interface EmailRuleView {
   readonly validUntil: string | null;
   readonly active: boolean;
   readonly description: string | null;
+  /** Motivo de la regla (por qué existe). */
+  readonly reason: string | null;
   /** `active` | `inactive` | `scheduled` | `expired` | `deleted`. */
   readonly status: string;
   /** Reglas sin efecto (heurística de `analyzeIneffective`); `null` si decide algo. */
@@ -81,8 +82,6 @@ export interface TestInput {
 }
 
 export interface TestResult extends EmailEvaluation {
-  /** Dirección normalizada (`null` si es malformada). */
-  readonly normalizedEmail: string | null;
   /** El ruleset está suspendido: en producción la respuesta sería allow `ruleset-suspended`. */
   readonly suspended: boolean;
   readonly draft: boolean;
@@ -173,6 +172,7 @@ function rowToInput(row: CsvRuleRow): { input?: RuleInput; problems: string[] } 
       validUntil,
       active,
       description: c.description === undefined || c.description === "" ? null : c.description,
+      reason: c.reason === undefined || c.reason === "" ? null : c.reason,
     },
   };
 }
@@ -204,6 +204,7 @@ export class EmailRulesService {
       validUntil: r.validUntil?.toISOString() ?? null,
       active: r.active,
       description: r.description,
+      reason: r.reason,
       status: ruleStatus(r, now),
       noEffect:
         no === undefined
@@ -336,6 +337,7 @@ export class EmailRulesService {
       validUntil: input.validUntil === undefined ? current.validUntil : input.validUntil,
       active: input.active ?? current.active,
       description: input.description === undefined ? current.description : input.description,
+      reason: input.reason === undefined ? current.reason : input.reason,
     });
     if (!checked.ok) return this.invalid(checked.problems);
     await this.assertUnique(admin.tenantId, ruleset.id, checked.rule, current.id);
@@ -395,13 +397,13 @@ export class EmailRulesService {
     }
     const result = evaluateEmail(data, input.email, {
       mode: ruleset.mode,
+      aliasPolicy: ruleset.aliasPolicy,
       version: ruleset.version,
       now: this.clock.nowDate(),
       trace: true,
     });
     return {
       ...result,
-      normalizedEmail: normalizeEmail(input.email)?.email ?? null,
       suspended: ruleset.status === "suspended",
       draft,
     };
@@ -455,6 +457,7 @@ export class EmailRulesService {
             validUntil: r.validUntil,
             active: r.active,
             description: r.description,
+            reason: r.reason,
           },
         });
       });
@@ -550,6 +553,7 @@ export class EmailRulesService {
         r.validUntil?.toISOString(),
         r.active,
         r.description,
+        r.reason,
       ]),
     ]);
     return { filename: `email-rules-${ruleset.code}.csv`, csv };

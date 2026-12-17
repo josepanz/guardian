@@ -56,7 +56,7 @@ const es = {
   // Eventos
   "captchaSite.events.title": "Eventos del sitio",
   "captchaSite.events.hint":
-    "Se guardan sin IP en claro (solo un hash con fecha) y con navegador y sistema en categorías gruesas. Se conservan los días de CAPTCHA_EVENTS_RETENTION_DAYS; si el servidor cae se pierden, a lo sumo, unos 2 segundos de eventos.",
+    "Se guardan con un hash de la IP con fecha y con navegador y sistema en categorías gruesas; la IP y el User-Agent en claro solo se guardan si el sitio lo activa en su configuración. Se conservan los días de CAPTCHA_EVENTS_RETENTION_DAYS (o menos, si el sitio define su retención); si el servidor cae se pierden, a lo sumo, unos 2 segundos de eventos.",
   "captchaSite.events.caption": "Eventos del sitio {name}",
   "captchaSite.events.outcomes": "Resultado",
   "captchaSite.outcome.issued": "Emitido",
@@ -185,7 +185,7 @@ export const captchaSite: Pack<typeof es> = {
     "captchaSite.tab.integration": "Integration",
     "captchaSite.events.title": "Site events",
     "captchaSite.events.hint":
-      "They are stored without the plain IP (only a dated hash) and with browser and OS in coarse buckets. They are kept for CAPTCHA_EVENTS_RETENTION_DAYS days; if the server crashes, at most about 2 seconds of events are lost.",
+      "They are stored with a dated hash of the IP and with browser and OS in coarse buckets; the plain IP and User-Agent are only stored if the site turns that on in its configuration. They are kept for CAPTCHA_EVENTS_RETENTION_DAYS days (or fewer if the site sets its own retention); if the server crashes, at most about 2 seconds of events are lost.",
     "captchaSite.events.caption": "Events of site {name}",
     "captchaSite.events.outcomes": "Outcome",
     "captchaSite.outcome.issued": "Issued",
@@ -308,7 +308,7 @@ export const captchaSite: Pack<typeof es> = {
     "captchaSite.tab.integration": "Integração",
     "captchaSite.events.title": "Eventos do site",
     "captchaSite.events.hint":
-      "São guardados sem IP em claro (apenas um hash com data) e com navegador e sistema em categorias amplas. Ficam pelos dias de CAPTCHA_EVENTS_RETENTION_DAYS; se o servidor cair, perdem-se no máximo cerca de 2 segundos de eventos.",
+      "São guardados com um hash do IP com data e com navegador e sistema em categorias amplas; o IP e o User-Agent em claro só são guardados se o site ativar isso na sua configuração. Ficam pelos dias de CAPTCHA_EVENTS_RETENTION_DAYS (ou menos, se o site definir sua retenção); se o servidor cair, perdem-se no máximo cerca de 2 segundos de eventos.",
     "captchaSite.events.caption": "Eventos do site {name}",
     "captchaSite.events.outcomes": "Resultado",
     "captchaSite.outcome.issued": "Emitido",

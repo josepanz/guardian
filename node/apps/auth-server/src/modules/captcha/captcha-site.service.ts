@@ -63,6 +63,11 @@ export interface SiteView {
   /** La secreta anterior sigue válida hasta este instante (rotación con gracia). */
   readonly secretGraceUntil: string | null;
   readonly siteKeyGraceUntil: string | null;
+  /**
+   * Verificados / emitidos de las últimas 24 h (0..1, 4 decimales); `null` sin emisiones o cuando la
+   * respuesta no lo calcula (alta, rotaciones).
+   */
+  readonly verifiedRate: number | null;
   /** Versión optimista (`aud_version`); es el valor del `ETag` y de `If-Match`. */
   readonly version: number;
   readonly createdAt: string;
@@ -94,6 +99,13 @@ export interface UpdateOptions {
 }
 
 const MAX_WRITE_ATTEMPTS = 3;
+export const MAX_GRACE_HOURS = 168;
+
+/** Motivo de auditoría de una rotación: la gracia efectiva (`grace-hours:24`, `grace-minutes:90`...). */
+const graceReason = (ms: number): string =>
+  ms % 3_600_000 === 0
+    ? `grace-hours:${String(ms / 3_600_000)}`
+    : `grace-seconds:${String(Math.round(ms / 1000))}`;
 
 function publicConfig(c: SiteConfig): Record<string, unknown> {
   return {
@@ -120,8 +132,9 @@ export class CaptchaSiteService {
     private readonly events: CaptchaEventsService,
   ) {}
 
-  view(site: CaptchaSite): SiteView {
+  view(site: CaptchaSite, verifiedRate: number | null = null): SiteView {
     return {
+      verifiedRate,
       id: site.publicId,
       name: site.name,
       siteKey: site.siteKey,
@@ -240,7 +253,8 @@ export class CaptchaSiteService {
       orderBy: { id: "asc" },
       take: limit + 1,
     });
-    const page: Page<SiteView> = toPage(rows, limit, (r) => this.view(r));
+    const rates = await this.metrics.verifiedRates(rows.slice(0, limit).map((r) => r.id));
+    const page: Page<SiteView> = toPage(rows, limit, (r) => this.view(r, rates.get(r.id) ?? null));
     return page;
   }
 
@@ -256,7 +270,9 @@ export class CaptchaSiteService {
   }
 
   async get(tenantId: string, publicId: string): Promise<SiteView> {
-    return this.view(await this.find(tenantId, publicId));
+    const site = await this.find(tenantId, publicId);
+    const rates = await this.metrics.verifiedRates([site.id]);
+    return this.view(site, rates.get(site.id) ?? null);
   }
 
   /**
@@ -347,14 +363,27 @@ export class CaptchaSiteService {
     }
   }
 
+  /**
+   * Gracia de una rotación en ms: `graceHours` (0 a 168) si el administrador la eligió; si no, la
+   * global (`CAPTCHA_*_GRACE_SECONDS`). Valores fuera de rango o no enteros: 400.
+   */
+  private graceMs(graceHours: number | undefined, defaultSeconds: number): number {
+    if (graceHours === undefined) return defaultSeconds * 1000;
+    if (!Number.isInteger(graceHours) || graceHours < 0 || graceHours > MAX_GRACE_HOURS) {
+      throw new BadRequestException("graceHours inválido");
+    }
+    return graceHours * 3_600_000;
+  }
+
   /** Rota la secreta: la anterior sigue válida durante la gracia. Devuelve la nueva UNA vez. */
   async rotateSecret(
     admin: AdminPrincipal,
     publicId: string,
+    graceHours?: number,
   ): Promise<{ site: SiteView; secret: string }> {
     const site = await this.find(admin.tenantId, publicId);
     const next = this.newSecret(site);
-    const graceMs = this.appConfig.captcha.secretGraceSeconds * 1000;
+    const graceMs = this.graceMs(graceHours, this.appConfig.captcha.secretGraceSeconds);
     const row = await this.prisma.captchaSite.update({
       where: { id: site.id },
       data: {
@@ -363,13 +392,17 @@ export class CaptchaSiteService {
         graceUntil: new Date(this.clock.nowDate().getTime() + graceMs),
       },
     });
-    await this.record(admin, "rotate-secret", row.publicId);
+    await this.record(admin, "rotate-secret", row.publicId, graceReason(graceMs));
     return { site: this.view(row), secret: next.plain };
   }
 
-  async rotateSiteKey(admin: AdminPrincipal, publicId: string): Promise<SiteView> {
+  async rotateSiteKey(
+    admin: AdminPrincipal,
+    publicId: string,
+    graceHours?: number,
+  ): Promise<SiteView> {
     const site = await this.find(admin.tenantId, publicId);
-    const graceMs = this.appConfig.captcha.siteKeyGraceSeconds * 1000;
+    const graceMs = this.graceMs(graceHours, this.appConfig.captcha.siteKeyGraceSeconds);
     const row = await this.prisma.captchaSite.update({
       where: { id: site.id },
       data: {
@@ -378,7 +411,7 @@ export class CaptchaSiteService {
         siteKeyGraceUntil: new Date(this.clock.nowDate().getTime() + graceMs),
       },
     });
-    await this.record(admin, "rotate-sitekey", row.publicId);
+    await this.record(admin, "rotate-sitekey", row.publicId, graceReason(graceMs));
     return this.view(row);
   }
 
@@ -411,6 +444,17 @@ export class CaptchaSiteService {
   ): Promise<readonly MetricBucketView[]> {
     const site = await this.find(tenantId, publicId);
     return this.metrics.recent(site.id, Math.min(Math.max(hours, 1), 24 * 30), filters);
+  }
+
+  /**
+   * Borra la IP y el User-Agent en claro ya guardados de los eventos del sitio (se conserva el
+   * resto del evento y su `ipH`). Auditado. Devuelve cuántos eventos se limpiaron.
+   */
+  async clearClientData(admin: AdminPrincipal, publicId: string): Promise<number> {
+    const site = await this.find(admin.tenantId, publicId);
+    const cleared = await this.events.clearClientData(site.id);
+    await this.record(admin, "clear-client-data", site.publicId, `events:${String(cleared)}`);
+    return cleared;
   }
 
   /** Eventos del sitio (siempre acotado al tenant del administrador). */
