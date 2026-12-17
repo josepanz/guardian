@@ -2,11 +2,13 @@
 // sitekey es pública y se puede rotar con gracia. La secreta del proveedor del modo gateway no se
 // devuelve nunca.
 import { useState, type SyntheticEvent } from "react";
+import { percent } from "./captcha-site-model";
 import { page, record, str } from "../api/parse";
 import { captchaSite } from "../api/models";
 import { query, tenantPath } from "../api/http";
 import {
   ActionStatus,
+  Alert,
   ConfirmButton,
   DataTable,
   Field,
@@ -24,8 +26,10 @@ import { Tour } from "../tour/Tour";
 
 export function CaptchaPage(props: { readonly navigate?: (path: string) => void }) {
   const { api, can, tenantId } = useSession();
-  const { t, when } = useI18n();
+  const { t, when, locale } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
+  const [graceHours, setGraceHours] = useState("");
+  const [graceError, setGraceError] = useState<string | undefined>(undefined);
   const list = useList(
     (c) =>
       api.get(
@@ -62,6 +66,22 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
   const base = (id: string): string =>
     tenantPath(tenantId, `/captcha-sites/${encodeURIComponent(id)}`);
 
+  /** Cuerpo de una rotación: `graceHours` solo si se escribió (0 a 168); vacío = la gracia global. */
+  function rotateBody(): { graceHours?: number } | undefined {
+    const text = graceHours.trim();
+    if (text === "") {
+      setGraceError(undefined);
+      return {};
+    }
+    const n = /^\d{1,3}$/.test(text) ? Number(text) : undefined;
+    if (n === undefined || n > 168) {
+      setGraceError(t("captcha.graceInvalid"));
+      return undefined;
+    }
+    setGraceError(undefined);
+    return { graceHours: n };
+  }
+
   return (
     <>
       {secret !== undefined && (
@@ -77,6 +97,23 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
       <Section title={t("captcha.sites")} tour="captcha-sites">
         <Tour id="captcha-list" />
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
+        {can("captcha:update") && (
+          <>
+            <Field
+              label={t("captcha.graceHours")}
+              help={t("help.captcha.graceHours")}
+              type="number"
+              min={0}
+              max={168}
+              value={graceHours}
+              onChange={(e) => {
+                setGraceHours(e.target.value);
+                setGraceError(undefined);
+              }}
+            />
+            <Alert message={graceError} />
+          </>
+        )}
         <DataTable
           caption={t("captcha.caption", { tenant: tenantId })}
           list={list}
@@ -87,6 +124,11 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
             { header: t("captcha.col.hosts"), cell: (s) => s.allowedHosts.join(", ") },
             { header: t("captcha.col.state"), cell: (s) => stateLabel(t, s.status, s.deletedAt) },
             { header: t("captcha.col.grace"), cell: (s) => when(s.secretGraceUntil) },
+            {
+              header: t("captcha.col.verifiedRate"),
+              tip: t("captcha.verifiedRate.tip"),
+              cell: (s) => percent(s.verifiedRate ?? undefined, locale),
+            },
             {
               header: t("captcha.col.config"),
               cell: (s) =>
@@ -139,9 +181,11 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
                           className="gd-button gd-button--secondary"
                           disabled={action.busy}
                           onClick={() => {
+                            const body = rotateBody();
+                            if (body === undefined) return;
                             void action
                               .run(async () => {
-                                const res = await api.post(`${base(s.id)}/rotate-secret`, {});
+                                const res = await api.post(`${base(s.id)}/rotate-secret`, body);
                                 const value = str(record(res.body)?.secret);
                                 if (value !== undefined)
                                   setSecret({
@@ -159,9 +203,11 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
                           className="gd-button gd-button--secondary"
                           disabled={action.busy}
                           onClick={() => {
+                            const body = rotateBody();
+                            if (body === undefined) return;
                             void action
                               .run(async () => {
-                                await api.post(`${base(s.id)}/rotate-sitekey`, {});
+                                await api.post(`${base(s.id)}/rotate-sitekey`, body);
                               }, t("captcha.sitekeyRotated"))
                               .then(list.reload);
                           }}

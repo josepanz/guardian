@@ -1,6 +1,8 @@
 // Pestaña "Eventos" del sitio de captcha: log paginado (más nuevos primero) con filtros por
-// resultado (varios), hostname, acción y rango de fechas, y "misma IP que el evento X". Los eventos
-// nunca traen la IP ni su hash: el filtro de IP lo resuelve el servidor a partir del id del evento.
+// resultado (varios), hostname, acción y rango de fechas, y "misma IP que el evento X" (el servidor lo
+// resuelve por el hash del día a partir del id del evento). Si el sitio guarda la IP o el User-Agent
+// en claro (opcional), aparecen sus columnas (solo si la página trae datos) y los filtros por IP
+// exacta, prefijo y User-Agent, que se aplican con un botón para no consultar a cada tecla.
 import { useState } from "react";
 import { page } from "../api/parse";
 import { query, tenantPath } from "../api/http";
@@ -9,7 +11,7 @@ import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 import { Tour } from "../tour/Tour";
-import { OUTCOMES, captchaEvent, type CaptchaEvent } from "./captcha-site-model";
+import { OUTCOMES, captchaEvent, hasClientData, type CaptchaEvent } from "./captcha-site-model";
 import type { MessageKey } from "../i18n";
 
 const isoOf = (local: string): string | undefined => {
@@ -31,6 +33,9 @@ export function CaptchaEventsPanel(props: {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [sameIp, setSameIp] = useState<string | undefined>(undefined);
+  // Borradores de los filtros de IP/UA y los valores ya aplicados.
+  const [draft, setDraft] = useState({ ip: "", ipPrefix: "", userAgent: "" });
+  const [applied, setApplied] = useState({ ip: "", ipPrefix: "", userAgent: "" });
 
   const params = {
     outcome: outcomes.join(","),
@@ -39,6 +44,9 @@ export function CaptchaEventsPanel(props: {
     from: isoOf(from),
     to: isoOf(to),
     sameIpAs: sameIp,
+    ip: applied.ip,
+    ipPrefix: applied.ipPrefix,
+    userAgent: applied.userAgent,
   };
   const path = tenantPath(tenantId, `/captcha-sites/${encodeURIComponent(props.siteId)}/events`);
   const list = useList(
@@ -49,6 +57,7 @@ export function CaptchaEventsPanel(props: {
   const toggle = (o: string): void => {
     setOutcomes(outcomes.includes(o) ? outcomes.filter((x) => x !== o) : [...outcomes, o]);
   };
+  const showClient = hasClientData(list.items);
   const outcomeLabel = (o: string): string => t(`captchaSite.outcome.${o}` as MessageKey, {});
 
   return (
@@ -107,6 +116,52 @@ export function CaptchaEventsPanel(props: {
           }}
         />
       </div>
+      <form
+        aria-label={t("captchaSite.events.clientFilters")}
+        onSubmit={(e) => {
+          e.preventDefault();
+          setApplied({
+            ip: draft.ip.trim(),
+            ipPrefix: draft.ipPrefix.trim(),
+            userAgent: draft.userAgent.trim(),
+          });
+        }}
+        noValidate
+      >
+        <p className="gd-hint">{t("captchaSite.events.clientFilters.hint")}</p>
+        <div className="gd-filters">
+          <Field
+            label={t("captchaSite.events.ip")}
+            value={draft.ip}
+            maxLength={64}
+            autoComplete="off"
+            onChange={(e) => {
+              setDraft({ ...draft, ip: e.target.value });
+            }}
+          />
+          <Field
+            label={t("captchaSite.events.ipPrefix")}
+            value={draft.ipPrefix}
+            maxLength={64}
+            autoComplete="off"
+            onChange={(e) => {
+              setDraft({ ...draft, ipPrefix: e.target.value });
+            }}
+          />
+          <Field
+            label={t("captchaSite.events.userAgent")}
+            value={draft.userAgent}
+            maxLength={100}
+            autoComplete="off"
+            onChange={(e) => {
+              setDraft({ ...draft, userAgent: e.target.value });
+            }}
+          />
+        </div>
+        <button type="submit" className="gd-button gd-button--secondary">
+          {t("captchaSite.events.applyClient")}
+        </button>
+      </form>
       {sameIp !== undefined && (
         <p role="status">
           {t("captchaSite.events.sameIpActive", { id: sameIp.slice(0, 8) })}{" "}
@@ -121,6 +176,7 @@ export function CaptchaEventsPanel(props: {
           </button>
         </p>
       )}
+      {showClient && <p className="gd-hint">{t("captchaSite.events.eventsNote")}</p>}
       <DataTable<CaptchaEvent>
         caption={t("captchaSite.events.caption", { name: props.siteName })}
         list={list}
@@ -128,6 +184,15 @@ export function CaptchaEventsPanel(props: {
         empty={t("captchaSite.events.empty")}
         columns={[
           { header: t("captchaSite.events.col.time"), cell: (e) => when(e.ts) },
+          ...(showClient
+            ? [
+                { header: t("captchaSite.events.col.ip"), cell: (e: CaptchaEvent) => e.ip ?? "—" },
+                {
+                  header: t("captchaSite.events.col.userAgent"),
+                  cell: (e: CaptchaEvent) => e.userAgent ?? "—",
+                },
+              ]
+            : []),
           { header: t("captchaSite.events.col.outcome"), cell: (e) => outcomeLabel(e.outcome) },
           {
             header: t("captchaSite.events.col.kind"),
