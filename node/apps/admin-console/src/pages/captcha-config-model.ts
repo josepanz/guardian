@@ -118,6 +118,14 @@ export interface FormState {
   readonly rateIssue: string;
   readonly rateRedeem: string;
   readonly rateSiteverify: string;
+  /** Escalada por volumen. Vacío en `escRequireGateway`/`escBlockAt` = apagado (null). */
+  readonly escEnabled: boolean;
+  readonly escWindow: string;
+  readonly escEvery: string;
+  readonly escPowBits: string;
+  readonly escRequireGateway: string;
+  readonly escBlockAt: string;
+  readonly escFailoverQuota: string;
   /** Datos del cliente en claro en los eventos (apagados por defecto) y retención propia. */
   readonly storeIp: boolean;
   readonly storeUa: boolean;
@@ -137,6 +145,7 @@ export function formFromConfig(config: Json): FormState {
   const gateway = rec(config.gateway);
   const rate = rec(config.rateLimit);
   const events = rec(config.events);
+  const esc = rec(config.escalation);
   const ladder = Array.isArray(config.ladder) ? (config.ladder as unknown[]) : [];
   const riddles = Array.isArray(config.riddles) ? (config.riddles as unknown[]) : [];
   return {
@@ -170,6 +179,14 @@ export function formFromConfig(config: Json): FormState {
     rateIssue: asText(rate.issuePerMinute, ""),
     rateRedeem: asText(rate.redeemPerMinute, ""),
     rateSiteverify: asText(rate.siteverifyPerMinute, ""),
+    escEnabled: esc.enabled !== false,
+    escWindow: asText(esc.windowSeconds, "600"),
+    escEvery: asText(esc.everyAttempts, "10"),
+    escPowBits: asText(esc.powBitsPerStep, "2"),
+    // ausente = default del servidor (20); null explícito = nunca forzar
+    escRequireGateway: esc.requireGatewayAt === null ? "" : asText(esc.requireGatewayAt, "20"),
+    escBlockAt: asText(esc.blockAt, ""),
+    escFailoverQuota: asText(esc.failoverQuota, "2"),
     storeIp: events.storeClientIp === true,
     storeUa: events.storeUserAgent === true,
     eventsRetention: asText(events.retentionDays, ""),
@@ -318,6 +335,46 @@ export function sectionsOf(form: FormState): Sections {
     else rateLimit[key] = v;
   }
   values.rateLimit = rateLimit;
+  const escRange = (text: string, key: string, lo: number, hi: number): number | undefined => {
+    const v = intOf(text);
+    if (v === undefined || v < lo || v > hi) {
+      bad(`escalation.${key}`);
+      return undefined;
+    }
+    return v;
+  };
+  const escWindow = escRange(form.escWindow, "windowSeconds", 60, 3600);
+  const escEvery = escRange(form.escEvery, "everyAttempts", 2, 1000);
+  const escPow = escRange(form.escPowBits, "powBitsPerStep", 0, 8);
+  const escQuota = escRange(form.escFailoverQuota, "failoverQuota", 0, 20);
+  const escGateway =
+    form.escRequireGateway.trim() === ""
+      ? null
+      : escRange(form.escRequireGateway, "requireGatewayAt", 1, 100_000);
+  const escBlock =
+    form.escBlockAt.trim() === "" ? null : escRange(form.escBlockAt, "blockAt", 1, 100_000);
+  if (escGateway !== undefined && escBlock !== undefined) {
+    if (escGateway !== null && escBlock !== null && escBlock <= escGateway)
+      bad("escalation.blockAt");
+  }
+  if (
+    escWindow !== undefined &&
+    escEvery !== undefined &&
+    escPow !== undefined &&
+    escQuota !== undefined &&
+    escGateway !== undefined &&
+    escBlock !== undefined
+  ) {
+    values.escalation = {
+      enabled: form.escEnabled,
+      windowSeconds: escWindow,
+      everyAttempts: escEvery,
+      powBitsPerStep: escPow,
+      requireGatewayAt: escGateway,
+      blockAt: escBlock,
+      failoverQuota: escQuota,
+    };
+  }
   const retention = form.eventsRetention.trim() === "" ? undefined : intOf(form.eventsRetention);
   if (
     form.eventsRetention.trim() !== "" &&

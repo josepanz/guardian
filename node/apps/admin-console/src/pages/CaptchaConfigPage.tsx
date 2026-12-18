@@ -566,6 +566,98 @@ export function CaptchaConfigPage(props: {
             />
           </Section>
 
+          <Section title={t("captchaCfg.escalation")}>
+            <p className="gd-hint">
+              {t("captchaCfg.escalation.hint")}{" "}
+              <InfoTip label={t("captchaCfg.escalation")} text={t("help.captcha.escalation")} />
+            </p>
+            <Check
+              label={t("captchaCfg.escalation.enabled")}
+              checked={form.escEnabled}
+              disabled={ro}
+              onChange={(e) => {
+                set({ escEnabled: e.target.checked });
+              }}
+            />
+            <Field
+              label={t("captchaCfg.escalation.window")}
+              help={t("help.captcha.escWindow")}
+              type="number"
+              min={60}
+              max={3600}
+              value={form.escWindow}
+              disabled={ro}
+              onChange={(e) => {
+                set({ escWindow: e.target.value });
+              }}
+            />
+            <Field
+              label={t("captchaCfg.escalation.every")}
+              help={t("help.captcha.escEvery")}
+              type="number"
+              min={2}
+              max={1000}
+              value={form.escEvery}
+              disabled={ro}
+              onChange={(e) => {
+                set({ escEvery: e.target.value });
+              }}
+            />
+            <Field
+              label={t("captchaCfg.escalation.powBits")}
+              help={t("help.captcha.escPowBits")}
+              type="number"
+              min={0}
+              max={8}
+              value={form.escPowBits}
+              disabled={ro}
+              onChange={(e) => {
+                set({ escPowBits: e.target.value });
+              }}
+            />
+            <Field
+              label={t("captchaCfg.escalation.requireGateway")}
+              help={t("help.captcha.escRequireGateway")}
+              type="number"
+              min={1}
+              max={100000}
+              value={form.escRequireGateway}
+              disabled={ro}
+              onChange={(e) => {
+                set({ escRequireGateway: e.target.value });
+              }}
+            />
+            <Field
+              label={t("captchaCfg.escalation.blockAt")}
+              help={t("help.captcha.escBlockAt")}
+              type="number"
+              min={1}
+              max={100000}
+              value={form.escBlockAt}
+              disabled={ro}
+              onChange={(e) => {
+                set({ escBlockAt: e.target.value });
+              }}
+            />
+            <Field
+              label={t("captchaCfg.escalation.failoverQuota")}
+              help={t("help.captcha.escFailoverQuota")}
+              type="number"
+              min={0}
+              max={20}
+              value={form.escFailoverQuota}
+              disabled={ro}
+              onChange={(e) => {
+                set({ escFailoverQuota: e.target.value });
+              }}
+            />
+            {form.escRequireGateway.trim() !== "" && form.gatewaySiteKey.trim() === "" && (
+              <div role="alert" className="gd-alert">
+                <p>{t("captchaCfg.escalation.noGateway")}</p>
+              </div>
+            )}
+          </Section>
+
           <Section title={t("captchaCfg.events")}>
             <p className="gd-hint">{t("captchaCfg.events.hint")}</p>
             <Check
