@@ -1,6 +1,6 @@
 {
   "name": "@josepanz/guardian-admin-console",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": true,
   "description": "Consola de administración de guardian (React + Vite, sesión BFF sin tokens en JS).",
   "license": "Apache-2.0",

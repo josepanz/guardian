@@ -1,6 +1,6 @@
 {
   "name": "@josepanz/guardian-client",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Autenticación saliente y token manager de guardian.",
   "license": "Apache-2.0",
   "type": "module",
