@@ -16,7 +16,7 @@ const es = {
   "captchaCfg.escalation.noGateway":
     "El sitio no tiene gateway configurado: el umbral para exigirlo no tendrá efecto hasta que lo configures.",
   "help.captcha.escalation":
-    "La PoW es un COSTO para quien automatiza, no una prueba de que sea una persona: un bot con paciencia la resuelve. Por eso, en alta de usuarios y login configurá un gateway (Turnstile, hCaptcha o reCAPTCHA): con gateway configurado, al llegar al umbral de exigencia se fuerza el proveedor sin importar la escalera. Cada paso del flujo (emitir, resolver y canjear) suma uno al volumen de la IP; un intento completo suma 3.",
+    "La PoW es un COSTO para quien automatiza, no una prueba de que sea una persona: un bot con paciencia la resuelve. Por eso, en alta de usuarios y login configurá un gateway (Turnstile, hCaptcha o reCAPTCHA): con gateway configurado, al llegar al umbral de exigencia se fuerza el proveedor sin importar la escalera. Cada intento (cada desafío emitido) suma uno al volumen de la IP.",
   "help.captcha.escWindow":
     "Ventana fija del contador por sitio e IP. Al vencer, el volumen vuelve a cero. La IP nunca se guarda: solo su hash con fecha.",
   "help.captcha.escEvery":
@@ -57,7 +57,7 @@ export const captchaEscalation: Pack<typeof es> = {
     "captchaCfg.escalation.noGateway":
       "The site has no gateway configured: the threshold that requires it has no effect until you configure one.",
     "help.captcha.escalation":
-      "PoW is a COST for whoever automates, not proof of being a person: a patient bot solves it. That is why, for sign-up and login, you should configure a gateway (Turnstile, hCaptcha or reCAPTCHA): with a gateway configured, reaching the requirement threshold forces the provider regardless of the ladder. Every step of the flow (issue, solve and redeem) adds one to the IP volume; a complete attempt adds 3.",
+      "PoW is a COST for whoever automates, not proof of being a person: a patient bot solves it. That is why, for sign-up and login, you should configure a gateway (Turnstile, hCaptcha or reCAPTCHA): with a gateway configured, reaching the requirement threshold forces the provider regardless of the ladder. Every attempt (each issued challenge) adds one to the IP volume.",
     "help.captcha.escWindow":
       "Fixed window of the per-site, per-IP counter. When it ends the volume goes back to zero. The IP is never stored: only its dated hash.",
     "help.captcha.escEvery":
@@ -95,7 +95,7 @@ export const captchaEscalation: Pack<typeof es> = {
     "captchaCfg.escalation.noGateway":
       "O site não tem gateway configurado: o limite que o exige não terá efeito até você configurá-lo.",
     "help.captcha.escalation":
-      "A PoW é um CUSTO para quem automatiza, não prova de ser uma pessoa: um bot com paciência a resolve. Por isso, em cadastro e login configure um gateway (Turnstile, hCaptcha ou reCAPTCHA): com gateway configurado, ao atingir o limite de exigência o provedor é forçado, independentemente da escada. Cada passo do fluxo (emitir, resolver e resgatar) soma um ao volume do IP; uma tentativa completa soma 3.",
+      "A PoW é um CUSTO para quem automatiza, não prova de ser uma pessoa: um bot com paciência a resolve. Por isso, em cadastro e login configure um gateway (Turnstile, hCaptcha ou reCAPTCHA): com gateway configurado, ao atingir o limite de exigência o provedor é forçado, independentemente da escada. Cada tentativa (cada desafio emitido) soma um ao volume do IP.",
     "help.captcha.escWindow":
       "Janela fixa do contador por site e IP. Ao vencer, o volume volta a zero. O IP nunca é guardado: só o seu hash com data.",
     "help.captcha.escEvery":

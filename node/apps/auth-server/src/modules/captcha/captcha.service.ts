@@ -276,21 +276,34 @@ export class CaptchaService {
   }
 
   /**
-   * Suma un paso del flujo al volumen de la IP (escalada por volumen) y devuelve el total. Con la
-   * escalada apagada o sin IP no cuenta (0). Desde `blockAt` responde 429 con `Retry-After` hasta el
-   * fin de la ventana.
+   * Volumen de la IP (escalada por volumen). `hit` (solo en `issue`) suma un intento; `peek` (en
+   * `solve` y `redeem`) solo lo lee, así un intento completo cuenta una vez. Con la escalada apagada
+   * o sin IP es 0. Desde `blockAt` responde 429 con `Retry-After` hasta el fin de la ventana; el
+   * evento `volume-blocked` se registra una sola vez, al cruzar el umbral (no uno por pedido
+   * bloqueado, que bajo ataque amplificaría la escritura en la base).
    */
   private async volume(
     site: CaptchaSite,
     config: SiteConfig,
     ip: string | undefined,
     base: { action: string; host: string; browser: string; os: string },
+    mode: "hit" | "peek",
   ): Promise<number> {
     const esc = config.escalation;
     if (!esc.enabled || ip === undefined) return 0;
-    const volume = await this.escalation.hit("vol", site.id, this.eventIpH(ip), esc);
+    const volume = await this.escalation[mode]("vol", site.id, this.eventIpH(ip), esc);
     if (esc.blockAt !== null && volume >= esc.blockAt) {
-      await this.note(site, config, ip, base, "failed", { errorCode: "volume-blocked" }, "failed");
+      if (mode === "hit" && volume === esc.blockAt) {
+        await this.note(
+          site,
+          config,
+          ip,
+          base,
+          "failed",
+          { errorCode: "volume-blocked" },
+          "failed",
+        );
+      }
       throw new RateLimitedException(this.escalation.retryAfterSeconds(esc));
     }
     return volume;
@@ -417,7 +430,7 @@ export class CaptchaService {
       );
       return result;
     }
-    const volume = await this.volume(site, config, ip, base);
+    const volume = await this.volume(site, config, ip, base, "hit");
     const score = await this.risk.score(site.id, config, ip, req.honeypot);
     const avail = (k: KindId): boolean => this.isAvailable(config, k);
     const plan = this.planStep(config, score, volume, avail);
@@ -598,7 +611,7 @@ export class CaptchaService {
     await this.limit(site, config, "solve", ip);
     const volume = this.bypassActive(site, config)
       ? 0
-      : await this.volume(site, config, ip, ANON_BASE);
+      : await this.volume(site, config, ip, ANON_BASE, "peek");
     const opened = this.keys.open(site.id, "challenge", req.challenge);
     const env = opened === undefined ? undefined : readEnvelope(opened.payload);
     const nowMs = this.clock.nowDate().getTime();
@@ -857,7 +870,7 @@ export class CaptchaService {
     const site = await this.siteByKey(req.siteKey, { ip });
     const config = readSiteConfig(site.config);
     await this.limit(site, config, "redeem", ip);
-    if (!this.bypassActive(site, config)) await this.volume(site, config, ip, ANON_BASE);
+    if (!this.bypassActive(site, config)) await this.volume(site, config, ip, ANON_BASE, "peek");
     const opened = this.keys.open(site.id, "ticket", req.ticket);
     const env = opened === undefined ? undefined : readEnvelope(opened.payload);
     const now = this.clock.nowSeconds();

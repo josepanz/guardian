@@ -1,7 +1,7 @@
 // Contadores de la escalada por volumen (`config.escalation`). Patrón: igual que `SiteRateLimiter` —
 // ventana fija en Redis (compartida entre pods) y, sin Redis o si falla, memoria acotada por pod (con
 // aviso). La clave lleva el id del sitio y el `ipH` (HMAC con fecha), NUNCA la IP. Sin IP no se cuenta.
-//  - volumen: pasos del flujo (issue, solve, redeem) de la IP en la ventana;
+//  - volumen: intentos (cada `issue`) de la IP en la ventana; `solve` y `redeem` solo lo leen;
 //  - cupo de failover: usos de `providerFailed`/`unavailable` informados por el navegador.
 import { Injectable, Logger } from "@nestjs/common";
 import { ClockService } from "../../core/crypto/clock.service";
@@ -51,6 +51,27 @@ export class EscalationService {
     if (ipH === "") return 0;
     const key = this.key(counter, siteId, ipH, cfg);
     return (await this.viaRedis(key, cfg.windowSeconds)) ?? this.viaMemory(key, cfg);
+  }
+
+  /** Valor actual del contador sin sumar (lectura); `ipH` vacío devuelve 0. */
+  async peek(
+    counter: EscalationCounter,
+    siteId: string,
+    ipH: string,
+    cfg: Pick<EscalationConfig, "windowSeconds">,
+  ): Promise<number> {
+    if (ipH === "") return 0;
+    const key = this.key(counter, siteId, ipH, cfg);
+    const client = this.redis.client;
+    if (client !== undefined) {
+      try {
+        const n = Number((await client.get(key)) ?? "0");
+        if (Number.isFinite(n)) return n;
+      } catch {
+        // cae a la memoria del pod
+      }
+    }
+    return this.memory.get(key) ?? 0;
   }
 
   private async viaRedis(key: string, windowSeconds: number): Promise<number | undefined> {

@@ -779,13 +779,13 @@ Errores propios del modo gateway que aparecen en `errorCode` de los eventos `fai
 
 **El problema.** La escalera de riesgo sube con los **fallos** de la IP. Un bot que resuelve (la PoW se fuerza por fuerza bruta y las señales de interacción se inventan) **nunca falla**, así que nunca escala y acuña tokens sin parar en el primer escalón. La **PoW es un COSTO, no una prueba de humanidad**: encarece la automatización, no la impide. Por eso, en **alta de usuarios y login configurá un gateway** (`turnstile`, `hcaptcha` o `recaptcha`) y dejá la escalada por volumen activa.
 
-**Cómo funciona.** El servidor cuenta, por sitio y por **hash de la IP con fecha** (nunca la IP en claro en Redis), los pasos del flujo: cada `issue`, cada `solve` y cada `redeem` suman 1 (un intento completo suma 3). La ventana es fija (`windowSeconds`; Redis compartido entre pods, memoria acotada por pod sin Redis). Sin IP conocida no se cuenta. Con `tramos = floor(volumen / everyAttempts)`:
+**Cómo funciona.** El servidor cuenta, por sitio y por **hash de la IP con fecha** (nunca la IP en claro en Redis), los **intentos**: cada `issue` suma 1 (un intento completo cuenta una sola vez; `solve` y `redeem` solo leen el contador para el bloqueo y el cupo de failover). La ventana es fija (`windowSeconds`; Redis compartido entre pods, memoria acotada por pod sin Redis). Sin IP conocida no se cuenta. Con `tramos = floor(volumen / everyAttempts)`:
 
 - Cada tramo sube **un escalón** de la escalera: nivel efectivo = el mayor entre el del puntaje de riesgo y el del volumen.
 - Mientras el escalón sea `pow`, cada tramo suma `powBitsPerStep` bits (tope absoluto 24).
 - Pasado el **último** escalón de la escalera: si el sitio tiene `gateway` se sirve el **gateway**; si no, queda el último tipo local disponible (el visual: slider, adivinanza o aritmética según la escalera) y, si es `pow`, con los bits al máximo.
 - Desde `requireGatewayAt` (si el sitio tiene `gateway`): se exige el gateway **sin importar la escalera**. `null` = nunca forzar.
-- Desde `blockAt` (opcional, apagado por defecto: detrás de una NAT corporativa muchas personas comparten IP): `issue`, `solve` y `redeem` responden **429** `rate-limited` con `Retry-After` = segundos que faltan para cerrar la ventana.
+- Desde `blockAt` (opcional, apagado por defecto: detrás de una NAT corporativa muchas personas comparten IP): `issue`, `solve` y `redeem` responden **429** `rate-limited` con `Retry-After` = segundos que faltan para cerrar la ventana. El evento `volume-blocked` se registra una sola vez por ventana, al cruzar el umbral, para no multiplicar escrituras durante un ataque.
 
 Además, el escalón elegido **nunca baja**: si no está disponible (p. ej. banco de adivinanzas vacío o gateway no configurado) se sube al siguiente disponible y, si no hay ninguno superior, queda el más alto disponible con la PoW al máximo.
 

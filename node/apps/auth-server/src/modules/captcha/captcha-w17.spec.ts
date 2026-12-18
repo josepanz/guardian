@@ -355,15 +355,24 @@ describe("escalada por volumen: bot que resuelve siempre", () => {
     expect((await botRound(r)).kind).toBe("pow");
   });
 
-  it("solve y redeem también cuentan y responden 429 en blockAt", async () => {
-    const r = rig({ escalation: { blockAt: 3, requireGatewayAt: null } });
-    await r.service.issue(REQ, IP); // 1
+  it("solo issue suma: solve y redeem leen el volumen, responden 429 en blockAt y el evento es uno", async () => {
+    const r = rig({ escalation: { blockAt: 2, requireGatewayAt: null } });
+    await r.service.issue(REQ, IP); // volumen 1
     await expect(
       r.service.solve({ siteKey: "pk", challenge: "{}", answer: {} }, IP),
-    ).resolves.toBeDefined(); // 2
+    ).resolves.toBeDefined(); // lee 1: no suma
+    await expect(r.service.redeem({ siteKey: "pk", ticket: "{}" }, IP)).rejects.not.toBeInstanceOf(
+      RateLimitedException,
+    ); // lee 1: no suma, falla por ticket inválido
+    await expect(r.service.issue(REQ, IP)).rejects.toBeInstanceOf(RateLimitedException); // 2
+    await expect(r.service.issue(REQ, IP)).rejects.toBeInstanceOf(RateLimitedException); // 3
+    await expect(
+      r.service.solve({ siteKey: "pk", challenge: "{}", answer: {} }, IP),
+    ).rejects.toBeInstanceOf(RateLimitedException);
     await expect(r.service.redeem({ siteKey: "pk", ticket: "{}" }, IP)).rejects.toBeInstanceOf(
       RateLimitedException,
-    ); // 3
+    );
+    expect(r.events.filter((e) => e.errorCode === "volume-blocked")).toHaveLength(1);
   });
 
   it("la PoW suma powBitsPerStep por tramo mientras el escalón sea pow (tope 24)", async () => {
