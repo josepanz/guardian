@@ -4,7 +4,7 @@
 // del sitio (validado por el servidor al servir el frame; nunca del hash de la URL). Solo acepta
 // mensajes cuyo origen sea ese y cuya fuente sea la ventana padre. Estilos solo por CSSOM (la CSP del
 // frame prohíbe estilos en línea). El campo señuelo (honeypot) viaja como `hp`.
-import { CaptchaApi, isWebdriver, type Challenge, type InteractionSignals } from "./api";
+import { CaptchaApi, HttpError, isWebdriver, type Challenge, type InteractionSignals } from "./api";
 import type { Execution, WidgetMode, WidgetSize } from "./options";
 import { t } from "./i18n";
 import { providerFailure, providerParamsOf, runProvider } from "./gateway-provider";
@@ -44,6 +44,7 @@ const BASE_FONT: Style = {
 };
 
 const MAX_POINTER_MOVES = 10_000;
+const MAX_RATE_LIMIT_RETRIES = 3;
 const ERROR_COLOR = "#dc2626";
 
 /** Lo medido en la casilla. `interacted` es `isTrusted` del evento: un evento sintético no cuenta. */
@@ -67,6 +68,8 @@ export class FrameApp {
   private readonly execution: Execution;
   private readonly size: WidgetSize;
   private lastClick: ClickSignals | undefined;
+  private rateLimitTimer: ReturnType<typeof setTimeout> | undefined;
+  private rateLimitRetries = 0;
 
   constructor(
     private readonly root: HTMLElement,
@@ -172,6 +175,8 @@ export class FrameApp {
   async run(again?: ClickSignals): Promise<void> {
     if (this.running) return;
     this.running = true;
+    if (this.rateLimitTimer !== undefined) clearTimeout(this.rateLimitTimer);
+    this.rateLimitTimer = undefined;
     let clicked = again !== undefined;
     this.lastClick = again;
     try {
@@ -194,17 +199,36 @@ export class FrameApp {
           if (clicked) this.drawCheckbox("done");
           else this.text(t(this.cfg.locale, "done"));
           this.interactive(false);
+          this.rateLimitRetries = 0;
           this.send({ ns: NAMESPACE, type: "token", token, expiresAt });
           return;
         }
         challenge = res.next ?? (await this.issue());
       }
       this.fail("failed", clicked);
-    } catch {
-      this.fail("failed", clicked);
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 429) this.rateLimited(e.retryAfterSeconds ?? 60);
+      else this.fail("failed", clicked);
     } finally {
       this.running = false;
     }
+  }
+
+  /**
+   * 429 del servidor (límite por sitio o escalada por volumen): se informa con el tiempo de espera y se
+   * reintenta solo al vencer `Retry-After` (hasta 3 veces seguidas; luego queda el botón).
+   */
+  private rateLimited(seconds: number): void {
+    this.send({ ns: NAMESPACE, type: "error", code: "rate-limited" });
+    this.interactive(true);
+    this.showRetry(t(this.cfg.locale, "rateLimited").replace("{seconds}", String(seconds)));
+    if (this.rateLimitRetries >= MAX_RATE_LIMIT_RETRIES) return;
+    this.rateLimitRetries += 1;
+    this.rateLimitTimer = setTimeout(() => {
+      this.rateLimitTimer = undefined;
+      this.interactive(false);
+      void this.run();
+    }, seconds * 1000);
   }
 
   private issue(): Promise<Challenge> {

@@ -31,6 +31,27 @@ export type SolveResponse =
 export const isWebdriver = (): boolean =>
   typeof navigator !== "undefined" && (navigator as { webdriver?: unknown }).webdriver === true;
 
+/** Respuesta HTTP no exitosa. `retryAfterSeconds` sale de `Retry-After` (429), acotado a 1..3600. */
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly retryAfterSeconds?: number,
+  ) {
+    super(`http-${String(status)}`);
+    this.name = "HttpError";
+  }
+}
+
+const RETRY_AFTER_MAX_SECONDS = 3600;
+const RETRY_AFTER_DEFAULT_SECONDS = 60;
+
+/** `Retry-After` en segundos (delta); ausente o ilegible: un minuto. Nunca más de una hora. */
+export function parseRetryAfter(raw: string | null): number {
+  const n = raw !== null && /^\d{1,6}$/.test(raw.trim()) ? Number(raw.trim()) : Number.NaN;
+  if (!Number.isFinite(n)) return RETRY_AFTER_DEFAULT_SECONDS;
+  return Math.min(RETRY_AFTER_MAX_SECONDS, Math.max(1, n));
+}
+
 export class CaptchaApi {
   constructor(
     private readonly base: string,
@@ -45,7 +66,12 @@ export class CaptchaApi {
       credentials: "omit",
       referrerPolicy: "no-referrer",
     });
-    if (!res.ok) throw new Error(`http-${String(res.status)}`);
+    if (!res.ok) {
+      throw new HttpError(
+        res.status,
+        res.status === 429 ? parseRetryAfter(res.headers.get("retry-after")) : undefined,
+      );
+    }
     return res.json();
   }
 
