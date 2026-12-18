@@ -257,7 +257,7 @@ function rig(configJson: Record<string, unknown>): Rig {
       captcha: { challengeTtlSeconds: 300, tokenTtlSeconds: 300 },
       issuer: "https://auth.example.com",
     } as unknown as AppConfig,
-    {} as PrismaService,
+    {} as unknown as PrismaService,
     clock,
     { ring } as unknown as KeyRingService,
     keys,
@@ -395,8 +395,7 @@ describe("escalada por volumen: bot que resuelve siempre", () => {
 
 describe("cupo del failover del cliente", () => {
   /** Emite el desafío del gateway y lo "resuelve" declarando que el proveedor falló. */
-  async function failOnce(r: Rig, volumeBefore?: number): Promise<unknown> {
-    void volumeBefore;
+  async function failOnce(r: Rig): Promise<unknown> {
     const issued = await r.service.issue(REQ, IP);
     return r.service.solve(
       {
