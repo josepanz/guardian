@@ -2,6 +2,7 @@
 // faltante é erro de typecheck.
 import type { core, Messages } from "./es";
 import { captchaConfig } from "./groups/captcha-config";
+import { captchaEscalation } from "./groups/captcha-escalation";
 import { captchaGuard } from "./groups/captcha-guard";
 import { captchaSite } from "./groups/captcha-site";
 import { branding } from "./groups/branding";
@@ -99,6 +100,7 @@ export const pt: Messages = {
   ...captchaConfig.pt,
   ...captchaSite.pt,
   ...captchaGuard.pt,
+  ...captchaEscalation.pt,
   ...emailRules.pt,
   ...help.pt,
 };

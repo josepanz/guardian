@@ -13,6 +13,7 @@ const DICT = {
     retryClick: "Error. Hacé click para reintentar.",
     refresh: "Verificar de nuevo",
     expired: "La verificación venció.",
+    rateLimited: "Demasiados intentos. Reintentando en {seconds} s.",
   },
   pt: {
     verifying: "Verificando…",
@@ -27,6 +28,7 @@ const DICT = {
     retryClick: "Erro. Clique para tentar novamente.",
     refresh: "Verificar novamente",
     expired: "A verificação expirou.",
+    rateLimited: "Muitas tentativas. Tentando novamente em {seconds} s.",
   },
   en: {
     verifying: "Verifying…",
@@ -41,6 +43,7 @@ const DICT = {
     retryClick: "Error. Click to try again.",
     refresh: "Verify again",
     expired: "Verification expired.",
+    rateLimited: "Too many attempts. Retrying in {seconds} s.",
   },
 } as const;
 

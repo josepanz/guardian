@@ -14,6 +14,7 @@ import { CaptchaService } from "./captcha.service";
 import { HcaptchaAdapter, RecaptchaAdapter, TurnstileAdapter } from "./gateway/gateway.adapters";
 import { GatewayService } from "./gateway/gateway.service";
 import { ChallengeKindRegistry } from "./kinds/registry";
+import { EscalationService } from "./escalation.service";
 import { RiskService } from "./risk.service";
 import { SiteRateLimiter } from "./site-rate-limiter.service";
 
@@ -29,6 +30,7 @@ const PROVIDERS = [
   ChallengeKindRegistry,
   RiskService,
   SiteRateLimiter,
+  EscalationService,
   TurnstileAdapter,
   HcaptchaAdapter,
   RecaptchaAdapter,
