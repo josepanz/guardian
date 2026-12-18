@@ -1,3 +1,16 @@
+## [1.7.0](https://github.com/josepanz/guardian/compare/v1.6.0...v1.7.0) (2026-12-18)
+
+### Features
+
+* **admin-console:** editor de escalada por volumen del captcha con i18n es/en/pt ([ff0ea33](https://github.com/josepanz/guardian/commit/ff0ea330c2f16831b490d0c89220b93738f8e76e))
+* **auth-server:** escalada por volumen del captcha, endurecer sin bajar y cupo de failover ([e969206](https://github.com/josepanz/guardian/commit/e969206c2bad63483c4aff56ab3a8d2a41da1068))
+* **captcha-widget:** manejar 429 con Retry-After y reintentar al vencer la espera ([b729a4b](https://github.com/josepanz/guardian/commit/b729a4bdc8e81e5ecf69613927ede23e076e4d50))
+
+### Bug Fixes
+
+* **admin-console:** aviso de escalada sin gateway como ayuda y no como alerta ([c48e93c](https://github.com/josepanz/guardian/commit/c48e93c9fe32ecb62371d1750bd1e75b93d2b332))
+* **auth-server:** contar un intento por emisión y registrar el bloqueo por volumen una sola vez ([870d58e](https://github.com/josepanz/guardian/commit/870d58ed8bda13a0ea5f195ec7654d2006702327))
+
 ## [1.6.0](https://github.com/josepanz/guardian/compare/v1.5.0...v1.6.0) (2026-12-17)
 
 ### Features
