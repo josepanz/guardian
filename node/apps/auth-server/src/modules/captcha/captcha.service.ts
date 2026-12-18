@@ -8,6 +8,7 @@
 //   siteverify (y el guard) verifican el token y lo consumen una vez (`<cid>`, GCT-1 §3.1).
 // Sin PII en logs: solo ids de sitio y nombres de tipo. La IP viaja solo como `ipH` (HMAC con fecha);
 // la IP y el User-Agent en claro se guardan en los eventos únicamente si el sitio lo activó.
+import { RateLimitedException } from "../../common/http/problem.exceptions";
 import { ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import type { CaptchaSite } from "@prisma/client";
 import {
@@ -34,6 +35,7 @@ import {
 import { CaptchaSiteService } from "./captcha-site.service";
 import { normalizeIp, storableUserAgent } from "./client-ip";
 import { currentClientUserAgent } from "./client-context";
+import { EscalationService } from "./escalation.service";
 import { SiteRateLimiter } from "./site-rate-limiter.service";
 import { CaptchaStoreService } from "./captcha-store.service";
 import {
@@ -65,6 +67,8 @@ import { readSiteConfig } from "./site-config";
 import { isBrowser, isOs, suspiciousClient, uaBuckets } from "./ua";
 
 const TICKET_TTL_SECONDS = 60;
+/** Contexto de evento cuando aún no hay desafío abierto (sellos inválidos, volumen). */
+const ANON_BASE = { action: DEFAULT_ACTION, host: "", browser: "other", os: "other" } as const;
 
 export interface IssueRequest {
   readonly siteKey: string;
@@ -192,6 +196,7 @@ export class CaptchaService {
     private readonly registry: ChallengeKindRegistry,
     private readonly gateway: GatewayService,
     private readonly limiter: SiteRateLimiter,
+    private readonly escalation: EscalationService,
   ) {}
 
   /**
@@ -268,6 +273,40 @@ export class CaptchaService {
           ? config.rateLimit.siteverifyPerMinute
           : config.rateLimit.redeemPerMinute;
     return this.limiter.check(site.id, route, value, this.eventIpH(ip));
+  }
+
+  /**
+   * Volumen de la IP (escalada por volumen). `hit` (solo en `issue`) suma un intento; `peek` (en
+   * `solve` y `redeem`) solo lo lee, así un intento completo cuenta una vez. Con la escalada apagada
+   * o sin IP es 0. Desde `blockAt` responde 429 con `Retry-After` hasta el fin de la ventana; el
+   * evento `volume-blocked` se registra una sola vez, al cruzar el umbral (no uno por pedido
+   * bloqueado, que bajo ataque amplificaría la escritura en la base).
+   */
+  private async volume(
+    site: CaptchaSite,
+    config: SiteConfig,
+    ip: string | undefined,
+    base: { action: string; host: string; browser: string; os: string },
+    mode: "hit" | "peek",
+  ): Promise<number> {
+    const esc = config.escalation;
+    if (!esc.enabled || ip === undefined) return 0;
+    const volume = await this.escalation[mode]("vol", site.id, this.eventIpH(ip), esc);
+    if (esc.blockAt !== null && volume >= esc.blockAt) {
+      if (mode === "hit" && volume === esc.blockAt) {
+        await this.note(
+          site,
+          config,
+          ip,
+          base,
+          "failed",
+          { errorCode: "volume-blocked" },
+          "failed",
+        );
+      }
+      throw new RateLimitedException(this.escalation.retryAfterSeconds(esc));
+    }
+    return volume;
   }
 
   /** Registra un evento y, si corresponde, las métricas (dimensiones acotadas). */
@@ -391,8 +430,11 @@ export class CaptchaService {
       );
       return result;
     }
+    const volume = await this.volume(site, config, ip, base, "hit");
     const score = await this.risk.score(site.id, config, ip, req.honeypot);
-    const step = chooseStep(config, score, (k) => this.isAvailable(config, k));
+    const avail = (k: KindId): boolean => this.isAvailable(config, k);
+    const plan = this.planStep(config, score, volume, avail);
+    const step = plan.step;
     const ix: Interaction = clickRequired(
       config.interaction.clickMode,
       config.interaction.riskThreshold,
@@ -405,6 +447,7 @@ export class CaptchaService {
       ix,
       browser,
       os,
+      ...(plan.powBits === undefined ? {} : { powBits: plan.powBits }),
     });
     await this.note(
       site,
@@ -412,10 +455,57 @@ export class CaptchaService {
       ip,
       { ...base, kind: step.kind, level: step.level, interaction: ix },
       "issued",
-      { score },
+      { score, ...(plan.reason === undefined ? {} : { errorCode: plan.reason }) },
       step.level > 0 ? ["issued", "escalated"] : "issued",
     );
     return result;
+  }
+
+  /**
+   * Escalón del `issue` según puntaje y volumen. Un tramo de volumen sube un escalón; al pasar el tope
+   * se va al gateway (si el sitio lo tiene) o queda el último tipo local con PoW al máximo. Desde
+   * `requireGatewayAt` se exige el gateway sin importar la escalera. Mientras el escalón sea `pow`,
+   * cada tramo suma `powBitsPerStep` bits (tope absoluto 24).
+   */
+  private planStep(
+    config: SiteConfig,
+    score: number,
+    volume: number,
+    avail: (k: KindId) => boolean,
+  ): {
+    step: { kind: KindId; level: number };
+    powBits?: { min: number; max: number };
+    reason?: "volume-escalated" | "gateway-forced";
+  } {
+    const esc = config.escalation;
+    const tramos = esc.enabled ? Math.floor(volume / esc.everyAttempts) : 0;
+    const choice = chooseStep(config, score, avail, tramos);
+    let step: { kind: KindId; level: number } = { kind: choice.kind, level: choice.level };
+    let reason: "volume-escalated" | "gateway-forced" | undefined;
+    const hasGateway = config.gateway !== undefined;
+    const forced =
+      esc.enabled && hasGateway && esc.requireGatewayAt !== null && volume >= esc.requireGatewayAt;
+    if (hasGateway && step.kind !== "gateway" && (forced || (tramos > 0 && choice.overflow))) {
+      const at = config.ladder.findIndex((s) => s.kind === "gateway");
+      step = { kind: "gateway", level: at >= 0 ? at : config.ladder.length };
+      reason = "gateway-forced";
+    } else if (tramos > 0 && step.kind !== "gateway") {
+      const base = chooseStep(config, score, avail);
+      if (
+        choice.level > base.level ||
+        choice.hardened ||
+        (step.kind === "pow" && esc.powBitsPerStep > 0)
+      ) {
+        reason = "volume-escalated";
+      }
+    }
+    if (step.kind !== "pow") return { step, ...(reason === undefined ? {} : { reason }) };
+    const boost = tramos * esc.powBitsPerStep;
+    const { min, max } = config.powBits;
+    const powBits = choice.hardened
+      ? { min: Math.min(24, max + boost), max: Math.min(24, max + boost) }
+      : { min: Math.min(24, min + boost), max: Math.min(24, max + boost) };
+    return { step, powBits, ...(reason === undefined ? {} : { reason }) };
   }
 
   private mint(
@@ -432,6 +522,8 @@ export class CaptchaService {
       readonly os: string;
       /** Desafío local endurecido tras un fallo del proveedor: bits de PoW fijos y marca `fo`. */
       readonly failoverBits?: number;
+      /** Rango de bits de PoW de la escalada por volumen (ya con tope 24). */
+      readonly powBits?: { readonly min: number; readonly max: number };
     },
   ): IssueResult {
     const nowMs = this.clock.nowDate().getTime();
@@ -444,9 +536,11 @@ export class CaptchaService {
         ? { params: {}, state: {} }
         : this.build(
             site,
-            extra.failoverBits === undefined
-              ? config
-              : { ...config, powBits: { min: extra.failoverBits, max: extra.failoverBits } },
+            extra.failoverBits !== undefined
+              ? { ...config, powBits: { min: extra.failoverBits, max: extra.failoverBits } }
+              : extra.powBits === undefined
+                ? config
+                : { ...config, powBits: extra.powBits },
             kind,
             cid,
             score,
@@ -515,6 +609,9 @@ export class CaptchaService {
     const config = readSiteConfig(site.config);
     // El límite del sitio cuenta también los sellos inválidos (es justo lo que hace un ataque).
     await this.limit(site, config, "solve", ip);
+    const volume = this.bypassActive(site, config)
+      ? 0
+      : await this.volume(site, config, ip, ANON_BASE, "peek");
     const opened = this.keys.open(site.id, "challenge", req.challenge);
     const env = opened === undefined ? undefined : readEnvelope(opened.payload);
     const nowMs = this.clock.nowDate().getTime();
@@ -542,7 +639,7 @@ export class CaptchaService {
     const signals = evaluateSignals({ honeypot: req.honeypot, elapsedMs, minSolveMs });
     if (!signals.ok) return this.reject(site, config, env, ip, signals.reason);
 
-    if (kind === "gateway") return this.solveGateway(site, config, env, req.answer, ip);
+    if (kind === "gateway") return this.solveGateway(site, config, env, req.answer, ip, volume);
     const plugin = this.registry.get(kind);
     if (plugin === undefined) return this.reject(site, config, env, ip, "kind");
     const outcome = plugin.verify({
@@ -617,6 +714,7 @@ export class CaptchaService {
     env: Envelope,
     answer: unknown,
     ip: string | undefined,
+    volume: number,
   ): Promise<SolveResult> {
     const gw = config.gateway;
     const secret = this.sites.gatewaySecretOf(site);
@@ -634,7 +732,7 @@ export class CaptchaService {
     }
     if (clientDown) {
       if (!gw.failover) return this.reject(site, config, env, ip, "unavailable");
-      return this.clientFailover(site, config, env, ip, gw.clientFailoverExtraBits);
+      return this.clientFailover(site, config, env, ip, gw.clientFailoverExtraBits, volume);
     }
     let verdict: GatewayVerdict = { status: "unavailable" };
     if (token !== undefined) {
@@ -683,7 +781,27 @@ export class CaptchaService {
     env: Envelope,
     ip: string | undefined,
     extraBits: number,
+    volume: number,
   ): Promise<SolveResult> {
+    const esc = config.escalation;
+    if (esc.enabled && ip !== undefined) {
+      // El navegador puede declarar que el proveedor falló SIN prueba: solo se acepta mientras el
+      // volumen de la IP sea bajo y quede cupo en la ventana; si no, se sigue exigiendo el gateway.
+      const uses = await this.escalation.hit("fo", site.id, this.eventIpH(ip), esc);
+      if (volume >= esc.everyAttempts || uses > esc.failoverQuota) {
+        const again = this.mint(
+          site,
+          config,
+          "gateway",
+          env.lvl,
+          100,
+          { host: env.host, action: env.act },
+          ip,
+          { ix: env.ix, browser: env.br, os: env.os },
+        );
+        return this.reject(site, config, env, ip, "gateway-client-failover-denied", again);
+      }
+    }
     this.logger.warn(
       `Proveedor caído en el navegador (sitio ${site.publicId}): failover endurecido`,
     );
@@ -752,6 +870,7 @@ export class CaptchaService {
     const site = await this.siteByKey(req.siteKey, { ip });
     const config = readSiteConfig(site.config);
     await this.limit(site, config, "redeem", ip);
+    if (!this.bypassActive(site, config)) await this.volume(site, config, ip, ANON_BASE, "peek");
     const opened = this.keys.open(site.id, "ticket", req.ticket);
     const env = opened === undefined ? undefined : readEnvelope(opened.payload);
     const now = this.clock.nowSeconds();
@@ -879,7 +998,7 @@ export class CaptchaService {
     },
   ): Promise<VerifyOutcome> {
     const config = readSiteConfig(site.config);
-    const anon = { action: DEFAULT_ACTION, host: "", browser: "other", os: "other" };
+    const anon = ANON_BASE;
     let payload: CaptchaPayload;
     try {
       payload = verifyCaptchaToken(this.keyRing.ring, {

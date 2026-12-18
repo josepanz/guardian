@@ -4,7 +4,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { formFromConfig, sectionsOf } from "./pages/captcha-config-model";
+import { changedSections, formFromConfig, sectionsOf } from "./pages/captcha-config-model";
 import { captchaEvent, hasClientData } from "./pages/captcha-site-model";
 import { mount, page, type Call, type Handler, type Reply } from "./test/harness";
 
@@ -473,5 +473,100 @@ describe("modelo: campos nuevos", () => {
     expect(sectionsOf({ ...form, rateRedeem: "100001" }).errors).toContain(
       "rateLimit.redeemPerMinute",
     );
+  });
+});
+
+describe("editor: escalada por volumen (oleada 17)", () => {
+  it("precarga los defaults de un servidor anterior y no envía la sección si no cambia", () => {
+    const form = formFromConfig(config);
+    expect(form).toMatchObject({
+      escEnabled: true,
+      escWindow: "600",
+      escEvery: "10",
+      escPowBits: "2",
+      escRequireGateway: "20",
+      escBlockAt: "",
+      escFailoverQuota: "2",
+    });
+    expect(sectionsOf(form).values.escalation).toEqual({
+      enabled: true,
+      windowSeconds: 600,
+      everyAttempts: 10,
+      powBitsPerStep: 2,
+      requireGatewayAt: 20,
+      blockAt: null,
+      failoverQuota: 2,
+    });
+    expect(changedSections(form, form).names).toEqual([]);
+    // null explícito = nunca forzar el gateway
+    expect(
+      formFromConfig({ ...config, escalation: { requireGatewayAt: null, blockAt: 50 } }),
+    ).toMatchObject({ escRequireGateway: "", escBlockAt: "50" });
+  });
+
+  it.each([
+    [{ escWindow: "59" }, "escalation.windowSeconds"],
+    [{ escEvery: "1" }, "escalation.everyAttempts"],
+    [{ escPowBits: "9" }, "escalation.powBitsPerStep"],
+    [{ escFailoverQuota: "21" }, "escalation.failoverQuota"],
+    [{ escRequireGateway: "0" }, "escalation.requireGatewayAt"],
+    [{ escBlockAt: "20" }, "escalation.blockAt"],
+    [{ escBlockAt: "x" }, "escalation.blockAt"],
+  ])("valida %j con %s", (patch, code) => {
+    expect(sectionsOf({ ...formFromConfig(config), ...patch }).errors).toContain(code);
+  });
+
+  it("blockAt menor es válido si se apaga el umbral del gateway", () => {
+    const { errors, values } = sectionsOf({
+      ...formFromConfig(config),
+      escRequireGateway: "",
+      escBlockAt: "5",
+    });
+    expect(errors).toEqual([]);
+    expect(values.escalation).toMatchObject({ requireGatewayAt: null, blockAt: 5 });
+  });
+
+  it("muestra la sección con su ayuda (PoW es costo) y envía solo `escalation`", async () => {
+    const m = editor();
+    const user = userEvent.setup();
+    await screen.findByLabelText("Bits mínimos");
+    expect(screen.getByRole("heading", { name: "Escalada por volumen" })).toBeInTheDocument();
+    const every = screen.getByLabelText("Escalar cada N pasos (2 a 1000)");
+    expect(every).toHaveValue(10);
+    await user.clear(every);
+    await user.type(every, "5");
+    await user.type(
+      screen.getByLabelText("Bloquear con 429 desde N pasos (vacío = sin bloqueo)"),
+      "60",
+    );
+    await user.click(screen.getByRole("button", { name: "Revisar cambios" }));
+    await user.type(screen.getByLabelText(/Motivo del cambio/), "endurecer alta");
+    await user.click(screen.getByRole("button", { name: "Confirmar y guardar" }));
+    await screen.findByText(/Configuración guardada/);
+    const patch = m.calls.find((c) => c.method === "PATCH");
+    expect((patch?.body as { config: Record<string, unknown> }).config).toEqual({
+      escalation: {
+        enabled: true,
+        windowSeconds: 600,
+        everyAttempts: 5,
+        powBitsPerStep: 2,
+        requireGatewayAt: 20,
+        blockAt: 60,
+        failoverQuota: 2,
+      },
+    });
+  });
+
+  it("un blockAt que no supera al umbral del gateway da error local y no envía nada", async () => {
+    const m = editor();
+    const user = userEvent.setup();
+    await screen.findByLabelText("Bits mínimos");
+    await user.type(
+      screen.getByLabelText("Bloquear con 429 desde N pasos (vacío = sin bloqueo)"),
+      "10",
+    );
+    await user.click(screen.getByRole("button", { name: "Revisar cambios" }));
+    expect(await screen.findByText(/debe ser mayor que el umbral del gateway/)).toBeInTheDocument();
+    expect(m.calls.some((c) => c.method === "PATCH")).toBe(false);
   });
 });

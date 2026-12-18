@@ -2,7 +2,8 @@
 // Redis con TTL = ventana, para no golpear la base durante un ataque; si Redis no está configurado
 // o falla, cae a `captcha_failure` en la base, compartido entre pods) + reputación de IP opcional (interfaz inyectable,
 // sin proveedor por defecto) + señales presentes (honeypot). Cada umbral de la escalera del sitio
-// escala al siguiente tipo de desafío y el último puede ser el gateway. La IP nunca se guarda: solo
+// escala al siguiente tipo de desafío y el último puede ser el gateway (la escalada por volumen vive
+// en `escalation.service.ts`: un bot que resuelve nunca falla, así que el puntaje por fallos no basta). La IP nunca se guarda: solo
 // su HMAC con fecha (`ipH` de GCT-1).
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { ipHashForIat } from "@josepanz/guardian-core";
@@ -24,23 +25,44 @@ export interface LadderChoice {
   readonly kind: KindId;
   /** Posición en la escalera (`lvl` del token). */
   readonly level: number;
+  /** El volumen pasó el último escalón: hay que ir al gateway (si existe) o al tope local. */
+  readonly overflow: boolean;
+  /** No había un escalón igual o superior disponible (o se pasó el tope): PoW al máximo. */
+  readonly hardened: boolean;
 }
 
-/** Último escalón cuyo umbral alcanza el puntaje y que el sitio puede servir (`available`). */
+/**
+ * Escalón de la escalera para un puntaje de riesgo y un volumen. Nivel efectivo = el mayor entre el
+ * del puntaje y `volumeSteps` (un escalón por tramo de volumen). Si el escalón pedido no está
+ * disponible se SUBE al siguiente disponible; si no hay ninguno superior, queda el más alto
+ * disponible con `hardened`. Nunca baja a uno más barato salvo que no exista otro.
+ */
 export function chooseStep(
   config: SiteConfig,
   score: number,
   available: (kind: KindId) => boolean,
+  volumeSteps = 0,
 ): LadderChoice {
-  let chosen = 0;
+  const last = config.ladder.length - 1;
+  let byScore = 0;
   config.ladder.forEach((step, i) => {
-    if (step.minScore <= score) chosen = i;
+    if (step.minScore <= score) byScore = i;
   });
-  for (let i = chosen; i >= 0; i--) {
+  const overflow = volumeSteps > last;
+  const wanted = Math.min(last, Math.max(byScore, volumeSteps));
+  for (let i = wanted; i <= last; i++) {
     const step = config.ladder[i];
-    if (step !== undefined && available(step.kind)) return { kind: step.kind, level: i };
+    if (step !== undefined && available(step.kind)) {
+      return { kind: step.kind, level: i, overflow, hardened: overflow && i === last };
+    }
   }
-  return { kind: "arithmetic", level: 0 };
+  for (let i = last; i >= 0; i--) {
+    const step = config.ladder[i];
+    if (step !== undefined && available(step.kind)) {
+      return { kind: step.kind, level: i, overflow, hardened: true };
+    }
+  }
+  return { kind: "arithmetic", level: 0, overflow, hardened: true };
 }
 
 @Injectable()
