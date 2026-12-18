@@ -257,7 +257,7 @@ Estas áreas viven en la base. Todas exigen un permiso explícito, quedan audita
 
 Lo que **solo** se configura por entorno: URL de base y Redis, issuer y URL de UI, provider y material de master key, algoritmo y rotación de firma, TTL de grants, throttling general, límites y allowlist de salida, retención y anclaje de auditoría de datos, telemetría y todo el bloque de captcha global.
 
-La oleada 17 **tampoco agrega variables de entorno**: la escalada por volumen del captcha (`escalation`: ventana, tramo, bits, umbral del gateway, `blockAt` y cupo de failover) es por sitio, por panel, `PATCH` o `seed.json`; ver [4b §8.3](04b-api-administracion.md). Usa el mismo Redis que el resto de los contadores (`REDIS_URL`); sin Redis cuenta por pod. Los sitios sin `escalation` toman los defaults (activa, ventana 600 s, cada 10 pasos, gateway desde 20, sin bloqueo).
+La oleada 17 **tampoco agrega variables de entorno**: la escalada por volumen del captcha (`escalation`: ventana, tramo, bits, umbral del gateway, `blockAt` y cupo de failover) es por sitio, por panel, `PATCH` o `seed.json`; ver [4b §8.3](04b-api-administracion.md). Usa el mismo Redis que el resto de los contadores (`GUARDIAN_REDIS_URL`); sin Redis cuenta por pod. Los sitios sin `escalation` toman los defaults (activa, ventana 600 s, cada 10 pasos, gateway desde 20, sin bloqueo).
 
 ## 3.15 Imágenes login-ui y admin-console
 
