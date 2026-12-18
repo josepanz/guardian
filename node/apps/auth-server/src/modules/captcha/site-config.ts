@@ -16,6 +16,7 @@ import {
   type GatewaySiteConfig,
   type LadderStep,
   type LocalKindId,
+  type EscalationConfig,
   type EventsConfig,
   type RateLimitConfig,
   type RiddleEntry,
@@ -48,6 +49,15 @@ export const DEFAULT_CONFIG: SiteConfig = {
   onSuspended: "reject",
   defaultLocale: "es",
   rateLimit: {},
+  escalation: {
+    enabled: true,
+    windowSeconds: 600,
+    everyAttempts: 10,
+    powBitsPerStep: 2,
+    requireGatewayAt: 20,
+    blockAt: null,
+    failoverQuota: 2,
+  },
   events: { storeClientIp: false, storeUserAgent: false },
 };
 
@@ -61,6 +71,91 @@ function readRateLimit(raw: unknown): RateLimitConfig {
   for (const k of RATE_KEYS) {
     const v = int(o[k], 1, RATE_MAX);
     if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+
+const ESC_VOLUME_MAX = 100_000;
+
+/** Lectura tolerante. Un `blockAt` que no supera a `requireGatewayAt` se ignora para el gateway (se conserva el bloqueo). */
+function readEscalation(raw: unknown): EscalationConfig {
+  const d = DEFAULT_CONFIG.escalation;
+  const o = isRecord(raw) ? raw : {};
+  const nullable = (v: unknown, dflt: number | null): number | null =>
+    v === null ? null : (int(v, 1, ESC_VOLUME_MAX) ?? dflt);
+  const blockAt = nullable(o.blockAt, d.blockAt);
+  let requireGatewayAt = nullable(o.requireGatewayAt, d.requireGatewayAt);
+  if (blockAt !== null && requireGatewayAt !== null && blockAt <= requireGatewayAt) {
+    requireGatewayAt = null; // incoherente: se prefiere el bloqueo (lo más cerrado)
+  }
+  return {
+    enabled: typeof o.enabled === "boolean" ? o.enabled : d.enabled,
+    windowSeconds: int(o.windowSeconds, 60, 3600) ?? d.windowSeconds,
+    everyAttempts: int(o.everyAttempts, 2, 1000) ?? d.everyAttempts,
+    powBitsPerStep: int(o.powBitsPerStep, 0, 8) ?? d.powBitsPerStep,
+    requireGatewayAt,
+    blockAt,
+    failoverQuota: int(o.failoverQuota, 0, 20) ?? d.failoverQuota,
+  };
+}
+
+const ESCALATION_KEYS = [
+  "enabled",
+  "windowSeconds",
+  "everyAttempts",
+  "powBitsPerStep",
+  "requireGatewayAt",
+  "blockAt",
+  "failoverQuota",
+] as const;
+
+/** Actualización parcial de `escalation`: lo no enviado conserva `base`; `null` apaga `requireGatewayAt`/`blockAt`. */
+function parseEscalation(
+  raw: unknown,
+  base: EscalationConfig,
+  problems: string[],
+): EscalationConfig {
+  if (!isRecord(raw)) {
+    problems.push("escalation.invalid");
+    return base;
+  }
+  const out: { -readonly [K in keyof EscalationConfig]: EscalationConfig[K] } = { ...base };
+  for (const k of Object.keys(raw)) {
+    if (!(ESCALATION_KEYS as readonly string[]).includes(k)) problems.push(`escalation.${k}`);
+  }
+  const num = (
+    k: "windowSeconds" | "everyAttempts" | "powBitsPerStep" | "failoverQuota",
+    lo: number,
+    hi: number,
+  ): void => {
+    if (raw[k] === undefined) return;
+    const v = int(raw[k], lo, hi);
+    if (v === undefined) problems.push(`escalation.${k}`);
+    else out[k] = v;
+  };
+  if (raw.enabled !== undefined) {
+    if (typeof raw.enabled !== "boolean") problems.push("escalation.enabled");
+    else out.enabled = raw.enabled;
+  }
+  num("windowSeconds", 60, 3600);
+  num("everyAttempts", 2, 1000);
+  num("powBitsPerStep", 0, 8);
+  num("failoverQuota", 0, 20);
+  for (const k of ["requireGatewayAt", "blockAt"] as const) {
+    if (raw[k] === undefined) continue;
+    if (raw[k] === null) out[k] = null;
+    else {
+      const v = int(raw[k], 1, ESC_VOLUME_MAX);
+      if (v === undefined) problems.push(`escalation.${k}`);
+      else out[k] = v;
+    }
+  }
+  if (
+    out.blockAt !== null &&
+    out.requireGatewayAt !== null &&
+    out.blockAt <= out.requireGatewayAt
+  ) {
+    problems.push("escalation.blockAt");
   }
   return out;
 }
@@ -277,6 +372,7 @@ export function readSiteConfig(json: unknown): SiteConfig {
         ? raw.defaultLocale
         : DEFAULT_CONFIG.defaultLocale,
     rateLimit: readRateLimit(raw.rateLimit),
+    escalation: readEscalation(raw.escalation),
     events: readEvents(raw.events),
   };
 }
@@ -442,6 +538,10 @@ export function validateSiteConfigInput(
   if (onSuspended === undefined) problems.push("onSuspended.invalid");
   const rateLimit =
     raw.rateLimit === undefined ? base.rateLimit : parseRateLimit(raw.rateLimit, problems);
+  const escalation =
+    raw.escalation === undefined
+      ? base.escalation
+      : parseEscalation(raw.escalation, base.escalation, problems);
   const events = raw.events === undefined ? base.events : parseEvents(raw.events, problems);
   const locale = raw.defaultLocale ?? base.defaultLocale;
   if (typeof locale !== "string" || !LOCALE_RE.test(locale)) problems.push("defaultLocale.invalid");
@@ -469,6 +569,7 @@ export function validateSiteConfigInput(
     onSuspended,
     defaultLocale: locale,
     rateLimit,
+    escalation,
     events,
   };
   return { ok: true, config };

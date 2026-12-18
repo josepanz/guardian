@@ -41,18 +41,47 @@ Son públicos, no pasan por el rate limit y no devuelven detalles internos.
 
 Con `OTEL_ENABLED=true` (obligatorio también `OTEL_EXPORTER_OTLP_ENDPOINT`, si no el arranque falla) el server exporta trazas OTLP por HTTP. `OTEL_SERVICE_NAME` (por defecto `guardian-auth-server`) identifica el servicio.
 
+### Escalada por volumen del captcha
+
+La PoW es un costo, no una prueba de humanidad: un bot paciente la resuelve y nunca falla. Para altas y logins configurá un gateway y revisá `escalation` del sitio ([4b §8.3](04b-api-administracion.md)). Los contadores por sitio e IP (hash con fecha, nunca la IP) viven en Redis con la ventana fija (`gdn:captcha:esc:*`); sin Redis, o si falla, son por pod y acotados en memoria, así que con varios pods el volumen efectivo es menor. Señales a mirar: eventos `issued` con `errorCode` `volume-escalated` o `gateway-forced` (la escalada actúa), `failed` con `volume-blocked` (429) y `gateway-client-failover-denied` (se agotó el cupo del navegador). `blockAt` está apagado por defecto: activalo solo si sabés que no hay NAT corporativa masiva delante.
+
+### Batería red-team del captcha
+
+`node/apps/auth-server/test/e2e/captcha-red-team.e2e-spec.ts` ejecuta como prueba automatizada los ataques anti-bot más comunes contra la API pública, por HTTP y sin tocar internals (proveedor del gateway simulado, sin red ni base). Cada caso afirma que el servidor rechaza o escala; si uno falla es un hallazgo del producto, no del test.
+
+| Ataque                                                                                                                                  | Qué se afirma                                                                                                                                                                                                                                                                                     |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bot PoW con señales inventadas (issue, fuerza bruta, solve, redeem con `interacted`, `clickDelayMs`, `pointerMoves`, `webdriver:false`) | El escalón y los bits suben con el volumen y no bajan. Con gateway, desde `requireGatewayAt` solo se emite `gateway` y no se acuñan más tokens. Sin gateway, termina en el tope local endurecido y `blockAt` responde 429 con `Retry-After` (también en solve y redeem) hasta que pasa la ventana |
+| Abuso del failover del navegador                                                                                                        | Solo los primeros `failoverQuota` se aceptan (PoW endurecida); luego `gateway-client-failover-denied` y se sigue exigiendo gateway sin consultar al proveedor                                                                                                                                     |
+| Forja y manipulación                                                                                                                    | Token GCT-1 inventado o alterado, desafío o ticket con un byte cambiado, reuso, sitekey inexistente, hostname ajeno y secret inválida: rechazo genérico sin filtrar datos                                                                                                                         |
+| Spoofing de IP y User-Agent                                                                                                             | Sin `TRUSTED_PROXIES`, variar `X-Forwarded-For`, `X-Real-IP`, `Forwarded` y `User-Agent` no evade la escalada ni el rate limit por sitio                                                                                                                                                          |
+| Cuerpo grande                                                                                                                           | Más de `BODY_LIMIT_BYTES` en issue, solve, siteverify y alta: 413 `problem+json`, nunca 500                                                                                                                                                                                                       |
+| Honeypot                                                                                                                                | Lleno al resolver no da ticket; lleno al emitir no recibe el desafío más fácil                                                                                                                                                                                                                    |
+| Reglas de email M2M                                                                                                                     | Sin credencial o con credencial basura: 401 genérico e indistinguible entre cliente inexistente y secreta errónea                                                                                                                                                                                 |
+| Rate limit por sitio                                                                                                                    | `issuePerMinute` da 429 con `Retry-After` acotado a 60 s y se recupera al pasar la ventana                                                                                                                                                                                                        |
+
+La enumeración de cuentas en alta y recupero y el `aliasPolicy: deny` ya están cubiertos en `account.e2e-spec.ts` y `email-rules.e2e-spec.ts`, y el spec los referencia en vez de duplicarlos. Para correrlo solo (sin servicios externos):
+
+```bash
+cd node/apps/auth-server
+pnpm exec vitest run test/e2e/captcha-red-team.e2e-spec.ts --maxWorkers=1 --coverage.enabled=false
+```
+
+Corre también en CI con el resto de los e2e, y con `E2E_REAL_DB=1` contra PostgreSQL y Redis reales.
+
 ### Qué alertar
 
-| Señal                                                             | Umbral sugerido                             | Por qué                                               |
-| ----------------------------------------------------------------- | ------------------------------------------- | ----------------------------------------------------- |
-| `/health/ready` en 503                                            | 2 fallos consecutivos                       | Base, clave de firma o Redis caídos                   |
-| Pods reiniciando                                                  | más de 2 en 10 min                          | ConfigError o falla de KCV al arrancar                |
-| 401/403 de `/oauth2/token`                                        | pico sobre la línea base                    | Credenciales rotadas sin actualizar, o ataque         |
-| 429                                                               | sostenido                                   | Rate limit o bloqueo por IP activo                    |
-| `POST .../audit/verify` o `.../data-audit/verify` con `ok: false` | cualquiera                                  | Posible manipulación de la auditoría: incidente       |
-| Edad de la clave de firma activa                                  | mayor a `SIGNING_KEY_ROTATION_DAYS` + 1 día | La rotación automática no está corriendo              |
-| CronJob `guardian-purge` fallido                                  | 1 ejecución                                 | Las tablas efímeras crecen                            |
-| HPA en el máximo                                                  | sostenido                                   | Revisar primero Argon2id (CPU) antes de subir el tope |
+| Señal                                                                    | Umbral sugerido                             | Por qué                                                                                                                             |
+| ------------------------------------------------------------------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `/health/ready` en 503                                                   | 2 fallos consecutivos                       | Base, clave de firma o Redis caídos                                                                                                 |
+| Pods reiniciando                                                         | más de 2 en 10 min                          | ConfigError o falla de KCV al arrancar                                                                                              |
+| 401/403 de `/oauth2/token`                                               | pico sobre la línea base                    | Credenciales rotadas sin actualizar, o ataque                                                                                       |
+| 429                                                                      | sostenido                                   | Rate limit o bloqueo por IP activo                                                                                                  |
+| Eventos `failed` con `volume-blocked` o `gateway-client-failover-denied` | pico sobre la línea base                    | Un bot que resuelve topó la escalada por volumen (ver [4b §8.3](04b-api-administracion.md)) o una NAT comparte IP: revisá `blockAt` |
+| `POST .../audit/verify` o `.../data-audit/verify` con `ok: false`        | cualquiera                                  | Posible manipulación de la auditoría: incidente                                                                                     |
+| Edad de la clave de firma activa                                         | mayor a `SIGNING_KEY_ROTATION_DAYS` + 1 día | La rotación automática no está corriendo                                                                                            |
+| CronJob `guardian-purge` fallido                                         | 1 ejecución                                 | Las tablas efímeras crecen                                                                                                          |
+| HPA en el máximo                                                         | sostenido                                   | Revisar primero Argon2id (CPU) antes de subir el tope                                                                               |
 
 ## 12.3 Rotaciones
 

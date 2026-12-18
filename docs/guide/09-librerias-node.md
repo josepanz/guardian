@@ -1299,6 +1299,10 @@ Opciones (`WidgetOptions`; en el web component son atributos):
 
 Los tokens de tema son los mismos que los del branding; ver [THEMING.md](../THEMING.md). El tema se valida en el widget, en el servidor y en el iframe, y se aplica solo por CSSOM.
 
+### Límite de volumen (429) y rechazo del failover
+
+Si el servidor responde **429** (límite por sitio o `escalation.blockAt`, ver [4b §8.3](04b-api-administracion.md)), el widget lee `Retry-After` (acotado a 1 s a 1 h; sin valor, 60 s), avisa "Demasiados intentos. Reintentando en N s." (es, en, pt), informa `error` con `code: "rate-limited"` al padre y **reintenta solo** al vencer la espera (hasta 3 veces seguidas; después queda el botón "Reintentar"). Si el servidor rechaza el failover del proveedor (`gateway-client-failover-denied`), el `solve` trae `next` con otro desafío `gateway` y el widget **sigue mostrando el proveedor** en lugar de un desafío local.
+
 ### Casilla "No soy un robot", modos y opciones
 
 Si el sitio exige la casilla (`interaction.clickMode`, ver [4b §8](04b-api-administracion.md)), el widget la dibuja en el iframe: `role="checkbox"` con `aria-checked` y `aria-busy`, se activa con click, **Espacio** o **Enter**, muestra foco visible (`:focus-visible`), un spinner mientras resuelve y un check al terminar. El desafío **no arranca hasta el click**. Si falla, vuelve la casilla con el aviso y otro click reintenta. Los textos están en es, en y pt. Mide y envía al canje (`signals`) si el click fue de confianza (`isTrusted`), su retraso, los movimientos del puntero, `navigator.webdriver` y el tiempo de resolución; el servidor las valida por rango y solo las suma al riesgo (ver [4a](04a-api-publica.md#10-captcha)).
