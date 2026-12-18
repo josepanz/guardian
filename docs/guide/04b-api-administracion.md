@@ -648,23 +648,24 @@ Los cambios publican eventos en el feed de revocaciones (SSE) que invalidan cach
 
 `config`:
 
-| Clave             | Valores                                                                                                                                                                                                                                                                                                                                                                                              |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ladder`          | 1 a 8 escalones `{ minScore: 0..100, kind: pow\|arithmetic\|riddle\|slider\|gateway }`; el primero en `minScore: 0`, sin repetidos                                                                                                                                                                                                                                                                   |
-| `powBits`         | `{ min, max }` entre 1 y 24, `max >= min`                                                                                                                                                                                                                                                                                                                                                            |
-| `riddles`         | banco de adivinanzas con prompts por idioma (`es`, `en`, `pt`; cargá cada adivinanza con respuesta válida en cada idioma, no una traducción literal que la cambie); las respuestas se guardan con HMAC. Semántica de edición en 8.1                                                                                                                                                                  |
-| `enforcedActions` | acciones `^[a-z][a-z0-9_-]{0,31}$` que exigen captcha                                                                                                                                                                                                                                                                                                                                                |
-| `bindIp`          | boolean                                                                                                                                                                                                                                                                                                                                                                                              |
-| `slider`          | `{ tolerancePx: 1..50, trackWidth: 120..600 }`                                                                                                                                                                                                                                                                                                                                                       |
-| `minSolveMs`      | por tipo (`pow`, `arithmetic`, `riddle`, `slider`): 0 a 60000                                                                                                                                                                                                                                                                                                                                        |
-| `scoring`         | pesos 0..100 que suman al riesgo: `perFailure` (1..100, por fallo reciente de la IP) y por señal de interacción `webdriver` (40), `clickSkipped` (30), `clickTooFast` (20), `noPointerMoves` (10), `solveTooFast` (15); un peso en 0 apaga la señal                                                                                                                                                  |
-| `interaction`     | `{ clickMode: never\|always\|risk, riskThreshold: 0..100 }` (defaults `never` y 35): casilla "No soy un robot"; `risk` la exige con puntaje >= umbral o cliente sospechoso                                                                                                                                                                                                                           |
-| `widget`          | `{ mode: managed\|non_interactive\|invisible }` (default `managed`): modo por defecto del widget; si se exige la casilla siempre se muestra                                                                                                                                                                                                                                                          |
-| `onSuspended`     | `reject` (default) \| `bypass`. Con `bypass`, un sitio suspendido deja pasar (kill switch para incidentes); cambiarlo se audita (`CAPTCHA_BYPASS_CHANGED`) y el panel lo advierte                                                                                                                                                                                                                    |
-| `defaultLocale`   | dos letras minúsculas                                                                                                                                                                                                                                                                                                                                                                                |
-| `gateway`         | `{ provider: turnstile\|hcaptcha\|recaptcha, siteKey, failover: boolean, minScore?: 0..1, clientFailoverExtraBits?: 0..8 }`; el escalón `gateway` lo exige. `minScore` (default 0,5) es el puntaje mínimo de reCAPTCHA v3; `clientFailoverExtraBits` (default 2) son los bits de PoW extra del desafío local endurecido cuando el proveedor falla en el navegador (ver [4a §10](04a-api-publica.md)) |
-| `rateLimit`       | opcional, `{ issuePerMinute?, redeemPerMinute?, siteverifyPerMinute? }`, cada uno 1 a 100000, **por sitio e IP** (`siteverify` por sitio y `remoteip`). Sin configurar, rige solo el límite global; al superarlo, **429** con `Retry-After`. `redeemPerMinute` aplica a `solve` y `redeem`. Reemplaza la sección completa (`{}` quita los límites propios)                                           |
-| `events`          | opcional, `{ storeClientIp: boolean, storeUserAgent: boolean, retentionDays?: 1..365 }`, todo apagado por defecto: guardar la IP y el User-Agent **en claro** en los eventos (datos personales; ver 8.2 y [12.5](12-operacion.md#125-retención-y-purga)). Reemplaza la sección completa: lo no enviado vuelve a apagado                                                                              |
+| Clave             | Valores                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ladder`          | 1 a 8 escalones `{ minScore: 0..100, kind: pow\|arithmetic\|riddle\|slider\|gateway }`; el primero en `minScore: 0`, sin repetidos                                                                                                                                                                                                                                                                                           |
+| `powBits`         | `{ min, max }` entre 1 y 24, `max >= min`                                                                                                                                                                                                                                                                                                                                                                                    |
+| `riddles`         | banco de adivinanzas con prompts por idioma (`es`, `en`, `pt`; cargá cada adivinanza con respuesta válida en cada idioma, no una traducción literal que la cambie); las respuestas se guardan con HMAC. Semántica de edición en 8.1                                                                                                                                                                                          |
+| `enforcedActions` | acciones `^[a-z][a-z0-9_-]{0,31}$` que exigen captcha                                                                                                                                                                                                                                                                                                                                                                        |
+| `bindIp`          | boolean                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `slider`          | `{ tolerancePx: 1..50, trackWidth: 120..600 }`                                                                                                                                                                                                                                                                                                                                                                               |
+| `minSolveMs`      | por tipo (`pow`, `arithmetic`, `riddle`, `slider`): 0 a 60000                                                                                                                                                                                                                                                                                                                                                                |
+| `scoring`         | pesos 0..100 que suman al riesgo: `perFailure` (1..100, por fallo reciente de la IP) y por señal de interacción `webdriver` (40), `clickSkipped` (30), `clickTooFast` (20), `noPointerMoves` (10), `solveTooFast` (15); un peso en 0 apaga la señal                                                                                                                                                                          |
+| `interaction`     | `{ clickMode: never\|always\|risk, riskThreshold: 0..100 }` (defaults `never` y 35): casilla "No soy un robot"; `risk` la exige con puntaje >= umbral o cliente sospechoso                                                                                                                                                                                                                                                   |
+| `widget`          | `{ mode: managed\|non_interactive\|invisible }` (default `managed`): modo por defecto del widget; si se exige la casilla siempre se muestra                                                                                                                                                                                                                                                                                  |
+| `onSuspended`     | `reject` (default) \| `bypass`. Con `bypass`, un sitio suspendido deja pasar (kill switch para incidentes); cambiarlo se audita (`CAPTCHA_BYPASS_CHANGED`) y el panel lo advierte                                                                                                                                                                                                                                            |
+| `defaultLocale`   | dos letras minúsculas                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `gateway`         | `{ provider: turnstile\|hcaptcha\|recaptcha, siteKey, failover: boolean, minScore?: 0..1, clientFailoverExtraBits?: 0..8 }`; el escalón `gateway` lo exige. `minScore` (default 0,5) es el puntaje mínimo de reCAPTCHA v3; `clientFailoverExtraBits` (default 2) son los bits de PoW extra del desafío local endurecido cuando el proveedor falla en el navegador (ver [4a §10](04a-api-publica.md))                         |
+| `rateLimit`       | opcional, `{ issuePerMinute?, redeemPerMinute?, siteverifyPerMinute? }`, cada uno 1 a 100000, **por sitio e IP** (`siteverify` por sitio y `remoteip`). Sin configurar, rige solo el límite global; al superarlo, **429** con `Retry-After`. `redeemPerMinute` aplica a `solve` y `redeem`. Reemplaza la sección completa (`{}` quita los límites propios)                                                                   |
+| `escalation`      | opcional, escalada por volumen (8.3): `{ enabled, windowSeconds: 60..3600, everyAttempts: 2..1000, powBitsPerStep: 0..8, requireGatewayAt: 1..100000 \| null, blockAt: 1..100000 \| null, failoverQuota: 0..20 }`. Defaults `true`, 600, 10, 2, 20, `null` (apagado), 2. Actualización parcial: lo no enviado conserva el valor; `null` apaga `requireGatewayAt` o `blockAt`. Si ambos existen, `blockAt > requireGatewayAt` |
+| `events`          | opcional, `{ storeClientIp: boolean, storeUserAgent: boolean, retentionDays?: 1..365 }`, todo apagado por defecto: guardar la IP y el User-Agent **en claro** en los eventos (datos personales; ver 8.2 y [12.5](12-operacion.md#125-retención-y-purga)). Reemplaza la sección completa: lo no enviado vuelve a apagado                                                                                                      |
 
 ```bash
 curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/captcha-sites" \
@@ -699,7 +700,7 @@ El `PATCH` es parcial **por sección** de `config`: las secciones ausentes conse
 
 **Motivo.** `reason` (body, 1 a 200) tiene prioridad sobre `X-Change-Reason`; viaja al contexto de auditoría de la transacción y queda en `changed_reason` de `captcha_site` y en `data_audit_log` (además del evento `admin.captcha-sites.update`, `CONFIG_UPDATED`). Es opcional en la API; el panel lo exige siempre.
 
-**422 `CAPTCHA_CONFIG_INVALID`.** `reasons` es una lista de códigos `sección.detalle` (nunca valores): `config.object`, `ladder.invalid`, `ladder.gatewayRequired`, `gateway.invalid`, `gateway.minScore`, `gateway.clientFailoverExtraBits`, `rateLimit.invalid`, `rateLimit.<clave>` (`issuePerMinute`, `redeemPerMinute`, `siteverifyPerMinute`, o una clave ajena), `events.invalid`, `events.<clave>` (`storeClientIp`, `storeUserAgent`, `retentionDays`, o una clave ajena), `enforcedActions.invalid`, `bindIp.invalid`, `scoring.invalid`, `scoring.<clave>` (`perFailure`, `webdriver`, `clickSkipped`, `clickTooFast`, `noPointerMoves`, `solveTooFast`), `interaction.invalid`, `interaction.clickMode`, `interaction.riskThreshold`, `widget.mode`, `onSuspended.invalid`, `defaultLocale.invalid`, `powBits.invalid`, `slider.invalid`, `minSolveMs.<tipo>`, `riddles.list`, `riddles.id`, `riddles.prompts`, `riddles.newNeedsAnswers`, `riddles.answersCount`, `riddles.keepList`, `riddles.keepNew`, `riddles.keepRef`, `riddles.duplicateIds`. (Antes el `PATCH` respondía 400 sin lista.)
+**422 `CAPTCHA_CONFIG_INVALID`.** `reasons` es una lista de códigos `sección.detalle` (nunca valores): `config.object`, `ladder.invalid`, `ladder.gatewayRequired`, `gateway.invalid`, `gateway.minScore`, `gateway.clientFailoverExtraBits`, `escalation.invalid`, `escalation.<clave>` (`enabled`, `windowSeconds`, `everyAttempts`, `powBitsPerStep`, `requireGatewayAt`, `blockAt`, `failoverQuota`, o una clave ajena; `escalation.blockAt` también si no supera a `requireGatewayAt`), `rateLimit.invalid`, `rateLimit.<clave>` (`issuePerMinute`, `redeemPerMinute`, `siteverifyPerMinute`, o una clave ajena), `events.invalid`, `events.<clave>` (`storeClientIp`, `storeUserAgent`, `retentionDays`, o una clave ajena), `enforcedActions.invalid`, `bindIp.invalid`, `scoring.invalid`, `scoring.<clave>` (`perFailure`, `webdriver`, `clickSkipped`, `clickTooFast`, `noPointerMoves`, `solveTooFast`), `interaction.invalid`, `interaction.clickMode`, `interaction.riskThreshold`, `widget.mode`, `onSuspended.invalid`, `defaultLocale.invalid`, `powBits.invalid`, `slider.invalid`, `minSolveMs.<tipo>`, `riddles.list`, `riddles.id`, `riddles.prompts`, `riddles.newNeedsAnswers`, `riddles.answersCount`, `riddles.keepList`, `riddles.keepNew`, `riddles.keepRef`, `riddles.duplicateIds`. (Antes el `PATCH` respondía 400 sin lista.)
 
 **`?dryRun=true`.** Valida y devuelve el `SiteView` resultante **sin escribir** (header `X-Dry-Run: true`; mismas reglas, incluidos 412 y 422). Sirve para "ver cambios" antes de guardar.
 
@@ -770,9 +771,89 @@ curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/captcha-sites/$SITE/events/clear-c
 # {"cleared":128}
 ```
 
-Errores propios del modo gateway que aparecen en `errorCode` de los eventos `failed`: `gateway-hostname-mismatch`, `gateway-action-mismatch`, `gateway-cdata-mismatch`, `gateway-low-score`, `gateway-client-failover` (el proveedor falló en el navegador y se emitió el desafío local endurecido), `unavailable` (idem sin failover permitido) y `gateway_unavailable` (el servidor del proveedor no respondió); ver [4a §10](04a-api-publica.md).
+Errores propios del modo gateway que aparecen en `errorCode` de los eventos `failed`: `gateway-hostname-mismatch`, `gateway-action-mismatch`, `gateway-cdata-mismatch`, `gateway-low-score`, `gateway-client-failover` (el proveedor falló en el navegador y se emitió el desafío local endurecido), `gateway-client-failover-denied` (idem, pero sin cupo o con volumen alto: se sigue exigiendo el proveedor), `volume-blocked` (429 por `escalation.blockAt`), `unavailable` (idem sin failover permitido) y `gateway_unavailable` (el servidor del proveedor no respondió); ver [4a §10](04a-api-publica.md).
 
 > **Pérdida acotada.** Los eventos se escriben con un buffer en memoria (volcado cada 2 s o al juntar 200, con tope de 5000) para no bloquear el request. Si el proceso cae o la base no responde al volcar, se pierde a lo sumo el buffer pendiente (del orden de 2 s de eventos). Es telemetría de diagnóstico, no auditoría: la auditoría real es `audit_event`. La retención global es `CAPTCHA_EVENTS_RETENTION_DAYS`; el sitio puede acortarla con `events.retentionDays` ([12.5](12-operacion.md#125-retención-y-purga)).
+
+### 8.3 Escalada por volumen (`escalation`)
+
+**El problema.** La escalera de riesgo sube con los **fallos** de la IP. Un bot que resuelve (la PoW se fuerza por fuerza bruta y las señales de interacción se inventan) **nunca falla**, así que nunca escala y acuña tokens sin parar en el primer escalón. La **PoW es un COSTO, no una prueba de humanidad**: encarece la automatización, no la impide. Por eso, en **alta de usuarios y login configurá un gateway** (`turnstile`, `hcaptcha` o `recaptcha`) y dejá la escalada por volumen activa.
+
+**Cómo funciona.** El servidor cuenta, por sitio y por **hash de la IP con fecha** (nunca la IP en claro en Redis), los pasos del flujo: cada `issue`, cada `solve` y cada `redeem` suman 1 (un intento completo suma 3). La ventana es fija (`windowSeconds`; Redis compartido entre pods, memoria acotada por pod sin Redis). Sin IP conocida no se cuenta. Con `tramos = floor(volumen / everyAttempts)`:
+
+- Cada tramo sube **un escalón** de la escalera: nivel efectivo = el mayor entre el del puntaje de riesgo y el del volumen.
+- Mientras el escalón sea `pow`, cada tramo suma `powBitsPerStep` bits (tope absoluto 24).
+- Pasado el **último** escalón de la escalera: si el sitio tiene `gateway` se sirve el **gateway**; si no, queda el último tipo local disponible (el visual: slider, adivinanza o aritmética según la escalera) y, si es `pow`, con los bits al máximo.
+- Desde `requireGatewayAt` (si el sitio tiene `gateway`): se exige el gateway **sin importar la escalera**. `null` = nunca forzar.
+- Desde `blockAt` (opcional, apagado por defecto: detrás de una NAT corporativa muchas personas comparten IP): `issue`, `solve` y `redeem` responden **429** `rate-limited` con `Retry-After` = segundos que faltan para cerrar la ventana.
+
+Además, el escalón elegido **nunca baja**: si no está disponible (p. ej. banco de adivinanzas vacío o gateway no configurado) se sube al siguiente disponible y, si no hay ninguno superior, queda el más alto disponible con la PoW al máximo.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Bot o navegador
+  participant AS as auth-server
+  participant R as Redis
+  participant P as Proveedor (gateway)
+  B->>AS: issue
+  AS->>R: suma 1 al volumen de sitio e ipH
+  alt volumen mayor o igual a blockAt
+    AS-->>B: 429 con Retry-After hasta el fin de la ventana
+  else volumen mayor o igual a requireGatewayAt
+    AS-->>B: desafio gateway (gateway-forced)
+    B->>P: resuelve en el proveedor
+    B->>AS: solve con el token del proveedor
+    AS->>P: siteverify
+  else cada everyAttempts sube un escalon
+    AS-->>B: pow, aritmetica, slider (volume-escalated)
+    Note over AS,B: pasado el ultimo escalon: gateway si existe o tope local con PoW maxima
+  end
+```
+
+**Ejemplo completo** (alta con gateway: escala cada 5 pasos, exige el proveedor desde 15 y bloquea desde 60):
+
+```bash
+curl -sS -X PATCH "$ISSUER/v1/admin/tenants/$T/captcha-sites/$SITE" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -H 'If-Match: "7"' \
+  -d '{"reason":"endurecer el alta contra bots que resuelven",
+       "config":{
+         "gateway":{"provider":"turnstile","siteKey":"0x4AAAAAAAexample","failover":true},
+         "escalation":{"enabled":true,"windowSeconds":600,"everyAttempts":5,"powBitsPerStep":2,
+                       "requireGatewayAt":15,"blockAt":60,"failoverQuota":2}}}'
+```
+
+Misma sección en el `seed.json` (`captchaSites[].config.escalation`), con la misma validación:
+
+```json
+{
+  "captchaSites": [
+    {
+      "tenant": "demo",
+      "name": "alta",
+      "allowedHosts": ["www.example.com"],
+      "config": {
+        "enforcedActions": ["register", "login"],
+        "gateway": {
+          "provider": "hcaptcha",
+          "siteKey": "10000000-ffff-ffff-ffff-000000000001",
+          "failover": true
+        },
+        "escalation": {
+          "everyAttempts": 5,
+          "requireGatewayAt": 15,
+          "blockAt": 60,
+          "failoverQuota": 2
+        }
+      }
+    }
+  ]
+}
+```
+
+**Cupo del failover del navegador.** Un cliente puede **declarar** que el proveedor falló (`providerFailed` o `unavailable` en el `solve`) sin prueba. Para que no sea una puerta para saltarse el gateway a voluntad, esa declaración solo se acepta si el volumen es menor que `everyAttempts` **y** quedan usos del cupo `failoverQuota` en la ventana (contador por sitio e `ipH`). Si no, el `solve` responde `{ "success": false, "next": {gateway} }` y el evento `failed` lleva `errorCode: gateway-client-failover-denied`: se sigue exigiendo el proveedor. `failoverQuota: 0` desactiva ese failover. El failover porque el **servidor** no pudo hablar con el proveedor (`gateway_unavailable`) no cambia.
+
+**Eventos y métricas.** Los eventos usan los resultados existentes; la razón va en `errorCode`: `issued` con `volume-escalated` (el volumen subió el escalón o los bits) o `gateway-forced` (se sirvió el gateway por `requireGatewayAt` o por pasar el tope), y `failed` con `volume-blocked` (429) o `gateway-client-failover-denied`. Las métricas cuentan `issued` y `escalated` (si el nivel es mayor a 0) y `failed` en los bloqueos y rechazos; no hay dimensiones nuevas. El cambio de `escalation` queda en la auditoría de la config (`admin.captcha-sites.update` y `data_audit_log`, motivo incluido) como cualquier sección. En el panel está en **Configuración > Escalada por volumen** (ver [6](06-pantallas.md)).
 
 ## 9. Política de login
 
