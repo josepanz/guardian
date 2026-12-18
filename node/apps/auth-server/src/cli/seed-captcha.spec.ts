@@ -127,6 +127,28 @@ describe("applyCaptchaSites", () => {
     expect(sitesOf(prisma)).toHaveLength(1);
   });
 
+  it("acepta la escalada por volumen del seed (null apaga umbrales), es idempotente y rechaza blockAt incoherente", async () => {
+    const { prisma, run } = await setup();
+    const site: CaptchaSiteSeed = {
+      ...SITE,
+      config: {
+        escalation: { everyAttempts: 5, blockAt: 60, requireGatewayAt: 30, failoverQuota: 1 },
+      },
+    };
+    await run([site]);
+    const cfg = readSiteConfig(sitesOf(prisma)[0]?.config);
+    expect(cfg.escalation).toMatchObject({
+      everyAttempts: 5,
+      blockAt: 60,
+      requireGatewayAt: 30,
+      failoverQuota: 1,
+      windowSeconds: 600,
+    });
+    expect((await run([site])).report).toMatchObject({ updated: 0, unchanged: 1 });
+    const bad = { ...SITE, name: "malo", config: { escalation: { blockAt: 10 } } };
+    await expect(run([bad])).rejects.toBeInstanceOf(SeedCaptchaConfigError);
+  });
+
   it("sin cambios: no escribe (aud_version intacto) y no genera secretas ni eventos", async () => {
     const { prisma, run, captured } = await setup();
     await run([SITE]);

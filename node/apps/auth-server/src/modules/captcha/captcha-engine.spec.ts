@@ -182,13 +182,13 @@ describe("escalera de riesgo y señales", () => {
   const all = (): boolean => true;
 
   it("cada umbral escala al siguiente tipo", () => {
-    expect(chooseStep(DEFAULT_CONFIG, 0, all)).toEqual({ kind: "pow", level: 0 });
+    expect(chooseStep(DEFAULT_CONFIG, 0, all)).toMatchObject({ kind: "pow", level: 0 });
     expect(chooseStep(DEFAULT_CONFIG, 34, all).kind).toBe("pow");
-    expect(chooseStep(DEFAULT_CONFIG, 35, all)).toEqual({ kind: "arithmetic", level: 1 });
-    expect(chooseStep(DEFAULT_CONFIG, 100, all)).toEqual({ kind: "slider", level: 2 });
+    expect(chooseStep(DEFAULT_CONFIG, 35, all)).toMatchObject({ kind: "arithmetic", level: 1 });
+    expect(chooseStep(DEFAULT_CONFIG, 100, all)).toMatchObject({ kind: "slider", level: 2 });
   });
 
-  it("el último escalón puede ser el gateway y, si no está disponible, baja al anterior", () => {
+  it("el último escalón puede ser el gateway y, si no está disponible, se endurece el más alto disponible (nunca uno más barato si hay otro)", () => {
     const config: SiteConfig = {
       ...DEFAULT_CONFIG,
       ladder: [
@@ -204,7 +204,10 @@ describe("escalera de riesgo y señales", () => {
       },
     };
     expect(chooseStep(config, 80, all).kind).toBe("gateway");
-    expect(chooseStep(config, 80, (k) => k !== "gateway").kind).toBe("pow");
+    expect(chooseStep(config, 80, (k) => k !== "gateway")).toMatchObject({
+      kind: "pow",
+      hardened: true,
+    });
     expect(
       chooseStep({ ...DEFAULT_CONFIG, ladder: [{ minScore: 0, kind: "riddle" }] }, 0, () => false)
         .kind,

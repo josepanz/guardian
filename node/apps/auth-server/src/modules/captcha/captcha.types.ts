@@ -91,6 +91,27 @@ export interface RateLimitConfig {
   readonly siteverifyPerMinute?: number;
 }
 
+/**
+ * Escalada por volumen (por sitio e IP, ventana fija). La PoW es COSTO, no prueba de humanidad: un bot
+ * que resuelve nunca falla, así que el puntaje por fallos no lo escala; el volumen sí. `null` en
+ * `requireGatewayAt`/`blockAt` = apagado.
+ */
+export interface EscalationConfig {
+  readonly enabled: boolean;
+  /** Ventana fija del contador (segundos). */
+  readonly windowSeconds: number;
+  /** Cada N pasos del flujo (issue, solve, redeem) la IP sube un escalón de la escalera. */
+  readonly everyAttempts: number;
+  /** Bits de PoW extra por tramo mientras el escalón sea `pow` (tope absoluto 24). */
+  readonly powBitsPerStep: number;
+  /** Desde este volumen se exige el gateway (si el sitio lo tiene). */
+  readonly requireGatewayAt: number | null;
+  /** Desde este volumen issue/solve/redeem responden 429. Sin default: apagado. */
+  readonly blockAt: number | null;
+  /** Usos de failover del cliente (proveedor caído declarado por el navegador) por ventana. */
+  readonly failoverQuota: number;
+}
+
 /** Datos del cliente en claro en los eventos: apagado por defecto (son datos personales). */
 export interface EventsConfig {
   readonly storeClientIp: boolean;
@@ -130,6 +151,7 @@ export interface SiteConfig {
   readonly onSuspended: OnSuspended;
   readonly defaultLocale: string;
   readonly rateLimit: RateLimitConfig;
+  readonly escalation: EscalationConfig;
   readonly events: EventsConfig;
 }
 
