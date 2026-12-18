@@ -652,9 +652,7 @@ export function CaptchaConfigPage(props: {
               }}
             />
             {form.escRequireGateway.trim() !== "" && form.gatewaySiteKey.trim() === "" && (
-              <div role="alert" className="gd-alert">
-                <p>{t("captchaCfg.escalation.noGateway")}</p>
-              </div>
+              <p className="gd-hint">{t("captchaCfg.escalation.noGateway")}</p>
             )}
           </Section>
 
