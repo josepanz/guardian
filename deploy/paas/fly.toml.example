@@ -1,0 +1,49 @@
+# fly.toml de EJEMPLO para guardian en un solo servicio (imagen `guardian-standalone`). Copialo a fly.toml.
+#   fly launch --no-deploy --copy-config
+#   fly secrets set GUARDIAN_DATABASE_URL='postgresql://USUARIO:CLAVE@HOST:5432/DB?sslmode=require&connection_limit=5' \
+#       GUARDIAN_ROOT_V1="$(openssl rand -hex 32)" \
+#       GUARDIAN_SEED_ADMIN_EMAIL=admin@example.com GUARDIAN_SEED_ADMIN_PASSWORD='(12 a 128 caracteres)'
+#   fly deploy
+# Los secretos NUNCA van en este archivo. Dominio de ejemplo: example.com (reemplazalo por el tuyo).
+app = "guardian-example"
+primary_region = "iad"
+
+[build]
+  image = "ghcr.io/OWNER/guardian-standalone:1.0.0"
+
+[env]
+  NODE_ENV = "production"
+  PORT = "3000"
+  ISSUER_URL = "https://guardian-example.example.com"
+  LOGIN_UI_URL = "https://guardian-example.example.com"
+  ADMIN_CONSOLE_URL = "https://guardian-example.example.com"
+  MASTER_KEY_ALLOW_ENV_IN_PRODUCTION = "true"
+  MIGRATE_ON_START = "true"
+  SEED_ON_START = "true"
+  GUARDIAN_SEED_TENANT_SLUG = "platform"
+  GUARDIAN_SEED_CONFIRM = "platform"
+  NODE_OPTIONS = "--max-old-space-size=320"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  # Cold start: la maquina se detiene sin trafico y arranca con la primera request (migracion incluida).
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 100
+    hard_limit = 200
+  [[http_service.checks]]
+    grace_period = "45s"
+    interval = "30s"
+    method = "GET"
+    path = "/health/live"
+    timeout = "5s"
+
+# Una sola maquina: sin Redis, los contadores viven en memoria de cada instancia.
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1
