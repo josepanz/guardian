@@ -3,6 +3,7 @@
 // claves públicas de `private_key_jwt` se agregan y retiran (con gracia opcional). Borrado lógico con
 // restore (vuelve suspendido y sin credenciales). Crear, cambiar y rotar exige step-up. Los clientes de un
 // API Client no aparecen: se administran en "Clients".
+import { ResourceAllowlist, RESOURCE_ALLOW_FIELD } from "./ResourceAllowlist";
 import { useState, type SyntheticEvent } from "react";
 import { checked, lines, text, words } from "../api/forms";
 import { oauthClient, type OAuthClient } from "../api/models";
@@ -148,7 +149,9 @@ export function OAuthClientsPage() {
         postLogoutRedirectUris: lines(data, "postLogout"),
         allowedOrigins: lines(data, "origins"),
         scopes: words(data, "scopes"),
-        audiences: lines(data, "audiences"),
+        audiences: [
+          ...new Set([...lines(data, "audiences"), ...checked(data, RESOURCE_ALLOW_FIELD)]),
+        ],
         requireConsent: data.get("consent") === "on",
         dpopRequired: data.get("dpop") === "on",
         cookieSession: data.get("cookie") === "on",
@@ -334,6 +337,7 @@ export function OAuthClientsPage() {
             <Area label={t("oauthClients.origins")} name="origins" />
             <Field label={t("oauthClients.scopes")} name="scopes" />
             <Area label={t("oauthClients.audiences")} name="audiences" />
+            <ResourceAllowlist />
             <Area label={t("oauthClients.jwk")} name="jwk" hint={t("oauthClients.jwkHint")} />
             <Check label={t("oauthClients.consent")} name="consent" />
             <Check label={t("oauthClients.dpop")} name="dpop" />

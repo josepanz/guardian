@@ -29,6 +29,7 @@ import { TenantsPage } from "./pages/TenantsPage";
 import { TrustedIssuersPage } from "./pages/TrustedIssuersPage";
 import { UsersPage } from "./pages/UsersPage";
 import { EmailRulesPage } from "./pages/EmailRulesPage";
+import { ResourcesPage } from "./pages/ResourcesPage";
 import { WebhooksPage } from "./pages/WebhooksPage";
 import { ROUTES, captchaConfigSiteId, resolveRoute, type RouteName } from "./router";
 import { SessionProvider, useSession } from "./state/session";
@@ -138,6 +139,8 @@ function Screen(props: {
       return <WebhooksPage />;
     case "email-rules":
       return <EmailRulesPage />;
+    case "resources":
+      return <ResourcesPage />;
     case "consumers":
       return <ConsumersPage />;
     case "sources":

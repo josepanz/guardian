@@ -747,3 +747,57 @@ export const mapRule: Parser<MapRule> = obj<MapRule>({
   status: withDefault(str, "active"),
   deletedAt: withDefault(strOrNull, null),
 });
+
+// Recursos (APIs) del integrador y su catálogo de permisos (oleada 18b).
+export interface ResourcePermission {
+  readonly id: string;
+  readonly key: string;
+  /** Descripción por idioma (`es`, `en`, `pt`); cualquiera puede faltar. */
+  readonly description: Readonly<Record<string, string>> | null;
+}
+const resourcePermission: Parser<ResourcePermission> = obj<ResourcePermission>({
+  id: str,
+  key: str,
+  description: (v) => {
+    const r = record(v);
+    if (r === undefined) return null;
+    const out: Record<string, string> = {};
+    for (const [lang, text] of Object.entries(r)) {
+      if (typeof text === "string") out[lang] = text;
+    }
+    return out;
+  },
+});
+
+export interface Resource {
+  readonly id: string;
+  readonly identifier: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly status: string;
+  readonly deletedAt: string | null;
+  readonly permissionsCount: number;
+  /** Solo en el detalle. */
+  readonly permissions: readonly ResourcePermission[];
+}
+export const resource: Parser<Resource> = obj<Resource>({
+  id: str,
+  identifier: str,
+  name: str,
+  description: withDefault(strOrNull, null),
+  status: str,
+  deletedAt: withDefault(strOrNull, null),
+  permissionsCount: withDefault(num, 0),
+  permissions: withDefault(arrayOf(resourcePermission), []),
+});
+
+export interface RoleGrant {
+  readonly roleId: string;
+  readonly roleName: string;
+  readonly permissions: readonly string[];
+}
+export const roleGrant: Parser<RoleGrant> = obj<RoleGrant>({
+  roleId: str,
+  roleName: str,
+  permissions: strings,
+});
