@@ -12,6 +12,7 @@ import { AdminMaintenanceService } from "./admin-maintenance.service";
 import { AdminMapRulesService } from "./admin-map-rules.service";
 import { AdminOAuthClientsService } from "./admin-oauth-clients.service";
 import { AdminSigningKeysService } from "./admin-signing-keys.service";
+import { AdminResourcesService } from "./admin-resources.service";
 import { AdminTrustedIssuersService } from "./admin-trusted-issuers.service";
 import { AdminWebhooksService } from "./admin-webhooks.service";
 import { AdminMasterKeysService } from "./admin-master-keys.service";
@@ -45,6 +46,7 @@ const SERVICES = [
   AdminVisibilityService,
   AdminOAuthClientsService,
   AdminTrustedIssuersService,
+  AdminResourcesService,
   AdminWebhooksService,
   AdminMapRulesService,
   AdminSigningKeysService,

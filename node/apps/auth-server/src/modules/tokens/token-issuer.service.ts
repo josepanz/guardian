@@ -23,6 +23,7 @@ import { ClockService } from "../../core/crypto/clock.service";
 import { KeyRingService } from "../../core/crypto/key-ring.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { emittableClaims, type MappedClaims } from "../jit/map-rules";
+import { ResourceClaimsService } from "../resources/resource-claims.service";
 import { SigningKeysService } from "../signing-keys/signing-keys.service";
 import { TokenProfileService } from "./token-profile.service";
 
@@ -78,6 +79,7 @@ export class TokenIssuerService {
     private readonly clock: ClockService,
     private readonly prisma: PrismaService,
     private readonly profiles: TokenProfileService,
+    private readonly resources: ResourceClaimsService,
   ) {}
 
   accessTtl(client: Client): number {
@@ -102,8 +104,18 @@ export class TokenIssuerService {
     const now = this.clock.nowSeconds();
     const ttlSeconds = this.accessTtl(i.client);
     const jti = randomUuid();
+    // Permisos del recurso pedido (oleada 18b): van DESPUÉS de los claims mapeados y `permissions` es
+    // un claim reservado, así que ningún atributo externo puede forjarlo.
+    const permissions = await this.resources.permissionsFor({
+      tenantId: i.tenant.id,
+      audience: i.audience,
+      subject: i.subject,
+      clientId: i.client.clientId,
+      scope: i.scope,
+    });
     const extraClaims: Record<string, unknown> = {
       ...(await this.mappedClaims(i.tenant.id, i.subject)),
+      ...(permissions === undefined ? {} : { permissions }),
       scope: i.scope,
       ...(i.sid === undefined ? {} : { sid: i.sid }),
       ...(i.amr === undefined ? {} : { amr: [...i.amr] }),

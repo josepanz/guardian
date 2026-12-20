@@ -326,6 +326,7 @@ model Tenant {
   emailRules       EmailRule[]
   makerCheckerReqs MakerCheckerRequest[]
   trustedIssuers   TrustedIssuer[]
+  resourceServers  ResourceServer[]
 
   @@map("tenant")
 }
@@ -1028,9 +1029,11 @@ model Role {
   checksum        String?
   changeSignature String?      @map("change_signature")
 
-  tenant      Tenant           @relation(fields: [tenantId], references: [id])
-  permissions RolePermission[]
-  users       UserRole[]
+  tenant         Tenant                  @relation(fields: [tenantId], references: [id])
+  permissions    RolePermission[]
+  users          UserRole[]
+  // Permisos de recursos (APIs) del integrador asignados a este rol (oleada 18b).
+  resourceGrants RoleResourcePermission[]
 
   // Único parcial (WHERE deleted_at IS NULL) solo en SQL: ver migración 20261220000100.
   @@index([tenantId])
@@ -1566,6 +1569,92 @@ model TrustedIssuer {
   // Único parcial (tenant_id, issuer WHERE deleted_at IS NULL) solo en SQL: ver migración 20261223000000.
   @@index([tenantId])
   @@map("trusted_issuer")
+}
+
+// ------------------------------------------------------------------ recursos (APIs) del integrador (oleada 18b)
+
+// API registrada por un tenant: su `identifier` es el `aud` del access token (RFC 8707 `resource`) y
+// su catálogo de permisos es el que viaja en el claim `permissions` cuando se pide ese recurso.
+model ResourceServer {
+  id              String       @id @default(uuid(7)) @db.Uuid
+  publicId        String       @unique @default(nanoid()) @map("public_id")
+  tenantId        String       @map("tenant_id") @db.Uuid
+  identifier      String
+  name            String
+  description     String?
+  status          ConfigStatus @default(active)
+  deletedAt       DateTime?    @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger.
+  createdBy       String?      @map("created_by")
+  lastChangedAt   DateTime?    @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?      @map("last_changed_by")
+  changedReason   String?      @map("changed_reason")
+  audVersion      Int          @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?      @map("change_signature")
+
+  tenant      Tenant               @relation(fields: [tenantId], references: [id])
+  permissions ResourcePermission[]
+
+  // Único parcial (tenant_id, identifier WHERE deleted_at IS NULL) solo en SQL: migración 20261230000000.
+  @@index([tenantId])
+  @@map("resource_server")
+}
+
+// Permiso del catálogo de un recurso (`orders:read`). `description` = `{ es?, en?, pt? }`.
+model ResourcePermission {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  publicId        String    @unique @default(nanoid()) @map("public_id")
+  tenantId        String    @map("tenant_id") @db.Uuid
+  resourceId      String    @map("resource_id") @db.Uuid
+  key             String
+  description     Json?
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy       String?   @map("created_by")
+  lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?   @map("last_changed_by")
+  changedReason   String?   @map("changed_reason")
+  audVersion      Int       @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?   @map("change_signature")
+
+  resource ResourceServer           @relation(fields: [resourceId], references: [id])
+  grants   RoleResourcePermission[]
+
+  // Único parcial (resource_id, key WHERE deleted_at IS NULL) solo en SQL: migración 20261230000000.
+  @@index([tenantId])
+  @@index([resourceId])
+  @@map("resource_permission")
+}
+
+// Asignación rol -> permiso de un recurso. Borrado físico (como `role_permission`): el trigger de
+// auditoría de datos conserva el historial.
+model RoleResourcePermission {
+  id                   String    @id @default(uuid(7)) @db.Uuid
+  tenantId             String    @map("tenant_id") @db.Uuid
+  roleId               String    @map("role_id") @db.Uuid
+  resourcePermissionId String    @map("resource_permission_id") @db.Uuid
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy            String?   @map("created_by")
+  lastChangedAt        DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy        String?   @map("last_changed_by")
+  changedReason        String?   @map("changed_reason")
+  audVersion           Int       @default(1) @map("aud_version")
+  checksum             String?
+  changeSignature      String?   @map("change_signature")
+
+  role               Role               @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  resourcePermission ResourcePermission @relation(fields: [resourcePermissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, resourcePermissionId])
+  @@index([tenantId])
+  @@index([resourcePermissionId])
+  @@map("role_resource_permission")
 }
 
 // ------------------------------------------------------------------ oleada 6: usuarios y SSO

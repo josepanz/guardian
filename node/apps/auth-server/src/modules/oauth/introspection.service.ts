@@ -41,6 +41,7 @@ export class IntrospectionService {
         ...(c.sid === undefined ? {} : { sid: c.sid }),
         ...(c.jkt === undefined ? {} : { cnf: { jkt: c.jkt } }),
         ...(claims.act === undefined ? {} : { act: claims.act }),
+        ...(Array.isArray(claims.permissions) ? { permissions: claims.permissions } : {}),
       };
     } catch {
       return { active: false };

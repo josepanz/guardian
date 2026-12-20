@@ -521,6 +521,18 @@ export class FakePrisma {
     deletedAt: null,
   }));
   readonly rolePermission = new Table([["roleId", "permissionId"]]);
+  readonly resourceServer = new Table([["tenantId", "identifier"]], undefined, () => ({
+    publicId: nanoid(),
+    description: null,
+    status: "active",
+    deletedAt: null,
+  }));
+  readonly resourcePermission = new Table([["resourceId", "key"]], undefined, () => ({
+    publicId: nanoid(),
+    description: null,
+    deletedAt: null,
+  }));
+  readonly roleResourcePermission = new Table([["roleId", "resourcePermissionId"]]);
   readonly userRole = new Table([["userId", "roleId"]], undefined, () => ({
     expiresAt: null,
     assignedBy: null,
