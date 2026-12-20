@@ -154,6 +154,12 @@ jobs:
               file: deploy/docker/admin-console.Dockerfile,
               target: runtime,
             }
+          # Un solo servicio (free-tier): auth-server + login-ui + admin-console, misma version.
+          - {
+              image: guardian-standalone,
+              file: deploy/docker/standalone.Dockerfile,
+              target: runtime,
+            }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
