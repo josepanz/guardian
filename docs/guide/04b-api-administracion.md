@@ -267,7 +267,7 @@ El catálogo vive en `src/modules/authz/permission-catalog.ts`. Formato `recurso
 
 **`ADMIN_PERMISSIONS`**: lo recibe el rol `admin` de **todo** tenant nuevo (y del tenant demo del seed):
 
-`tenants:*`, `users:*`, `roles:*`, `clients:*`, `api-clients:*`, `client-profiles:*`, `identity-sources:*`, `captcha:*`, `audit:read`, `audit:verify`, `data-audit:read`, `notifications:read`, `sessions:*`, `consumers:*`, `sources:*`, `memberships:*`, `permissions:*`, `maker-checker:*`, `login-policy:*`, `branding:*`, `trusted-issuers:*`, `webhooks:*`, `email-rules:*`.
+`tenants:*`, `users:*`, `roles:*`, `clients:*`, `api-clients:*`, `client-profiles:*`, `identity-sources:*`, `captcha:*`, `audit:read`, `audit:verify`, `data-audit:read`, `notifications:read`, `sessions:*`, `consumers:*`, `sources:*`, `memberships:*`, `permissions:*`, `maker-checker:*`, `login-policy:*`, `branding:*`, `trusted-issuers:*`, `webhooks:*`, `email-rules:*`, `resources:*`.
 
 **`PLATFORM_PERMISSIONS`**: solo el admin del tenant demo del seed; los tenants creados por API **no** los reciben (no deben ver claves ni proveedores globales):
 
@@ -1301,7 +1301,56 @@ curl -sS -X PUT "$ISSUER/v1/admin/tenants/$T/email-rules-flows" -H "Authorizatio
 
 > En el registro, un `enforce` y un alta aceptada tardan casi lo mismo, pero no es una garantía de tiempo constante: lo que la respuesta nunca revela es **si la cuenta existe**; que el email no pase las reglas puede inferirse por la ausencia del email de verificación, que es el comportamiento esperado.
 
-## 22. Discrepancias respecto del plan
+## 22. Recursos (APIs) y permisos de aplicación (por tenant, oleada 18b)
+
+Un integrador define **sus** permisos (no los de administración de guardian), los asigna a roles de su tenant y el access token los lleva según el recurso pedido. Un **recurso** es una API tuya: su `identifier` es el `aud` del token (RFC 8707 `resource`) y tiene un **catálogo** de permisos. Reutiliza lo que ya existía: los roles y sus asignaciones a usuarios (`/roles`, `PUT /users/:id/roles/:roleId`) y la allowlist de audiencias del cliente OAuth (`audiences`); lo nuevo es el catálogo por recurso y la asignación rol → permiso de recurso. Permisos de administración: `resources:read`, `resources:create`, `resources:update` y `resources:delete` (el catálogo da `resources:*` al rol `admin`). Todo cambio queda en la auditoría (`CONFIG_CREATED`, `CONFIG_UPDATED`, `CONFIG_DELETED`, `CONFIG_RESTORED` con el verbo `admin.resources.<verbo>`) y en la auditoría de datos (las tres tablas nuevas tienen las columnas y el trigger estándar).
+
+| Método y ruta (`/v1/admin/tenants/:tenantId/resources`) | Permiso            | Notas                                                                                              |
+| ------------------------------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------- |
+| `GET /`                                                 | `resources:read`   | Paginado; `permissionsCount` por recurso. `includeDeleted` exige `audit:read`                      |
+| `POST /`                                                | `resources:create` | `{ identifier, name, description?, permissions?: [{ key, description? }] }`                        |
+| `GET /:id`                                              | `resources:read`   | Con el catálogo completo                                                                           |
+| `PATCH /:id`                                            | `resources:update` | `name`, `description`, `status` (`active` o `disabled`). El `identifier` **no** se cambia          |
+| `DELETE /:id`                                           | `resources:delete` | Borrado lógico, **step-up**; quita las asignaciones del recurso                                    |
+| `POST /:id/restore`                                     | `resources:update` | Vuelve `disabled` y sin asignaciones (409 si no estaba borrado o el identificador se reutilizó)    |
+| `POST /:id/permissions`                                 | `resources:update` | `{ permissions: [{ key, description? }] }`                                                         |
+| `PATCH /:id/permissions/:permissionId`                  | `resources:update` | `{ description }` (`{}` la borra)                                                                  |
+| `DELETE /:id/permissions/:permissionId`                 | `resources:update` | **Step-up**; quita el permiso del catálogo y sus asignaciones                                      |
+| `GET /:id/grants`                                       | `resources:read`   | `[{ roleId, roleName, permissions: [key] }]`: los roles con permisos de este recurso               |
+| `PUT /:id/roles/:roleId/permissions`                    | `resources:update` | `{ permissions: [key] }` **reemplaza** lo que el rol tiene de este recurso, **step-up** (MFA 15 m) |
+
+**Reglas.**
+
+- `identifier`: URI absoluta o id sin espacios ni `*` (la misma regla que las audiencias de un cliente), único entre los recursos vivos del tenant (409; se puede reutilizar tras borrar).
+- `key`: `^[a-z][a-z0-9_-]{0,40}(:[a-z0-9_*-]{1,40}){0,3}$` (1 a 4 segmentos), con `*` solo como último segmento entero (`orders:*`). Único por recurso entre los vivos. `description` es `{ "es"?, "en"?, "pt"? }`, cada texto de 1 a 200 caracteres.
+- **Tope: 200 permisos por recurso.** Acota el tamaño del claim `permissions` sin truncar nunca nada en silencio: pasar el tope es **422** `RESOURCE_INVALID` con `permissions.limit`.
+- Una clave en `PUT .../permissions` que no es del catálogo de ESE recurso es 422 (`permissions`): nunca se asignan permisos de otro recurso.
+- Los roles sin permisos de recurso no aparecen en `grants`. Un rol borrado deja de dar permisos de inmediato.
+- Errores: **422** `RESOURCE_INVALID` con `reasons` cerradas (`identifier`, `name`, `description`, `permissions`, `permissions.key`, `permissions.duplicate`, `permissions.description`, `permissions.limit`), sin eco de valores; 404 uniforme para un id ajeno (anti-BOLA); 409 por identificador repetido.
+
+```bash
+# 1) Registrar la API con su catálogo
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/resources" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"identifier":"https://api.example.com","name":"Orders API","permissions":[
+        {"key":"orders:read","description":{"es":"Leer pedidos","en":"Read orders","pt":"Ler pedidos"}},
+        {"key":"orders:write"},{"key":"orders:items:read"}]}'
+# 201 {"id":"rs_...","identifier":"https://api.example.com","status":"active","permissionsCount":3,"permissions":[...]}
+
+# 2) Asignar permisos del recurso a un rol que ya existe (reemplaza; pide MFA reciente)
+curl -sS -X PUT "$ISSUER/v1/admin/tenants/$T/resources/$RESOURCE/roles/$ROLE/permissions" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"permissions":["orders:read","orders:items:read"]}'
+# 200 {"roleId":"...","roleName":"orders-clerk","permissions":["orders:items:read","orders:read"]}
+
+# 3) Habilitar el recurso en un cliente OAuth: sumarlo a sus audiencias (la allowlist del cliente)
+curl -sS -X PATCH "$ISSUER/v1/admin/tenants/$T/clients/$CLIENT" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"audiences":["https://api.example.com"],"scopes":["openid","orders:read"]}'
+```
+
+**Qué lleva el token** (detalle en [04a](04a-api-publica.md#post-oauth2token), flujo en [5.19](05-flujos.md#519-permisos-por-recurso-en-el-token) y ejemplo completo en [11.10](11-casos.md#1110-app-de-servicios-con-api-backoffice-y-movil)): con `resource=<identifier>` o con la única audiencia del cliente, el access token lleva `aud` = el recurso y `permissions` = los permisos de los roles vigentes del usuario **∩** el catálogo de ESE recurso; nunca los de otro recurso. Un recurso `disabled` o borrado, o una audiencia sin recurso registrado, emite el token como siempre y **sin** el claim.
+
+**Dónde está el límite (recortes).** (1) Si `aud` nombra más de un recurso registrado (un cliente con varias audiencias que no pide `resource`), no se emite `permissions`: pedí un `resource` por token. (2) No hay permisos directos de usuario sobre recursos: se asignan por rol (el patrón de permisos directos de administración tiene ABAC y maker-checker que acá no aplican). (3) M2M (`client_credentials`) no tiene asignación propia: `permissions` son los **scopes del cliente** que están en el catálogo del recurso (el cliente ya los tiene acotados a lo registrado). (4) Un cambio de roles o de asignaciones se nota en el siguiente access token: los ya emitidos viven a lo sumo 15 minutos.
+
+## 23. Discrepancias respecto del plan
 
 - El device authorization grant (RFC 8628) se habilita por cliente con el grant `urn:ietf:params:oauth:grant-type:device_code` en `grantTypes`; no tiene permisos propios (lo administra `clients:*`).
 - El catálogo de permisos incluye `sessions:*` sin rutas que lo exijan.

@@ -793,7 +793,29 @@ La especificación normativa (formatos, códigos de error, contexto de ML-DSA y 
 
 ---
 
-## 5.19 Enlaces útiles
+## 5.19 Permisos por recurso en el token
+
+Cuando la app tiene una API propia, los permisos de esa API los define el integrador (no guardian): se registra la API como **recurso** con su catálogo, se asignan a roles y el access token pedido para ese recurso lleva `aud` y `permissions`. Catálogo y asignación: [04b, sección 22](04b-api-administracion.md#22-recursos-apis-y-permisos-de-aplicación-por-tenant-oleada-18b). Contrato del token: [04a](04a-api-publica.md#recursos-y-el-claim-permissions). Ejemplo completo: [11.10](11-casos.md#1110-app-de-servicios-con-api-backoffice-y-movil).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant App as App movil o backoffice
+  participant AS as auth-server
+  participant API as API https://api.example.com
+  App->>AS: authorize y token con resource=https://api.example.com
+  AS->>AS: Cliente permite ese resource? Si no invalid_target
+  AS->>AS: Roles vigentes del usuario y catalogo de ESE recurso
+  AS-->>App: access token con aud del recurso y permissions interseccion
+  App->>API: Authorization Bearer access token
+  API->>API: Verifica firma con JWKS e iss y aud propio
+  API->>API: Exige el permiso de la ruta en permissions
+  API-->>App: 200 o 403 si falta el permiso
+```
+
+Reglas que conviene recordar: los permisos salen **solo del recurso pedido** (nunca de otro), un `scope` que nombra permisos del catálogo los acota, un recurso deshabilitado o borrado emite el token sin `permissions`, y un cambio de roles se nota en el siguiente access token (a lo sumo 15 minutos; el `refresh_token` también recalcula). Para pedir más de una API, pedí un token por `resource`.
+
+## 5.20 Enlaces útiles
 
 - Especificaciones normativas y vectores: [`spec/`](../../spec/README.md).
 - Modelo de seguridad y de amenazas: [SECURITY-MODEL](../SECURITY-MODEL.md) y [THREAT-MODEL](../THREAT-MODEL.md).

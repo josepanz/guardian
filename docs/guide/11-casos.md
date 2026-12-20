@@ -13,6 +13,7 @@ Casos paso a paso, de cero a una prueba que falla o pasa. Cada uno indica qué i
 | [11.7 Perfil post-cuántico híbrido](#117-perfil-post-cuántico-híbrido)                                           | Firma y cifrado híbridos con el core                                                   |
 | [11.8 Validar el email en el alta de usuarios](#118-validar-el-email-en-el-alta-de-usuarios-de-mi-sistema)       | Un ruleset de email (allowlist/denylist) que decide quién puede registrarse            |
 | [11.9 Proteger el alta pública con reglas propias](#119-proteger-el-alta-pública-de-guardian-con-reglas-propias) | El auto-registro y el alta por la API de administración aplican un ruleset (sin alias) |
+| [11.10 App de servicios con API, backoffice y móvil](#1110-app-de-servicios-con-api-backoffice-y-movil)          | Permisos propios de la API por recurso, en roles y en el token (con y sin librerías)   |
 | Microservicio Spring Boot que consume y expone M2M                                                               | En Java: [`08-librerias-java.md#m2m-java`](./08-librerias-java.md#m2m-java)            |
 
 Convenciones de los ejemplos: `$AS` es el origen del auth-server (`https://auth.example.com`), `$T` el id público del tenant, `$ADMIN_TOKEN` un access token de administrador (audiencia `<ISSUER_URL>/v1/admin`) y la audiencia de tu API es `https://api.example.com`. Los endpoints de administración están en [API de administración](./04b-api-administracion.md) y los flujos en [Flujos](./05-flujos.md). Para elegir el modo de integración que corresponde, mirá [Modos de integración](./10-modos-de-integracion.md).
@@ -1011,3 +1012,206 @@ curl -sS -X PUT "$AS/v1/admin/tenants/$T/email-rules-flows" -H "Authorization: B
 - **Kill switch**: suspender el ruleset (`{"status":"suspended"}`) deja pasar todo sin tocar la configuración de los flujos.
 
 Detalle del contrato en [4b, 21.1](04b-api-administracion.md#211-reglas-de-email-en-los-flujos-propios-de-guardian-por-tenant). Las invitaciones por email no existen en guardian (no hay flujo `invite`) y el aprovisionamiento JIT ya tiene sus reglas por fuente de identidad.
+
+## 11.10 App de servicios con API, backoffice y móvil
+
+**Objetivo:** una app de servicios (nombres genéricos) con tres piezas: una **API backend** (`https://api.example.com`), un **backoffice** web para el personal (`https://backoffice.example.org`, sesión BFF) y una **app móvil** para los clientes (PKCE, enlaces de app en `https://app.example.com`). Los permisos de la API (`orders:*`) son **de la app**, no de guardian: se definen en un catálogo, se asignan a roles y el access token los lleva solo cuando se pide **ese** recurso. Referencia: [04b, sección 22](04b-api-administracion.md#22-recursos-apis-y-permisos-de-aplicación-por-tenant-oleada-18b), [04a](04a-api-publica.md#recursos-y-el-claim-permissions) y [5.19](05-flujos.md#519-permisos-por-recurso-en-el-token).
+
+```mermaid
+flowchart LR
+  M[App movil clientes] -->|PKCE resource orders| AS[auth-server]
+  B[Backoffice personal BFF] -->|code y cookies resource orders| AS
+  AS -->|aud y permissions del recurso| API[API https://api.example.com]
+  M -->|Bearer| API
+  B -->|Bearer desde el BFF| API
+```
+
+### Paso 1. Registrar la API con su catálogo
+
+En la consola: **Recursos (APIs)** → _Nuevo recurso_; o por API (necesita `resources:create` y no pide step-up para crear):
+
+```bash
+curl -sS -X POST "$AS/v1/admin/tenants/$T/resources" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"identifier":"https://api.example.com","name":"Orders API","permissions":[
+        {"key":"orders:read","description":{"es":"Ver pedidos","en":"View orders","pt":"Ver pedidos"}},
+        {"key":"orders:create"},{"key":"orders:cancel"},{"key":"orders:items:read"},{"key":"reports:read"}]}'
+# 201 {"id":"<RESOURCE>","identifier":"https://api.example.com","status":"active","permissionsCount":5, ...}
+```
+
+### Paso 2. Roles y asignación
+
+Dos roles del tenant: `customer` (clientes de la app móvil) y `operator` (personal del backoffice). El PUT **reemplaza** lo que el rol tiene de este recurso y pide MFA reciente:
+
+```bash
+curl -sS -X POST "$AS/v1/admin/tenants/$T/roles" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"name":"customer"}'   # 201 {"id":"<CUSTOMER>"}
+curl -sS -X POST "$AS/v1/admin/tenants/$T/roles" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"name":"operator"}'   # 201 {"id":"<OPERATOR>"}
+
+curl -sS -X PUT "$AS/v1/admin/tenants/$T/resources/$RESOURCE/roles/$CUSTOMER/permissions" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"permissions":["orders:read","orders:create","orders:cancel"]}'
+curl -sS -X PUT "$AS/v1/admin/tenants/$T/resources/$RESOURCE/roles/$OPERATOR/permissions" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"permissions":["orders:read","orders:items:read","reports:read"]}'
+
+# asignar el rol a una persona (ya existía)
+curl -sS -X PUT "$AS/v1/admin/tenants/$T/users/$USER/roles/$CUSTOMER" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{}'
+```
+
+### Paso 3. Un cliente OAuth por superficie, con su allowlist
+
+Cada cliente declara **a qué recursos puede pedir token** (`audiences`) y **qué permisos puede pedir** (`scopes`, solo para acotarlos; sin pedir `scope` del catálogo recibe todos los que su usuario tenga):
+
+```bash
+# App móvil: pública, PKCE, enlaces de app
+curl -sS -X POST "$AS/v1/admin/tenants/$T/clients" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{
+  "name":"Mobile app","type":"public","grantTypes":["authorization_code","refresh_token"],
+  "redirectUris":["https://app.example.com/callback"],
+  "scopes":["openid","orders:read","orders:create","orders:cancel"],
+  "audiences":["https://api.example.com"]}'
+
+# Backoffice: sesión BFF (cookies HttpOnly), MFA obligatorio solo para este cliente
+curl -sS -X POST "$AS/v1/admin/tenants/$T/clients" -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{
+  "name":"Backoffice","type":"public","cookieSession":true,"grantTypes":["authorization_code","refresh_token"],
+  "redirectUris":["https://backoffice.example.org/v1/bff/callback"],
+  "scopes":["openid","orders:read","orders:items:read","reports:read"],
+  "audiences":["https://api.example.com"],
+  "mfa":{"mode":"required"}}'
+```
+
+En la consola, el alta del cliente muestra los recursos registrados como casillas (**Recursos a los que puede pedir token**): lo marcado se suma a `audiences`.
+
+### Paso 4. Pedir el token para el recurso
+
+La app móvil agrega `resource` en `/oauth2/authorize` (el canje en `/oauth2/token` no repite nada más):
+
+```text
+GET /oauth2/authorize?response_type=code&client_id=<MOBILE>&redirect_uri=https%3A%2F%2Fapp.example.com%2Fcallback
+    &scope=openid%20orders%3Aread%20orders%3Acreate&resource=https%3A%2F%2Fapi.example.com
+    &code_challenge=<S256>&code_challenge_method=S256&state=<STATE>
+```
+
+El access token decodificado (una clienta con el rol `customer`; `aud` incluye el issuer solo porque se pidió `openid`):
+
+```json
+{
+  "iss": "https://auth.example.com",
+  "sub": "usr_EXAMPLE",
+  "aud": ["https://api.example.com", "https://auth.example.com"],
+  "client_id": "<MOBILE>",
+  "scope": "openid orders:read orders:create",
+  "permissions": ["orders:create", "orders:read"]
+}
+```
+
+Fijate que `orders:cancel` **no** está: el cliente pidió `scope=... orders:read orders:create`, y el claim se acota a lo pedido. Un `operator` entrando por el backoffice recibe `["orders:items:read","orders:read","reports:read"]` (lo que su rol tiene, acotado a lo que el backoffice pidió). Un `resource` que el cliente no tiene en `audiences` responde `invalid_target`.
+
+### Paso 5. La API valida `aud` y `permissions`
+
+Con la librería Express (otros frameworks: [9.5](09-librerias-node.md#permisos-de-recurso-requireresourcepermissions) y [8](08-librerias-java.md)):
+
+```ts
+import express from "express";
+import { createGuardian, currentPrincipal, jwtCredential } from "@josepanz/guardian-express";
+
+const issuer = "https://auth.example.com";
+const audience = "https://api.example.com";
+
+const guardian = createGuardian({
+  credentials: [jwtCredential({ jwksUri: `${issuer}/.well-known/jwks.json`, issuer, audience })],
+});
+
+const app = express();
+app.use(express.json());
+
+app.get("/orders", guardian.requireResourcePermissions(audience, "orders:read"), (req, res) => {
+  res.json({ subject: currentPrincipal(req).subject, orders: [] });
+});
+
+app.post("/orders", guardian.requireResourcePermissions(audience, "orders:create"), (_req, res) => {
+  res.status(201).json({ ok: true });
+});
+
+app.get("/reports", guardian.requireResourcePermissions(audience, "reports:read"), (_req, res) => {
+  res.json({ rows: [] });
+});
+```
+
+### Paso 5b. Sin librerías de guardian (cualquier backend)
+
+Es OIDC estándar: alcanza con un verificador JWT del lenguaje. Las comprobaciones, en este orden y todas obligatorias (fallar cualquiera es 401, y 403 si solo falta el permiso):
+
+```text
+1. Descargá y cacheá la JWKS de https://auth.example.com/.well-known/jwks.json (respetá Cache-Control).
+2. Verificá la firma con la clave cuyo kid está en el header. El header typ debe ser at+jwt.
+3. alg debe ser ES256 (o el perfil que uses). Nunca aceptes alg none ni el alg que diga el token si no lo esperás.
+4. iss == https://auth.example.com
+5. aud contiene exactamente https://api.example.com
+6. exp en el futuro y nbf en el pasado (con una tolerancia de reloj corta, por ejemplo 30 s)
+7. permissions es un arreglo y contiene el permiso de la ruta
+   (un permiso con comodín final, como orders:*, cubre los que empiezan con orders:)
+```
+
+Con solo la biblioteca estándar de Node (sin dependencias; ES256 con `node:crypto`, para clave EC P-256):
+
+```ts
+import { createPublicKey, verify, type JsonWebKey } from "node:crypto";
+
+const ISSUER = "https://auth.example.com";
+const AUDIENCE = "https://api.example.com";
+
+interface Jwks {
+  keys: (JsonWebKey & { kid?: string })[];
+}
+
+const b64 = (s: string): Buffer => Buffer.from(s, "base64url");
+
+/** Cubre `required` con `granted`: igualdad, o comodín final por prefijo (orders:* cubre orders:read). */
+function covers(granted: string, required: string): boolean {
+  return (
+    granted === required || (granted.endsWith(":*") && required.startsWith(granted.slice(0, -1)))
+  );
+}
+
+export async function authorize(token: string, required: string): Promise<boolean> {
+  const [h, p, s] = token.split(".");
+  if (h === undefined || p === undefined || s === undefined) return false;
+  const header = JSON.parse(b64(h).toString("utf8")) as {
+    alg?: string;
+    kid?: string;
+    typ?: string;
+  };
+  if (header.alg !== "ES256" || header.typ !== "at+jwt") return false;
+
+  const jwks = (await (await fetch(`${ISSUER}/.well-known/jwks.json`)).json()) as Jwks;
+  const jwk = jwks.keys.find((k) => k.kid === header.kid);
+  if (jwk === undefined) return false;
+  const key = createPublicKey({ key: jwk, format: "jwk" });
+  const signed = Buffer.from(`${h}.${p}`);
+  if (!verify("sha256", signed, { key, dsaEncoding: "ieee-p1363" }, b64(s))) return false;
+
+  const claims = JSON.parse(b64(p).toString("utf8")) as {
+    iss?: string;
+    aud?: string | string[];
+    exp?: number;
+    nbf?: number;
+    permissions?: unknown;
+  };
+  const now = Math.floor(Date.now() / 1000);
+  const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (claims.iss !== ISSUER || !aud.includes(AUDIENCE)) return false;
+  if (typeof claims.exp !== "number" || claims.exp + 30 < now) return false;
+  if (typeof claims.nbf === "number" && claims.nbf - 30 > now) return false;
+  const granted = Array.isArray(claims.permissions) ? claims.permissions : [];
+  return granted.some((g) => typeof g === "string" && covers(g, required));
+}
+```
+
+En un servicio real cacheá la JWKS (y volvé a pedirla si aparece un `kid` desconocido, por la rotación de claves) en lugar de pedirla en cada request. Un token con perfil `hybrid` o `pq` ([04a](04a-api-publica.md#perfil-de-firma-de-los-tokens)) necesita un verificador que conozca ML-DSA-65: con las librerías de guardian lo tenés resuelto.
+
+En Java con Spring Security estándar (resource server de Spring), `aud` y `permissions` se validan con un `OAuth2TokenValidator` y un convertidor que mapea el claim a authorities `PERM_*`; con el starter de guardian es `@PreAuthorize("@guardianAuthz.hasResourcePermission('orders:read')")` ([8](08-librerias-java.md)).
+
+### Comprobar
+
+- Con el rol `customer`: `GET /orders` con el token de la app móvil → 200; `POST /orders` → 200/201; `GET /reports` → **403** (no tiene `reports:read`).
+- Un token pedido para **otro** recurso (o sin `resource` en un cliente con varias audiencias) no trae `permissions`: la API responde 403 aunque la firma sea válida.
+- Sacale `orders:create` al rol `customer` (PUT con la lista nueva): la persona sigue con su token hasta que vence (≤ 15 minutos) y en el siguiente access token (o `refresh_token`) el permiso ya no está.
+- Deshabilitá el recurso (`PATCH { "status": "disabled" }`): los tokens nuevos salen sin `permissions` y la API rechaza todo con 403.
+- Auditoría: cada cambio de catálogo y de asignaciones queda como `CONFIG_*` con el verbo `admin.resources.*`, y en la auditoría de datos (`resource_server`, `resource_permission`, `role_resource_permission`).

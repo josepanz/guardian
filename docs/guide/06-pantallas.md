@@ -236,6 +236,7 @@ Hay un tenant operativo seleccionable (los endpoints `/v1/admin/tenants/:tenantI
 | `/trusted-issuers` | Emisores de confianza | `admin-trusted-issuers` | `trusted-issuers:read`        |
 | `/webhooks`        | Webhooks              | `admin-webhooks`        | `webhooks:read`               |
 | `/email-rules`     | Reglas de email       | `admin-email-rules`     | `email-rules:read`            |
+| `/resources`       | Recursos (APIs)       | `admin-resources`       | `resources:read`              |
 | `/consumers`       | Consumers             | `admin-consumers`       | `consumers:read`              |
 | `/sources`         | Identidades           | `admin-sources`         | `identity-sources:read`       |
 | `/captcha`         | Captcha               | `admin-captcha`         | `captcha:read`                |
@@ -309,6 +310,10 @@ Terceros cuyos JWT guardian acepta en token exchange y jwt-bearer: emisor (`iss`
 ### Webhooks — `admin-webhooks`
 
 Endpoints de webhook del tenant: nombre, URL `https` (el host debe estar en la allowlist de salida) y eventos, uno por línea. **La clave de firma se muestra una sola vez** (`kid` y clave) al crear, al **rotar** (confirmación) y al restaurar (el restore rota la clave). También pausar, activar o inactivar y borrar. Permisos: `webhooks:create|update|delete`; crear y rotar exigen step-up. Endpoints bajo `/v1/admin/tenants/:tenantId/webhooks` ([4b, sección 19](04b-api-administracion.md)).
+
+### Recursos (APIs) — `admin-resources`
+
+Las APIs del integrador y sus permisos (oleada 18b). **Listado**: identificador (el `aud` del token), nombre, cantidad de permisos y estado; _Incluir eliminados_ (con `audit:read`), **Exportar CSV**, activar/inactivar, borrar (con confirmación) y restaurar (vuelve deshabilitado y sin asignaciones). **Nuevo recurso** pide identificador (URI absoluta o id sin espacios; no se cambia después), nombre, descripción y el catálogo inicial, uno por línea: `orders:read` o `orders:read | Ver pedidos | View orders | Ver pedidos` (descripciones es, en, pt opcionales). **Administrar** abre el detalle: la tabla del **catálogo** (clave y descripción en el idioma de la consola, borrar un permiso con confirmación y step-up), un formulario para **agregar permisos** y la **asignación a roles**: se elige un rol y se marcan los permisos de este recurso que recibe (_Guardar asignación_ reemplaza lo que el rol tenía de este recurso; exige MFA reciente). Con InfoTip en identificador, claves y asignación, y un tutorial (_Ver tutorial_). En **Clientes OAuth**, el alta muestra los recursos registrados activos como casillas (_Recursos a los que puede pedir token_): lo marcado se suma a las audiencias del cliente (la allowlist: un `resource` fuera de ella es `invalid_target`). Permisos: `resources:read|create|update|delete`. Endpoints bajo `/v1/admin/tenants/:tenantId/resources` ([4b, sección 22](04b-api-administracion.md#22-recursos-apis-y-permisos-de-aplicación-por-tenant-oleada-18b)); textos en es/en/pt.
 
 ### Reglas de email — `admin-email-rules`
 

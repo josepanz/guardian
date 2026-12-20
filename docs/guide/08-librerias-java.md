@@ -706,6 +706,7 @@ El provider convierte permisos y scopes del `Principal` en authorities de Spring
 @PreAuthorize("@guardianAuthz.hasPermission('users:read')")
 ```
 
+- `@guardianAuthz.hasResourcePermission('orders:items:read')`: para los permisos del catálogo de **tu API registrada como recurso** (04b sección 22). Usa la gramática de recurso (1 a 4 segmentos, `[a-z0-9_-]`, comodín `*` solo al final y por prefijo: `orders:*` cubre `orders:items:read`), que `hasPermission` no acepta (mantiene la de dos segmentos de la administración). La **audiencia** la valida el resource server (configurá `guardian.audience` con el identificador del recurso, obligatorio con JWKS) y el claim `permissions` llega como `PERM_*`. En `guardian-core`, `Principal.hasResourcePermission(...)` y `Permissions.resourceMatches/resourceCovers` hacen lo mismo sin Spring.
 - `hasAuthority` compara **exacto**: un permiso `users:*` figura como `PERM_users:*` y no cubre `PERM_users:read`. Usá `@guardianAuthz` si tus tokens llevan comodines. El comodín `recurso:*` cubre solo ese recurso; nunca otro recurso ni un comodín total.
 - `Authentication.getPrincipal()` devuelve el `io.github.josepanz.guardian.core.pipeline.Principal`; `getName()` devuelve `subject()`.
 - `@RequireStepUp(acr = "urn:guardian:acr:2", maxAge = 300)` (método o clase): si el token no alcanza, `401` con `WWW-Authenticate: Bearer error="insufficient_user_authentication"` y cuerpo `{"error":"insufficient_user_authentication"}` (RFC 9470). `acr` vacío no lo exige; `maxAge` `-1` no exige antigüedad.

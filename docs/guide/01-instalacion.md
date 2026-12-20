@@ -184,7 +184,7 @@ Siempre en un paso aparte del arranque:
    | `GUARDIAN_SEED_ADMIN_PASSWORD` o `GUARDIAN_SEED_ADMIN_PASSWORD_FILE` | sí                | Contraseña (12 a 128 caracteres). **Sin valor por defecto, ni en desarrollo.** Preferí el archivo montado: no aparece en `env` ni en `ps`                                                                         |
    | `GUARDIAN_SEED_TENANT_SLUG`, `GUARDIAN_SEED_TENANT_NAME`             | no                | Tenant de plataforma (`platform` y `Platform` por defecto)                                                                                                                                                        |
    | `GUARDIAN_SEED_ADMIN_NAME`                                           | no                | Nombre visible (`Admin`)                                                                                                                                                                                          |
-   | `GUARDIAN_SEED_FILE` o `--file <seed.json>`                          | no                | JSON `{ "tenant": {...}, "admin": { "email", "displayName", "passwordFile" }, "captchaSites": [...] }`; las variables tienen precedencia                                                                          |
+   | `GUARDIAN_SEED_FILE` o `--file <seed.json>`                          | no                | JSON `{ "tenant": {...}, "admin": { "email", "displayName", "passwordFile" }, "captchaSites": [...], "resources": [...] }`; las variables tienen precedencia                                                      |
    | `GUARDIAN_SEED_FILE_OPTIONAL`                                        | no                | `true`: si el archivo de `GUARDIAN_SEED_FILE` no existe, se sigue solo con las variables (el Job de k8s lo usa porque la clave `seed.json` del Secret es opcional). Un archivo presente e inválido sigue fallando |
    | `GUARDIAN_SEED_SECRETS_OUT` o `--secrets-out <archivo>`              | si hay altas      | Archivo (0600) donde van la sitekey y la secreta de los sitios de captcha **nuevos**; ver "Sitios de captcha declarativos"                                                                                        |
    | `GUARDIAN_SEED_CONFIRM` o `--confirm <slug>`                         | **en producción** | Debe ser **exactamente** el slug del tenant: evita sembrar una base equivocada                                                                                                                                    |
@@ -245,6 +245,32 @@ Siempre en un paso aparte del arranque:
    - **Seguridad del archivo:** los riddles llevan las respuestas **en claro** en el `seed.json`. Debe vivir en un **Secret** (Vault, ExternalSecrets, sops), nunca en un ConfigMap. Tras la primera carga puedes **omitir `answers`** de las preguntas existentes: se conservan, y así la copia versionada en Git puede no tener respuestas. Si se pierde una secreta, se rota desde la consola.
 
    En compose, el servicio `seed` trae comentados el montaje del `seed.json` y del directorio de secretas; en Kubernetes el Job monta `seed.json` desde `Secret/guardian-seed` y escribe las secretas en el volumen `seed-out`. El flujo con Argo CD está en [12. Operación](12-operacion.md#gitops-con-argo-cd-seed-declarativo).
+
+   **Recursos y permisos de aplicación declarativos (`resources`, oleada 18b).** El `seed.json` puede declarar las APIs del integrador con su catálogo y la asignación a roles del tenant de plataforma (la migración de la 18b ya creó las tablas):
+
+   ```json
+   {
+     "resources": [
+       {
+         "identifier": "https://api.example.com",
+         "name": "Orders API",
+         "permissions": [
+           "orders:write",
+           {
+             "key": "orders:read",
+             "description": { "es": "Ver pedidos", "en": "View orders", "pt": "Ver pedidos" }
+           }
+         ],
+         "roles": {
+           "orders-clerk": ["orders:read"],
+           "orders-admin": ["orders:read", "orders:write"]
+         }
+       }
+     ]
+   }
+   ```
+
+   Es **idempotente y solo agrega**: un recurso, permiso o asignación existente no se toca, nada se borra y un recurso con borrado lógico **no se resucita** (se restaura por la API). Un rol nombrado que no existe se crea como rol común. Las claves son las del catálogo de recurso (`^[a-z][a-z0-9_-]{0,40}(:[a-z0-9_*-]{1,40}){0,3}$`) y `roles` solo acepta claves de ese mismo recurso; un error en cualquier entrada termina con **exit 2 sin escribir nada** (mensajes con posición y campo, nunca valores, p. ej. `seed.json resources[0].permissions: clave inválida`). La salida suma `resources: { resourcesCreated, permissionsAdded, grantsAdded }`.
 
    El seed **demo** del repo (`pnpm --filter @josepanz/guardian-auth-server db:seed`, con `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD`) sigue existiendo solo para desarrollo: crea el tenant `demo`, un cliente SPA, uno M2M y los tres perfiles de ejemplo, y no va en la imagen.
 
