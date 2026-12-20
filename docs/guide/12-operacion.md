@@ -85,6 +85,10 @@ pnpm exec vitest run test/e2e/captcha-red-team.e2e-spec.ts --maxWorkers=1 --cove
 
 Corre también en CI con el resto de los e2e, y con `E2E_REAL_DB=1` contra PostgreSQL y Redis reales.
 
+### Un solo servicio (imagen `standalone`)
+
+Si corrés `guardian-standalone` (capítulo [1](01-instalacion.md#despliegue-en-un-solo-servicio-free-tier)): el arranque registra `Startup` con el avance de `migrate deploy` y del seed (solo estados y conteos); un fallo sale con código 1 y la plataforma reinicia el servicio. `/health/live` es el chequeo del contenedor; `/health/ready` informa `redis: "memory"` cuando no hay Redis. Sin Redis y con una instancia, los contadores en memoria se reinician con cada arranque (incluido el cold start). Memoria: el heap de V8 está acotado con `NODE_OPTIONS=--max-old-space-size=320`; si el servicio reinicia por OOM, bajá `connection_limit` o subí el plan antes de subir el heap.
+
 ### Qué alertar
 
 | Señal                                                                    | Umbral sugerido                             | Por qué                                                                                                                                   |
