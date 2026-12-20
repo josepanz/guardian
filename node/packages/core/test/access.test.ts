@@ -22,6 +22,7 @@ import {
   VerificationCache,
   allOf,
   allPermissionsGranted,
+  allResourcePermissionsGranted,
   anyOf,
   anyPermissionGranted,
   apiKeyCredential,
@@ -39,11 +40,13 @@ import {
   guardianRequestFrom,
   introspectionCredential,
   isValidPermissionKey,
+  isValidResourcePermissionKey,
   jwtCredential,
   leaf,
   permissionMatches,
   principalFromClaims,
   readRawBody,
+  resourcePermissionMatches,
   satisfiesAcr,
   scopeCovers,
   signAccessToken,
@@ -1110,5 +1113,91 @@ describe("siteverify", () => {
         { token: "t" },
       ),
     ).rejects.toThrow("INSECURE_URL");
+  });
+});
+
+describe("permisos de recurso (oleada 18b)", () => {
+  it("gramática ampliada: 1 a 4 segmentos, `_`, comodín solo al final", () => {
+    for (const ok of ["orders", "orders:read", "orders:items:read", "a_b:c-d:*"]) {
+      expect(isValidResourcePermissionKey(ok)).toBe(true);
+    }
+    for (const bad of ["", "Orders:read", "orders:*:read", "orders:re*", "*:read", "a:b:c:d:e"]) {
+      expect(isValidResourcePermissionKey(bad)).toBe(false);
+      expect(resourcePermissionMatches(bad, bad)).toBe(false);
+    }
+  });
+
+  it("el comodín cubre por prefijo de segmentos y nunca otro recurso", () => {
+    expect(resourcePermissionMatches("orders:*", "orders:read")).toBe(true);
+    expect(resourcePermissionMatches("orders:*", "orders:items:read")).toBe(true);
+    expect(resourcePermissionMatches("orders:items:*", "orders:items:read")).toBe(true);
+    expect(resourcePermissionMatches("orders:items:*", "orders:read")).toBe(false);
+    expect(resourcePermissionMatches("orders:*", "ordersx:read")).toBe(false);
+    expect(resourcePermissionMatches("orders:read", "orders:*")).toBe(false);
+    expect(resourcePermissionMatches("orders:read", "orders:write")).toBe(false);
+    expect(allResourcePermissionsGranted(["orders:*"], ["orders:read", "orders:items:read"])).toBe(
+      true,
+    );
+    expect(allResourcePermissionsGranted([], ["orders:read"])).toBe(false);
+  });
+
+  describe("política con audiencia", () => {
+    const withAud = (aud: unknown, permissions: string[]) =>
+      defineCredential({
+        extractor: bearerExtractor,
+        verifier: { verify: () => Promise.resolve({ sub: "u", aud, permissions }) },
+        resolver: { resolve: (c, t) => principalFromClaims(t, c) },
+      });
+    const bearer = req({ authorization: `Bearer ${"a".repeat(30)}` });
+    const policy = leaf({
+      audience: "https://api.example.com",
+      resourcePermissions: ["orders:read"],
+    });
+
+    it("pasa con la audiencia y el permiso del recurso", async () => {
+      const pipe = new GuardianPipeline({
+        credentials: [withAud(["https://api.example.com"], ["orders:*"])],
+        now: clock,
+      });
+      await expect(evaluatePolicy(pipe, bearer, policy)).resolves.toMatchObject({ subject: "u" });
+    });
+
+    it("rechaza un token emitido para otro recurso aunque traiga el permiso", async () => {
+      const pipe = new GuardianPipeline({
+        credentials: [withAud("https://other.example.com", ["orders:read"])],
+        now: clock,
+      });
+      await expect(evaluatePolicy(pipe, bearer, policy)).rejects.toMatchObject({
+        status: 403,
+        message: "AUDIENCE_MISMATCH",
+      });
+    });
+
+    it("rechaza sin el permiso y sin claim `aud`", async () => {
+      const noPerm = new GuardianPipeline({
+        credentials: [withAud(["https://api.example.com"], ["orders:write"])],
+        now: clock,
+      });
+      await expect(evaluatePolicy(noPerm, bearer, policy)).rejects.toMatchObject({
+        message: "PERMISSION_DENIED",
+      });
+      const noAud = new GuardianPipeline({
+        credentials: [withAud(undefined, ["orders:read"])],
+        now: clock,
+      });
+      await expect(evaluatePolicy(noAud, bearer, policy)).rejects.toMatchObject({
+        message: "AUDIENCE_MISMATCH",
+      });
+    });
+
+    it("una hoja solo con `audience` sigue siendo vacía (deny por defecto)", async () => {
+      const pipe = new GuardianPipeline({
+        credentials: [withAud(["https://api.example.com"], [])],
+        now: clock,
+      });
+      await expect(
+        evaluatePolicy(pipe, bearer, leaf({ audience: "https://api.example.com" })),
+      ).rejects.toMatchObject({ message: "NO_POLICY_DECLARED" });
+    });
   });
 });
