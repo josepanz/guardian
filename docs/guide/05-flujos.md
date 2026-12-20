@@ -795,7 +795,7 @@ La especificación normativa (formatos, códigos de error, contexto de ML-DSA y 
 
 ## 5.19 Permisos por recurso en el token
 
-Cuando la app tiene una API propia, los permisos de esa API los define el integrador (no guardian): se registra la API como **recurso** con su catálogo, se asignan a roles y el access token pedido para ese recurso lleva `aud` y `permissions`. Catálogo y asignación: [04b, sección 22](04b-api-administracion.md#22-recursos-apis-y-permisos-de-aplicación-por-tenant-oleada-18b). Contrato del token: [04a](04a-api-publica.md#recursos-y-el-claim-permissions). Ejemplo completo: [11.10](11-casos.md#1110-app-de-servicios-con-api-backoffice-y-movil).
+Cuando la app tiene una API propia, los permisos de esa API los define el integrador (no guardian): se registra la API como **recurso** con su catálogo, se asignan a roles y el access token pedido para ese recurso lleva `aud` y `permissions`. Catálogo y asignación: [04b, sección 22](04b-api-administracion.md#22-recursos-apis-y-permisos-de-aplicación-por-tenant-oleada-18b). Contrato del token: [04a](04a-api-publica.md#recursos-y-el-claim-permissions). Ejemplo completo: [11.10](11-casos.md#1110-app-de-servicios-con-api-backoffice-y-móvil).
 
 ```mermaid
 sequenceDiagram

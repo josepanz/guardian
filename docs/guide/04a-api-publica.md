@@ -387,7 +387,7 @@ Un tenant puede registrar sus APIs como **recursos** con su catálogo de permiso
 - **Sin recurso registrado**, recurso `disabled` o borrado, o de otro tenant: el token sale como siempre y sin `permissions`.
 - **Tope.** Un recurso tiene como máximo 200 permisos, así que `permissions` nunca pasa de 200 entradas. El claim es **reservado**: ningún atributo mapeado (`map`) puede forjarlo.
 - **Frescura.** Se recalcula en cada emisión, también en `refresh_token`: un cambio de roles se nota en el siguiente access token (a lo sumo 15 minutos).
-- La API valida `aud` y `permissions` con las librerías ([9](09-librerias-node.md#permisos-de-recurso-requireresourcepermissions) y [8](08-librerias-java.md)) o sin ellas ([11.10](11-casos.md#1110-app-de-servicios-con-api-backoffice-y-movil)).
+- La API valida `aud` y `permissions` con las librerías ([9](09-librerias-node.md#permisos-de-recurso-requireresourcepermissions) y [8](08-librerias-java.md)) o sin ellas ([11.10](11-casos.md#1110-app-de-servicios-con-api-backoffice-y-móvil)).
 
 #### Perfil de firma de los tokens
 

@@ -1004,7 +1004,7 @@ export class OrdersController {
 }
 ```
 
-Con `anyOf`/`allOf`/`protect` la hoja acepta los mismos campos: `leaf({ audience, resourcePermissions: ["orders:read"] })`. Una hoja con solo `audience` sigue siendo vacía (deny por defecto): hace falta al menos un permiso, scope o `authenticated`. Sin las librerías (cualquier backend): [11.10](11-casos.md#1110-app-de-servicios-con-api-backoffice-y-movil).
+Con `anyOf`/`allOf`/`protect` la hoja acepta los mismos campos: `leaf({ audience, resourcePermissions: ["orders:read"] })`. Una hoja con solo `audience` sigue siendo vacía (deny por defecto): hace falta al menos un permiso, scope o `authenticated`. Sin las librerías (cualquier backend): [11.10](11-casos.md#1110-app-de-servicios-con-api-backoffice-y-móvil).
 
 ## 9.6 `@josepanz/guardian-client`
 
