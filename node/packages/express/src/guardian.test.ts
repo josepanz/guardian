@@ -26,6 +26,12 @@ import { GuardianPassportStrategy } from "./passport.js";
 const now = Math.floor(Date.now() / 1000);
 const claimsByToken: Record<string, Record<string, unknown>> = {
   admin: { sub: "u1", permissions: ["orders:*"], acr: ACR_MFA, auth_time: now },
+  api: {
+    sub: "u3",
+    aud: ["https://api.example.com"],
+    permissions: ["orders:items:*", "orders:read"],
+  },
+  other: { sub: "u4", aud: ["https://other.example.com"], permissions: ["orders:read"] },
   reader: { sub: "u2", permissions: ["orders:read"], acr: ACR_SINGLE, auth_time: now - 5000 },
 };
 const bearer = defineCredential({
@@ -62,6 +68,13 @@ function build(): { app: Express; g: ReturnType<typeof createGuardian> } {
   app.get("/perm", g.requirePermissions("orders:read"), (_q, r) => {
     r.send("perm");
   });
+  app.get(
+    "/res",
+    g.requireResourcePermissions("https://api.example.com", "orders:read", "orders:items:read"),
+    (_q, r) => {
+      r.send("res");
+    },
+  );
   app.get("/write", g.requirePermissions("orders:write"), (_q, r) => {
     r.send("write");
   });
@@ -120,6 +133,13 @@ describe("middlewares del pipeline", () => {
       "u1",
     );
     await s.get("/empty").set("Authorization", tokenFor("admin")).expect(403);
+  });
+
+  it("requireResourcePermissions valida `aud` y los permisos del recurso", async () => {
+    await s.get("/res").set("Authorization", tokenFor("api")).expect(200, "res");
+    await s.get("/res").set("Authorization", tokenFor("other")).expect(403, { error: "forbidden" });
+    await s.get("/res").set("Authorization", tokenFor("admin")).expect(403);
+    await s.get("/res").expect(401);
   });
 
   it("permisos con comodín y scopes", async () => {
