@@ -250,6 +250,8 @@ export interface NotificationsConfig {
   /** Cadena explícita por canal; `undefined` = todos los proveedores configurados en orden fijo. */
   readonly smsChain: readonly string[] | undefined;
   readonly emailChain: readonly string[] | undefined;
+  /** `NOTIFY_SMS_PROVIDERS=none`: canal SMS apagado a propósito (aunque haya filas en la base). */
+  readonly smsDisabled: boolean;
   /** Prefijo `+<código>` para teléfonos sin prefijo internacional. */
   readonly defaultPhonePrefix: string | undefined;
   readonly defaultLocale: Locale;

@@ -62,4 +62,23 @@ describe("buildProviderChains", () => {
     const ok = buildProviderChains(cfg({ ...prod, ...SMTP, ...TWILIO }), consoleProvider);
     expect(names(ok.sms)).toEqual(["twilio"]);
   });
+
+  it("NOTIFY_SMS_PROVIDERS=none apaga sms: cadena vacía, sin console ni error en producción", () => {
+    const dev = buildProviderChains(cfg({ NOTIFY_SMS_PROVIDERS: "none" }), consoleProvider);
+    expect(names(dev.sms)).toEqual([]);
+    expect(names(dev.email)).toEqual(["console"]);
+    const prod = {
+      NODE_ENV: "production",
+      ISSUER_URL: "https://auth.example.com",
+      LOGIN_UI_URL: "https://login.example.com",
+      MASTER_KEY_PROVIDER: "env",
+      MASTER_KEY_ALLOW_ENV_IN_PRODUCTION: "true",
+    };
+    const chains = buildProviderChains(
+      cfg({ ...prod, ...SMTP, NOTIFY_SMS_PROVIDERS: "none" }),
+      consoleProvider,
+    );
+    expect(names(chains.sms)).toEqual([]);
+    expect(names(chains.email)).toEqual(["smtp"]);
+  });
 });

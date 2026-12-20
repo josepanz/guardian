@@ -104,12 +104,17 @@ export class MfaService extends MfaGate {
         : await this.prisma.role.findMany({
             where: { tenantId: tenant.id, id: { in: live.map((m) => m.roleId) }, deletedAt: null },
           });
-    return resolvePolicy(
+    const policy = resolvePolicy(
       parseTenantPolicy(tenant.settings),
       this.config.mfa.defaultMode,
       roles.map((r) => r.name),
       client,
     );
+    // Canal SMS apagado a propósito: el factor `sms` no existe para nadie (mismo efecto que si la
+    // política no lo admitiera: no se ofrece, no se enrola, no se envía ni se verifica).
+    return this.notifications.isChannelEnabled("sms")
+      ? policy
+      : { ...policy, allowedFactors: policy.allowedFactors.filter((f) => f !== "sms") };
   }
 
   private async usableFactors(user: User, policy: EffectivePolicy): Promise<MfaFactor[]> {
