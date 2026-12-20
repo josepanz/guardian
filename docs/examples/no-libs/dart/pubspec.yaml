@@ -1,0 +1,11 @@
+name: guardian_no_libs_example
+description: Validación de access tokens de guardian en un backend Dart, sin librerías de guardian.
+publish_to: none
+version: 0.0.0
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  jose: 0.3.8
+  shelf: 1.4.3
