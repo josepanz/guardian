@@ -145,6 +145,8 @@ const es = {
   "tour.emailRulesImport.export.body":
     "Descarga las reglas en CSV con el mismo formato que acepta la importación; las celdas están protegidas contra fórmulas.",
   // Ayudas contextuales
+  "help.mfa.policy":
+    "Opcional por defecto; obligatorio solo si lo marcás. Rige el modo más estricto entre tenant, rol y cliente, y los factores permitidos son la intersección de los tres niveles.",
   "help.about": "Ayuda sobre {field}",
   "help.includeDeleted":
     "Muestra también lo eliminado lógicamente, para poder restaurarlo. Requiere el permiso de auditoría.",
@@ -335,6 +337,8 @@ const en = {
   "tour.emailRulesImport.export.title": "Export rules",
   "tour.emailRulesImport.export.body":
     "Downloads the rules as CSV in the same format the import accepts; cells are protected against formulas.",
+  "help.mfa.policy":
+    "Optional by default; required only if you set it. The strictest mode among tenant, role and client applies, and the allowed factors are the intersection of the three levels.",
   "help.about": "Help about {field}",
   "help.includeDeleted":
     "Also shows logically deleted items so you can restore them. Requires the audit permission.",
@@ -523,6 +527,8 @@ const pt = {
   "tour.emailRulesImport.export.title": "Exportar regras",
   "tour.emailRulesImport.export.body":
     "Baixa as regras em CSV no mesmo formato que a importação aceita; as células são protegidas contra fórmulas.",
+  "help.mfa.policy":
+    "Opcional por padrão; obrigatório somente se você marcar. Vale o modo mais estrito entre tenant, papel e cliente, e os fatores permitidos são a interseção dos três níveis.",
   "help.about": "Ajuda sobre {field}",
   "help.includeDeleted":
     "Mostra também o que foi excluído logicamente, para poder restaurá-lo. Exige a permissão de auditoria.",

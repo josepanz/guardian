@@ -71,6 +71,32 @@ describe("clientes OAuth", () => {
     expect(screen.queryByTestId("secret-value")).not.toBeInTheDocument();
   });
 
+  it("MFA del cliente: opcional por defecto (no se manda), obligatoria solo si se marca, y se quita con null", async () => {
+    const user = userEvent.setup();
+    const { calls } = mount("/oauth-clients", (c) => {
+      if (c.method === "GET")
+        return page([client({ mfa: { mode: "required", allowedFactors: ["totp"] } })]);
+      return { status: 200, body: client({ mfa: null }) };
+    });
+    expect(await screen.findByText("Obligatorio (totp)")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Credenciales de Servicio" }));
+    const panel = (await screen.findByRole("heading", { name: "MFA de Servicio" })).closest(
+      "section",
+    );
+    expect(panel).not.toBeNull();
+    const scope = within(panel as HTMLElement);
+    expect((scope.getByLabelText("MFA de este cliente") as HTMLSelectElement).value).toBe(
+      "required",
+    );
+    expect((scope.getByLabelText("Aplicación TOTP") as HTMLInputElement).checked).toBe(true);
+    await user.selectOptions(scope.getByLabelText("MFA de este cliente"), "");
+    await user.click(scope.getByRole("button", { name: "Guardar MFA" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ mfa: null });
+    });
+    expect(calls.find((c) => c.method === "PATCH")?.path).toBe(`${T}/clients/c-1`);
+  });
+
   it("el secreto del alta se muestra UNA vez y desaparece al descartarlo", async () => {
     const user = userEvent.setup();
     mount("/oauth-clients", (c) =>

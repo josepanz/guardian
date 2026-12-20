@@ -585,6 +585,8 @@ export interface OAuthClient {
   readonly tokenEndpointAuthMethod: string;
   /** Perfil de firma de tokens propio; `null` hereda el del tenant. */
   readonly tokenProfile: string | null;
+  /** Política MFA propia del cliente; `null` = no aporta (rigen tenant y roles). */
+  readonly mfa: { readonly mode: string | null; readonly allowedFactors: readonly string[] } | null;
   readonly secrets: readonly OAuthSecret[];
   readonly jwks: readonly OAuthJwk[];
 }
@@ -602,6 +604,15 @@ export const oauthClient: Parser<OAuthClient> = obj<OAuthClient>({
   audiences: withDefault(strings, []),
   tokenEndpointAuthMethod: str,
   tokenProfile: withDefault(strOrNull, null),
+  mfa: withDefault<OAuthClient["mfa"]>((v) => {
+    const r = record(v);
+    return r === undefined
+      ? undefined
+      : {
+          mode: str(r.mode) ?? null,
+          allowedFactors: strings(r.allowedFactors) ?? [],
+        };
+  }, null),
   secrets: withDefault(arrayOf(oauthSecret), []),
   jwks: withDefault(arrayOf(oauthJwk), []),
 });

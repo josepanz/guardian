@@ -2,7 +2,8 @@
 // factor y modo MFA, y selección del tenant sobre el que opera el resto de la consola. Cambiar la
 // política MFA o crear tenants exige step-up: el aviso global ofrece reautenticar.
 import { useState, type SyntheticEvent } from "react";
-import { page } from "../api/parse";
+import { checked, text } from "../api/forms";
+import { page, record } from "../api/parse";
 import { query } from "../api/http";
 import { tenant, type Tenant } from "../api/models";
 import {
@@ -21,6 +22,7 @@ import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
+import { MfaFactorChecks, MFA_FACTORS } from "./mfa-fields";
 
 const PROFILES = [
   { value: "classic", label: "classic (ES256)" },
@@ -34,6 +36,30 @@ const MODE_KEYS = [
   { value: "optional", key: "tenants.mode.optional" },
   { value: "required", key: "tenants.mode.required" },
 ] as const;
+
+/**
+ * `mfa` del PATCH: parte del documento vigente y solo cambia lo que se tocó (modo, factores, y el modo
+ * de un rol). Nada tocado = no se manda `mfa`.
+ */
+function mfaPatch(current: Tenant, data: FormData): { mfa?: Record<string, unknown> } {
+  const mode = text(data, "mode");
+  const factors = checked(data, "mfaFactors").filter((f) => MFA_FACTORS.includes(f));
+  const role = text(data, "roleName");
+  const roleMode = text(data, "roleMode");
+  const changesRole = role !== "" && role !== "__proto__" && roleMode !== "";
+  if (mode === "" && factors.length === 0 && !changesRole) return {};
+  const base = { ...(current.mfa ?? {}) };
+  const roles = { ...(record(base.roles) ?? {}) };
+  if (changesRole) roles[role] = { ...(record(roles[role]) ?? {}), mode: roleMode };
+  return {
+    mfa: {
+      ...base,
+      ...(mode === "" ? {} : { mode }),
+      ...(factors.length === 0 ? {} : { allowedFactors: factors }),
+      ...(changesRole ? { roles } : {}),
+    },
+  };
+}
 
 export function TenantsPage() {
   const { api, can, tenantId, setTenantId } = useSession();
@@ -71,7 +97,6 @@ export function TenantsPage() {
   ): Promise<void> {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const mode = data.get("mode");
     const name = data.get("name");
     const status = data.get("status");
     const profile = data.get("tokenProfile");
@@ -82,7 +107,7 @@ export function TenantsPage() {
       ...(typeof profile === "string" && profile !== current.tokenProfile
         ? { tokenProfile: profile }
         : {}),
-      ...(typeof mode === "string" && mode !== "" ? { mfa: { ...(current.mfa ?? {}), mode } } : {}),
+      ...mfaPatch(current, data),
     };
     const ok = await edit.run(async () => {
       await api.patch(`/v1/admin/tenants/${encodeURIComponent(current.id)}`, body);
@@ -222,6 +247,15 @@ export function TenantsPage() {
             <Select
               label={t("tenants.mfaMode")}
               name="mode"
+              help={t("help.mfa.policy")}
+              options={MODE_KEYS.map((m) => ({ value: m.value, label: t(m.key) }))}
+              defaultValue=""
+            />
+            <MfaFactorChecks legend={t("tenants.mfa.factors")} />
+            <Field label={t("tenants.mfa.role")} name="roleName" maxLength={64} />
+            <Select
+              label={t("tenants.mfa.roleMode")}
+              name="roleMode"
               options={MODE_KEYS.map((m) => ({ value: m.value, label: t(m.key) }))}
               defaultValue=""
             />
