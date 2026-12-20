@@ -83,12 +83,10 @@ describe("clientes OAuth", () => {
     const panel = (await screen.findByRole("heading", { name: "MFA de Servicio" })).closest(
       "section",
     );
-    expect(panel).not.toBeNull();
-    const scope = within(panel as HTMLElement);
-    expect((scope.getByLabelText("MFA de este cliente") as HTMLSelectElement).value).toBe(
-      "required",
-    );
-    expect((scope.getByLabelText("Aplicación TOTP") as HTMLInputElement).checked).toBe(true);
+    if (!(panel instanceof HTMLElement)) throw new Error("falta la sección MFA del cliente");
+    const scope = within(panel);
+    expect(scope.getByLabelText<HTMLSelectElement>("MFA de este cliente").value).toBe("required");
+    expect(scope.getByLabelText<HTMLInputElement>("Aplicación TOTP").checked).toBe(true);
     await user.selectOptions(scope.getByLabelText("MFA de este cliente"), "");
     await user.click(scope.getByRole("button", { name: "Guardar MFA" }));
     await waitFor(() => {
