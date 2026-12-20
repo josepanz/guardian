@@ -117,6 +117,11 @@ export class CreateOAuthClientDto {
   @Max(63_072_000)
   refreshIdleTtlSeconds?: number;
 
+  /** Política MFA del cliente (forma validada por el servicio: 422 con razones cerradas). */
+  @IsOptional()
+  @IsObject()
+  mfa?: Record<string, unknown>;
+
   /** `private_key_jwt`: JWK pública inicial (el contenido lo valida el core). */
   @IsOptional()
   @IsObject()
@@ -125,6 +130,11 @@ export class CreateOAuthClientDto {
 
 /** `type` y `tokenEndpointAuthMethod` no cambian: un cliente se crea de nuevo (whitelist los rechaza). */
 export class UpdateOAuthClientDto {
+  /** Política MFA del cliente; `null` la quita (el cliente deja de aportar política). */
+  @IsOptional()
+  @IsObject()
+  mfa?: Record<string, unknown> | null;
+
   @IsOptional()
   @IsString()
   @MinLength(1)

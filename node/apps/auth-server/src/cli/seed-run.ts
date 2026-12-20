@@ -177,7 +177,18 @@ export async function runSeed(
       let clientsCreated = 0;
       for (const c of bffClientSeeds(env)) {
         const exists = await tx.client.findFirst({ where: { clientId: c.clientId } });
-        if (exists !== null) continue;
+        const mfa = plan.clientMfa[c.clientId];
+        const mfaJson =
+          mfa === undefined
+            ? undefined
+            : (JSON.parse(JSON.stringify(mfa)) as Prisma.InputJsonObject);
+        if (exists !== null) {
+          // Lo declarado en el seed.json se aplica también a un cliente existente (idempotente).
+          if (mfaJson !== undefined) {
+            await tx.client.update({ where: { id: exists.id }, data: { mfa: mfaJson } });
+          }
+          continue;
+        }
         await tx.client.create({
           data: {
             tenantId: tenant.row.id,
@@ -192,6 +203,7 @@ export async function runSeed(
             scopes: [...c.scopes],
             audiences: [...c.audiences],
             tokenEndpointAuthMethod: "none",
+            ...(mfaJson === undefined ? {} : { mfa: mfaJson }),
           },
         });
         clientsCreated += 1;

@@ -3,13 +3,7 @@
 // Crear un tenant aprovisiona su fuente `internal`, el rol `admin` (sistema, privilegiado, con el
 // catálogo completo) y deja al creador como miembro con ese rol. Con maker-checker activo la
 // creación queda pendiente de aprobación.
-import {
-  BadRequestException,
-  ConflictException,
-  Inject,
-  Injectable,
-  type OnModuleInit,
-} from "@nestjs/common";
+import { ConflictException, Inject, Injectable, type OnModuleInit } from "@nestjs/common";
 import type { Prisma, Tenant } from "@prisma/client";
 import type { AdminPrincipal } from "../../common/auth/principal";
 import { PolicyViolationException } from "../../common/http/problem.exceptions";
@@ -27,7 +21,7 @@ import {
   type ListOptions,
   type Page,
 } from "./admin-support";
-import { validateMfaPolicyDocument } from "../mfa/mfa-policy";
+import { tenantMfaReasons } from "../mfa/mfa-policy";
 import { parseAuthSettings } from "../tenants/auth-settings";
 import { MakerCheckerService, type ExecutionActor } from "./maker-checker.service";
 
@@ -187,8 +181,9 @@ export class AdminTenantsService implements OnModuleInit {
     if (input.tokenProfile === "hybrid" || input.tokenProfile === "pq") {
       await this.signing.ensurePqKey(`user:${caller.userPublicId}`);
     }
-    if (input.mfa !== undefined && validateMfaPolicyDocument(input.mfa).length > 0) {
-      throw new BadRequestException();
+    if (input.mfa !== undefined) {
+      const reasons = tenantMfaReasons(input.mfa);
+      if (reasons.length > 0) throw new PolicyViolationException("TENANT_INVALID", reasons);
     }
     const touchesSettings = input.mfa !== undefined || input.passkeyLogin !== undefined;
     const row = touchesSettings

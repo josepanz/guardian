@@ -10,6 +10,8 @@
 import { readFileSync } from "node:fs";
 import type { RawEnv } from "../core/config";
 import { type CaptchaSiteSeed, parseCaptchaSites } from "./seed-captcha";
+import { type ClientMfaPolicy } from "../modules/mfa/mfa-policy";
+import { parseClientMfaSeed } from "./seed-clients";
 
 export const DEV_DEFAULT_ADMIN_PASSWORD = "ChangeMe-dev-only-0001";
 export const MIN_PASSWORD_LENGTH = 12;
@@ -28,6 +30,8 @@ export interface SeedPlan {
   readonly production: boolean;
   /** Sitios de captcha declarados en el seed.json (`captchaSites`); vacío si no hay. */
   readonly captchaSites: readonly CaptchaSiteSeed[];
+  /** Política MFA por cliente BFF (`clientMfa` del seed.json); vacío si no hay. */
+  readonly clientMfa: Readonly<Record<string, ClientMfaPolicy>>;
   /** Archivo donde van las secretas de los sitios nuevos (`GUARDIAN_SEED_SECRETS_OUT`). */
   readonly secretsOut: string | undefined;
 }
@@ -91,24 +95,26 @@ const str = (o: Record<string, unknown> | undefined, k: string): string | undefi
 /**
  * Archivo JSON opcional: `{ "tenant": { "slug", "name" }, "admin": { "email", "displayName",
  * "password" | "passwordFile" },
- * "captchaSites": [ { "tenant", "name", "allowedHosts", "status", "config" } ] }`. Las variables de entorno, si están, tienen precedencia.
+ * "captchaSites": [ { "tenant", "name", "allowedHosts", "status", "config" } ],
+ * "clientMfa": { "guardian-console": { "mode": "required", "allowedFactors": ["totp"] } } }`. Las variables de entorno, si están, tienen precedencia.
  */
 function loadFile(path: string | undefined, read: Reader, problems: string[], optional = false) {
-  if (path === undefined) return { tenant: undefined, admin: undefined, captchaSites: undefined };
+  if (path === undefined)
+    return { tenant: undefined, admin: undefined, captchaSites: undefined, clientMfa: undefined };
   try {
     const doc: unknown = JSON.parse(read(path));
     if (!isRecord(doc)) throw new Error("no es un objeto");
     const tenant = isRecord(doc.tenant) ? doc.tenant : undefined;
     const admin = isRecord(doc.admin) ? doc.admin : undefined;
-    return { tenant, admin, captchaSites: doc.captchaSites };
+    return { tenant, admin, captchaSites: doc.captchaSites, clientMfa: doc.clientMfa };
   } catch (e) {
     // Con GUARDIAN_SEED_FILE_OPTIONAL=true un archivo ausente equivale a no tener archivo (Job de k8s con
     // la clave `seed.json` opcional en el Secret). Un archivo presente pero inválido sigue siendo error.
     if (optional && (e as NodeJS.ErrnoException).code === "ENOENT") {
-      return { tenant: undefined, admin: undefined, captchaSites: undefined };
+      return { tenant: undefined, admin: undefined, captchaSites: undefined, clientMfa: undefined };
     }
     problems.push("GUARDIAN_SEED_FILE: archivo ilegible o no es JSON válido");
-    return { tenant: undefined, admin: undefined, captchaSites: undefined };
+    return { tenant: undefined, admin: undefined, captchaSites: undefined, clientMfa: undefined };
   }
 }
 
@@ -177,6 +183,7 @@ export function resolveSeedPlan(env: RawEnv, args: SeedArgs, read: Reader = read
   }
 
   const captchaSites = parseCaptchaSites(file.captchaSites, slug, problems);
+  const clientMfa = parseClientMfaSeed(file.clientMfa, problems);
   const secretsOut = args.secretsOut ?? trimmed(env.GUARDIAN_SEED_SECRETS_OUT);
 
   if (production) {
@@ -195,6 +202,7 @@ export function resolveSeedPlan(env: RawEnv, args: SeedArgs, read: Reader = read
     admin: { email, displayName, password },
     production,
     captchaSites,
+    clientMfa,
     secretsOut,
   };
 }

@@ -5,6 +5,7 @@
 // propios (federación y token exchange) y comparten el aprovisionamiento JIT. `MfaGate` decide si
 // hace falta un segundo factor (política MFA por tenant y rol, oleada 8).
 import type { IdentitySource as IdentitySourceRow, User } from "@prisma/client";
+import type { ClientMfaPolicy } from "../mfa/mfa-policy";
 
 export interface PasswordCredentials {
   readonly tenantId: string;
@@ -36,5 +37,10 @@ export type MfaRequirement = "none" | "challenge" | "enroll";
  * política del tenant y de sus roles. `minAcrLevel` es el nivel que pidió el cliente (`acr_values`).
  */
 export abstract class MfaGate {
-  abstract requirement(user: User, tenantId: string, minAcrLevel: number): Promise<MfaRequirement>;
+  abstract requirement(
+    user: User,
+    tenantId: string,
+    minAcrLevel: number,
+    client?: ClientMfaPolicy,
+  ): Promise<MfaRequirement>;
 }

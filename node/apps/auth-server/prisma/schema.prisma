@@ -535,6 +535,9 @@ model Client {
   accessTokenTtlSeconds     Int              @default(600) @map("access_token_ttl_seconds")
   refreshAbsoluteTtlSeconds Int              @default(2592000) @map("refresh_absolute_ttl_seconds")
   refreshIdleTtlSeconds     Int              @default(604800) @map("refresh_idle_ttl_seconds")
+  // Política MFA propia del cliente (oleada 18a): `{ mode: optional|required, allowedFactors? }`.
+  // Nulo = no aporta (rigen tenant y roles); nunca baja lo que exigen ellos.
+  mfa                       Json?
   createdAt                 DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt                 DateTime?        @map("deleted_at") @db.Timestamptz(3)

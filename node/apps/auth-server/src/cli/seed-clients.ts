@@ -2,6 +2,7 @@
 // (`prisma/seed.ts`) y la CLI `guardian-seed`. Patrón: definiciones puras (sin base) para probarlas
 // sin conexión.
 import type { RawEnv } from "../core/config";
+import { type ClientMfaPolicy, parseClientMfa, validateClientMfa } from "../modules/mfa/mfa-policy";
 
 export interface BffClientSeed {
   readonly clientId: string;
@@ -11,6 +12,39 @@ export interface BffClientSeed {
   readonly allowedOrigins: readonly string[];
   readonly scopes: readonly string[];
   readonly audiences: readonly string[];
+}
+
+/** Clientes BFF que el seed administra (los únicos a los que `clientMfa` puede apuntar). */
+const SEEDED_CLIENT_IDS: readonly string[] = ["guardian-console", "guardian-account"];
+
+/**
+ * `clientMfa` del seed.json: `{ "guardian-console": { "mode": "required", "allowedFactors": [...] } }`.
+ * Misma forma que `Client.mfa` (opcional/obligatorio, factores); los problemas son nombres de campo,
+ * nunca valores. Sin la clave, el seed no toca la política MFA de los clientes.
+ */
+export function parseClientMfaSeed(
+  raw: unknown,
+  problems: string[],
+): Readonly<Record<string, ClientMfaPolicy>> {
+  if (raw === undefined) return {};
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    problems.push("seed.json clientMfa: se espera un objeto");
+    return {};
+  }
+  const out: Record<string, ClientMfaPolicy> = {};
+  for (const [clientId, doc] of Object.entries(raw)) {
+    if (!SEEDED_CLIENT_IDS.includes(clientId)) {
+      problems.push("seed.json clientMfa: client_id desconocido");
+      continue;
+    }
+    if (validateClientMfa(doc).length > 0) {
+      problems.push(`seed.json clientMfa.${clientId}: política inválida`);
+      continue;
+    }
+    const parsed = parseClientMfa(doc);
+    if (parsed !== undefined) out[clientId] = parsed;
+  }
+  return out;
 }
 
 const origin = (raw: string | undefined, fallback: string): string =>

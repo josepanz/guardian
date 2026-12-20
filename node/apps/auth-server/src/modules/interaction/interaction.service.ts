@@ -19,7 +19,8 @@ import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { AuthenticationService } from "../identity/authentication.service";
-import { acrFromAmr, acrLevel, requestedAcrLevel } from "../mfa/acr";
+import { ACR_MFA, acrFromAmr, acrLevel, requestedAcrLevel } from "../mfa/acr";
+import { clientRequiresMfa, parseClientMfa } from "../mfa/mfa-policy";
 import { MfaService } from "../mfa/mfa.service";
 import { OpaqueTokenService } from "../oauth/opaque-token.service";
 import { isSubset, parseScopes } from "../oauth/params";
@@ -153,11 +154,19 @@ export class InteractionService {
       if (none) return reauth();
       return this.loginUiUrl("/login", await this.createRow(client, params, undefined));
     }
-    const needed = requestedAcrLevel(params.acrValues);
+    // Un cliente con `mfa.mode: required` pide al menos `acr` 2 aunque la request no lo pida.
+    const clientMfa = parseClientMfa(client.mfa);
+    const needed = Math.max(
+      requestedAcrLevel(params.acrValues),
+      clientRequiresMfa(clientMfa) ? acrLevel(ACR_MFA) : 0,
+    );
     if (acrLevel(acrFromAmr(session.amr)) < needed) {
       // La sesión SSO no alcanza el `acr` pedido: step-up (salvo que la política no pueda darlo).
       const tenant = await this.tenants.findActiveById(client.tenantId);
-      if (tenant !== null && (await this.mfa.requirementFor(user, tenant, needed)) !== "none") {
+      if (
+        tenant !== null &&
+        (await this.mfa.requirementFor(user, tenant, needed, clientMfa)) !== "none"
+      ) {
         if (none) return reauth();
         const stepUpId = await this.createRow(client, params, undefined, {
           userId: user.id,
@@ -270,6 +279,7 @@ export class InteractionService {
     const outcome = await this.authn.login(i.tenant.id, email, password, {
       ip,
       minAcrLevel: requestedAcrLevel(i.params.acrValues),
+      clientMfa: parseClientMfa(i.client.mfa),
     });
     if (!outcome.ok) {
       await this.audit.recordSafe({
