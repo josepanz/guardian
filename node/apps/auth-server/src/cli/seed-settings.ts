@@ -12,6 +12,7 @@ import type { RawEnv } from "../core/config";
 import { type CaptchaSiteSeed, parseCaptchaSites } from "./seed-captcha";
 import { type ClientMfaPolicy } from "../modules/mfa/mfa-policy";
 import { parseClientMfaSeed } from "./seed-clients";
+import { parseResources, type ResourceSeed } from "./seed-resources";
 
 export const DEV_DEFAULT_ADMIN_PASSWORD = "ChangeMe-dev-only-0001";
 export const MIN_PASSWORD_LENGTH = 12;
@@ -32,6 +33,8 @@ export interface SeedPlan {
   readonly captchaSites: readonly CaptchaSiteSeed[];
   /** Política MFA por cliente BFF (`clientMfa` del seed.json); vacío si no hay. */
   readonly clientMfa: Readonly<Record<string, ClientMfaPolicy>>;
+  /** Recursos (APIs) del integrador con su catálogo de permisos y roles (`resources`); vacío si no hay. */
+  readonly resources: readonly ResourceSeed[];
   /** Archivo donde van las secretas de los sitios nuevos (`GUARDIAN_SEED_SECRETS_OUT`). */
   readonly secretsOut: string | undefined;
 }
@@ -96,25 +99,51 @@ const str = (o: Record<string, unknown> | undefined, k: string): string | undefi
  * Archivo JSON opcional: `{ "tenant": { "slug", "name" }, "admin": { "email", "displayName",
  * "password" | "passwordFile" },
  * "captchaSites": [ { "tenant", "name", "allowedHosts", "status", "config" } ],
- * "clientMfa": { "guardian-console": { "mode": "required", "allowedFactors": ["totp"] } } }`. Las variables de entorno, si están, tienen precedencia.
+ * "clientMfa": { "guardian-console": { "mode": "required", "allowedFactors": ["totp"] } },
+ * "resources": [ { "identifier", "name", "permissions": ["orders:read", { "key", "description" }],
+ * "roles": { "orders-admin": ["orders:read"] } } ] }`. Las variables de entorno, si están, tienen precedencia.
  */
 function loadFile(path: string | undefined, read: Reader, problems: string[], optional = false) {
   if (path === undefined)
-    return { tenant: undefined, admin: undefined, captchaSites: undefined, clientMfa: undefined };
+    return {
+      tenant: undefined,
+      admin: undefined,
+      captchaSites: undefined,
+      clientMfa: undefined,
+      resources: undefined,
+    };
   try {
     const doc: unknown = JSON.parse(read(path));
     if (!isRecord(doc)) throw new Error("no es un objeto");
     const tenant = isRecord(doc.tenant) ? doc.tenant : undefined;
     const admin = isRecord(doc.admin) ? doc.admin : undefined;
-    return { tenant, admin, captchaSites: doc.captchaSites, clientMfa: doc.clientMfa };
+    return {
+      tenant,
+      admin,
+      captchaSites: doc.captchaSites,
+      clientMfa: doc.clientMfa,
+      resources: doc.resources,
+    };
   } catch (e) {
     // Con GUARDIAN_SEED_FILE_OPTIONAL=true un archivo ausente equivale a no tener archivo (Job de k8s con
     // la clave `seed.json` opcional en el Secret). Un archivo presente pero inválido sigue siendo error.
     if (optional && (e as NodeJS.ErrnoException).code === "ENOENT") {
-      return { tenant: undefined, admin: undefined, captchaSites: undefined, clientMfa: undefined };
+      return {
+        tenant: undefined,
+        admin: undefined,
+        captchaSites: undefined,
+        clientMfa: undefined,
+        resources: undefined,
+      };
     }
     problems.push("GUARDIAN_SEED_FILE: archivo ilegible o no es JSON válido");
-    return { tenant: undefined, admin: undefined, captchaSites: undefined, clientMfa: undefined };
+    return {
+      tenant: undefined,
+      admin: undefined,
+      captchaSites: undefined,
+      clientMfa: undefined,
+      resources: undefined,
+    };
   }
 }
 
@@ -184,6 +213,7 @@ export function resolveSeedPlan(env: RawEnv, args: SeedArgs, read: Reader = read
 
   const captchaSites = parseCaptchaSites(file.captchaSites, slug, problems);
   const clientMfa = parseClientMfaSeed(file.clientMfa, problems);
+  const resources = parseResources(file.resources, problems);
   const secretsOut = args.secretsOut ?? trimmed(env.GUARDIAN_SEED_SECRETS_OUT);
 
   if (production) {
@@ -203,6 +233,7 @@ export function resolveSeedPlan(env: RawEnv, args: SeedArgs, read: Reader = read
     production,
     captchaSites,
     clientMfa,
+    resources,
     secretsOut,
   };
 }

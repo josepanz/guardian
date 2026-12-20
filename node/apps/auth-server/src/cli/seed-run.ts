@@ -19,6 +19,7 @@ import {
   PLATFORM_PERMISSIONS,
 } from "../modules/authz/permission-catalog";
 import { bffClientSeeds } from "./seed-clients";
+import { applyResources, type ResourceSeedReport } from "./seed-resources";
 import {
   applyCaptchaSites,
   type CaptchaAuditEvent,
@@ -40,6 +41,8 @@ export interface SeedReport {
   readonly clientsCreated: number;
   /** Solo si el seed declara `captchaSites`. */
   readonly captchaSites?: CaptchaSeedReport;
+  /** Solo si el seed declara `resources`. */
+  readonly resources?: ResourceSeedReport;
 }
 
 /** Dependencias de los sitios de captcha (solo se construyen si el seed declara sitios). */
@@ -220,6 +223,10 @@ export async function runSeed(
         captchaSites = applied.report;
         events = applied.events;
       }
+      const resources =
+        plan.resources.length > 0
+          ? await applyResources(tx, tenant.row.id, plan.resources)
+          : undefined;
       return {
         tenant: tenant.outcome,
         identitySource: source.outcome,
@@ -228,6 +235,7 @@ export async function runSeed(
         permissionsGranted: role.granted,
         clientsCreated,
         ...(captchaSites === undefined ? {} : { captchaSites }),
+        ...(resources === undefined ? {} : { resources }),
       };
     },
   );
