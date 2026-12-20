@@ -65,22 +65,23 @@ flowchart LR
 
 ## 0.3 Mapa de capítulos
 
-| #   | Capítulo                                           | Para qué sirve                                                                             |
-| --- | -------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| 1   | [Instalación](01-instalacion.md)                   | Compose, Docker suelto y Kubernetes dev/qa/prod; migraciones, primer arranque y master key |
-| 2   | [Base de datos](02-base-de-datos.md)               | Base propia, `?schema=guardian` o esquema compartido; usuario de mínimo privilegio         |
-| 3   | [Configuración](03-configuracion.md)               | Todas las variables de entorno y qué se configura por panel o API                          |
-| 4a  | [API pública](04a-api-publica.md)                  | Endpoints OAuth, interacción de login, sesión, M2M, captcha y salud                        |
-| 4b  | [API de administración](04b-api-administracion.md) | Endpoints `/v1/admin`, permisos, maker-checker y auditoría                                 |
-| 5   | [Flujos](05-flujos.md)                             | Diagramas de secuencia: PKCE, BFF, M2M, MFA, step-up, captcha, rotaciones y auditoría      |
-| 6   | [Pantallas](06-pantallas.md)                       | Cada pantalla de login-ui y admin-console: permisos, `screenId` y personalización          |
-| 7   | [Theming](07-theming.md)                           | Tokens, overrides por pantalla, modo oscuro, fuentes, CSP y `custom.css`                   |
-| 8   | [Librerías Java](08-librerias-java.md)             | Core, servlet, cliente y starters de Spring Boot con Maven y Gradle                        |
-| 9   | [Librerías Node](09-librerias-node.md)             | Cada paquete `@josepanz/guardian-*`: instalación, opciones y ejemplo de punta a punta      |
-| 10  | [Modos de integración](10-modos-de-integracion.md) | Todo en guardian, usuarios propios, IdP propio y solo librerías                            |
-| 11  | [Casos completos](11-casos.md)                     | Paso a paso: SPA con BFF, APIs, captcha, federación, M2M y perfil post-cuántico híbrido    |
-| 12  | [Operación](12-operacion.md)                       | Monitoreo, rotaciones, verificación de cadenas, retención, backups y troubleshooting       |
-| 13  | [Migración 1.0 a 1.1](13-migracion-1.0-a-1.1.md)   | Qué cambia y cómo actualizar                                                               |
+| #   | Capítulo                                                | Para qué sirve                                                                             |
+| --- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 1   | [Instalación](01-instalacion.md)                        | Compose, Docker suelto y Kubernetes dev/qa/prod; migraciones, primer arranque y master key |
+| 2   | [Base de datos](02-base-de-datos.md)                    | Base propia, `?schema=guardian` o esquema compartido; usuario de mínimo privilegio         |
+| 3   | [Configuración](03-configuracion.md)                    | Todas las variables de entorno y qué se configura por panel o API                          |
+| 4a  | [API pública](04a-api-publica.md)                       | Endpoints OAuth, interacción de login, sesión, M2M, captcha y salud                        |
+| 4b  | [API de administración](04b-api-administracion.md)      | Endpoints `/v1/admin`, permisos, maker-checker y auditoría                                 |
+| 5   | [Flujos](05-flujos.md)                                  | Diagramas de secuencia: PKCE, BFF, M2M, MFA, step-up, captcha, rotaciones y auditoría      |
+| 6   | [Pantallas](06-pantallas.md)                            | Cada pantalla de login-ui y admin-console: permisos, `screenId` y personalización          |
+| 7   | [Theming](07-theming.md)                                | Tokens, overrides por pantalla, modo oscuro, fuentes, CSP y `custom.css`                   |
+| 8   | [Librerías Java](08-librerias-java.md)                  | Core, servlet, cliente y starters de Spring Boot con Maven y Gradle                        |
+| 9   | [Librerías Node](09-librerias-node.md)                  | Cada paquete `@josepanz/guardian-*`: instalación, opciones y ejemplo de punta a punta      |
+| 10  | [Modos de integración](10-modos-de-integracion.md)      | Todo en guardian, usuarios propios, IdP propio y solo librerías                            |
+| 11  | [Casos completos](11-casos.md)                          | Paso a paso: SPA con BFF, APIs, captcha, federación, M2M y perfil post-cuántico híbrido    |
+| 12  | [Operación](12-operacion.md)                            | Monitoreo, rotaciones, verificación de cadenas, retención, backups y troubleshooting       |
+| 13  | [Migración 1.0 a 1.1](13-migracion-1.0-a-1.1.md)        | Qué cambia y cómo actualizar                                                               |
+| 14  | [Eventos de negocio (webhooks)](14-eventos-webhooks.md) | Contrato de los avisos firmados: catálogo, firma, reintentos, idempotencia y receptores    |
 
 ## 0.4 Rutas de lectura sugeridas
 
@@ -90,6 +91,7 @@ flowchart LR
 - **Personalizar la marca:** [7](07-theming.md) y [6](06-pantallas.md).
 - **Auditar o dar de alta integradores:** [4b](04b-api-administracion.md), [5](05-flujos.md) (maker-checker, M2M) y [12](12-operacion.md).
 - **Actualizar desde 1.0:** [13](13-migracion-1.0-a-1.1.md).
+- **Recibir avisos de usuarios en mi sistema:** [14](14-eventos-webhooks.md).
 
 ## 0.5 Documentos de referencia del repo
 

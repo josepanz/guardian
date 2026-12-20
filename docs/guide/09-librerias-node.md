@@ -165,14 +165,15 @@ console.log(result.valid, result.generation);
 
 Firma método, ruta canónica, query ordenada, cabeceras elegidas (siempre `host`), `ts`, `nonce` y hash SHA-256 del cuerpo crudo. Algoritmos: `hmac`, `es256`, `ed25519`, `mldsa65`. Anti-replay: el nonce se consume en un `NonceStore` con TTL de 2 × skew; sin store (o caído) la request se rechaza (`STORE_UNAVAILABLE`, 503). El skew por defecto es `DEFAULT_SKEW_SECONDS` = 300.
 
-| Función                                                                       | Qué hace                                                                     |
-| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `signRequest({ kid, key, request, signedHeaders, ts })`                       | Devuelve `{ authorization, canonical, nonce, signature }`                    |
-| `verifyRequest({ request, authorization, keys, now, store, skewSeconds? })`   | Verifica la firma y consume el nonce (async)                                 |
-| `verifyRequestSignature(...)`                                                 | Solo la firma y el skew, sin consumir el nonce (lo hace quien llama)         |
-| `verifyCanonicalSignature(...)`                                               | Verifica a partir de un canonical ya armado (lo usa el verificador remoto)   |
-| `MemoryNonceStore(clock)` / `RedisNonceStore`                                 | Stores de nonces: memoria por proceso (solo desarrollo) o Redis (producción) |
-| `apiKeySigningKey(secretB62)`, `webhookSigningKey(ring, v, tenant, endpoint)` | Claves HMAC derivadas para firmar con una API key o un webhook               |
+| Función                                                                       | Qué hace                                                                                                                                                                          |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `signRequest({ kid, key, request, signedHeaders, ts })`                       | Devuelve `{ authorization, canonical, nonce, signature }`                                                                                                                         |
+| `verifyRequest({ request, authorization, keys, now, store, skewSeconds? })`   | Verifica la firma y consume el nonce (async)                                                                                                                                      |
+| `verifyRequestSignature(...)`                                                 | Solo la firma y el skew, sin consumir el nonce (lo hace quien llama)                                                                                                              |
+| `verifyCanonicalSignature(...)`                                               | Verifica a partir de un canonical ya armado (lo usa el verificador remoto)                                                                                                        |
+| `MemoryNonceStore(clock)` / `RedisNonceStore`                                 | Stores de nonces: memoria por proceso (solo desarrollo) o Redis (producción)                                                                                                      |
+| `verifyWebhook({ target, headers, body, keys, nonceStore, events? })`         | Receptor de [eventos de negocio](14-eventos-webhooks.md): firma, cabeceras `Guardian-Event-*` firmadas y dedupe por `id` (`MemoryWebhookEventStore` por defecto; inyectá el tuyo) |
+| `apiKeySigningKey(secretB62)`, `webhookSigningKey(ring, v, tenant, endpoint)` | Claves HMAC derivadas para firmar con una API key o un webhook                                                                                                                    |
 
 ```ts
 import { randomBytes } from "node:crypto";
@@ -203,6 +204,8 @@ const verified = await verifyRequest({
 });
 console.log(verified.kid);
 ```
+
+**Recibir webhooks de guardian.** `verifyWebhook` aplica GRS-1 al evento y devuelve `{ kid, event, attempt, duplicate, release }`: respondé 2xx a un `duplicate` sin procesarlo y llamá `release()` si tu procesamiento falla (para que el reintento entre de nuevo). Lanza `GuardianError` con códigos estables (`INVALID_SIGNATURE`, `REPLAYED_NONCE`, `WEBHOOK_HEADERS_NOT_SIGNED`, `WEBHOOK_BAD_BODY`, `WEBHOOK_EVENT_MISMATCH`, `STORE_UNAVAILABLE`). Ejemplo completo, con y sin librería, en el [capítulo 14](14-eventos-webhooks.md).
 
 ### 9.3.4 Cifrado en reposo (GEE-1)
 

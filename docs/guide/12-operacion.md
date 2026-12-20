@@ -41,6 +41,22 @@ Son públicos, no pasan por el rate limit y no devuelven detalles internos.
 
 Con `OTEL_ENABLED=true` (obligatorio también `OTEL_EXPORTER_OTLP_ENDPOINT`, si no el arranque falla) el server exporta trazas OTLP por HTTP. `OTEL_SERVICE_NAME` (por defecto `guardian-auth-server`) identifica el servicio.
 
+### Eventos de negocio (webhooks)
+
+El despachador corre en cada réplica (`WEBHOOKS_DISPATCH_ENABLED`, `WEBHOOKS_DISPATCH_INTERVAL_MS`, `WEBHOOKS_DISPATCH_BATCH`) y no expone métricas propias: la señal está en la tabla `webhook_delivery`, que se consulta con SQL de solo lectura (o desde el historial del panel, [14.7](14-eventos-webhooks.md)). Consultas para tus alertas:
+
+```sql
+-- dead-letter de la última hora, por endpoint
+SELECT endpoint_id, count(*) FROM webhook_delivery
+ WHERE status = 'failed' AND last_attempt_at > now() - interval '1 hour' GROUP BY 1;
+
+-- retraso: la entrega pendiente más vieja (debería ser de segundos)
+SELECT now() - min(next_attempt_at) AS atraso FROM webhook_delivery
+ WHERE status = 'pending' AND next_attempt_at <= now();
+```
+
+Un ciclo que falla se registra como error (`Falló un ciclo del despachador de webhooks`) y se reintenta en el siguiente; una réplica caída suelta su lease a los 60 s y otra retoma. Despacho dedicado: `WEBHOOKS_DISPATCH_ENABLED=false` en los pods de API (genera un warning al arrancar) y `true` en los pods que despachan. `webhook_delivery` y `webhook_event` son tablas operativas sin trigger de auditoría de datos; el `payload` lleva ids públicos y, en `user.created`, el correo y el nombre: tratálo como dato personal en backups y accesos.
+
 ### Escalada por volumen del captcha
 
 La PoW es un costo, no una prueba de humanidad: un bot paciente la resuelve y nunca falla. Para altas y logins configurá un gateway y revisá `escalation` del sitio ([4b §8.3](04b-api-administracion.md)). Los contadores por sitio e IP (hash con fecha, nunca la IP) viven en Redis con la ventana fija (`gdn:captcha:esc:*`); sin Redis, o si falla, son por pod y acotados en memoria, así que con varios pods el volumen efectivo es menor. Señales a mirar: eventos `issued` con `errorCode` `volume-escalated` o `gateway-forced` (la escalada actúa), `failed` con `volume-blocked` (429) y `gateway-client-failover-denied` (se agotó el cupo del navegador). `blockAt` está apagado por defecto: activalo solo si sabés que no hay NAT corporativa masiva delante.
@@ -71,17 +87,19 @@ Corre también en CI con el resto de los e2e, y con `E2E_REAL_DB=1` contra Postg
 
 ### Qué alertar
 
-| Señal                                                                    | Umbral sugerido                             | Por qué                                                                                                                             |
-| ------------------------------------------------------------------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `/health/ready` en 503                                                   | 2 fallos consecutivos                       | Base, clave de firma o Redis caídos                                                                                                 |
-| Pods reiniciando                                                         | más de 2 en 10 min                          | ConfigError o falla de KCV al arrancar                                                                                              |
-| 401/403 de `/oauth2/token`                                               | pico sobre la línea base                    | Credenciales rotadas sin actualizar, o ataque                                                                                       |
-| 429                                                                      | sostenido                                   | Rate limit o bloqueo por IP activo                                                                                                  |
-| Eventos `failed` con `volume-blocked` o `gateway-client-failover-denied` | pico sobre la línea base                    | Un bot que resuelve topó la escalada por volumen (ver [4b §8.3](04b-api-administracion.md)) o una NAT comparte IP: revisá `blockAt` |
-| `POST .../audit/verify` o `.../data-audit/verify` con `ok: false`        | cualquiera                                  | Posible manipulación de la auditoría: incidente                                                                                     |
-| Edad de la clave de firma activa                                         | mayor a `SIGNING_KEY_ROTATION_DAYS` + 1 día | La rotación automática no está corriendo                                                                                            |
-| CronJob `guardian-purge` fallido                                         | 1 ejecución                                 | Las tablas efímeras crecen                                                                                                          |
-| HPA en el máximo                                                         | sostenido                                   | Revisar primero Argon2id (CPU) antes de subir el tope                                                                               |
+| Señal                                                                    | Umbral sugerido                             | Por qué                                                                                                                                   |
+| ------------------------------------------------------------------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `/health/ready` en 503                                                   | 2 fallos consecutivos                       | Base, clave de firma o Redis caídos                                                                                                       |
+| Pods reiniciando                                                         | más de 2 en 10 min                          | ConfigError o falla de KCV al arrancar                                                                                                    |
+| 401/403 de `/oauth2/token`                                               | pico sobre la línea base                    | Credenciales rotadas sin actualizar, o ataque                                                                                             |
+| 429                                                                      | sostenido                                   | Rate limit o bloqueo por IP activo                                                                                                        |
+| Eventos `failed` con `volume-blocked` o `gateway-client-failover-denied` | pico sobre la línea base                    | Un bot que resuelve topó la escalada por volumen (ver [4b §8.3](04b-api-administracion.md)) o una NAT comparte IP: revisá `blockAt`       |
+| `POST .../audit/verify` o `.../data-audit/verify` con `ok: false`        | cualquiera                                  | Posible manipulación de la auditoría: incidente                                                                                           |
+| Edad de la clave de firma activa                                         | mayor a `SIGNING_KEY_ROTATION_DAYS` + 1 día | La rotación automática no está corriendo                                                                                                  |
+| Entregas de webhook `failed` (dead-letter) nuevas                        | cualquiera, por endpoint                    | Tu receptor rechaza o está caído más tiempo que los reintentos: reentregá desde el panel tras corregirlo ([14.7](14-eventos-webhooks.md)) |
+| Entrega de webhook `pending` más vieja                                   | mayor a 15 min                              | El despachador no corre (`WEBHOOKS_DISPATCH_ENABLED=false` en todos los pods), la base está lenta o hay un endpoint pausado con cola      |
+| CronJob `guardian-purge` fallido                                         | 1 ejecución                                 | Las tablas efímeras crecen                                                                                                                |
+| HPA en el máximo                                                         | sostenido                                   | Revisar primero Argon2id (CPU) antes de subir el tope                                                                                     |
 
 ## 12.3 Rotaciones
 
@@ -253,6 +271,7 @@ El job de purga corre en el server (`PURGE_ENABLED`, por defecto `true`) o, en K
 | Refresh tokens vencidos (retención extra) | `PURGE_REFRESH_RETENTION_SECONDS`    | 0 a 2592000    | 604800  |
 | `data_audit_log`                          | `GUARDIAN_DATA_AUDIT_RETENTION_DAYS` | 1 a 36500      | 365     |
 | Eventos de credenciales (feed)            | `CREDENTIAL_EVENT_RETENTION_SECONDS` | 3600 a 2592000 | 604800  |
+| Entregas y eventos de webhook             | `WEBHOOKS_RETENTION_DAYS`            | 1 a 3650       | 30      |
 | Métricas horarias de captcha              | `CAPTCHA_METRICS_RETENTION_DAYS`     | 1 a 365        | 30      |
 | Eventos de captcha por sitio              | `CAPTCHA_EVENTS_RETENTION_DAYS`      | 1 a 365        | 30      |
 

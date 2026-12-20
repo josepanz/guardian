@@ -309,7 +309,9 @@ Terceros cuyos JWT guardian acepta en token exchange y jwt-bearer: emisor (`iss`
 
 ### Webhooks — `admin-webhooks`
 
-Endpoints de webhook del tenant: nombre, URL `https` (el host debe estar en la allowlist de salida) y eventos, uno por línea. **La clave de firma se muestra una sola vez** (`kid` y clave) al crear, al **rotar** (confirmación) y al restaurar (el restore rota la clave). También pausar, activar o inactivar y borrar. Permisos: `webhooks:create|update|delete`; crear y rotar exigen step-up. Endpoints bajo `/v1/admin/tenants/:tenantId/webhooks` ([4b, sección 19](04b-api-administracion.md)).
+Endpoints de webhook del tenant: nombre, URL `https` (el host debe estar en la allowlist de salida) y **eventos elegidos del catálogo** con casillas (el catálogo lo publica el servidor: la pantalla no acepta texto libre; hay una casilla "Todos los eventos de usuario" `user.*`). **La clave de firma se muestra una sola vez** (`kid` y clave) al crear, al **rotar** (confirmación) y al restaurar (el restore rota la clave). También pausar, activar o inactivar y borrar. Permisos: `webhooks:create|update|delete`; crear y rotar exigen step-up. Endpoints bajo `/v1/admin/tenants/:tenantId/webhooks` ([4b, sección 19](04b-api-administracion.md)).
+
+Por cada webhook: **Enviar prueba** (evento `webhook.test`, solo con el endpoint activo y `webhooks:update`) y **Ver entregas**, que abre el historial con filtros por estado y evento. Cada fila muestra el evento, el estado (pendiente, entregada, fallida/dead-letter o descartada), los intentos, el resultado (código estable del fallo y estado HTTP), la fecha y el próximo intento. **Ver detalle** muestra el cuerpo del evento como **texto** (nunca firma ni cabeceras) y **Reentregar** crea una entrega nueva del mismo evento (mismo `id`; el receptor debe deduplicar). Con solo `webhooks:read` se ve el historial pero no hay prueba ni reentrega. Contrato completo: [capítulo 14](14-eventos-webhooks.md).
 
 ### Recursos (APIs) — `admin-resources`
 

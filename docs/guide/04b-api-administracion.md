@@ -148,6 +148,11 @@ export T="V1StGXR8_Z5jdHi6B-myT"                    # id público del tenant
 | POST      | `.../webhooks/:webhookId/rotate-secret`                    | `webhooks:update`                                 | SU, clave nueva una vez                                             |
 | DELETE    | `.../webhooks/:webhookId`                                  | `webhooks:delete`                                 | 204, lógico                                                         |
 | POST      | `.../webhooks/:webhookId/restore`                          | `webhooks:update`                                 | SU, vuelve `disabled` y rota la clave                               |
+| GET       | `.../webhooks/events`                                      | `webhooks:read`                                   | catálogo cerrado de eventos                                         |
+| GET       | `.../webhooks/:webhookId/deliveries`                       | `webhooks:read`                                   | `status`, `type`, `from`, `to`, `limit`, `cursor`                   |
+| GET       | `.../webhooks/:webhookId/deliveries/:deliveryId`           | `webhooks:read`                                   | metadatos y cuerpo del evento                                       |
+| POST      | `.../webhooks/:webhookId/deliveries/:deliveryId/redeliver` | `webhooks:update`                                 | 202, entrega nueva del mismo evento                                 |
+| POST      | `.../webhooks/:webhookId/test`                             | `webhooks:update`                                 | 202, evento `webhook.test`                                          |
 | GET       | `.../consumers`                                            | `consumers:read`                                  | `includeDeleted`                                                    |
 | POST      | `.../consumers`                                            | `consumers:create`                                | 201                                                                 |
 | GET/PATCH | `.../consumers/:consumerId`                                | `consumers:read` / `consumers:update`             |                                                                     |
@@ -1192,20 +1197,42 @@ Crear y cambiar exige **step-up**. Un emisor suspendido o borrado deja de acepta
 
 ## 19. Webhooks (por tenant)
 
-`WebhookView`: `{ id, name, url, events, status, deletedAt, maxRetries, backoffBaseMs, backoffMaxMs, secretGeneration, lastStatus, lastDeliveryAt, createdAt }`; `status` es `active`, `paused`, `disabled` o `deleted`.
+`WebhookView`: `{ id, name, url, events, status, deletedAt, maxRetries, backoffBaseMs, backoffMaxMs, secretGeneration, lastStatus, lastDeliveryAt, createdAt }`; `status` es `active`, `paused`, `disabled` o `deleted`. El contrato de lo que se entrega (cuerpo, firma, reintentos, idempotencia, orden y receptores de ejemplo) está en el [capítulo 14](14-eventos-webhooks.md).
 
-- **URL**: `https`, sin query, y el host debe estar en `OUTBOUND_ALLOWED_HOSTS` (anti-SSRF: la entrega nunca sale a un host no permitido). **Eventos**: de 1 a 50, con forma `recurso.acción`. **Reintentos**: `maxRetries` 0 a 10, `backoffBaseMs` 100 a 60000, `backoffMaxMs` hasta 300000.
-- **Clave de firma (GRS-1)**: se **deriva** de la master key (`webhookSigningKey`), no se guarda. El `POST` (201) responde `signingKey: { kid, key, generation }` UNA vez; ninguna lectura la devuelve. El receptor verifica con esa clave y `verifyRequest`.
+- **URL**: `https`, sin query, y el host debe estar en `OUTBOUND_ALLOWED_HOSTS` (anti-SSRF: la entrega nunca sale a un host no permitido). **Reintentos**: `maxRetries` 0 a 10, `backoffBaseMs` 100 a 60000, `backoffMaxMs` hasta 300000.
+- **Eventos (catálogo cerrado, 18c)**: de 1 a 50 entradas del catálogo (`GET .../webhooks/events`: `user.created`, `user.updated`, `user.deleted`, `user.restored`, `user.locked`, `user.unlocked`, `user.email_verified`, `user.password_changed`, `user.mfa_enrolled`, `user.mfa_removed`, `user.roles_changed`) o el comodín `user.*`. Cualquier otro valor da **422** (ver abajo). **Compatibilidad**: los webhooks creados antes de la 18c pudieron guardar texto libre; ese valor no se migra ni se borra, simplemente **no coincide con ningún evento** y se ignora al despachar. Editar un webhook **sin** mandar `events` no vuelve a validarlos (no te bloquea el resto de la edición); mandarlos sí exige que sean todos del catálogo.
+- **Clave de firma (GRS-1)**: se **deriva** de la master key (`webhookSigningKey`), no se guarda. El `POST` (201) responde `signingKey: { kid, key, generation }` UNA vez; ninguna lectura la devuelve. El receptor verifica con esa clave y `verifyWebhook` (o `verifyRequest`).
 - **Rotar** (`POST .../rotate-secret`, **step-up**): sube `secretGeneration` (atómico, 409 al que pierde la carrera) y las entregas siguientes se firman con la clave nueva (`endpointId.g<n>`); no hay gracia del lado emisor, así que el receptor debe aceptar las dos claves mientras migra.
 - **Restaurar** deja el webhook `disabled` y **rota la clave** (devuelve la nueva una vez): la anterior pudo haberse expuesto.
 
 ```bash
 curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/webhooks" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"name":"Eventos","url":"https://hooks.example.com/in","events":["client.updated","user.created"]}'
+  -d '{"name":"Eventos","url":"https://hooks.example.com/in","events":["user.created","user.deleted"]}'
 # 201 {"id":"...","signingKey":{"kid":"v1.wh_...","key":"<base64url>","generation":1}, ...}
 ```
 
-Error: **422** `WEBHOOK_INVALID` con `reasons` (`name`, `url`, `events`, `maxRetries`, `backoffBaseMs`, `backoffMaxMs`).
+Error: **422** `WEBHOOK_INVALID` con `reasons` (`name`, `url`, `events`, `events.unknown`, `events.duplicate`, `maxRetries`, `backoffBaseMs`, `backoffMaxMs`).
+
+### 19.1 Catálogo, entregas, reentrega y prueba (18c)
+
+`GET .../webhooks/events` devuelve `{ version, events: [{ type, version, fields, pii }], wildcards: ["user.*"] }` (`pii` lista los campos personales de `data`; `webhook.test` no se suscribe y no figura).
+
+`DeliveryView`: `{ id, eventId, type, status, attempts, nextAttemptAt, lastAttemptAt, deliveredAt, lastStatus, lastError, manual, createdAt }`. `status`: `pending`, `delivered`, `failed` (dead-letter: reintentos agotados o error permanente) o `discarded` (endpoint borrado o evento fuera de catálogo). `lastError` es un **código estable** (`HTTP_503`, `TIMEOUT`, `NETWORK`, `HOST_NOT_ALLOWED`, `RETRIES_EXHAUSTED`, `ENDPOINT_DELETED`...), nunca texto del receptor.
+
+| Operación                                                                | Resultado                                                                                                                                                                            |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET .../webhooks/:id/deliveries?status=&type=&from=&to=&limit=&cursor=` | Página `{ items, nextCursor }`, **más nuevas primero**. `status` ∈ los 4 estados, `type` = un tipo, `from` y `to` ISO 8601 sobre la fecha de creación (400 si la forma es inválida). |
+| `GET .../webhooks/:id/deliveries/:deliveryId`                            | `DeliveryView` más `payload` (el sobre `{ id, type, version, occurredAt, sequence, tenant, data }`). **Sin** firma ni cabeceras. `payload: null` si el evento ya se purgó.           |
+| `POST .../webhooks/:id/deliveries/:deliveryId/redeliver`                 | **202** y la entrega nueva (`manual: true`, `attempts: 0`) del **mismo evento** (mismo `id`). **409** si el endpoint no está `active`. Auditoría `WEBHOOK_REDELIVERED`.              |
+| `POST .../webhooks/:id/test`                                             | **202** y la entrega del evento `webhook.test` a ese endpoint. **409** si no está `active`. Auditoría `WEBHOOK_TEST_SENT`.                                                           |
+
+Reentregar y probar exigen `webhooks:update` y **no** piden step-up (no exponen ni rotan secretos; el cuerpo ya lo recibió el mismo endpoint). Todo está acotado por tenant: el `deliveryId` de otro tenant o de otro webhook es **404**.
+
+```bash
+curl -sS "$ISSUER/v1/admin/tenants/$T/webhooks/$W/deliveries?status=failed" -H "Authorization: Bearer $TOKEN"
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/webhooks/$W/deliveries/$D/redeliver" -H "Authorization: Bearer $TOKEN"
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/webhooks/$W/test" -H "Authorization: Bearer $TOKEN"
+```
 
 ## 20. Claves de firma, purga y branding de plataforma
 
