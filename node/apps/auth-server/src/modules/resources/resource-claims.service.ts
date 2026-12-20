@@ -47,22 +47,25 @@ export class ResourceClaimsService {
     if (catalog.length === 0) return [];
     const byId = new Map(catalog.map((p) => [p.id, p.key]));
     const keys = [...byId.values()];
+    // Primero el usuario: si `sub` es un usuario del tenant, mandan SUS roles aunque el identificador
+    // coincidiera con un `client_id` (nunca se le dan los permisos por scopes de la rama M2M).
+    const granted = await this.grantedKeys(i.tenantId, i.subject, byId);
+    if (granted !== undefined) return tokenPermissions({ catalog: keys, granted, scope: i.scope });
     if (i.subject === i.clientId) {
       return tokenPermissions({ catalog: keys, granted: undefined, scope: i.scope });
     }
-    const granted = await this.grantedKeys(i.tenantId, i.subject, byId);
-    return tokenPermissions({ catalog: keys, granted, scope: i.scope });
+    return [];
   }
 
   private async grantedKeys(
     tenantId: string,
     subject: string,
     catalog: ReadonlyMap<string, string>,
-  ): Promise<string[]> {
+  ): Promise<string[] | undefined> {
     const user = await this.prisma.user.findFirst({
       where: { publicId: subject, tenantId, deletedAt: null },
     });
-    if (user === null) return [];
+    if (user === null) return undefined;
     const now = this.clock.nowDate().getTime();
     const userRoles = await this.prisma.userRole.findMany({ where: { userId: user.id, tenantId } });
     const roleIds = userRoles
