@@ -1136,6 +1136,8 @@ app.get("/reports", guardian.requireResourcePermissions(audience, "reports:read"
 
 ### Paso 5b. Sin librerías de guardian (cualquier backend)
 
+Con proyectos completos y verificados en CI para Node, Java, Go, Python, .NET y Dart (más la guía de Flutter), ver [10.8](./10-modos-de-integracion.md#108-validar-tokens-sin-las-librerías-de-guardian). Lo que sigue es la lista de comprobaciones y la versión mínima en Node.
+
 Es OIDC estándar: alcanza con un verificador JWT del lenguaje. Las comprobaciones, en este orden y todas obligatorias (fallar cualquiera es 401, y 403 si solo falta el permiso):
 
 ```text

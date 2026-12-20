@@ -8,6 +8,7 @@ Antes de empezar conviene tener a mano:
 - [API de administración](./04b-api-administracion.md): todos los endpoints `/v1/admin/...` que se usan acá.
 - [Flujos](./05-flujos.md): secuencias de cada protocolo.
 - [Librerías Node](./09-librerias-node.md): opciones de cada paquete.
+- [10.8 Validar tokens sin las librerías de guardian](#108-validar-tokens-sin-las-librerías-de-guardian): Node, Java, Go, Python, .NET y Dart con librerías estándar.
 
 ## 10.1 Árbol de decisión
 
@@ -915,3 +916,268 @@ Recomendaciones de operación:
 - `shadow` **no sustituye** a la autorización de la aplicación: mientras está activo, cualquiera puede llamar. Mantenelo el tiempo mínimo, y no lo uses como estado permanente en rutas que mueven dinero o datos sensibles.
 - Una configuración inválida (modo desconocido, lista de clientes con entradas vacías) **impide arrancar** o lanza al armar el middleware: el fallo ocurre en el despliegue, no con tráfico real.
 - En Spring, recordá que las expresiones nativas de Spring Security (`hasAuthority`, `isAuthenticated()`) siguen aplicándose en `shadow`; para observarlas sin bloquear migralas a `@guardianAuthz` ([08](08-librerias-java.md#modos-java)).
+
+## 10.8 Validar tokens sin las librerías de guardian
+
+Los access tokens de guardian son JWT firmados que se verifican con OIDC estándar: **no necesitás ninguna librería de guardian** en tu backend, sea Node, Java, Go, Python, .NET o Dart. Alcanza con un verificador JWT del lenguaje y con respetar la lista de comprobaciones de abajo. Cada lenguaje tiene un mini proyecto compilable en [`docs/examples/no-libs/`](../examples/no-libs/README.md) (con versiones exactas) que la CI compila en cada cambio; los fragmentos de esta sección están copiados literalmente de esos archivos y un test falla si se desincronizan.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Cliente
+  participant API as Tu API
+  participant AS as auth-server
+  C->>API: Authorization Bearer access token
+  API->>API: lee el header (alg, typ, kid) y rechaza lo no permitido
+  API->>AS: GET jwks_uri (solo si el kid no está en la caché)
+  AS-->>API: JWKS con las claves públicas
+  API->>API: verifica firma, iss, aud, exp y nbf
+  API->>API: comprueba permissions (403) y acr (401 de step-up)
+  API-->>C: 200, 401 o 403
+```
+
+### 10.8.1 Qué validar (checklist)
+
+Todas son obligatorias; fallar cualquiera es **401** (salvo la 8, que es **403**, y la 9, que es el **401 de step-up**):
+
+1. **Descubrí la JWKS** una sola vez: `GET https://auth.example.com/.well-known/openid-configuration` y usá su `jwks_uri` (hoy `https://auth.example.com/.well-known/jwks.json`). Cacheala y **volvela a pedir ante un `kid` desconocido** (rotación), con un límite de frecuencia (una vez cada 30 s): si no, un atacante te fuerza una descarga por request.
+2. **`alg` en lista cerrada** (`ES256`, y `RS256` si el despliegue usa `SIGNING_ALG=RS256`). Nunca `none`, nunca `HS*` (confusión de clave pública como secreto) y nunca el `alg` que diga el token si no lo esperás.
+3. **`typ` = `at+jwt`** en el header (RFC 9068): evita aceptar un ID token como access token.
+4. **Firma** con la clave de la JWKS cuyo `kid` coincide con el del header.
+5. **`iss` exacto** (`https://auth.example.com`), sin normalizar.
+6. **`aud` contiene el identificador de tu recurso** (`https://api.example.com`): es lo que impide que un token pedido para otra API te sirva a vos. Se pide con `resource` en `/oauth2/authorize` o `/oauth2/token` ([5.19](./05-flujos.md#519-permisos-por-recurso-en-el-token)).
+7. **`exp` y `nbf`** con una tolerancia de reloj de **60 s o menos** (los ejemplos usan 30 s). `iat`, `exp` y `sub` presentes.
+8. **`permissions`** (claim de la oleada 18b, solo si el token se pidió para un recurso registrado): un arreglo de strings. Un permiso con comodín final (`orders:*`) cubre los que empiezan con `orders:`. Si falta el de la ruta, **403** (el usuario está autenticado pero no autorizado).
+9. **`acr` y `auth_time` para acciones críticas** ([5.9](./05-flujos.md)): `urn:guardian:acr:1` (un factor), `:2` (contraseña más segundo factor) y `:3` (WebAuthn con verificación de usuario). Si el `acr` no alcanza, o la autenticación es más vieja de lo que tolerás, respondé **401** con `WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values="urn:guardian:acr:2", max_age="300"` (RFC 9470): el cliente repite el login pidiendo ese `acr` y reintenta. El `acr` nunca lo elige el cliente: lo deriva el servidor de los factores realmente cumplidos.
+10. **`cnf`**: un token atado a una clave (`cnf.jkt` de DPoP, o mTLS) solo vale con la prueba de posesión. Si tu backend no la valida, **rechazá todo token con `cnf`** (los ejemplos lo hacen). Un token sin `cnf` es un Bearer normal.
+
+Además: respondé **503** (no 401) si la JWKS no se puede descargar y no hay caché (falla cerrada, y el cliente no cree que su token es inválido); no registres el token; no aceptes el token por query string; y exigí HTTPS entre el cliente y tu API.
+
+### 10.8.2 Algoritmos y perfiles de firma
+
+Qué algoritmo lleva el token depende del **perfil** del cliente o del tenant ([5.18](./05-flujos.md#518-perfiles-de-firma-de-tokens-classic-hybrid-y-pq)):
+
+| Perfil    | Token                                                                | ¿Lo verifica una librería estándar?                            | Qué hacer en un backend sin librerías de guardian                                           |
+| --------- | -------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `classic` | `alg: ES256` (default, `SIGNING_ALG=ES256`) o `RS256`, `typ: at+jwt` | **Sí**: todo verificador JWT/JWKS                              | Es el perfil para estos backends. Allowlist `ES256` (y `RS256` si el despliegue lo usa).    |
+| `hybrid`  | `alg: ES256` con una firma ML-DSA-65 extra en el header `pqs`        | **Sí, por su ES256**: el header `pqs` se ignora (no es `crit`) | Validás ES256 y **no** la parte post-cuántica. Header de ~6 KB: subí el límite de tu proxy. |
+| `pq`      | `alg: ML-DSA-65`, clave `kty: AKP` en la JWKS                        | **No**: las librerías estándar no soportan ML-DSA-65 todavía   | **No lo uses con estos backends**: configurá el cliente en `classic` (ver abajo).           |
+
+Cómo dejar un backend sin librerías en `classic`: el perfil se fija por cliente (`tokenProfile` en `POST|PATCH /v1/admin/tenants/:id/clients`, pisa el del tenant) o por tenant (`PATCH /v1/admin/tenants/:id`); ver [04b](./04b-api-administracion.md). Un despliegue que nunca configuró un perfil no clásico no tiene claves `AKP` ni tokens grandes. Si el despliegue sí tiene claves `AKP` en la JWKS, tu verificador **debe ignorar las claves que no soporta** en lugar de fallar: `jose` (Node), Nimbus (Java) y PyJWT (Python) omiten las claves `AKP` (probado con una JWKS que mezcla una `AKP` y una EC), y el ejemplo de Dart las filtra por `kty`; con `keyfunc` (Go) y Microsoft.IdentityModel (.NET) **no se probó**: verificalo en tu entorno si usás `hybrid`.
+
+### 10.8.3 Node (TypeScript) con `jose`
+
+Proyecto completo (middleware, `requirePermission`, `requireAcr` y 8 pruebas con una clave generada en el test): [`docs/examples/no-libs/node`](../examples/no-libs/node). `createRemoteJWKSet` cachea la JWKS y limita el refresco ante un `kid` desconocido (`cooldownDuration`).
+
+```ts nocheck
+// archivo: docs/examples/no-libs/node/src/verifier.ts
+const { payload } = await jwtVerify(token, keys, {
+  issuer,
+  audience,
+  algorithms: ["ES256", "RS256"], // lista cerrada: nunca "none" ni HS*
+  typ: "at+jwt",
+  clockTolerance: 30, // segundos, <= 60
+  requiredClaims: ["exp", "iat", "sub"],
+});
+// Un token atado a una clave (DPoP/mTLS) exige validar la prueba de posesión: sin eso, se rechaza.
+if (payload["cnf"] !== undefined) throw new AuthError(401);
+```
+
+### 10.8.4 Java 17+ con Nimbus (sin Spring)
+
+Proyecto: [`docs/examples/no-libs/java`](../examples/no-libs/java) (`com.nimbusds:nimbus-jose-jwt` 10.3). `JWKSourceBuilder` da caché con límite de frecuencia de descarga; `DefaultJWTClaimsVerifier` valida `aud`, `iss`, `exp`/`nbf` y prohíbe `cnf`.
+
+```java
+// archivo: docs/examples/no-libs/java/src/main/java/example/guardian/AccessTokenVerifier.java
+    processor.setJWSTypeVerifier(new DefaultJOSEObjectTypeVerifier<>(new JOSEObjectType("at+jwt")));
+    processor.setJWSKeySelector(new JWSVerificationKeySelector<>(Set.of(JWSAlgorithm.ES256, JWSAlgorithm.RS256), keys));
+    DefaultJWTClaimsVerifier<SecurityContext> claims = new DefaultJWTClaimsVerifier<>(
+        new HashSet<>(List.of(audience)), // HashSet: la librería consulta contains(null)
+        new JWTClaimsSet.Builder().issuer(issuer).build(), // iss exacto
+        new HashSet<>(List.of("exp", "iat", "sub")),
+        new HashSet<>(List.of("cnf")));
+    claims.setMaxClockSkew(30);
+    processor.setJWTClaimsSetVerifier(claims);
+```
+
+Con **Spring Security Resource Server** (`spring-boot-starter-oauth2-resource-server`) no hace falta código de verificación: configurás el emisor y agregás un validador de audiencia.
+
+```yaml
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: https://auth.example.com
+          jws-algorithms: ES256
+```
+
+```java
+@Bean
+JwtDecoder jwtDecoder(OAuth2ResourceServerProperties props) {
+  NimbusJwtDecoder decoder = JwtDecoders.fromIssuerLocation("https://auth.example.com");
+  OAuth2TokenValidator<Jwt> audience = new JwtClaimValidator<List<String>>("aud",
+      aud -> aud != null && aud.contains("https://api.example.com"));
+  decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+      JwtValidators.createDefaultWithIssuer("https://auth.example.com"), audience));
+  return decoder;
+}
+```
+
+Este fragmento de Spring no está compilado por la CI. `permissions` no se mapea solo a autoridades: configurá un `JwtGrantedAuthoritiesConverter` con `setAuthoritiesClaimName("permissions")` y `setAuthorityPrefix("")`, y verificá `acr` con una expresión o un `OAuth2TokenValidator` propio. Si usás las librerías de guardian para Java, ver [8](./08-librerias-java.md).
+
+### 10.8.5 Go con `golang-jwt` y `keyfunc`
+
+Proyecto: [`docs/examples/no-libs/go`](../examples/no-libs/go) (`golang-jwt/jwt/v5` 5.4.0 y `MicahParks/keyfunc/v3` 3.9.2, con middleware `net/http` y pruebas). `keyfunc` descarga la JWKS, la refresca y, ante un `kid` desconocido, la vuelve a pedir con límite de frecuencia.
+
+```go
+// archivo: docs/examples/no-libs/go/verifier.go
+func NewVerifierWithKeyfunc(kf jwt.Keyfunc) *Verifier {
+	return &Verifier{
+		keyfunc: kf,
+		parser: jwt.NewParser(
+			jwt.WithValidMethods([]string{"ES256", "RS256"}), // lista cerrada: nunca "none" ni HS*
+			jwt.WithIssuer(issuer),
+			jwt.WithAudience(audience),
+			jwt.WithLeeway(30*time.Second),
+			jwt.WithExpirationRequired(),
+			jwt.WithIssuedAt(),
+		),
+	}
+}
+
+// Verify devuelve los claims o un *AuthError 401.
+func (v *Verifier) Verify(token string) (*Claims, error) {
+	claims := &Claims{}
+	parsed, err := v.parser.ParseWithClaims(token, claims, func(t *jwt.Token) (any, error) {
+		if typ, _ := t.Header["typ"].(string); typ != "at+jwt" {
+			return nil, errors.New("typ inesperado")
+		}
+		return v.keyfunc(t)
+	})
+	if err != nil || !parsed.Valid || claims.Subject == "" || claims.Cnf != nil {
+		// Un token atado a una clave (cnf: DPoP/mTLS) se rechaza: no validamos la prueba de posesión.
+		return nil, &AuthError{Status: http.StatusUnauthorized, WWWAuthenticate: `Bearer realm="api"`}
+	}
+	return claims, nil
+}
+```
+
+### 10.8.6 Python con `PyJWT`
+
+Proyecto: [`docs/examples/no-libs/python`](../examples/no-libs/python) (`PyJWT[crypto]` 2.15.1, función pura, caché propia con refresco limitado, servidor de ejemplo con `http.server` y 9 pruebas). `PyJWKClient` no limita la frecuencia de refresco ante un `kid` desconocido, por eso el ejemplo trae su propia caché.
+
+```python
+# archivo: docs/examples/no-libs/python/guardian_verifier.py
+    def verify(self, token: str) -> dict[str, Any]:
+        try:
+            header = jwt.get_unverified_header(token)
+            if header.get("typ") != "at+jwt" or not isinstance(header.get("kid"), str):
+                raise AuthError(401)
+            key = self.cache.get(header["kid"])
+            claims: dict[str, Any] = jwt.decode(
+                token,
+                key,
+                algorithms=["ES256", "RS256"],  # lista cerrada: nunca "none" ni HS*
+                issuer=self.issuer,
+                audience=self.audience,
+                leeway=30,  # segundos, <= 60
+                options={"require": ["exp", "iat", "sub"]},
+            )
+        except jwt.PyJWTError as e:
+            raise AuthError(401) from e
+        if "cnf" in claims:  # atado a una clave (DPoP/mTLS): sin validar la prueba de posesión, se rechaza
+            raise AuthError(401)
+        return claims
+```
+
+### 10.8.7 .NET 8 con `JwtBearer`
+
+Proyecto: [`docs/examples/no-libs/dotnet`](../examples/no-libs/dotnet) (`Microsoft.AspNetCore.Authentication.JwtBearer` 8.0.34). El middleware baja el discovery y la JWKS con `Authority`; las políticas `orders:read` y `orders:refund` comprueban `permissions` (403) y `acr` (401 de step-up con un `IAuthorizationMiddlewareResultHandler`).
+
+```csharp
+// archivo: docs/examples/no-libs/dotnet/Program.cs
+        o.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = Issuer, // iss exacto
+            ValidateAudience = true,
+            ValidAudience = Audience, // aud = identificador del recurso
+            ValidAlgorithms = new[] { "ES256", "RS256" }, // lista cerrada: nunca "none" ni HS*
+            ValidTypes = new[] { "at+jwt" },
+            RequireSignedTokens = true,
+            RequireExpirationTime = true,
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(30), // <= 60 s
+            NameClaimType = "sub",
+        };
+        o.Events = new JwtBearerEvents
+        {
+            // Token atado a una clave (cnf: DPoP/mTLS): sin validar la prueba de posesión, se rechaza.
+            OnTokenValidated = ctx =>
+            {
+                if (ctx.Principal?.HasClaim(c => c.Type == "cnf") == true) ctx.Fail("cnf");
+                return Task.CompletedTask;
+            },
+        };
+    });
+```
+
+### 10.8.8 Dart (backend) y Flutter
+
+Backend Dart con `shelf` y el paquete `jose` de pub: [`docs/examples/no-libs/dart`](../examples/no-libs/dart) (`dart analyze --fatal-infos` en la CI). `jose` no cachea la JWKS con límite de frecuencia, así que el ejemplo trae `JwksCache` y construye el `JsonWebKeyStore` con la clave del `kid`.
+
+```dart
+// archivo: docs/examples/no-libs/dart/lib/verifier.dart
+    final kid = header['kid'];
+    if (!const ['ES256', 'RS256'].contains(header['alg']) || header['typ'] != 'at+jwt' || kid is! String) {
+      throw AuthException(401); // lista cerrada: nunca "none" ni HS*
+    }
+    final store = JsonWebKeyStore()..addKey(await _cache.get(kid));
+    final Map<String, Object?> claims;
+    try {
+      final jwt = await JsonWebToken.decodeAndVerify(token, store);
+      claims = jwt.claims.toJson();
+    } on JoseException {
+      throw AuthException(401);
+    }
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    const leeway = 30; // segundos, <= 60
+    final aud = claims['aud'];
+    final audiences = aud is List<Object?> ? aud : [aud];
+    final exp = claims['exp'];
+    final nbf = claims['nbf'];
+    if (claims['iss'] != issuer ||
+        !audiences.contains(audience) ||
+        exp is! num ||
+        exp + leeway < now ||
+        (nbf is num && nbf - leeway > now) ||
+        claims['sub'] is! String ||
+        claims.containsKey('cnf')) {
+      throw AuthException(401);
+    }
+    return claims;
+```
+
+**App Flutter.** Para el login se usa Authorization Code con PKCE y `flutter_appauth` (ejemplo en [`flutter_login.dart.txt`](../examples/no-libs/dart/lib/flutter_login.dart.txt), no compilado en la CI porque exige el SDK de Flutter). **Importante, hoy:** guardian solo acepta redirect URIs `https` (y `http` hacia loopback fuera de producción); un esquema propio como `com.example.app:/callback` **todavía no está soportado** y se llegaría en una oleada siguiente. El camino de hoy son los **App Links** (Android) y los **Universal Links** (iOS) con un redirect `https` (por ejemplo `https://app.example.com/callback`), registrado tal cual en el cliente OAuth. En Android configurás `assetlinks.json` y un `intent-filter` con `android:autoVerify="true"`; en iOS, `apple-app-site-association` y el dominio asociado. Los clientes públicos móviles usan siempre PKCE (`S256`), sin secreto.
+
+### 10.8.9 Webhooks y otros lenguajes
+
+- **Verificar webhooks (GRS-1)** sin librería: el receptor Node con `node:crypto` está en [14.9](./14-eventos-webhooks.md#149-receptor-en-node-sin-librerías-solo-nodecrypto); no se duplica acá.
+- **PHP**: no se incluye un proyecto. `firebase/php-jwt` con `JWK::parseKeySet` y `JWT::decode` con un `Key` por `kid` sigue las mismas diez reglas: lista de `alg` cerrada, `iss`, `aud`, `typ` y rechazo de `cnf`, que hay que comprobar a mano sobre el resultado.
+
+### 10.8.10 Introspección (RFC 7662) como alternativa
+
+Los access tokens son JWT que se validan localmente: no cuestan una llamada por request. Si necesitás **revocación inmediata** (un token revocado o de una sesión cerrada deja de valer antes de su `exp`, que es de 15 minutos como máximo), o si tu lenguaje no tiene un buen verificador JWT, tu backend puede preguntarle al servidor: `POST /oauth2/introspect` con las credenciales de un **cliente confidencial** (`introspection_endpoint` del discovery; ver [04a](./04a-api-publica.md#post-oauth2introspect)). Responde `{"active": true, "sub", "aud", "scope", "exp", ...}` (y `permissions` si el token lo lleva) o `{"active": false}`; comprobá igual `aud` y `iss` en la respuesta. Cuesta una ida y vuelta por request (cacheá el resultado unos segundos) y acopla tu disponibilidad a la del auth-server; la respuesta no incluye `acr`, así que para el step-up seguís leyendo el JWT. Se pueden combinar: validación local siempre y introspección solo para rutas críticas.
+
+### 10.8.11 Errores comunes
+
+- Aceptar el `alg` que trae el token, o dejar `none`/`HS256` habilitados: la lista de `alg` va en el verificador, no se lee del token.
+- No comprobar `aud`: cualquier token válido de guardian (pedido para otra API) pasa. Es el error más caro.
+- Comparar `iss` normalizado (sin barra final, minúsculas): es una comparación exacta de string.
+- No tratar `aud` como arreglo: puede ser un string o una lista.
+- Pedir la JWKS en cada request, o no volverla a pedir nunca (la primera rotación de claves corta el servicio).
+- Fallar abierto cuando la JWKS no está disponible (aceptar sin verificar) o devolver 401 en vez de 503.
+- Confundir 401 y 403: sin token o token inválido, 401; permiso insuficiente, 403; `acr` o autenticación vieja, 401 con `insufficient_user_authentication`.
+- Aceptar un ID token como access token (comprobá `typ: at+jwt`) o un token con `cnf` sin validar la prueba de posesión.
+- Tolerancia de reloj de minutos u horas: con 30 s sobra.

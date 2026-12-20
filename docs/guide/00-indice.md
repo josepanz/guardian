@@ -77,7 +77,7 @@ flowchart LR
 | 7   | [Theming](07-theming.md)                                | Tokens, overrides por pantalla, modo oscuro, fuentes, CSP y `custom.css`                                   |
 | 8   | [Librerías Java](08-librerias-java.md)                  | Core, servlet, cliente y starters de Spring Boot con Maven y Gradle                                        |
 | 9   | [Librerías Node](09-librerias-node.md)                  | Cada paquete `@josepanz/guardian-*`: instalación, opciones y ejemplo de punta a punta                      |
-| 10  | [Modos de integración](10-modos-de-integracion.md)      | Todo en guardian, usuarios propios, IdP propio y solo librerías                                            |
+| 10  | [Modos de integración](10-modos-de-integracion.md)      | Todo en guardian, usuarios propios, IdP propio, solo librerías y validar tokens sin librerías (10.8)       |
 | 11  | [Casos completos](11-casos.md)                          | Paso a paso: SPA con BFF, APIs, captcha, federación, M2M y perfil post-cuántico híbrido                    |
 | 12  | [Operación](12-operacion.md)                            | Monitoreo, rotaciones, verificación de cadenas, retención, backups y troubleshooting                       |
 | 13  | [Migración 1.0 a 1.1](13-migracion-1.0-a-1.1.md)        | Qué cambia y cómo actualizar                                                                               |
