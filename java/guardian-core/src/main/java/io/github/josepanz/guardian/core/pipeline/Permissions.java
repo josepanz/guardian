@@ -43,8 +43,9 @@ public final class Permissions {
   }
 
   /**
-   * Un permiso de recurso concedido cubre uno requerido: igualdad exacta o comodín final por prefijo
-   * de segmentos ({@code orders:*} cubre {@code orders:items:read}, nunca {@code ordersx:read}).
+   * Un permiso de recurso concedido cubre uno requerido: igualdad exacta o comodín final por
+   * prefijo de segmentos ({@code orders:*} cubre {@code orders:items:read}, nunca {@code
+   * ordersx:read}).
    *
    * @param granted permiso concedido
    * @param required permiso requerido
