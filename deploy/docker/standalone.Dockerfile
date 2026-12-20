@@ -7,6 +7,8 @@
 # Las imagenes de varias piezas (auth-server, login-ui, admin-console, migrate) no cambian.
 ARG NODE_VERSION=24.24.0
 ARG NODE_IMAGE=node:${NODE_VERSION}-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
+# Runtime distroless (sin shell, apt ni npm), el mismo que la imagen del auth-server.
+ARG RUNTIME_IMAGE=gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 
 FROM ${NODE_IMAGE} AS base
 ENV PNPM_HOME=/pnpm CI=true HUSKY=0
@@ -73,7 +75,7 @@ RUN pnpm --filter @josepanz/guardian-auth-server deploy --legacy /out \
     && (cd /out && node node_modules/prisma/build/index.js --version > /dev/null || true)
 
 # 5) Runtime: Node 24 slim, usuario no root, un solo proceso.
-FROM ${NODE_IMAGE} AS runtime
+FROM ${RUNTIME_IMAGE} AS runtime
 ARG VERSION=0.0.0
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="guardian-standalone" \
@@ -82,9 +84,8 @@ LABEL org.opencontainers.image.title="guardian-standalone" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
-# Prisma detecta la version de libssl con openssl instalado; ca-certificates para TLS hacia Postgres/Redis.
-RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+# distroless/cc trae glibc, libssl y ca-certificates (Prisma y TLS hacia Postgres/Redis); solo se copia node.
+COPY --from=base /usr/local/bin/node /nodejs/bin/node
 # PORT lo inyectan los PaaS (el server ya lo lee). Heap de V8 acotado para ~512 MB (el resto: motor de Prisma,
 # buffers y pila); se sobreescribe con NODE_OPTIONS. Las migraciones y el seed al arrancar quedan APAGADOS.
 ENV NODE_ENV=production \
@@ -95,13 +96,13 @@ ENV NODE_ENV=production \
     MIGRATE_PRISMA_CLI=/opt/migrate/node_modules/prisma/build/index.js \
     MIGRATE_SCHEMA_PATH=/opt/migrate/prisma/schema.prisma
 WORKDIR /app
-COPY --from=prune --chown=node:node /out/node_modules ./node_modules
-COPY --from=prune --chown=node:node /out/package.json ./package.json
-COPY --from=prune --chown=node:node /out/dist ./dist
-COPY --from=prune --chown=node:node /out/ui ./ui
-COPY --from=migrate-deploy --chown=node:node /out/ /opt/migrate/
-USER node
+COPY --from=prune --chown=65532:65532 /out/node_modules ./node_modules
+COPY --from=prune --chown=65532:65532 /out/package.json ./package.json
+COPY --from=prune --chown=65532:65532 /out/dist ./dist
+COPY --from=prune --chown=65532:65532 /out/ui ./ui
+COPY --from=migrate-deploy --chown=65532:65532 /out/ /opt/migrate/
+USER 65532:65532
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=60s --retries=3 \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/health/live').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
-ENTRYPOINT ["node", "dist/main.js"]
+  CMD ["/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/health/live').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+ENTRYPOINT ["/nodejs/bin/node", "dist/main.js"]
