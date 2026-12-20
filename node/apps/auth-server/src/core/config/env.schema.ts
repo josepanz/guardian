@@ -6,6 +6,7 @@ import { assertOriginAllowlist } from "@josepanz/guardian-core";
 import Joi from "joi";
 import { buildCaptchaConfig, captchaKeys } from "./captcha.schema";
 import { LOGIN_LIMITS, type Range } from "./login-limits";
+import { buildStartupConfig, buildUiConfig, standaloneKeys } from "./standalone.schema";
 import { buildMfaConfig, buildNotificationsConfig, mfaNotifyKeys } from "./mfa-notify.schema";
 import { CLAIM_NAME, isReservedClaim } from "../../common/reserved-claims";
 import type { AppConfig, MasterKeyProviderName, NodeEnv, SigningAlgorithm } from "./app-config";
@@ -155,6 +156,7 @@ const schema = Joi.object<Record<string, unknown>>({
     .default(604_800),
   ...mfaNotifyKeys,
   ...captchaKeys,
+  ...standaloneKeys,
   OTEL_ENABLED: Joi.boolean().default(false),
   OTEL_SERVICE_NAME: Joi.string().default("guardian-auth-server"),
   OTEL_EXPORTER_OTLP_ENDPOINT: Joi.string()
@@ -377,6 +379,7 @@ export function parseEnv(input: RawEnv): AppConfig {
   );
   const mfa = buildMfaConfig(env, loginUiUrl, str, problems);
   const notifications = buildNotificationsConfig(env, str, problems);
+  const ui = buildUiConfig(env, problems);
   if (problems.length > 0) throw new ConfigError(problems);
 
   return {
@@ -498,5 +501,7 @@ export function parseEnv(input: RawEnv): AppConfig {
       serviceName: env.OTEL_SERVICE_NAME as string,
       otlpEndpoint: str("OTEL_EXPORTER_OTLP_ENDPOINT"),
     },
+    ui,
+    startup: buildStartupConfig(env, str),
   };
 }

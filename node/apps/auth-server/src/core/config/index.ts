@@ -5,6 +5,8 @@ export type {
   MfaMode,
   NotificationsConfig,
   SigningAlgorithm,
+  StartupConfig,
+  UiConfig,
 } from "./app-config";
 export { ConfigModule } from "./config.module";
 export { ConfigError, parseEnv } from "./env.schema";

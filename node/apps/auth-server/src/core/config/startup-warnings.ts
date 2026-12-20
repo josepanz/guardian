@@ -59,5 +59,27 @@ export function collectStartupWarnings(config: AppConfig): string[] {
       "PASSWORD_EXPIRY_WARNING_DAYS ignorada: sin PASSWORD_MAX_AGE_DAYS las contraseñas no vencen",
     );
   }
+  if (config.ui.enabled) {
+    const origin = (url: string): string => new URL(url).origin;
+    const issuerOrigin = origin(config.issuer);
+    const uiOrigins = [config.oauth.loginUiUrl, config.oauth.adminConsoleUrl].filter(
+      (u): u is string => u !== undefined,
+    );
+    if (uiOrigins.some((u) => origin(u) !== issuerOrigin)) {
+      warnings.push(
+        "SERVE_UI=true: LOGIN_UI_URL y ADMIN_CONSOLE_URL deben tener el mismo origen que ISSUER_URL (un solo servicio)",
+      );
+    }
+  }
+  if (config.startup.migrateOnStart) {
+    warnings.push(
+      "MIGRATE_ON_START=true: migra al arrancar bajo advisory lock; con varias réplicas conviene el Job de migración aparte",
+    );
+  }
+  if (config.startup.seedOnStart) {
+    warnings.push(
+      "SEED_ON_START=true: corre el seed idempotente en cada arranque; apagar tras el primero",
+    );
+  }
   return warnings;
 }

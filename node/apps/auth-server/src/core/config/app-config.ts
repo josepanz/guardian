@@ -181,6 +181,33 @@ export interface AppConfig {
     readonly serviceName: string;
     readonly otlpEndpoint: string | undefined;
   };
+  /** Despliegue en un solo servicio (oleada 18d): el server sirve las UIs. Apagado por defecto. */
+  readonly ui: UiConfig;
+  /** Tareas de arranque opt-in (migraciones con lock y seed). Apagadas por defecto. */
+  readonly startup: StartupConfig;
+}
+
+/** Servir login-ui y admin-console desde el propio auth-server (misma postura de seguridad que nginx). */
+export interface UiConfig {
+  readonly enabled: boolean;
+  /** Directorio con `login/` y `admin/` (cada uno, el `dist` de su Vite). */
+  readonly dir: string;
+  /** Orígenes https extra de la CSP (mismas variables que la imagen nginx). */
+  readonly fontOrigins: readonly string[];
+  readonly styleOrigins: readonly string[];
+  readonly imgOrigins: readonly string[];
+}
+
+export interface StartupConfig {
+  /** Corre `prisma migrate deploy` antes de escuchar, bajo un advisory lock de PostgreSQL. */
+  readonly migrateOnStart: boolean;
+  /** Conexión directa (sin pooler de transacciones) para migrar; por defecto, la de la app. */
+  readonly migrateDatabaseUrl: string | undefined;
+  readonly migrateTimeoutSeconds: number;
+  readonly prismaCli: string | undefined;
+  readonly schemaPath: string | undefined;
+  /** Corre el seed idempotente (`dist/cli/seed.js`) tras migrar, bajo el mismo lock. */
+  readonly seedOnStart: boolean;
 }
 
 /** Motor de captcha (oleada 9): TTL, gracia de rotación, ventana de riesgo y rate limit propio. */
