@@ -670,6 +670,62 @@ export const webhook: Parser<Webhook> = obj<Webhook>({
   lastDeliveryAt: withDefault(strOrNull, null),
 });
 
+/** Catálogo cerrado de eventos suscribibles (`GET .../webhooks/events`). */
+export interface WebhookCatalog {
+  readonly events: readonly string[];
+  readonly wildcards: readonly string[];
+}
+export const webhookCatalog: Parser<WebhookCatalog> = (v) => {
+  const r = record(v);
+  const list = r?.events;
+  const wild = strings(r?.wildcards);
+  if (!Array.isArray(list) || wild === undefined) return undefined;
+  const events = list.flatMap((e) => {
+    const t = str(record(e)?.type);
+    return t === undefined ? [] : [t];
+  });
+  return { events, wildcards: wild };
+};
+
+/** Una entrega de un evento a un webhook (historial). */
+export interface WebhookDelivery {
+  readonly id: string;
+  readonly eventId: string;
+  readonly type: string;
+  readonly status: string;
+  readonly attempts: number;
+  readonly nextAttemptAt: string | null;
+  readonly lastAttemptAt: string | null;
+  readonly lastStatus: number | null;
+  readonly lastError: string | null;
+  readonly manual: boolean;
+  readonly createdAt: string;
+}
+export const webhookDelivery: Parser<WebhookDelivery> = obj<WebhookDelivery>({
+  id: str,
+  eventId: str,
+  type: str,
+  status: str,
+  attempts: withDefault(num, 0),
+  nextAttemptAt: withDefault(strOrNull, null),
+  lastAttemptAt: withDefault(strOrNull, null),
+  lastStatus: withDefault(numOrNull, null),
+  lastError: withDefault(strOrNull, null),
+  manual: withDefault(bool, false),
+  createdAt: str,
+});
+
+/** Detalle: la entrega y el cuerpo del evento (texto, sin firma ni cabeceras). */
+export interface WebhookDeliveryDetail {
+  readonly delivery: WebhookDelivery;
+  readonly payload: Readonly<Record<string, unknown>> | null;
+}
+export const webhookDeliveryDetail: Parser<WebhookDeliveryDetail> = (v) => {
+  const delivery = webhookDelivery(v);
+  if (delivery === undefined) return undefined;
+  return { delivery, payload: record(record(v)?.payload) ?? null };
+};
+
 /** Clave de firma que el servidor devuelve UNA vez (alta, rotación o restore de un webhook). */
 export interface SigningKeyOnce {
   readonly kid: string;

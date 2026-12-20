@@ -159,6 +159,12 @@ const es = {
   "help.clients.consumer": "La aplicación o equipo dueño del client.",
   "help.clients.profile":
     "Aplica reglas comunes, como el vencimiento obligatorio o límites de scopes. Es opcional.",
+  "help.webhooks.events":
+    "Catálogo cerrado: solo estos eventos existen. 'Todos los de usuario' (user.*) cubre también los que se agreguen a la familia. Un webhook pausado no recibe eventos nuevos.",
+  "help.webhooks.deliveries":
+    "Cada entrega es un intento con reintentos y espera creciente. Si se agotan queda 'fallida' y se puede reentregar. El receptor deduplica por el id del evento.",
+  "help.webhooks.redeliver":
+    "Crea una entrega nueva del MISMO evento (mismo id): el receptor debe ignorarlo si ya lo procesó.",
   "help.clients.modes":
     "Cómo se autentica el client: api_key (clave estática), basic, client_credentials (OAuth) o signed (firma de la solicitud).",
   "help.clients.scopes":
@@ -351,6 +357,12 @@ const en = {
   "help.clients.consumer": "The application or team that owns the client.",
   "help.clients.profile":
     "Applies shared rules, such as mandatory expiry or scope limits. Optional.",
+  "help.webhooks.events":
+    "Closed catalog: only these events exist. 'All user events' (user.*) also covers any added to the family later. A paused webhook gets no new events.",
+  "help.webhooks.deliveries":
+    "Each delivery is an attempt with retries and growing waits. When they run out it is 'failed' and can be redelivered. The receiver deduplicates by event id.",
+  "help.webhooks.redeliver":
+    "Creates a new delivery of the SAME event (same id): the receiver must ignore it if it already processed it.",
   "help.clients.modes":
     "How the client authenticates: api_key (static key), basic, client_credentials (OAuth) or signed (request signature).",
   "help.clients.scopes":
@@ -541,6 +553,12 @@ const pt = {
   "help.clients.consumer": "A aplicação ou equipe dona do client.",
   "help.clients.profile":
     "Aplica regras comuns, como validade obrigatória ou limites de scopes. É opcional.",
+  "help.webhooks.events":
+    "Catálogo fechado: só estes eventos existem. 'Todos os de usuário' (user.*) cobre também os que forem adicionados à família. Um webhook pausado não recebe eventos novos.",
+  "help.webhooks.deliveries":
+    "Cada entrega é uma tentativa com novas tentativas e espera crescente. Se acabarem fica 'falhou' e pode ser reentregue. O receptor deduplica pelo id do evento.",
+  "help.webhooks.redeliver":
+    "Cria uma nova entrega do MESMO evento (mesmo id): o receptor deve ignorá-lo se já o processou.",
   "help.clients.modes":
     "Como o client se autentica: api_key (chave estática), basic, client_credentials (OAuth) ou signed (assinatura da requisição).",
   "help.clients.scopes":
