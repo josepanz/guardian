@@ -64,9 +64,9 @@ public final class GuardianAuthz {
   }
 
   /**
-   * Permiso del catálogo de un recurso (gramática ampliada: {@code orders:items:read}, comodín final
-   * {@code orders:*}) cubierto por algún {@code PERM_} concedido. La audiencia del token la valida
-   * el resource server de Spring (configurá {@code aud} esperado).
+   * Permiso del catálogo de un recurso (gramática ampliada: {@code orders:items:read}, comodín
+   * final {@code orders:*}) cubierto por algún {@code PERM_} concedido. La audiencia del token la
+   * valida el resource server de Spring (configurá {@code aud} esperado).
    *
    * @param required permiso requerido
    * @return {@code true} si hay cobertura
