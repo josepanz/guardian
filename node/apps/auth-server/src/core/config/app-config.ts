@@ -117,6 +117,16 @@ export interface AppConfig {
     /** Cuánto se conservan los refresh tokens vencidos (detección de reuso tardío). */
     readonly refreshRetentionSeconds: number;
   };
+  /** Eventos de negocio por webhook (oleada 18c). */
+  readonly webhooks: {
+    /** Despachador del outbox en este proceso (apagable: `WEBHOOKS_DISPATCH_ENABLED=false`). */
+    readonly dispatchEnabled: boolean;
+    readonly dispatchIntervalMs: number;
+    /** Entregas por ciclo. */
+    readonly dispatchBatch: number;
+    /** Retención de eventos y entregas terminados (días). */
+    readonly retentionDays: number;
+  };
   /** Branding (oleada 14b): orígenes https desde los que se admite la hoja de estilos de la fuente. */
   readonly branding: { readonly fontOrigins: readonly string[] };
   /** Reglas `map` de las fuentes de identidad: qué nombres de claim se pueden agregar. */

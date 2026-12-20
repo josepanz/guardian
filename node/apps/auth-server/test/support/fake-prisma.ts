@@ -452,6 +452,28 @@ export class FakePrisma {
     lastDeliveryAt: null,
     deletedAt: null,
   }));
+  /** `seq` autoincremental (bigserial) del outbox de eventos de negocio. */
+  private webhookEventSeq = 0n;
+  readonly webhookEvent = new Table(
+    [],
+    (row) => {
+      this.webhookEventSeq += 1n;
+      row.seq = this.webhookEventSeq;
+    },
+    () => ({ version: 1, subject: null }),
+  );
+  readonly webhookDelivery = new Table([], undefined, () => ({
+    publicId: nanoid(),
+    status: "pending",
+    attempts: 0,
+    nextAttemptAt: fakeNow(),
+    lockedUntil: null,
+    lastAttemptAt: null,
+    deliveredAt: null,
+    lastStatus: null,
+    lastError: null,
+    manual: false,
+  }));
   readonly identitySourceMapRule = new Table([], undefined, () => ({
     publicId: nanoid(),
     enabled: true,

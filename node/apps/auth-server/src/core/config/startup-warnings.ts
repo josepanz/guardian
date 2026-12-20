@@ -44,6 +44,11 @@ export function collectStartupWarnings(config: AppConfig): string[] {
   if (!config.purge.enabled) {
     warnings.push("PURGE_ENABLED=false: las filas vencidas no se purgan; usar un CronJob externo");
   }
+  if (!config.webhooks.dispatchEnabled) {
+    warnings.push(
+      "WEBHOOKS_DISPATCH_ENABLED=false: este proceso no entrega eventos de negocio; otra réplica debe despacharlos",
+    );
+  }
   if (config.password.hibpEnabled) {
     warnings.push(
       "HIBP_ENABLED=true: se consulta un servicio externo (k-anonymity) al fijar contraseñas",

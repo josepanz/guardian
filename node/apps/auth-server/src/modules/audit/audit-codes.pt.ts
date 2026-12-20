@@ -172,6 +172,14 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     name: "Política MFA alterada",
     description: "A política MFA foi alterada ({{resourceId}}).",
   },
+  WEBHOOK_REDELIVERED: {
+    name: "Evento de webhook reentregue",
+    description: "Um evento foi reentregue a um webhook ({{resourceId}}).",
+  },
+  WEBHOOK_TEST_SENT: {
+    name: "Evento de teste de webhook enviado",
+    description: "Um evento de teste foi enviado a um webhook ({{resourceId}}).",
+  },
   DEVICE_AUTHORIZATION_STARTED: {
     name: "Autorização de dispositivo iniciada",
     description: "Um dispositivo solicitou autorização (device grant) para o cliente {{clientId}}.",

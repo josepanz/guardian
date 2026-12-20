@@ -96,8 +96,16 @@ export class WebhookSignerService {
     }
   }
 
-  /** Cabeceras firmadas (`Authorization` y `Content-Type`) para un POST JSON. */
-  sign(target: WebhookTarget, body: Buffer): SignedWebhook {
+  /**
+   * Cabeceras firmadas (`Authorization` y `Content-Type`) para un POST JSON. `extra` son cabeceras
+   * adicionales (nombre en minúscula, valor sin saltos de línea) que ENTRAN en la firma: el receptor
+   * no puede aceptar un `Guardian-Event-Id` distinto del que se firmó.
+   */
+  sign(
+    target: WebhookTarget,
+    body: Buffer,
+    extra: Readonly<Record<string, string>> = {},
+  ): SignedWebhook {
     this.assertEndpoint(target.endpointId);
     const url = new URL(target.url);
     const ring = this.keys.ring;
@@ -114,16 +122,21 @@ export class WebhookSignerService {
           headers: [
             ["host", url.host],
             ["content-type", "application/json"],
+            ...Object.entries(extra),
           ],
           body,
         },
-        signedHeaders: ["host", "content-type"],
+        signedHeaders: ["host", "content-type", ...Object.keys(extra)],
         ts: this.clock.nowSeconds(),
       });
       return {
         kid,
         nonce: signed.nonce,
-        headers: { "Content-Type": "application/json", Authorization: signed.authorization },
+        headers: {
+          "Content-Type": "application/json",
+          ...extra,
+          Authorization: signed.authorization,
+        },
       };
     } finally {
       wipe(key);
@@ -134,6 +147,23 @@ export class WebhookSignerService {
   deliver(target: WebhookTarget, payload: unknown): Promise<OutboundResponse> {
     const body = Buffer.from(JSON.stringify(payload), "utf8");
     const signed = this.sign(target, body);
+    return this.outbound.request(target.url, {
+      method: "POST",
+      headers: signed.headers,
+      body: body.toString("utf8"),
+    });
+  }
+
+  /**
+   * UN intento firmado (sin reintentos): lo usa el despachador del outbox, que persiste el backoff
+   * entre intentos en vez de dormir. Lanza `OutboundError` si no hubo respuesta.
+   */
+  deliverOnce(
+    target: WebhookTarget,
+    body: Buffer,
+    extra: Readonly<Record<string, string>>,
+  ): Promise<OutboundResponse> {
+    const signed = this.sign(target, body, extra);
     return this.outbound.request(target.url, {
       method: "POST",
       headers: signed.headers,

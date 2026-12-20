@@ -4,11 +4,13 @@
 // rehash transparente cuando cambian los parámetros de Argon2id; vencimiento de contraseña solo si
 // `PASSWORD_MAX_AGE_DAYS` > 0; nada de PII en logs.
 import { Inject, Injectable } from "@nestjs/common";
+import type { User } from "@prisma/client";
 import { PasswordVerifier, hashPassword, needsRehash } from "@josepanz/guardian-core";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { LoginPolicyService } from "../login-policy/login-policy.service";
+import { WebhookEventsService } from "../webhooks/webhook-events.service";
 import type { IdentitySource, PasswordCredentials, SourceAuthResult } from "./identity-source";
 
 const DAY_MS = 86_400_000;
@@ -25,6 +27,7 @@ export class InternalIdentitySource implements IdentitySource {
     private readonly prisma: PrismaService,
     private readonly clock: ClockService,
     private readonly policy: LoginPolicyService,
+    private readonly events: WebhookEventsService,
   ) {}
 
   async authenticate(c: PasswordCredentials): Promise<SourceAuthResult> {
@@ -48,7 +51,7 @@ export class InternalIdentitySource implements IdentitySource {
     const locked = user.lockedUntil !== null && user.lockedUntil.getTime() > now.getTime();
     if (user.status !== "active" || locked) return { ok: false };
     if (!valid) {
-      await this.registerFailure(user.id, user.tenantId, user.failedLoginCount + 1, now);
+      await this.registerFailure(user, user.failedLoginCount + 1, now);
       return { ok: false };
     }
     const maxAge = this.config.password.maxAgeDays;
@@ -72,26 +75,32 @@ export class InternalIdentitySource implements IdentitySource {
   }
 
   /** Backoff exponencial: tras `maxFailedAttempts` fallos, base x 2^(exceso), con tope. */
-  private async registerFailure(
-    userId: string,
-    tenantId: string,
-    failures: number,
-    now: Date,
-  ): Promise<void> {
+  private async registerFailure(user: User, failures: number, now: Date): Promise<void> {
     // Base de datos del tenant sobre entorno (con caché corta).
     const { maxFailedAttempts, lockoutSeconds, lockoutMaxSeconds } =
-      await this.policy.effectiveForTenant(tenantId);
+      await this.policy.effectiveForTenant(user.tenantId);
     const excess = failures - maxFailedAttempts;
     const lockedUntil =
       excess >= 0
         ? new Date(now.getTime() + Math.min(lockoutSeconds * 2 ** excess, lockoutMaxSeconds) * 1000)
         : null;
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        failedLoginCount: { increment: 1 },
-        ...(lockedUntil === null ? {} : { lockedUntil }),
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          failedLoginCount: { increment: 1 },
+          ...(lockedUntil === null ? {} : { lockedUntil }),
+        },
+      });
+      // Solo se llega acá con la cuenta NO bloqueada: toda marca de bloqueo es una transición nueva.
+      if (lockedUntil !== null) {
+        await this.events.emit(tx, {
+          tenantId: user.tenantId,
+          type: "user.locked",
+          subject: user.publicId,
+          data: { id: user.publicId, lockedUntil: lockedUntil.toISOString() },
+        });
+      }
     });
   }
 }

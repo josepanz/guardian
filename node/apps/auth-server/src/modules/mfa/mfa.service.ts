@@ -26,6 +26,7 @@ import {
   type FactorKind,
 } from "./mfa-policy";
 import { parseAuthSettings } from "../tenants/auth-settings";
+import { WebhookEventsService } from "../webhooks/webhook-events.service";
 import { OtpService } from "./otp.service";
 import { RecoveryService } from "./recovery.service";
 import { TotpService, type TotpEnrollment } from "./totp.service";
@@ -86,6 +87,7 @@ export class MfaService extends MfaGate {
     private readonly recovery: RecoveryService,
     private readonly webauthn: WebAuthnService,
     private readonly notifications: NotificationPort,
+    private readonly events: WebhookEventsService,
   ) {
     super();
   }
@@ -377,6 +379,13 @@ export class MfaService extends MfaGate {
     tenant: Tenant,
     type: FactorKind,
   ): Promise<string[] | undefined> {
+    // El factor ya se activó en un paso anterior (sin transacción): evento best effort.
+    await this.events.emitSafe({
+      tenantId: user.tenantId,
+      type: "user.mfa_enrolled",
+      subject: user.publicId,
+      data: { id: user.publicId, factor: type },
+    });
     await this.notifications.send({
       channel: "email",
       to: user.email,

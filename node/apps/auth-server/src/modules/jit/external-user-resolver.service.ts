@@ -10,6 +10,7 @@ import { Injectable } from "@nestjs/common";
 import type { IdentitySource, User } from "@prisma/client";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
+import { WebhookEventsService } from "../webhooks/webhook-events.service";
 import { asConfig, cfgBool, cfgObject, cfgString } from "../identity/source-config";
 import { IdentityMappingService } from "./identity-mapping.service";
 import { evaluateRules, type RuleEffect } from "./rule-matcher";
@@ -39,6 +40,7 @@ export class ExternalUserResolver {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly mapping: IdentityMappingService,
+    private readonly events: WebhookEventsService,
   ) {}
 
   private async deny(source: IdentitySource, reason: string): Promise<null> {
@@ -99,6 +101,19 @@ export class ExternalUserResolver {
           },
         });
         await tx.tenantMembership.create({ data: { tenantId: source.tenantId, userId: user.id } });
+        await this.events.emit(tx, {
+          tenantId: source.tenantId,
+          type: "user.created",
+          subject: user.publicId,
+          data: {
+            id: user.publicId,
+            email: user.email,
+            displayName: user.displayName,
+            status: user.status,
+            emailVerified: user.emailVerified,
+            origin: "jit",
+          },
+        });
         return user;
       });
       await this.audit.recordSafe({

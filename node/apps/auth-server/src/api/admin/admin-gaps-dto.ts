@@ -10,6 +10,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsISO8601,
   IsObject,
   IsOptional,
   IsString,
@@ -19,6 +20,8 @@ import {
   Min,
   MinLength,
 } from "class-validator";
+
+import { PageQuery } from "./admin-dto";
 
 const URI_LIST = { each: true } as const;
 
@@ -414,6 +417,25 @@ export class UpdateWebhookDto {
   @Min(0)
   @Max(10_000_000)
   backoffMaxMs?: number;
+}
+
+export class WebhookDeliveriesQuery extends PageQuery {
+  @IsOptional()
+  @IsIn(["pending", "delivered", "failed", "discarded"])
+  status?: "pending" | "delivered" | "failed" | "discarded";
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  type?: string;
+
+  @IsOptional()
+  @IsISO8601()
+  from?: string;
+
+  @IsOptional()
+  @IsISO8601()
+  to?: string;
 }
 
 export class WebhookStatusDto {

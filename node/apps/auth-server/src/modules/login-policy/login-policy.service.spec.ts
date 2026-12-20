@@ -8,6 +8,7 @@ import { makeLoginPolicy } from "../../../test/support/policy";
 import { testConfig } from "../../../test/support/test-env";
 import { CONFIG_CACHE_TTL_SECONDS } from "../platform-settings/config-cache.service";
 import { InternalIdentitySource } from "../identity/internal-identity.source";
+import { WebhookEventsService } from "../webhooks/webhook-events.service";
 
 const config = testConfig({
   LOGIN_MAX_FAILED_ATTEMPTS: "5",
@@ -113,7 +114,13 @@ describe("LoginPolicyService", () => {
     await s.prisma.userCredential.create({
       data: { userId: user.id, passwordHash: await hashPassword("una contraseña larga y única") },
     });
-    const source = new InternalIdentitySource(config, s.prisma.asPrisma(), s.clock, s.policy);
+    const source = new InternalIdentitySource(
+      config,
+      s.prisma.asPrisma(),
+      s.clock,
+      s.policy,
+      new WebhookEventsService(s.prisma.asPrisma(), s.clock),
+    );
     await s.policy.putTenant(s.admin, { maxFailedAttempts: 3, lockoutSeconds: 10 });
     const fail = () =>
       source.authenticate({

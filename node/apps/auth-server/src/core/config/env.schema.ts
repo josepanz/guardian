@@ -117,6 +117,11 @@ const schema = Joi.object<Record<string, unknown>>({
   PURGE_ENABLED: Joi.boolean().default(true),
   PURGE_INTERVAL_SECONDS: Joi.number().integer().min(60).max(86_400).default(3600),
   PURGE_REFRESH_RETENTION_SECONDS: Joi.number().integer().min(0).max(2_592_000).default(604_800),
+  // Eventos de negocio por webhook (oleada 18c): despachador del outbox y retención de entregas.
+  WEBHOOKS_DISPATCH_ENABLED: Joi.boolean().default(true),
+  WEBHOOKS_DISPATCH_INTERVAL_MS: Joi.number().integer().min(500).max(3_600_000).default(5000),
+  WEBHOOKS_DISPATCH_BATCH: Joi.number().integer().min(1).max(500).default(25),
+  WEBHOOKS_RETENTION_DAYS: Joi.number().integer().min(1).max(3650).default(30),
   GUARDIAN_DATA_AUDIT_RETENTION_DAYS: Joi.number().integer().min(1).max(36_500).default(365),
   GUARDIAN_DATA_AUDIT_ANCHOR_ENABLED: Joi.boolean().default(true),
   GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS: Joi.number()
@@ -449,6 +454,12 @@ export function parseEnv(input: RawEnv): AppConfig {
       enabled: env.PURGE_ENABLED as boolean,
       intervalSeconds: env.PURGE_INTERVAL_SECONDS as number,
       refreshRetentionSeconds: env.PURGE_REFRESH_RETENTION_SECONDS as number,
+    },
+    webhooks: {
+      dispatchEnabled: env.WEBHOOKS_DISPATCH_ENABLED as boolean,
+      dispatchIntervalMs: env.WEBHOOKS_DISPATCH_INTERVAL_MS as number,
+      dispatchBatch: env.WEBHOOKS_DISPATCH_BATCH as number,
+      retentionDays: env.WEBHOOKS_RETENTION_DAYS as number,
     },
     dataAudit: {
       retentionDays: env.GUARDIAN_DATA_AUDIT_RETENTION_DAYS as number,

@@ -322,6 +322,7 @@ model Tenant {
   roles            Role[]
   captchaSites     CaptchaSite[]
   webhookEndpoints WebhookEndpoint[]
+  webhookEvents    WebhookEvent[]
   emailRulesets    EmailRuleset[]
   emailRules       EmailRule[]
   makerCheckerReqs MakerCheckerRequest[]
@@ -1777,11 +1778,74 @@ model WebhookEndpoint {
   checksum        String?
   changeSignature String?               @map("change_signature")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id])
+  tenant     Tenant            @relation(fields: [tenantId], references: [id])
+  deliveries WebhookDelivery[]
 
   // Único parcial (tenant_id, endpoint_id WHERE deleted_at IS NULL) solo en SQL: migración 20261223000000.
   @@index([tenantId])
   @@map("webhook_endpoint")
+}
+
+// Evento de negocio del outbox (oleada 18c). Se escribe en la MISMA transacción que el cambio de
+// dominio. `id` es el identificador estable que ve el receptor (`Guardian-Event-Id`, igual en todos
+// los reintentos y reentregas). El `payload` lleva solo ids públicos y datos mínimos documentados:
+// nunca hashes, secretos ni tokens. Tabla operativa (como `credential_event`): sin columnas
+// estándar ni trigger de auditoría de datos, porque cada fila es inmutable y de alto volumen.
+model WebhookEvent {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  // Posición monótona (bigserial): orden de inserción, útil para el receptor; puede tener huecos.
+  seq        BigInt   @unique @default(autoincrement())
+  tenantId   String   @map("tenant_id") @db.Uuid
+  type       String
+  version    Int      @default(1)
+  // `publicId` del agregado (usuario) al que pertenece; permite filtrar y ordenar por agregado.
+  subject    String?
+  payload    Json
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id])
+  deliveries WebhookDelivery[]
+
+  @@index([tenantId, seq])
+  @@index([createdAt])
+  @@map("webhook_event")
+}
+
+// Una entrega de un evento a un endpoint: un intento por ciclo del despachador con backoff
+// persistido (`next_attempt_at`) y lease entre réplicas (`locked_until`).
+// status: pending | delivered | failed (dead-letter) | discarded (endpoint borrado).
+model WebhookDelivery {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  publicId      String    @unique @default(nanoid()) @map("public_id")
+  tenantId      String    @map("tenant_id") @db.Uuid
+  eventId       String    @map("event_id") @db.Uuid
+  // Copia de `WebhookEvent.type` para filtrar el historial sin unir tablas.
+  eventType     String    @map("event_type")
+  endpointId    String    @map("endpoint_id") @db.Uuid
+  status        String    @default("pending")
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  lockedUntil   DateTime? @map("locked_until") @db.Timestamptz(3)
+  lastAttemptAt DateTime? @map("last_attempt_at") @db.Timestamptz(3)
+  deliveredAt   DateTime? @map("delivered_at") @db.Timestamptz(3)
+  // Último estado HTTP (0 si no hubo respuesta) y un código estable del fallo; sin cuerpos.
+  lastStatus    Int?      @map("last_status")
+  lastError     String?   @map("last_error")
+  // Creada por "reentregar" o "enviar prueba" desde el panel (no por el outbox).
+  manual        Boolean   @default(false)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  event    WebhookEvent    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  endpoint WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([endpointId, createdAt])
+  @@index([endpointId, eventType])
+  @@index([tenantId])
+  @@index([eventId])
+  @@map("webhook_delivery")
 }
 
 // ------------------------------------------------------------------ oleada 15a: reglas de email

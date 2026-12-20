@@ -19,6 +19,7 @@ import type { AdminPrincipal } from "../../common/auth/principal";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
+import { WebhookEventsService } from "../webhooks/webhook-events.service";
 import { AuthorizationService } from "../authz/authorization.service";
 import { allPermissionsGranted, isValidPermissionKey } from "../authz/permission-matcher";
 import { PolicyEvaluator } from "../authz/policy-evaluator";
@@ -73,6 +74,7 @@ export class AdminRolesService implements OnModuleInit {
     private readonly audit: AuditService,
     private readonly authz: AuthorizationService,
     private readonly makerChecker: MakerCheckerService,
+    private readonly events: WebhookEventsService,
   ) {}
 
   onModuleInit(): void {
@@ -449,10 +451,32 @@ export class AdminRolesService implements OnModuleInit {
     expiresAt: Date | null,
     assignedBy: string,
   ): Promise<void> {
-    await this.prisma.userRole.upsert({
-      where: { userId_roleId: { userId, roleId } },
-      create: { userId, roleId, tenantId, expiresAt, assignedBy: `user:${assignedBy}` },
-      update: { expiresAt, assignedBy: `user:${assignedBy}` },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.userRole.upsert({
+        where: { userId_roleId: { userId, roleId } },
+        create: { userId, roleId, tenantId, expiresAt, assignedBy: `user:${assignedBy}` },
+        update: { expiresAt, assignedBy: `user:${assignedBy}` },
+      });
+      await this.emitRolesChanged(tx, tenantId, userId, roleId, "assigned");
+    });
+  }
+
+  /** Evento `user.roles_changed` en la misma transacción que el cambio de la asignación. */
+  private async emitRolesChanged(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    userId: string,
+    roleId: string,
+    change: "assigned" | "unassigned",
+  ): Promise<void> {
+    const user = await tx.user.findFirst({ where: { id: userId } });
+    const role = await tx.role.findFirst({ where: { id: roleId } });
+    if (user === null || role === null) return;
+    await this.events.emit(tx, {
+      tenantId,
+      type: "user.roles_changed",
+      subject: user.publicId,
+      data: { id: user.publicId, change, roleId: role.publicId, roleName: role.name },
     });
   }
 
@@ -480,8 +504,14 @@ export class AdminRolesService implements OnModuleInit {
   ): Promise<void> {
     const user = await this.findMember(caller.tenantId, userPublicId);
     const role = await this.findRole(caller.tenantId, rolePublicId);
-    const removed = await this.prisma.userRole.deleteMany({
-      where: { userId: user.id, roleId: role.id, tenantId: caller.tenantId },
+    const removed = await this.prisma.$transaction(async (tx) => {
+      const res = await tx.userRole.deleteMany({
+        where: { userId: user.id, roleId: role.id, tenantId: caller.tenantId },
+      });
+      if (res.count > 0) {
+        await this.emitRolesChanged(tx, caller.tenantId, user.id, role.id, "unassigned");
+      }
+      return res;
     });
     if (removed.count === 0) return notFound();
     await this.record(caller, "roles.unassign", `user:${user.publicId}`);

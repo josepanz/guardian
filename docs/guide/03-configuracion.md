@@ -228,6 +228,19 @@ La oleada 16b **no agrega variables de entorno**: lo nuevo es por sitio (panel o
 | `OUTBOUND_BREAKER_FAILURES`         | `5`      | 1 a 100                                  | Fallos seguidos que abren el circuit breaker de un destino.                                                |
 | `OUTBOUND_BREAKER_COOLDOWN_SECONDS` | `30`     | 1 a 3600                                 | Espera antes de reintentar un destino abierto.                                                             |
 
+### 3.12.1 Eventos de negocio por webhook (despachador y retención)
+
+El despachador del outbox corre en cada réplica del auth-server (el lease evita la doble entrega entre réplicas, ver [4b §19](04b-api-administracion.md)). Se apaga por proceso con `WEBHOOKS_DISPATCH_ENABLED=false` (warning al arrancar): úsalo para dejar el despacho en pods dedicados. Los eventos se siguen **escribiendo** igual; solo cambia quién los entrega.
+
+| Variable                        | Default | Rango / valores | Efecto                                                                                                               |
+| ------------------------------- | ------- | --------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `WEBHOOKS_DISPATCH_ENABLED`     | `true`  | boolean         | Despachador del outbox en este proceso.                                                                              |
+| `WEBHOOKS_DISPATCH_INTERVAL_MS` | `5000`  | 500 a 3600000   | Cada cuánto busca entregas vencidas. Es la resolución del backoff: un reintento a 500 ms sale en el ciclo siguiente. |
+| `WEBHOOKS_DISPATCH_BATCH`       | `25`    | 1 a 500         | Entregas que toma por ciclo (un intento de cada una).                                                                |
+| `WEBHOOKS_RETENTION_DAYS`       | `30`    | 1 a 3650        | Retención de entregas y eventos (la purga borra lo más viejo, sea cual sea su estado).                               |
+
+La política de reintentos (`maxRetries`, `backoffBaseMs`, `backoffMaxMs`) es **por endpoint** y se edita con el webhook; el host del receptor debe estar en `OUTBOUND_ALLOWED_HOSTS`.
+
 ## 3.13 Branding y telemetría
 
 | Variable                         | Default                | Rango / valores                               | Efecto                                                                                                                                                                                                      |

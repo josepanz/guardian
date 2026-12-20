@@ -7,6 +7,7 @@ import { ConflictException, Injectable } from "@nestjs/common";
 import type { AdminPrincipal } from "../../common/auth/principal";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
+import { WebhookEventsService } from "../webhooks/webhook-events.service";
 import { decodeCursor, notFound, pageLimit, toPage, type Page } from "./admin-support";
 
 export interface MembershipView {
@@ -22,6 +23,7 @@ export class AdminMembershipsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly events: WebhookEventsService,
   ) {}
 
   private record(caller: AdminPrincipal, action: string, userPublicId: string): Promise<void> {
@@ -94,7 +96,17 @@ export class AdminMembershipsService {
     if (user === null || member === null) return notFound();
     if (user.id === caller.userId) throw new ConflictException(); // nadie se quita a sí mismo
     await this.prisma.$transaction(async (tx) => {
-      await tx.userRole.deleteMany({ where: { userId: user.id, tenantId: caller.tenantId } });
+      const roles = await tx.userRole.deleteMany({
+        where: { userId: user.id, tenantId: caller.tenantId },
+      });
+      if (roles.count > 0) {
+        await this.events.emit(tx, {
+          tenantId: caller.tenantId,
+          type: "user.roles_changed",
+          subject: user.publicId,
+          data: { id: user.publicId, change: "all_removed", roleId: null, roleName: null },
+        });
+      }
       await tx.userPermission.deleteMany({ where: { userId: user.id, tenantId: caller.tenantId } });
       await tx.tenantMembership.deleteMany({
         where: { tenantId: caller.tenantId, userId: user.id },
