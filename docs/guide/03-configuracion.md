@@ -140,14 +140,14 @@ Estos valores son el **default**; se pueden sobrescribir por API (ver 3.14). Los
 
 ## 3.8 MFA y WebAuthn
 
-| Variable               | Default                    | Rango / valores               | Efecto                                                                     |
-| ---------------------- | -------------------------- | ----------------------------- | -------------------------------------------------------------------------- |
-| `MFA_DEFAULT_MODE`     | `optional`                 | `required`, `optional`, `off` | Política MFA por defecto; el tenant y sus roles la afinan por API (3.14).  |
-| `MFA_ISSUER_NAME`      | `guardian`                 | hasta 64                      | Nombre del emisor que ve el usuario en su app TOTP.                        |
-| `WEBAUTHN_RP_ID`       | hostname de `LOGIN_UI_URL` | dominio, hasta 253            | Relying Party ID de passkeys. Cambiarlo invalida las passkeys registradas. |
-| `WEBAUTHN_RP_NAME`     | `guardian`                 | hasta 64                      | Nombre visible de la RP.                                                   |
-| `WEBAUTHN_ORIGINS`     | origen de `LOGIN_UI_URL`   | lista de orígenes, hasta 2048 | Orígenes aceptados en las ceremonias WebAuthn.                             |
-| `OTP_COOLDOWN_SECONDS` | `60`                       | 5 a 3600                      | Espera mínima entre reenvíos de OTP por SMS o email.                       |
+| Variable               | Default                    | Rango / valores               | Efecto                                                                                                                                           |
+| ---------------------- | -------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `MFA_DEFAULT_MODE`     | `optional`                 | `required`, `optional`, `off` | Política MFA por defecto (**opcional**: obligatoria solo si se configura); el tenant, sus roles y cada cliente OAuth la afinan por API (3.14.1). |
+| `MFA_ISSUER_NAME`      | `guardian`                 | hasta 64                      | Nombre del emisor que ve el usuario en su app TOTP.                                                                                              |
+| `WEBAUTHN_RP_ID`       | hostname de `LOGIN_UI_URL` | dominio, hasta 253            | Relying Party ID de passkeys. Cambiarlo invalida las passkeys registradas.                                                                       |
+| `WEBAUTHN_RP_NAME`     | `guardian`                 | hasta 64                      | Nombre visible de la RP.                                                                                                                         |
+| `WEBAUTHN_ORIGINS`     | origen de `LOGIN_UI_URL`   | lista de orígenes, hasta 2048 | Orígenes aceptados en las ceremonias WebAuthn.                                                                                                   |
+| `OTP_COOLDOWN_SECONDS` | `60`                       | 5 a 3600                      | Espera mínima entre reenvíos de OTP por SMS o email.                                                                                             |
 
 ## 3.9 Notificaciones (default de entorno)
 
@@ -249,7 +249,7 @@ Estas áreas viven en la base. Todas exigen un permiso explícito, quedan audita
 | Proveedores de notificación      | CRUD en `/v1/admin/notification-providers`, `PATCH …/:providerId/status`, `POST …/:providerId/test`; vista `GET /v1/admin/tenants/:tenantId/notifications`     | ver 04b                                              | Activos de la base por prioridad → cadena `NOTIFY_*_PROVIDERS` y credenciales de entorno. Secretos solo de escritura (`secretConfigured`). |
 | Branding de tenant               | `GET/PUT /v1/admin/tenants/:tenantId/branding`; lectura pública `GET /v1/tenants/:slug/branding`                                                               | `branding:read`, `branding:update`                   | Tokens, `screens.<screenId>` y textos. Fuentes limitadas por `GUARDIAN_BRANDING_FONT_ORIGINS`. Ver [07-theming.md](07-theming.md).         |
 | Branding de plataforma           | `GET/PUT /v1/admin/platform/branding`; lectura pública `GET /v1/platform/branding`                                                                             | `platform-settings:read`, `platform-settings:update` | Lo usa la admin-console.                                                                                                                   |
-| Política MFA y login con passkey | `PATCH /v1/admin/tenants/:tenantId` con `mfa` y `passkeyLogin`                                                                                                 | actualización de tenants                             | `mfa` por tenant y por rol → `MFA_DEFAULT_MODE`. `passkeyLogin` apagado por defecto.                                                       |
+| Política MFA y login con passkey | `PATCH /v1/admin/tenants/:tenantId` con `mfa` y `passkeyLogin`                                                                                                 | actualización de tenants                             | `mfa` por tenant y por rol → `MFA_DEFAULT_MODE`; por cliente OAuth en su propio `mfa` (3.14.1). `passkeyLogin` apagado por defecto.        |
 | Maker-checker                    | Listado, aprobación y rechazo de solicitudes; política por tenant `GET/PUT /v1/admin/tenants/:tenantId/maker-checker/policy`                                   | `maker-checker:read`, `maker-checker:configure`      | La política del tenant (`enabled` y qué acciones) manda; si no hay, `MAKER_CHECKER_ENABLED`. Las de master key son siempre obligatorias.   |
 | Sitios de captcha                | `/v1/admin/tenants/:tenantId/captcha-sites` (alta, `PATCH`, `rotate-secret`, `rotate-sitekey`, `metrics`, `restore`, `DELETE`)                                 | ver 04b                                              | Tipo de desafío, escalera de riesgo, hostnames y proxies de confianza son por sitio; los tiempos globales son `CAPTCHA_*`.                 |
 | Master keys                      | `GET/POST /v1/admin/master-keys`, `POST …/verify`, `POST …/:version/retire`                                                                                    | ver 04b; maker-checker y step-up                     | Solo el provider `db` rota por API; con `env`/`file` las ROOT se gestionan fuera.                                                          |
@@ -258,6 +258,43 @@ Estas áreas viven en la base. Todas exigen un permiso explícito, quedan audita
 Lo que **solo** se configura por entorno: URL de base y Redis, issuer y URL de UI, provider y material de master key, algoritmo y rotación de firma, TTL de grants, throttling general, límites y allowlist de salida, retención y anclaje de auditoría de datos, telemetría y todo el bloque de captcha global.
 
 La oleada 17 **tampoco agrega variables de entorno**: la escalada por volumen del captcha (`escalation`: ventana, tramo, bits, umbral del gateway, `blockAt` y cupo de failover) es por sitio, por panel, `PATCH` o `seed.json`; ver [4b §8.3](04b-api-administracion.md). Usa el mismo Redis que el resto de los contadores (`GUARDIAN_REDIS_URL`); sin Redis cuenta por pod. Los sitios sin `escalation` toman los defaults (activa, ventana 600 s, cada 10 pasos, gateway desde 20, sin bloqueo).
+
+### 3.14.1 Política MFA en tres niveles
+
+**MFA es opcional por defecto** (`MFA_DEFAULT_MODE=optional`): quien no tiene un factor enrolado entra con uno solo, y quien lo tiene lo usa. **Solo es obligatorio si lo configurás**, en cualquiera de tres niveles:
+
+| Nivel         | Dónde                                                                         | Campos                                                                                         |
+| ------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Tenant        | `PATCH /v1/admin/tenants/:tenantId`, campo `mfa`                              | `mode` (`off`, `optional`, `required`), `allowedFactors`, `recoveryCountsAsMfa`, `loginAlerts` |
+| Rol           | Mismo documento, `mfa.roles.<rol>`                                            | `mode`, `allowedFactors`                                                                       |
+| Cliente OAuth | `POST` y `PATCH /v1/admin/tenants/:tenantId/clients[/:clientId]`, campo `mfa` | `mode` (`optional` o `required`), `allowedFactors`                                             |
+
+Resolución para un usuario que entra por un cliente: el **modo más estricto** entre el tenant, sus roles y el cliente (`required` > `optional` > `off`) y los **factores permitidos** son la **intersección** (tenant, unión de los roles del usuario, cliente). Lo ausente no aporta nada: ni un cliente ni un rol sin `mfa` bajan lo que exige otro nivel, y un cliente solo puede declarar `optional` o `required` (`off` no existe a ese nivel). Quien tiene un factor enrolado siempre es desafiado; con `required` y sin factor, el login **fuerza el enrolamiento** (solo con factores permitidos) y el token sale con `amr` `mfa` y `acr` `urn:guardian:acr:2`. Una sesión SSO sin segundo factor no sirve para un cliente `required`: se abre el step-up.
+
+Ejemplo: una app móvil que **no** exige MFA y un backoffice que **sí**, en un tenant opcional donde solo el rol `admin` exige MFA:
+
+```bash
+# Tenant: opcional para todos; el rol admin siempre con MFA y solo TOTP o passkey
+curl -sS -X PATCH "$ISSUER/v1/admin/tenants/$T" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"mfa":{"mode":"optional","allowedFactors":["totp","webauthn","email"],
+              "roles":{"admin":{"mode":"required","allowedFactors":["totp","webauthn"]}}}}'
+
+# App móvil: sin política propia (no aporta; rigen tenant y roles)
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/clients" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"App móvil","type":"public","grantTypes":["authorization_code","refresh_token"],
+       "redirectUris":["https://app.example.com/callback"],"scopes":["openid"]}'
+
+# Backoffice: MFA obligatorio SOLO en este cliente, con TOTP o passkey
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/clients" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"Backoffice","type":"public","grantTypes":["authorization_code","refresh_token"],
+       "redirectUris":["https://backoffice.example.com/callback"],"scopes":["openid"],
+       "mfa":{"mode":"required","allowedFactors":["totp","webauthn"]}}'
+
+# Quitar la política del cliente
+curl -sS -X PATCH "$ISSUER/v1/admin/tenants/$T/clients/$C" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"mfa":null}'
+```
+
+Todos los cambios exigen step-up y quedan auditados como `MFA_POLICY_CHANGED` (es/en/pt). Un documento inválido responde **422** con razones cerradas, sin eco de valores. Si los factores del cliente no comparten ninguno con los del tenant, el alta responde 422 `mfa.allowedFactors.disjoint` (con `required` nadie podría enrolar). En el seed (`guardian-seed`), la clave `clientMfa` del `seed.json` aplica la misma forma a los clientes `guardian-console` y `guardian-account`: `"clientMfa": { "guardian-console": { "mode": "required" } }`.
 
 ## 3.15 Imágenes login-ui y admin-console
 
