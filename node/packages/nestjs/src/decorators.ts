@@ -3,6 +3,7 @@
 //   @Public()                    sin identidad
 //   @Authenticated()             basta con estar autenticado
 //   @RequirePermissions(a, b)    TODOS los permisos `recurso:acción`
+//   @RequireResourcePermissions(aud, a)  `aud` del token + permisos del catálogo de ese recurso
 //   @RequireScopes(a, b)         TODOS los scopes (o `@RequireAnyScope`)
 //   @RequireAcr(acr, maxAge?)    step-up RFC 9470
 //   @AcceptCredentials(...tipos) limita los tipos de credencial (`bearer`, `api_key`, `basic`, `grs1`)
@@ -25,6 +26,7 @@ import {
 export const IS_PUBLIC_KEY = "guardian:isPublic";
 export const AUTHENTICATED_KEY = "guardian:authenticated";
 export const PERMISSIONS_KEY = "guardian:permissions";
+export const RESOURCE_PERMISSIONS_KEY = "guardian:resourcePermissions";
 export const SCOPES_KEY = "guardian:scopes";
 export const ACR_KEY = "guardian:acr";
 export const ACCEPT_KEY = "guardian:accept";
@@ -54,6 +56,15 @@ export const Public = (): Decorator => SetMetadata(IS_PUBLIC_KEY, true);
 export const Authenticated = (): Decorator => SetMetadata(AUTHENTICATED_KEY, true);
 export const RequirePermissions = (...permissions: Required1<string>): Decorator =>
   SetMetadata(PERMISSIONS_KEY, permissions);
+/**
+ * Permisos del catálogo de un RECURSO (API del integrador): el token debe haberse emitido para
+ * `audience` (claim `aud`) y llevar TODOS los permisos en `permissions` (gramática ampliada:
+ * `orders:items:read`, comodín final `orders:*`).
+ */
+export const RequireResourcePermissions = (
+  audience: string,
+  ...permissions: Required1<string>
+): Decorator => SetMetadata(RESOURCE_PERMISSIONS_KEY, { audience, permissions });
 export const RequireScopes = (...scopes: Required1<string>): Decorator =>
   SetMetadata(SCOPES_KEY, { scopes, match: "all" });
 export const RequireAnyScope = (...scopes: Required1<string>): Decorator =>
