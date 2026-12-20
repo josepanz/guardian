@@ -23,6 +23,13 @@ primary_region = "iad"
   GUARDIAN_SEED_TENANT_SLUG = "platform"
   GUARDIAN_SEED_CONFIRM = "platform"
   NODE_OPTIONS = "--max-old-space-size=320"
+  # Sin SMS: canal apagado a proposito. El email es obligatorio en produccion (SMTP de un proveedor gratuito;
+  # SMTP_USER y SMTP_PASSWORD van como secretos: `fly secrets set`).
+  NOTIFY_SMS_PROVIDERS = "none"
+  NOTIFY_EMAIL_PROVIDERS = "smtp"
+  NOTIFY_EMAIL_FROM = "no-reply@example.com"
+  SMTP_HOST = "smtp.example.com"
+  SMTP_PORT = "587"
 
 [http_service]
   internal_port = 3000

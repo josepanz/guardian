@@ -56,10 +56,19 @@ services:
       # Heap de V8 para ~512 MB (viene en la imagen; se deja explicito para poder ajustarlo).
       - key: NODE_OPTIONS
         value: --max-old-space-size=320
-      # Correo de verificacion y recuperacion: SMTP de un proveedor con plan gratuito (ejemplo).
-      # - key: NOTIFY_EMAIL_PROVIDERS
-      #   value: smtp
-      # - key: NOTIFY_EMAIL_FROM
-      #   value: no-reply@example.com
-      # - key: SMTP_HOST
-      #   value: smtp.example.com
+      # Sin SMS: el canal queda apagado a proposito (sin esto, en produccion no arranca sin proveedor de SMS).
+      - key: NOTIFY_SMS_PROVIDERS
+        value: none
+      # Correo de verificacion y recuperacion (obligatorio en produccion): SMTP de un proveedor con plan gratuito.
+      - key: NOTIFY_EMAIL_PROVIDERS
+        value: smtp
+      - key: NOTIFY_EMAIL_FROM
+        value: no-reply@example.com
+      - key: SMTP_HOST
+        value: smtp.example.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false

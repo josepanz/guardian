@@ -153,34 +153,43 @@ Estos valores son el **default**; se pueden sobrescribir por API (ver 3.14). Los
 
 Si en la base hay proveedores activos del canal, ganan sobre estas variables (ver 3.14). Un proveedor solo se arma si tiene su configuración mínima. **`NOTIFY_EMAIL_FROM` es obligatoria** si hay `SMTP_HOST`, `SES_REGION` o `SENDGRID_API_KEY`.
 
-| Variable                       | Default     | Rango / valores                                    | Efecto                                                                                 |
-| ------------------------------ | ----------- | -------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `NOTIFY_SMS_PROVIDERS`         | sin definir | lista de `twilio`, `infobip`, `aws-sns`, `console` | Cadena de failover de SMS, en orden. Un nombre desconocido falla el arranque.          |
-| `NOTIFY_EMAIL_PROVIDERS`       | sin definir | lista de `smtp`, `ses`, `sendgrid`, `console`      | Cadena de failover de email, en orden.                                                 |
-| `NOTIFY_DEFAULT_PHONE_PREFIX`  | sin definir | `+` y 1 a 4 dígitos (`^\+[1-9][0-9]{0,3}$`)        | Prefijo que se antepone a teléfonos sin código de país. Sin valor no se asume ninguno. |
-| `NOTIFY_DEFAULT_LOCALE`        | `es`        | `es`, `en`, `pt`                                   | Idioma por defecto de plantillas.                                                      |
-| `NOTIFY_EMAIL_FROM`            | sin definir | hasta 254                                          | Remitente de los emails.                                                               |
-| `NOTIFY_PROVIDER_TIMEOUT_MS`   | `5000`      | 500 a 30000                                        | Timeout por intento a un proveedor.                                                    |
-| `NOTIFY_BREAKER_ERROR_PERCENT` | `50`        | 1 a 100                                            | Circuit breaker: porcentaje de error que abre el circuito.                             |
-| `NOTIFY_BREAKER_VOLUME`        | `5`         | 1 a 1000                                           | Circuit breaker: mínimo de requests antes de evaluar.                                  |
-| `NOTIFY_BREAKER_RESET_MS`      | `30000`     | 100 a 3600000                                      | Circuit breaker: espera antes de reintentar un proveedor abierto.                      |
-| `TWILIO_ACCOUNT_SID`           | sin definir | hasta 64                                           | Twilio (requiere las tres: SID, token y `TWILIO_FROM`).                                |
-| `TWILIO_AUTH_TOKEN`            | sin definir | hasta 128                                          | Secreto de Twilio.                                                                     |
-| `TWILIO_FROM`                  | sin definir | hasta 32                                           | Remitente de Twilio.                                                                   |
-| `INFOBIP_BASE_URL`             | sin definir | URL válida                                         | Infobip (requiere base URL y API key).                                                 |
-| `INFOBIP_API_KEY`              | sin definir | hasta 256                                          | Secreto de Infobip.                                                                    |
-| `INFOBIP_FROM`                 | sin definir | hasta 32                                           | Remitente de Infobip.                                                                  |
-| `AWS_SNS_REGION`               | sin definir | hasta 32                                           | Región de AWS SNS (credenciales por la cadena estándar del SDK).                       |
-| `AWS_SNS_SENDER_ID`            | sin definir | hasta 11                                           | Sender ID alfanumérico de SNS.                                                         |
-| `SMTP_HOST`                    | sin definir | hasta 253                                          | Servidor SMTP.                                                                         |
-| `SMTP_PORT`                    | `587`       | puerto válido                                      | Puerto SMTP.                                                                           |
-| `SMTP_SECURE`                  | `false`     | boolean                                            | TLS implícito (típico en el puerto 465).                                               |
-| `SMTP_USER`                    | sin definir | hasta 254                                          | Usuario SMTP.                                                                          |
-| `SMTP_PASSWORD`                | sin definir | hasta 256                                          | Secreto SMTP.                                                                          |
-| `SES_REGION`                   | sin definir | hasta 32                                           | Región de Amazon SES (credenciales por la cadena estándar del SDK).                    |
-| `SENDGRID_API_KEY`             | sin definir | hasta 256                                          | Secreto de SendGrid.                                                                   |
+| Variable                       | Default     | Rango / valores                                              | Efecto                                                                                                                                                |
+| ------------------------------ | ----------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NOTIFY_SMS_PROVIDERS`         | sin definir | lista de `twilio`, `infobip`, `aws-sns`, `console`, o `none` | Cadena de failover de SMS, en orden. Un nombre desconocido falla el arranque. **`none`** apaga el canal (ver abajo); no se combina con otros nombres. |
+| `NOTIFY_EMAIL_PROVIDERS`       | sin definir | lista de `smtp`, `ses`, `sendgrid`, `console`                | Cadena de failover de email, en orden. **`none` no se admite** (falla el arranque).                                                                   |
+| `NOTIFY_DEFAULT_PHONE_PREFIX`  | sin definir | `+` y 1 a 4 dígitos (`^\+[1-9][0-9]{0,3}$`)                  | Prefijo que se antepone a teléfonos sin código de país. Sin valor no se asume ninguno.                                                                |
+| `NOTIFY_DEFAULT_LOCALE`        | `es`        | `es`, `en`, `pt`                                             | Idioma por defecto de plantillas.                                                                                                                     |
+| `NOTIFY_EMAIL_FROM`            | sin definir | hasta 254                                                    | Remitente de los emails.                                                                                                                              |
+| `NOTIFY_PROVIDER_TIMEOUT_MS`   | `5000`      | 500 a 30000                                                  | Timeout por intento a un proveedor.                                                                                                                   |
+| `NOTIFY_BREAKER_ERROR_PERCENT` | `50`        | 1 a 100                                                      | Circuit breaker: porcentaje de error que abre el circuito.                                                                                            |
+| `NOTIFY_BREAKER_VOLUME`        | `5`         | 1 a 1000                                                     | Circuit breaker: mínimo de requests antes de evaluar.                                                                                                 |
+| `NOTIFY_BREAKER_RESET_MS`      | `30000`     | 100 a 3600000                                                | Circuit breaker: espera antes de reintentar un proveedor abierto.                                                                                     |
+| `TWILIO_ACCOUNT_SID`           | sin definir | hasta 64                                                     | Twilio (requiere las tres: SID, token y `TWILIO_FROM`).                                                                                               |
+| `TWILIO_AUTH_TOKEN`            | sin definir | hasta 128                                                    | Secreto de Twilio.                                                                                                                                    |
+| `TWILIO_FROM`                  | sin definir | hasta 32                                                     | Remitente de Twilio.                                                                                                                                  |
+| `INFOBIP_BASE_URL`             | sin definir | URL válida                                                   | Infobip (requiere base URL y API key).                                                                                                                |
+| `INFOBIP_API_KEY`              | sin definir | hasta 256                                                    | Secreto de Infobip.                                                                                                                                   |
+| `INFOBIP_FROM`                 | sin definir | hasta 32                                                     | Remitente de Infobip.                                                                                                                                 |
+| `AWS_SNS_REGION`               | sin definir | hasta 32                                                     | Región de AWS SNS (credenciales por la cadena estándar del SDK).                                                                                      |
+| `AWS_SNS_SENDER_ID`            | sin definir | hasta 11                                                     | Sender ID alfanumérico de SNS.                                                                                                                        |
+| `SMTP_HOST`                    | sin definir | hasta 253                                                    | Servidor SMTP.                                                                                                                                        |
+| `SMTP_PORT`                    | `587`       | puerto válido                                                | Puerto SMTP.                                                                                                                                          |
+| `SMTP_SECURE`                  | `false`     | boolean                                                      | TLS implícito (típico en el puerto 465).                                                                                                              |
+| `SMTP_USER`                    | sin definir | hasta 254                                                    | Usuario SMTP.                                                                                                                                         |
+| `SMTP_PASSWORD`                | sin definir | hasta 256                                                    | Secreto SMTP.                                                                                                                                         |
+| `SES_REGION`                   | sin definir | hasta 32                                                     | Región de Amazon SES (credenciales por la cadena estándar del SDK).                                                                                   |
+| `SENDGRID_API_KEY`             | sin definir | hasta 256                                                    | Secreto de SendGrid.                                                                                                                                  |
 
 En producción, sin ningún proveedor real configurado (ni en base ni en entorno) el canal falla cerrado; `console` es solo para desarrollo.
+
+### Apagar el SMS a propósito: `NOTIFY_SMS_PROVIDERS=none`
+
+Un despliegue chico (free-tier, una app que no usa SMS) no necesita un proveedor de SMS. Con `NOTIFY_SMS_PROVIDERS=none` el canal queda **apagado a propósito**: el arranque en producción no exige proveedor de SMS (se registra una sola vez `canal sms apagado (NOTIFY_SMS_PROVIDERS=none)`) y el factor `sms` deja de existir para todos:
+
+- **Fallo cerrado y sin filtrar configuración.** El factor `sms` se quita de los factores efectivos (`allowedFactors`) de cualquier usuario, tenant, rol o cliente: no se ofrece en el login ni en «Mi cuenta», no se puede enrolar ni verificar y no se envía ningún OTP por SMS. Es el mismo camino que un factor que la política no admite, con la misma respuesta genérica. Si una política solo permite `sms`, no queda ningún factor: con `mode: required` el usuario queda en «enrolar» sin factor disponible (se corrige la política o se configura un proveedor).
+- **`none` gana sobre la base.** Si en `admin-notification-providers` hay proveedores de SMS activos, **se ignoran** (el arranque lo avisa con un warning). Para volver a usar SMS hay que quitar `none` de la variable y reiniciar: así un apagado explícito no se reactiva por una fila de la base.
+- **No se combina:** `none,twilio` falla el arranque con un error claro.
+- **El email no se puede apagar** (`NOTIFY_EMAIL_PROVIDERS=none` falla el arranque): sirve a la verificación de correo y al restablecimiento de contraseña. En producción sigue siendo obligatorio al menos un proveedor de email, por entorno o en la base.
 
 ## 3.10 Captcha
 
