@@ -2108,7 +2108,8 @@ model AppAttestKey {
   keyId       String   @map("key_id")
   // SPKI DER en base64 de la clave pública P-256.
   publicKey   String   @map("public_key")
-  counter     Int      @default(0)
+  // uint32 de App Attest: no cabe en INTEGER (int32), por eso BIGINT.
+  counter     BigInt   @default(0)
   // `production` | `development`
   environment String
   lastUsedAt  DateTime @default(now()) @map("last_used_at") @db.Timestamptz(3)

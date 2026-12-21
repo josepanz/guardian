@@ -12,7 +12,7 @@ CREATE TABLE "app_attest_key" (
   "client_id"    UUID           NOT NULL,
   "key_id"       TEXT           NOT NULL,
   "public_key"   TEXT           NOT NULL,
-  "counter"      INTEGER        NOT NULL DEFAULT 0,
+  "counter"      BIGINT         NOT NULL DEFAULT 0,
   "environment"  TEXT           NOT NULL,
   "last_used_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "created_at"   TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

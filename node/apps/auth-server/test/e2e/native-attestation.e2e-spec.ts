@@ -210,13 +210,13 @@ describe("atestación iOS (App Attest)", () => {
     const first = await login(client, flow1, iosAttestation(device, flow1)).expect(200);
     expect(bodyOf(first).next).toBe("done");
     expect(t.prisma.appAttestKey.rows).toHaveLength(1);
-    expect(t.prisma.appAttestKey.rows[0]).toMatchObject({ counter: 0, environment: "production" });
+    expect(t.prisma.appAttestKey.rows[0]).toMatchObject({ counter: 0n, environment: "production" });
     expect(attestAudits()).toContainEqual({ outcome: "success", reason: "IOS_ATTESTATION" });
 
     // Aserción con contador 1 en otro flujo.
     const flow2 = await start(client);
     await login(client, flow2, iosAssertion(device, flow2, 1)).expect(200);
-    expect(t.prisma.appAttestKey.rows[0]?.counter).toBe(1);
+    expect(t.prisma.appAttestKey.rows[0]?.counter).toBe(1n);
 
     // Contador repetido (aunque la firma sea del flujo actual): rechazado.
     const flow3 = await start(client);
@@ -226,7 +226,21 @@ describe("atestación iOS (App Attest)", () => {
     await login(client, flow3, iosAssertion(device, flow3, 0)).expect(403);
     // Contador mayor: pasa y el guardado avanza al nuevo valor.
     await login(client, flow3, iosAssertion(device, flow3, 5)).expect(200);
-    expect(t.prisma.appAttestKey.rows[0]?.counter).toBe(5);
+    expect(t.prisma.appAttestKey.rows[0]?.counter).toBe(5n);
+  });
+
+  it("acepta contadores uint32 mayores a int32 (BIGINT) y rechaza más de 2^32-1", async () => {
+    const client = await seedNative({ mode: "enforce", ios: IOS });
+    const device = makeDevice();
+    const f0 = await start(client);
+    await login(client, f0, iosAttestation(device, f0)).expect(200);
+    const f1 = await start(client);
+    await login(client, f1, iosAssertion(device, f1, 4_294_967_295)).expect(200);
+    expect(t.prisma.appAttestKey.rows.find((r) => r.clientId === client.id)?.counter).toBe(
+      4_294_967_295n,
+    );
+    const f2 = await start(client);
+    await login(client, f2, iosAssertion(device, f2, 4_294_967_295)).expect(403);
   });
 
   it("una aserción firmada para otro flujo no sirve (desafío ligado al flujo)", async () => {

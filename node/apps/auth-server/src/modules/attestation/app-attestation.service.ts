@@ -54,7 +54,7 @@ const TOKEN_MAX = 16_384;
 const OBJECT_MAX = 16_384;
 const ASSERTION_MAX = 4096;
 const KEY_ID_MAX = 128;
-const INT32_MAX = 2_147_483_647;
+const UINT32_MAX = 4_294_967_295;
 /** Un token de Play Integrity vive 5 min; se recuerda un poco más para el anti-replay. */
 const REPLAY_TTL_MS = 10 * 60 * 1000;
 
@@ -280,7 +280,7 @@ export class AppAttestationService {
           clientId: i.client.id,
           keyId: attested.keyId,
           publicKey: attested.publicKey,
-          counter: 0,
+          counter: 0n,
           environment: ios.environment,
         },
       });
@@ -321,11 +321,11 @@ export class AppAttestationService {
       }
     }
     if (counter === undefined) throw last ?? new AttestError("ASSERT_SIGNATURE");
-    if (counter > INT32_MAX) throw new AttestError("ASSERT_COUNTER");
+    if (counter > UINT32_MAX) throw new AttestError("ASSERT_COUNTER");
     // Atómico: solo avanza si el contador guardado es menor (dos aserciones iguales: gana una).
     const advanced = await this.prisma.appAttestKey.updateMany({
-      where: { id: stored.id, counter: { lt: counter } },
-      data: { counter, lastUsedAt: this.clock.nowDate() },
+      where: { id: stored.id, counter: { lt: BigInt(counter) } },
+      data: { counter: BigInt(counter), lastUsedAt: this.clock.nowDate() },
     });
     if (advanced.count === 0) throw new AttestError("ASSERT_COUNTER");
     return { ok: true, how: "IOS_ASSERTION" };
