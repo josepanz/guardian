@@ -391,14 +391,14 @@ export class SelfServiceService {
       where: { publicId: sessionPublicId, userId: p.userId, tenantId: p.tenantId, revokedAt: null },
     });
     if (session === null) throw new NotFoundException();
-    await this.sessions.revoke(session.id);
+    await this.sessions.revoke(session.id, "user");
     const current = session.publicId === p.sessionId;
     await this.record(p, "me.session.revoke", "success", `session:${session.publicId}`);
     return current;
   }
 
   async revokeOtherSessions(p: SelfPrincipal): Promise<{ revoked: number }> {
-    const revoked = await this.sessions.revokeOthersForUser(p.userId, p.sessionId);
+    const revoked = await this.sessions.revokeOthersForUser(p.userId, p.sessionId, "user");
     await this.record(p, "me.session.revoke-others", "success", "", String(revoked));
     return { revoked };
   }
@@ -435,7 +435,7 @@ export class SelfServiceService {
         data: { id: a.user.publicId, via: "self_service" },
       });
     });
-    await this.sessions.revokeOthersForUser(a.user.id, p.sessionId);
+    await this.sessions.revokeOthersForUser(a.user.id, p.sessionId, "password_changed");
     await this.notifications.send({
       channel: "email",
       to: a.user.email,

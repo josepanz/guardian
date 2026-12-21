@@ -317,6 +317,57 @@ describe("autoservicio /v1/me (e2e, sin base)", () => {
       await me.get("/v1/me").expect(401);
     });
 
+    it("emite session.revoked por cada camino de revocación propio (user y password_changed)", async () => {
+      await t.prisma.webhookEndpoint.create({
+        data: {
+          tenantId: tenant.id,
+          events: ["session.revoked"],
+          status: "active",
+          deletedAt: null,
+        },
+      });
+      const sessionEvents = (): { payload: Record<string, unknown> }[] =>
+        t.prisma.webhookEvent.rows.filter((e) => e.type === "session.revoked") as never;
+      const user = await newUser();
+      const me = await as(user);
+      const mk = async (): Promise<Row> =>
+        asRow(
+          await t.prisma.session.create({
+            data: {
+              tenantId: tenant.id,
+              userId: user.id,
+              expiresAt: new Date(t.clock.nowDate().getTime() + 3_600_000),
+            },
+          }),
+        );
+      const before = sessionEvents().length;
+      const one = await mk();
+      await me.delete(`/v1/me/sessions/${one.publicId}`).expect(204);
+      const afterOne = sessionEvents().slice(before);
+      expect(afterOne).toHaveLength(1);
+      expect(afterOne[0]?.payload).toMatchObject({
+        sessionId: one.publicId,
+        userId: user.publicId,
+        reason: "user",
+      });
+      await mk();
+      await me.post("/v1/me/sessions/revoke-others").expect(200);
+      const afterOthers = sessionEvents().slice(before + 1);
+      expect(afterOthers.length).toBeGreaterThanOrEqual(1);
+      expect(afterOthers.every((e) => e.payload.reason === "user")).toBe(true);
+      const mark = sessionEvents().length;
+      await mk();
+      await me
+        .post("/v1/me/password", {
+          currentPassword: PASSWORD,
+          newPassword: "una contraseña nueva bien larga 43",
+        })
+        .expect(204);
+      const afterPassword = sessionEvents().slice(mark);
+      expect(afterPassword.length).toBeGreaterThanOrEqual(1);
+      expect(afterPassword.every((e) => e.payload.reason === "password_changed")).toBe(true);
+    });
+
     it("revoke-others deja viva la actual y revoca el resto", async () => {
       const user = await newUser();
       const me = await as(user);

@@ -26,14 +26,30 @@ import {
   type World,
 } from "../support/oauth-fixtures";
 
+/** Eventos `session.revoked` del outbox (20a), del más viejo al más nuevo. */
+function sessionRevokedReasons(t: TestApp): string[] {
+  return t.prisma.webhookEvent.rows
+    .filter((e) => e.type === "session.revoked")
+    .map((e) => String((e.payload as Record<string, unknown>).reason));
+}
+
 describe("endpoint de token (e2e, sin base)", () => {
   let t: TestApp;
   let world: World;
   let spa: ClientSeed;
+  const reasons = (): string[] => sessionRevokedReasons(t);
 
   beforeAll(async () => {
     t = await createTestApp({ THROTTLE_LIMIT: "5000" });
     world = await seedWorld(t);
+    await t.prisma.webhookEndpoint.create({
+      data: {
+        tenantId: world.tenant.id,
+        events: ["session.revoked"],
+        status: "active",
+        deletedAt: null,
+      },
+    });
     spa = await seedClient(t, world);
   });
   afterAll(async () => {
@@ -87,8 +103,10 @@ describe("endpoint de token (e2e, sin base)", () => {
     it("el código es de un solo uso: el reuso falla y revoca lo ya emitido (refresh y access)", async () => {
       const flow = await obtainCode(t, { client: spa });
       const first = bodyOf(await redeem(t, spa, flow).expect(200));
+      const before = reasons().length;
       const second = await redeem(t, spa, flow).expect(400);
       expect(second.body).toMatchObject({ error: "invalid_grant" });
+      expect(reasons().slice(before)).toEqual(["reuse_detected"]); // session.revoked del reuso de código
       const refreshed = await tokenRequest(t, {
         grant_type: "refresh_token",
         client_id: spa.clientId,
@@ -430,8 +448,10 @@ describe("endpoint de token (e2e, sin base)", () => {
     it("el reuso de un refresh ya rotado falla y revoca la familia entera (incluido el token nuevo)", async () => {
       const { body } = await login();
       const r1 = bodyOf(await refresh(spa, String(body.refresh_token)).expect(200));
+      const before = reasons().length;
       const reuse = await refresh(spa, String(body.refresh_token)).expect(400);
       expect(reuse.body).toMatchObject({ error: "invalid_grant" });
+      expect(reasons().slice(before)).toEqual(["reuse_detected"]); // session.revoked del reuso de refresh
       await refresh(spa, String(r1.refresh_token)).expect(400);
       // el access token ligado a la sesión revocada tampoco pasa userinfo
       await http()
@@ -581,12 +601,14 @@ describe("endpoint de token (e2e, sin base)", () => {
         .set("Origin", "https://evil.example.com")
         .set("X-CSRF-Token", csrf)
         .expect(403);
+      const before = reasons().length;
       const out = await http()
         .post("/oauth2/logout")
         .set("Cookie", cookie)
         .set("Origin", APP_ORIGIN)
         .set("X-CSRF-Token", csrf)
         .expect(204);
+      expect(reasons().slice(before)).toEqual(["logout"]); // session.revoked del logout BFF
       const cleared = cookiesOf(out);
       expect(cleared.some((c) => c.startsWith("__Host-gdn_at=;") && c.includes("Max-Age=0"))).toBe(
         true,

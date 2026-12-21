@@ -191,7 +191,7 @@ export class AdminUsersService {
       }
       return row;
     });
-    if (input.status === "disabled") await this.sessions.revokeAllForUser(user.id);
+    if (input.status === "disabled") await this.sessions.revokeAllForUser(user.id, "admin");
     await this.record(caller, "update", updated);
     return view(updated);
   }
@@ -211,7 +211,7 @@ export class AdminUsersService {
         data: { id: user.publicId },
       });
     });
-    await this.sessions.revokeAllForUser(user.id);
+    await this.sessions.revokeAllForUser(user.id, "admin");
     await this.record(caller, "delete", user);
   }
 

@@ -511,7 +511,7 @@ export class InteractionService {
 
   /** Cancela la interacción con `access_denied` al `redirect_uri` (denegar consentimiento o términos). */
   private async deny(i: LoadedInteraction): Promise<InteractionNext> {
-    if (i.row.sessionId !== null) await this.sessions.revoke(i.row.sessionId);
+    if (i.row.sessionId !== null) await this.sessions.revoke(i.row.sessionId, "consent_denied");
     if (i.params.deviceId !== undefined && i.params.deviceId !== null) {
       await this.prisma.deviceAuthorization.updateMany({
         where: { id: i.params.deviceId, status: "pending" },

@@ -119,7 +119,7 @@ export class RefreshTokenGrant extends GrantHandler {
     } catch (e) {
       const code = e instanceof GuardianError ? e.code : "ROTATE_ERROR";
       if (code === "REUSE_DETECTED") {
-        await this.sessions.revoke(session.id);
+        await this.sessions.revoke(session.id, "reuse_detected");
         await this.audit.recordSafe({
           scope: `tenant:${tenant.publicId}`,
           tenantId: tenant.id,

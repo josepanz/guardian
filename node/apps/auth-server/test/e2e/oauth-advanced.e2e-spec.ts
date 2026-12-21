@@ -30,6 +30,13 @@ const DOWNSTREAM = "https://downstream.example.com";
 const EXT_ISSUER = "https://idp.example.com";
 const EXT_AUDIENCE = "https://exchange.example.com";
 
+/** Eventos `session.revoked` del outbox (20a), del más viejo al más nuevo. */
+function sessionRevokedReasons(t: TestApp): string[] {
+  return t.prisma.webhookEvent.rows
+    .filter((e) => e.type === "session.revoked")
+    .map((e) => String((e.payload as Record<string, unknown>).reason));
+}
+
 describe("grants avanzados y protocolos auxiliares (e2e, sin base)", () => {
   let t: TestApp;
   let world: World;
@@ -38,6 +45,14 @@ describe("grants avanzados y protocolos auxiliares (e2e, sin base)", () => {
   beforeAll(async () => {
     t = await createTestApp({ THROTTLE_LIMIT: "5000" });
     world = await seedWorld(t);
+    await t.prisma.webhookEndpoint.create({
+      data: {
+        tenantId: world.tenant.id,
+        events: ["session.revoked"],
+        status: "active",
+        deletedAt: null,
+      },
+    });
     spa = await seedClient(t, world, {
       scopes: ["openid", "profile", "email", "reports:read"],
       postLogoutRedirectUris: ["https://app.example.com/"],
@@ -595,6 +610,7 @@ describe("grants avanzados y protocolos auxiliares (e2e, sin base)", () => {
     it("RP-initiated logout con id_token_hint revoca la sesión y redirige solo a URIs registradas", async () => {
       const tokens = await userTokens(spa, "openid");
       const hint = String(tokens.id_token);
+      const before = sessionRevokedReasons(t).length;
       const res = await http()
         .get("/oauth2/logout")
         .query({
@@ -603,6 +619,7 @@ describe("grants avanzados y protocolos auxiliares (e2e, sin base)", () => {
           state: "s9",
         })
         .expect(302);
+      expect(sessionRevokedReasons(t).slice(before)).toEqual(["logout"]);
       expect(String(res.headers.location)).toBe("https://app.example.com/?state=s9");
       await http()
         .get("/userinfo")
