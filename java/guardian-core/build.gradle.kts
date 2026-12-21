@@ -9,7 +9,7 @@ guardian {
 
 dependencies {
     // `api`: nimbus aparece en la firma pública (JWKSet, ECKey, JWTClaimsSet) de AccessTokenVerifier/Signer.
-    api("com.nimbusds:nimbus-jose-jwt:9.47")
+    api("com.nimbusds:nimbus-jose-jwt:9.48")
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
 
     // Jackson solo en test: lee los vectores de ../spec/vectors.
