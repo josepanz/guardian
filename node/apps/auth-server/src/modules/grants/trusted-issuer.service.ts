@@ -120,8 +120,11 @@ export class TrustedIssuerService {
       if (existing.status !== "active")
         throw new OAuthError("invalid_grant", { reason: "SUBJECT_UNKNOWN" });
       const source = await this.sourceOf(assertion.issuer, client.tenantId);
-      if (source?.id === existing.identitySourceId) {
-        await this.mapping.sync(source, existing, assertion.payload);
+      // Solo se sincroniza si el usuario pertenece a la fuente del emisor (sin fuente, nunca).
+      if (source !== null) {
+        if (existing.identitySourceId === source.id) {
+          await this.mapping.sync(source, existing, assertion.payload);
+        }
       }
       return existing;
     }
