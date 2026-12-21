@@ -23,6 +23,7 @@ import {
 } from "./admin-support";
 import { tenantMfaReasons } from "../mfa/mfa-policy";
 import { parseAuthSettings } from "../tenants/auth-settings";
+import { AdminRolesService } from "./admin-roles.service";
 import { MakerCheckerService, type ExecutionActor } from "./maker-checker.service";
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -62,6 +63,17 @@ export type CreateTenantResult =
   | { readonly status: "created"; readonly tenant: TenantView }
   | { readonly status: "pending"; readonly requestId: string };
 
+/** Nombres de rol cuya política MFA (`settings.mfa.roles`) difiere entre lo vigente y lo nuevo. */
+function changedMfaRoles(before: unknown, after: Record<string, unknown>): string[] {
+  const pick = (m: unknown): Record<string, unknown> =>
+    isRecord(m) && isRecord(m.roles) ? m.roles : {};
+  const a = pick(before);
+  const b = pick(after);
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(
+    (name) => JSON.stringify(a[name] ?? null) !== JSON.stringify(b[name] ?? null),
+  );
+}
+
 @Injectable()
 export class AdminTenantsService implements OnModuleInit {
   constructor(
@@ -70,6 +82,7 @@ export class AdminTenantsService implements OnModuleInit {
     private readonly makerChecker: MakerCheckerService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly signing: SigningKeysService,
+    private readonly roles: AdminRolesService,
   ) {}
 
   onModuleInit(): void {
@@ -207,14 +220,26 @@ export class AdminTenantsService implements OnModuleInit {
                 },
               }),
         };
-    const updated = await this.prisma.tenant.update({
-      where: { id: caller.tenantId },
-      data: {
-        ...(input.name === undefined ? {} : { name: input.name }),
-        ...(input.status === undefined ? {} : { status: input.status }),
-        ...(input.tokenProfile === undefined ? {} : { tokenProfile: input.tokenProfile }),
-        ...(settings === undefined ? {} : { settings }),
-      },
+    const changedRoles = input.mfa === undefined ? [] : changedMfaRoles(current.mfa, input.mfa);
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.tenant.update({
+        where: { id: caller.tenantId },
+        data: {
+          ...(input.name === undefined ? {} : { name: input.name }),
+          ...(input.status === undefined ? {} : { status: input.status }),
+          ...(input.tokenProfile === undefined ? {} : { tokenProfile: input.tokenProfile }),
+          ...(settings === undefined ? {} : { settings }),
+        },
+      });
+      // El MFA por rol vive en `settings.mfa.roles` (por nombre): cada rol cuya política cambió
+      // emite `role.changed` (21a) para que las apps resincronicen lo que exigen.
+      for (const name of changedRoles) {
+        const role = await tx.role.findFirst({
+          where: { tenantId: caller.tenantId, name, deletedAt: null },
+        });
+        if (role !== null) await this.roles.emitRoleChanged(tx, caller.tenantId, role, "updated");
+      }
+      return row;
     });
     await this.audit.recordSafe({
       scope: `tenant:${caller.tenantPublicId}`,
