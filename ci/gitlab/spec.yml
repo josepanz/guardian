@@ -10,5 +10,5 @@ spec:vectors:
   variables:
     PIP_CACHE_DIR: $CI_PROJECT_DIR/.cache/pip
   script:
-    - python -m pip install -r spec/reference/requirements-pq.txt
+    - python -m pip install --require-hashes -r spec/reference/requirements-pq.txt
     - python spec/reference/generate.py --check --require-pq

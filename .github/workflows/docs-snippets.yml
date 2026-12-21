@@ -14,7 +14,8 @@ on:
 
 concurrency:
   group: docs-snippets-${{ github.ref }}
-  cancel-in-progress: true
+  # Solo se cancela en PRs: un push a develop/qa/master nunca cancela a otro.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
 
@@ -78,7 +79,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - run: pip install -r requirements.txt
+      - run: pip install --require-hashes -r requirements.txt
       - run: python -m compileall -q .
       - run: python -c "import guardian_verifier, jwt; print(jwt.__version__)"
       - run: python -m unittest -v

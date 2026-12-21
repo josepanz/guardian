@@ -365,3 +365,53 @@ kubectl -n guardian-prod get pods,hpa,pdb
 kubectl -n guardian-prod logs job/guardian-migrate
 curl -fsS https://auth.example.com/health/ready
 ```
+
+## 12.8 CI y promociones
+
+El flujo de ramas es `feature → develop → qa → master`. En develop se corre **todo** el CI; en qa y master se evita repetir lo pesado cuando el código ya pasó en develop y la promoción solo agrega archivos de release. Lo decide un guardián reutilizable: `.github/workflows/promotion-gate.yml` (job `promotion-gate`, salida `heavy`).
+
+```mermaid
+flowchart TD
+  E[PR o push] --> B{Rama destino}
+  B -->|develop u otra| H[heavy true: todo corre]
+  B -->|qa o master| V{FULL_CI_QA o FULL_CI_MASTER es true?}
+  V -->|si| H
+  V -->|no| D{Ancestro de develop con ci-deploy, security y ci-node en success?}
+  D -->|no o no se pudo verificar| H
+  D -->|si| F{Solo cambian archivos de release?}
+  F -->|no| H
+  F -->|si| L[heavy false: se saltean los jobs pesados]
+```
+
+**Qué se saltea (solo si `heavy=false`):** el build de las imágenes y el humo con compose, el humo del standalone (`ci-deploy`: jobs `images` y `standalone`) y Trivy sobre las 3 imágenes (`security`: `trivy-image`). Son los jobs de 3 a 8 minutos.
+
+**Qué nunca se saltea:** lint, typecheck y tests unitarios (`ci-node`, `ci-java`, `ci-spec`), integración y Playwright, CodeQL, Semgrep, gitleaks, pnpm audit, dependency review, `docs-snippets`, la guía PDF y, sobre todo, **`release`** (construye, firma y publica las imágenes en cada push a develop, qa y master).
+
+**Condiciones para saltear (todas):**
+
+1. La variable del ambiente no fuerza el CI completo.
+2. El último commit de `develop` que es ancestro del head (`git merge-base`) tiene `ci-deploy`, `security` y `ci-node` en `success` en su **push a develop**.
+3. `git diff --name-only <ese commit> <head>` toca solo la lista cerrada de archivos que escribe semantic-release: `CHANGELOG.md` (en cualquier nivel), `node/apps/*/package.json`, `node/packages/*/package.json`, `node/package.json` y `java/gradle.properties`; y en los manifiestos solo cambia la línea de versión.
+
+Si cualquier condición falla, o no se puede verificar (API caída, falta un run, el CI de develop sigue en curso), el resultado es `heavy=true`: el gate falla siempre hacia la calidad. El motivo queda en el resumen del job (`$GITHUB_STEP_SUMMARY`): sha de develop usado, estado de cada workflow, archivos distintos y valor de la variable.
+
+Los jobs pesados usan `if: needs.gate.outputs.heavy != 'false'` (incluye el caso de que el gate falle) y un job saltado cuenta como correcto para GitHub, así que ningún check queda pendiente (los rulesets del repo hoy no exigen checks por nombre).
+
+### Forzar el CI completo por ambiente
+
+```bash
+gh variable set FULL_CI_QA --body true       # qa corre todo siempre
+gh variable set FULL_CI_MASTER --body true   # master corre todo siempre
+gh variable set FULL_CI_QA --body false      # vuelve al modo ahorro
+gh variable delete FULL_CI_MASTER            # equivale a no definida
+```
+
+Develop siempre corre todo; no hay variable para él.
+
+### Concurrencia
+
+Cada workflow agrupa por `workflow + rama`. Solo los PR cancelan la corrida anterior (`cancel-in-progress` es `true` para `pull_request`); un push a develop, qa o master nunca cancela a otro, para no perder un release o una evidencia.
+
+### Dependencias de CI con hashes
+
+Los `pip install` de CI usan `--require-hashes` (`docs/examples/no-libs/python/requirements.txt` y `spec/reference/requirements-pq.txt`, generados con `pip-compile --generate-hashes` desde el `.in` del mismo directorio). Para actualizar una versión, editá el `.in` y regenerá el `.txt`.
