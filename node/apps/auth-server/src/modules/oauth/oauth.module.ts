@@ -3,6 +3,7 @@
 // identidad se inyectan como listas (`GRANT_HANDLERS`, `IDENTITY_SOURCES`); agregar uno es
 // registrarlo acá, sin tocar el endpoint ni el servicio de autenticación.
 import { Module } from "@nestjs/common";
+import { AppleNotificationsService } from "../federation/apple-notifications.service";
 import { FederationService } from "../federation/federation.service";
 import { SourceSecretService } from "../identity/source-secret.service";
 import { LdapIdentitySource } from "../identity/sources/ldap-identity.source";
@@ -96,6 +97,7 @@ const GRANTS = [
     LdapIdentitySource,
     RemoteVerifierSource,
     FederationService,
+    AppleNotificationsService,
     {
       provide: IDENTITY_SOURCES,
       useFactory: (...sources: unknown[]) => sources,
@@ -151,6 +153,7 @@ const GRANTS = [
     SsoService,
     AccountService,
     FederationService,
+    AppleNotificationsService,
     SourceSecretService,
     PasswordPolicyService,
     AccessTokenVerifierService,
@@ -158,7 +161,10 @@ const GRANTS = [
     TokenEndpointService,
     TokenResponseService,
     AuthorizeService,
+    AuthorizeRequestService,
     AuthorizationCodeIssuer,
+    OpaqueTokenService,
+    JtiService,
     ParService,
     InteractionService,
     MfaFlowService,

@@ -1,0 +1,4 @@
+# Resource server de ejemplo: valida los access tokens de guardian con Spring Security, sin librerías de guardian.
+guardian:
+  issuer: https://auth.example.com # iss exacto; de acá se baja el discovery y la JWKS (con caché y refresco)
+  audience: https://api.example.com # aud = identificador del recurso (Resource Server) registrado en guardian

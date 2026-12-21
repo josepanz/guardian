@@ -5,7 +5,10 @@
 //  - si `aud` nombra más de un recurso registrado, no se emite `permissions` (nunca se mezclan
 //    permisos de dos APIs: el cliente debe pedir un solo `resource`);
 //  - usuario: permisos de sus roles vigentes (no vencidos, activos, no borrados) ∩ catálogo del recurso;
-//  - M2M (`sub` = client_id): scopes del cliente ∩ catálogo (el cliente ya los tiene acotados).
+//  - M2M (`sub` = client_id, oleada 20e): lo ASIGNADO al cliente (`client_resource_permission`) ∩ catálogo,
+//    y solo si el recurso está en la allowlist `audiences` del cliente; sin asignación no hay permisos
+//    (los scopes ya no se leen como permisos). El `scope` pedido solo acota, nunca amplía. No hay
+//    permisos directos a usuarios: un usuario recibe lo de sus roles.
 import { Injectable } from "@nestjs/common";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
@@ -52,9 +55,29 @@ export class ResourceClaimsService {
     const granted = await this.grantedKeys(i.tenantId, i.subject, byId);
     if (granted !== undefined) return tokenPermissions({ catalog: keys, granted, scope: i.scope });
     if (i.subject === i.clientId) {
-      return tokenPermissions({ catalog: keys, granted: undefined, scope: i.scope });
+      const clientGranted = await this.clientKeys(i, resource.identifier, byId);
+      return tokenPermissions({ catalog: keys, granted: clientGranted, scope: i.scope });
     }
     return [];
+  }
+
+  /** Permisos asignados al cliente M2M; vacío si el cliente no existe, está borrado o no tiene el recurso. */
+  private async clientKeys(
+    i: ResourceClaimInput,
+    resourceIdentifier: string,
+    catalog: ReadonlyMap<string, string>,
+  ): Promise<string[]> {
+    const client = await this.prisma.client.findFirst({
+      where: { clientId: i.clientId, tenantId: i.tenantId, deletedAt: null },
+    });
+    if (!client?.audiences.includes(resourceIdentifier)) return [];
+    const grants = await this.prisma.clientResourcePermission.findMany({
+      where: { tenantId: i.tenantId, clientId: client.id },
+    });
+    return grants.flatMap((g) => {
+      const key = catalog.get(g.resourcePermissionId);
+      return key === undefined ? [] : [key];
+    });
   }
 
   private async grantedKeys(

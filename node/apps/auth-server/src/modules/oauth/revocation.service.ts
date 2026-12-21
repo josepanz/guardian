@@ -65,6 +65,6 @@ export class RevocationService {
       where: { familyId: row.familyId, revokedAt: null },
       data: { revokedAt: this.clock.nowDate() },
     });
-    await this.sessions.revoke(row.sessionId);
+    await this.sessions.revoke(row.sessionId, "token_revoked");
   }
 }

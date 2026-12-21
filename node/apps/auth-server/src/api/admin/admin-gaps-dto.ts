@@ -133,6 +133,11 @@ export class CreateOAuthClientDto {
   @IsObject()
   mfa?: Record<string, unknown>;
 
+  /** Atestación de app (solo nativos; forma validada por el servicio: 422 con razones cerradas). */
+  @IsOptional()
+  @IsObject()
+  attestation?: Record<string, unknown>;
+
   /** `private_key_jwt`: JWK pública inicial (el contenido lo valida el core). */
   @IsOptional()
   @IsObject()
@@ -145,6 +150,11 @@ export class UpdateOAuthClientDto {
   @IsOptional()
   @IsObject()
   mfa?: Record<string, unknown> | null;
+
+  /** Atestación de app del cliente nativo; `null` la quita (vuelve a `off`). */
+  @IsOptional()
+  @IsObject()
+  attestation?: Record<string, unknown> | null;
 
   @IsOptional()
   @IsString()

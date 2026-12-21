@@ -15,6 +15,28 @@ import { Layout } from "../components/Layout";
 import { useI18n } from "../i18n/I18nProvider";
 import { targetFor } from "../navigation";
 
+type FederationSource = InteractionView["federation"][number];
+
+/**
+ * Texto del botón de una fuente: la marca ("Continuar con Google") si es de un proveedor y es la única de
+ * ese proveedor; con DOS o más del mismo proveedor se agrega el nombre que le puso el administrador
+ * ("Continuar con Google (Cuenta corporativa)") para que se distingan; una fuente genérica usa su nombre.
+ */
+function federationLabel(
+  t: ReturnType<typeof useI18n>["t"],
+  source: FederationSource,
+  all: readonly FederationSource[],
+): string {
+  if (source.provider === undefined) return t("login.federation.continue", { name: source.name });
+  const same = all.filter((s) => s.provider === source.provider).length;
+  return same > 1
+    ? t("login.federation.providerNamed", {
+        provider: source.provider === "google" ? "Google" : "Apple",
+        name: source.name,
+      })
+    : t(`login.federation.${source.provider}`);
+}
+
 export function LoginScreen(props: {
   readonly api: GuardianApi;
   readonly interactionId: string;
@@ -236,9 +258,7 @@ export function LoginScreen(props: {
               onClick={() => void federate(source.id)}
             >
               {source.provider !== undefined && <ProviderIcon provider={source.provider} />}
-              {source.provider === undefined
-                ? t("login.federation.continue", { name: source.name })
-                : t(`login.federation.${source.provider}`)}
+              {federationLabel(t, source, view.federation)}
             </button>
           ))}
         </section>

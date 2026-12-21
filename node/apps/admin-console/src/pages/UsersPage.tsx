@@ -22,6 +22,7 @@ import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 import { Tour } from "../tour/Tour";
+import { UsersImport } from "./UsersImport";
 
 const q = (cursor: string | undefined): string => query({ cursor });
 
@@ -272,6 +273,7 @@ export function UsersPage() {
           </form>
         </Section>
       )}
+      <UsersImport />
     </>
   );
 }

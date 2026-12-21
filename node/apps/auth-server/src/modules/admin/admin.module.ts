@@ -28,6 +28,7 @@ import { AdminRolesService } from "./admin-roles.service";
 import { AdminSourcesService } from "./admin-sources.service";
 import { AdminVisibilityService } from "./admin-visibility.service";
 import { AdminTenantsService } from "./admin-tenants.service";
+import { AdminUsersImportService } from "./admin-users-import.service";
 import { AdminUsersService } from "./admin-users.service";
 import { MakerCheckerService } from "./maker-checker.service";
 
@@ -35,6 +36,7 @@ const SERVICES = [
   MakerCheckerService,
   AdminTenantsService,
   AdminUsersService,
+  AdminUsersImportService,
   AdminRolesService,
   AdminMembershipsService,
   AdminSourcesService,

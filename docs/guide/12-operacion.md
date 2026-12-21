@@ -41,9 +41,21 @@ Son públicos, no pasan por el rate limit y no devuelven detalles internos.
 
 Con `OTEL_ENABLED=true` (obligatorio también `OTEL_EXPORTER_OTLP_ENDPOINT`, si no el arranque falla) el server exporta trazas OTLP por HTTP. `OTEL_SERVICE_NAME` (por defecto `guardian-auth-server`) identifica el servicio.
 
+**Métricas.** El mismo SDK exporta métricas por OTLP al mismo colector (`<endpoint>/v1/metrics`) sin configurar nada más; se ajustan con las variables estándar de OpenTelemetry: `OTEL_METRICS_EXPORTER=none` las apaga, `prometheus` expone un scrape en el puerto `OTEL_EXPORTER_PROMETHEUS_PORT` (9464 por defecto) y `console` las imprime. Con `OTEL_ENABLED=false` los instrumentos son no-op (costo cero). Hoy las emite el despachador de webhooks (siguiente sección); las métricas horarias del captcha viven en la base y se leen por la API de administración.
+
 ### Eventos de negocio (webhooks)
 
-El despachador corre en cada réplica (`WEBHOOKS_DISPATCH_ENABLED`, `WEBHOOKS_DISPATCH_INTERVAL_MS`, `WEBHOOKS_DISPATCH_BATCH`) y no expone métricas propias: la señal está en la tabla `webhook_delivery`, que se consulta con SQL de solo lectura (o desde el historial del panel, [14.7](14-eventos-webhooks.md)). Consultas para tus alertas:
+El despachador corre en cada réplica (`WEBHOOKS_DISPATCH_ENABLED`, `WEBHOOKS_DISPATCH_INTERVAL_MS`, `WEBHOOKS_DISPATCH_BATCH`). Emite **métricas OpenTelemetry** (con `OTEL_ENABLED=true`, ver arriba) y además la señal queda en la tabla `webhook_delivery`, que se consulta con SQL de solo lectura (o desde el historial del panel, [14.7](14-eventos-webhooks.md)).
+
+| Métrica                               | Tipo             | Etiquetas                                                           | Qué mide                                                                                  |
+| ------------------------------------- | ---------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `guardian.webhook.deliveries`         | contador         | `outcome` (`delivered`, `retried`, `failed`, `discarded`), `reason` | Cada resultado de una entrega: entregada, reprogramada (reintento), fallida o descartada. |
+| `guardian.webhook.attempts`           | contador         | `result` (`success`, `http_4xx`, `http_5xx`, `error`)               | Intentos HTTP contra tus receptores (`error` = sin respuesta: red, timeout, host).        |
+| `guardian.webhook.attempt.duration`   | histograma (ms)  | `result`                                                            | Latencia de cada intento HTTP.                                                            |
+| `guardian.webhook.pending`            | gauge            | —                                                                   | Entregas `pending` en el outbox (solo réplicas con `WEBHOOKS_DISPATCH_ENABLED=true`).     |
+| `guardian.webhook.oldest_pending_age` | gauge (segundos) | —                                                                   | Atraso de la entrega vencida más vieja; 0 si no hay. Debería ser de segundos.             |
+
+`reason` sale de un conjunto cerrado (`none`, `timeout`, `network`, `circuit_open`, `retries_exhausted`, `endpoint_deleted`, `endpoint_inactive`, `event_unknown`, `tenant_gone`, `unexpected`, `http_4xx`, `http_5xx`, `other`): **nunca** lleva el endpoint, el tenant ni la URL (cardinalidad acotada y sin datos de tus receptores). Los gauges consultan la base cada intervalo de exportación y solo se registran en las réplicas que despachan, para no contarlos N veces; en un despliegue con despacho dedicado tomá el valor de **cualquiera** de esas réplicas (no los sumes). Alertas sugeridas: `increase(guardian.webhook.deliveries{outcome="failed"}) > 0`, `guardian.webhook.oldest_pending_age > 900` y `rate(guardian.webhook.attempts{result="error"})` sostenido. Una métrica que falla nunca tumba una entrega. Consultas SQL equivalentes para tus alertas:
 
 ```sql
 -- dead-letter de la última hora, por endpoint
@@ -332,31 +344,31 @@ flowchart TD
   Q3 -->|429| C5[Rate limit o bloqueo por IP]
 ```
 
-| Síntoma                                                                    | Causa probable                                                                                 | Solución                                                                                                                                      |
-| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Arranque falla con `Configuración inválida: ...` (`ConfigError`)           | Variable fuera de rango o ausente. El mensaje lista nombres, nunca valores                     | Corregir las variables listadas ([03-configuracion](03-configuracion.md))                                                                     |
-| `MASTER_KEY_PROVIDER=env no se permite en producción`                      | Provider `env` en `NODE_ENV=production`                                                        | Usar `file`, `pkcs11` o `db`; o `MASTER_KEY_ALLOW_ENV_IN_PRODUCTION=true` bajo tu responsabilidad                                             |
-| `MASTER_KEY_PROVIDER=db requiere GUARDIAN_KEK_FILES o GUARDIAN_KEK_V<n>`   | Falta la KEK                                                                                   | Montar el archivo y definir `GUARDIAN_KEK_FILES`                                                                                              |
-| `GUARDIAN_KEK_V<n> no se permite en producción`                            | KEK por variable en producción                                                                 | Pasar a `GUARDIAN_KEK_FILES`                                                                                                                  |
-| `ISSUER_URL es obligatoria en producción` / `debe ser https en producción` | Falta o es http                                                                                | Definirla con https (también `LOGIN_UI_URL` y `ADMIN_CONSOLE_URL`)                                                                            |
-| Arranque falla con `MASTER_KEY_KCV_MISMATCH`                               | KEK equivocada o ROOT distinta de la guardada                                                  | Montar la KEK/ROOT correcta; comparar con el acta. No forzar                                                                                  |
-| Arranque falla con `MASTER_KEY_NOT_WRAPPED` o `MASTER_KEY_MISSING`         | Fila sin ROOT envuelta o versión ausente                                                       | Importar con `master-key-import.js` o restaurar el backup correcto ([migración env a db](../MIGRATION-MASTER-KEY-DB.md))                      |
-| Base vacía con provider `db` y el arranque falla                           | No hay versión y el bootstrap está apagado                                                     | Primer arranque con `GUARDIAN_MASTER_KEY_BOOTSTRAP=true`; apagarlo después                                                                    |
-| `/health/ready` 503 con `signingKey: down`                                 | Sin clave de firma activa (base nueva o restaurada)                                            | Verificar migraciones y esperar el chequeo de rotación; revisar logs                                                                          |
-| `/health/ready` 503 con `redis: down`                                      | `GUARDIAN_REDIS_URL` configurada pero inalcanzable                                             | Restablecer Redis, o quitar la variable para usar memoria por pod                                                                             |
-| Warning `Redis no configurado: se usa memoria por pod`                     | Sin `GUARDIAN_REDIS_URL`                                                                       | Esperado en un solo pod; con varias réplicas los límites y contadores no se comparten                                                         |
-| 401 en `/oauth2/token` con `invalid_client`                                | `client_id` o secreto incorrecto, secreto rotado, cliente suspendido o vencido                 | Regenerar o rotar la credencial; revisar `status` y `expiresAt`                                                                               |
-| 400 `invalid_grant`                                                        | Código usado dos veces, vencido (`AUTH_CODE_TTL_SECONDS`) o `code_verifier` incorrecto         | Reintentar el flujo completo                                                                                                                  |
-| 401 con `insufficient_user_authentication`                                 | El endpoint exige `acr` o `max_age` mayores                                                    | Repetir el login con MFA (step-up)                                                                                                            |
-| 403 en la API de administración                                            | Falta el permiso `recurso:acción` del endpoint                                                 | Asignar el rol o permiso; el 404 equivale a "no existe o no es tuyo"                                                                          |
-| 429 con `Retry-After`                                                      | Rate limit (`THROTTLE_LIMIT`, `FORM_THROTTLE_LIMIT`) o bloqueo progresivo por IP (`IP_LOCKED`) | Esperar `Retry-After`; revisar `TRUSTED_PROXIES`: si la IP real no se toma de `X-Forwarded-For`, todos los usuarios comparten la IP del proxy |
-| Usuario bloqueado                                                          | Superó `maxFailedAttempts` (política del tenant o `LOGIN_MAX_FAILED_ATTEMPTS`)                 | Esperar `lockoutSeconds`, o ajustar la política (`PUT .../login-policy`)                                                                      |
-| Errores CORS en el navegador                                               | Origen fuera de `CORS_ALLOWED_ORIGINS`                                                         | Agregarlo (`esquema://host[:puerto]`, sin path)                                                                                               |
-| Fuente web no carga                                                        | Origen fuera de `GUARDIAN_BRANDING_FONT_ORIGINS` o del CSP de la UI                            | Agregarlo a ambos (`GUARDIAN_CSP_FONT_ORIGINS`)                                                                                               |
-| Los validadores aceptan tokens viejos                                      | Caché de JWKS                                                                                  | Esperar `JWKS_CACHE_SECONDS`                                                                                                                  |
-| `audit/verify` con `ok: false`                                             | Manipulación o restauración parcial                                                            | Tratar como incidente ([OPERATIONS.md](../OPERATIONS.md), sección 6)                                                                          |
-| Retiro de master key 422 `MASTER_KEY_IN_USE`                               | Material vivo atado a esa versión                                                              | Dejar vencer, rotar o dar de baja y reintentar                                                                                                |
-| El job de purga no avanza                                                  | Otro proceso tiene el advisory lock, o falla el CronJob                                        | Ver `kubectl -n guardian-<env> logs job/<nombre>`                                                                                             |
+| Síntoma                                                                    | Causa probable                                                                                 | Solución                                                                                                                                                                                                                                                        |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Arranque falla con `Configuración inválida: ...` (`ConfigError`)           | Variable fuera de rango o ausente. El mensaje lista nombres, nunca valores                     | Corregir las variables listadas ([03-configuracion](03-configuracion.md))                                                                                                                                                                                       |
+| `MASTER_KEY_PROVIDER=env no se permite en producción`                      | Provider `env` en `NODE_ENV=production`                                                        | Usar `file`, `pkcs11` o `db`; o `MASTER_KEY_ALLOW_ENV_IN_PRODUCTION=true` bajo tu responsabilidad                                                                                                                                                               |
+| `MASTER_KEY_PROVIDER=db requiere GUARDIAN_KEK_FILES o GUARDIAN_KEK_V<n>`   | Falta la KEK                                                                                   | Montar el archivo y definir `GUARDIAN_KEK_FILES`                                                                                                                                                                                                                |
+| `GUARDIAN_KEK_V<n> no se permite en producción`                            | KEK por variable en producción                                                                 | Pasar a `GUARDIAN_KEK_FILES`                                                                                                                                                                                                                                    |
+| `ISSUER_URL es obligatoria en producción` / `debe ser https en producción` | Falta o es http                                                                                | Definirla con https (también `LOGIN_UI_URL` y `ADMIN_CONSOLE_URL`)                                                                                                                                                                                              |
+| Arranque falla con `MASTER_KEY_KCV_MISMATCH`                               | KEK equivocada o ROOT distinta de la guardada                                                  | Montar la KEK/ROOT correcta; comparar con el acta. No forzar                                                                                                                                                                                                    |
+| Arranque falla con `MASTER_KEY_NOT_WRAPPED` o `MASTER_KEY_MISSING`         | Fila sin ROOT envuelta o versión ausente                                                       | Importar con `master-key-import.js` o restaurar el backup correcto ([migración env a db](../MIGRATION-MASTER-KEY-DB.md))                                                                                                                                        |
+| Base vacía con provider `db` y el arranque falla                           | No hay versión y el bootstrap está apagado                                                     | Primer arranque con `GUARDIAN_MASTER_KEY_BOOTSTRAP=true`; apagarlo después                                                                                                                                                                                      |
+| `/health/ready` 503 con `signingKey: down`                                 | Sin clave de firma activa (base nueva o restaurada)                                            | Verificar migraciones y esperar el chequeo de rotación; revisar logs                                                                                                                                                                                            |
+| `/health/ready` 503 con `redis: down`                                      | `GUARDIAN_REDIS_URL` configurada pero inalcanzable                                             | Restablecer Redis, o quitar la variable para usar memoria por pod                                                                                                                                                                                               |
+| Warning `Redis no configurado: se usa memoria por pod`                     | Sin `GUARDIAN_REDIS_URL`                                                                       | Esperado en un solo pod; con varias réplicas los límites y contadores no se comparten                                                                                                                                                                           |
+| 401 en `/oauth2/token` con `invalid_client`                                | `client_id` o secreto incorrecto, secreto rotado, cliente suspendido o vencido                 | Regenerar o rotar la credencial; revisar `status` y `expiresAt`                                                                                                                                                                                                 |
+| 400 `invalid_grant`                                                        | Código usado dos veces, vencido (`AUTH_CODE_TTL_SECONDS`) o `code_verifier` incorrecto         | Reintentar el flujo completo                                                                                                                                                                                                                                    |
+| 401 con `insufficient_user_authentication`                                 | El endpoint exige `acr` o `max_age` mayores                                                    | Repetir el login con MFA (step-up)                                                                                                                                                                                                                              |
+| 403 en la API de administración                                            | Falta el permiso `recurso:acción` del endpoint                                                 | Asignar el rol o permiso; el 404 equivale a "no existe o no es tuyo"                                                                                                                                                                                            |
+| 429 con `Retry-After`                                                      | Rate limit (`THROTTLE_LIMIT`, `FORM_THROTTLE_LIMIT`) o bloqueo progresivo por IP (`IP_LOCKED`) | Esperar `Retry-After`; revisar `TRUSTED_PROXIES`: si la IP real no se toma de `X-Forwarded-For`, todos los usuarios comparten la IP del proxy (rangos por plataforma: [3.20](03-configuracion.md#320-trusted_proxies-por-plataforma-de-dónde-sacar-los-rangos)) |
+| Usuario bloqueado                                                          | Superó `maxFailedAttempts` (política del tenant o `LOGIN_MAX_FAILED_ATTEMPTS`)                 | Esperar `lockoutSeconds`, o ajustar la política (`PUT .../login-policy`)                                                                                                                                                                                        |
+| Errores CORS en el navegador                                               | Origen fuera de `CORS_ALLOWED_ORIGINS`                                                         | Agregarlo (`esquema://host[:puerto]`, sin path)                                                                                                                                                                                                                 |
+| Fuente web no carga                                                        | Origen fuera de `GUARDIAN_BRANDING_FONT_ORIGINS` o del CSP de la UI                            | Agregarlo a ambos (`GUARDIAN_CSP_FONT_ORIGINS`)                                                                                                                                                                                                                 |
+| Los validadores aceptan tokens viejos                                      | Caché de JWKS                                                                                  | Esperar `JWKS_CACHE_SECONDS`                                                                                                                                                                                                                                    |
+| `audit/verify` con `ok: false`                                             | Manipulación o restauración parcial                                                            | Tratar como incidente ([OPERATIONS.md](../OPERATIONS.md), sección 6)                                                                                                                                                                                            |
+| Retiro de master key 422 `MASTER_KEY_IN_USE`                               | Material vivo atado a esa versión                                                              | Dejar vencer, rotar o dar de baja y reintentar                                                                                                                                                                                                                  |
+| El job de purga no avanza                                                  | Otro proceso tiene el advisory lock, o falla el CronJob                                        | Ver `kubectl -n guardian-<env> logs job/<nombre>`                                                                                                                                                                                                               |
 
 Comprobaciones tras cada despliegue:
 
@@ -469,12 +481,45 @@ Requisitos de despliegue:
 
 - `GET /v1/federation/start` y `/v1/federation/callback` se sirven desde el **origen del issuer** (`ISSUER_URL`) y el navegador debe poder llegar a ambos: el inicio es una navegación de nivel superior, no un `fetch` de login-ui, justamente para que la cookie quede en el origen del callback aunque `LOGIN_UI_URL` sea otro. En la imagen `standalone` (`SERVE_UI`) todo es un solo origen.
 - Un proxy o CDN delante del auth-server no debe quitar `Set-Cookie` de `/v1/federation/start` ni `Cookie` en `/v1/federation/callback`, ni cachear esas rutas (las respuestas llevan `Cache-Control: no-store`).
-- `Secure` exige https en producción (en desarrollo, `http://localhost` lo acepta el navegador). Un navegador que bloquee las cookies `SameSite=None` hace fallar el login con Apple: el síntoma es `federation-binding-mismatch` en el log del servidor y el navegador en `/error`.
+- `Secure` exige https en producción (en desarrollo, `http://localhost` lo acepta el navegador). Un navegador que bloquee las cookies `SameSite=None` hace fallar el login con Apple: el síntoma es `federation-binding-mismatch` en el log del servidor (y un evento de auditoría `FEDERATION_BINDING_MISMATCH`) y el navegador en `/error`.
 - Las transacciones creadas antes de actualizar a esta versión no tienen binding y fallan en genérico: el usuario solo repite el login.
+
+### Cookie de la interacción (`__Secure-gd_ix_`)
+
+Desde la oleada 20d **toda** interacción de login de navegador (no solo la federación) queda ligada al navegador que la inició. `GET /oauth2/authorize` fija una cookie por interacción y cada paso la exige ([5.3](05-flujos.md#binding-de-la-interacción-al-navegador-oleada-20d)).
+
+| Atributo  | Valor                                                                                                                          |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Nombre    | `__Secure-gd_ix_<id corto>`: 12 caracteres del SHA-256 del `interaction_id` (no revela el id; no depende de la master key)     |
+| Valor     | 256 bits aleatorios; en la base solo su HMAC (`oauth_interaction.browser_binding_hash`)                                        |
+| Flags     | `HttpOnly; Secure`, sin `Domain`; `SameSite=Lax` (el último paso y el inicio de federación son navegaciones de nivel superior) |
+| `Path`    | `/`: cubre `/v1/interactions`, `/v1/federation/start` y `/oauth2/authorize/resume`, que no comparten otro prefijo              |
+| `Max-Age` | `INTERACTION_TTL_SECONDS`; se borra al completar la interacción en `resume`                                                    |
+| Exentas   | Interacciones nativas (`/v1/native/login/*`): no hay navegador                                                                 |
+
+Requisitos y operación:
+
+- login-ui debe llamar al auth-server **desde el mismo origen o sitio** con rutas relativas (el comportamiento de fábrica, `credentials: "same-origin"`): la cookie viaja sola y la UI no necesitó cambios. Detrás de un proxy, no quites `Set-Cookie` de `/oauth2/authorize` ni de `/v1/device/verify`, ni `Cookie` en `/v1/interactions/*`, `/v1/federation/start` y `/oauth2/authorize/resume`.
+- Desarrollo sin https: se sigue la convención del resto de las cookies (`Secure` con prefijo); `http://localhost` lo aceptan los navegadores actuales. En un host `http` que no sea `localhost` el navegador la descarta y **ningún login de navegador funciona**: usá https (o `localhost`).
+- Un navegador que bloquea las cookies propias, o abrir el enlace de login en otro navegador o perfil, muestra la pantalla de «interacción expirada»: la persona repite el login desde la aplicación.
+- **Al actualizar:** las interacciones que estaban en vuelo (TTL de 10 minutos por defecto) no tienen hash y se rechazan; la persona solo reinicia. La migración `20270104000000_interaction_browser_binding` agrega dos columnas (nula y booleana con default): compatible hacia atrás.
+- **Auditoría:** cada rechazo es `INTERACTION_BINDING_MISMATCH` (acción `interaction.binding-mismatch`, resultado `denied`, actor `anonymous`) con la interacción (id interno) y el cliente, y **nunca** el valor ni el hash de la cookie ni el `interaction_id`. Pocos casos son navegadores con cookies bloqueadas; una ráfaga es un intento de login CSRF o de reuso de un `interaction_id` robado. Solo se audita una interacción **viva** (las inexistentes o vencidas dan el mismo 404 sin evento).
+- Pruebas: los e2e simulan al navegador con `test/support/browser-jar.ts` (reenvía la cookie de esa interacción); `withoutBrowserJar` simula a otro navegador.
+
+### Notificaciones de Apple: dónde configurar la URL
+
+Para que guardian reciba los avisos de revocación de consentimiento y borrado de cuenta ([5.8](05-flujos.md#notificaciones-server-to-server-de-apple-oleada-20d)):
+
+1. En la fuente Apple ya creada, anotá su **id público** (el `id` que devuelve la API de fuentes).
+2. En [Apple Developer](https://developer.apple.com/account) → Certificates, Identifiers & Profiles → **Identifiers** → tu **Services ID** (el `clientId` de la fuente) → Configure Sign in with Apple → campo **Server-to-Server Notification Endpoint**.
+3. Cargá `https://<tu-issuer>/v1/federation/apple/notifications/<id público de la fuente>` (por ejemplo `https://auth.example.com/v1/federation/apple/notifications/src_EXAMPLE`). Debe ser https con certificado público válido y accesible desde internet.
+4. Si usás también el login nativo, los avisos de la app (bundle id) llegan al endpoint del **App ID**/Services ID que lo tenga configurado; el `aud` aceptado incluye `clientId`, `audiences` y `nativeClientIds` de la fuente.
+
+Operación: el host de la JWKS de Apple (`appleid.apple.com`) ya está en la allowlist de salida del preset ([12.9](#129-login-con-google-y-con-apple-allowlist-de-salida-y-rotación-de-la-clave-p8)). La respuesta es `200` para cualquier notificación firmada válida, así que Apple no reintenta; un `400` en el panel de Apple suele ser una fuente equivocada en la URL (404), un `aud` que no es el Services ID, o un reloj del servidor desfasado más de 24 h. Cada notificación procesada queda auditada como `FEDERATION_APPLE_NOTIFICATION`; la revocación de sesiones genera `session.revoked` con `reason: "federation_revoked"`. Que el usuario local **no se borre** es deliberado: revisá en la consola a quién se le desvinculó la identidad y decidí si darlo de baja.
 
 ### Qué mirar si falla
 
-El navegador siempre ve `error=federation_failed` (o la pantalla `/error` si falló el binding al navegador). El motivo está en el log del servidor (`Federación rechazada (<código>)`): `FEDERATION_SECRET` (la `.p8` no se pudo descifrar o no es una clave P-256), `FEDERATION_AUD`/`FEDERATION_ISS`/`FEDERATION_NONCE`, `FEDERATION_HD` (cuenta fuera del dominio de Workspace permitido), `federation-binding-mismatch` (el callback llegó sin la cookie de binding o con la de otra transacción: un enlace de login CSRF, otra pestaña/navegador o un navegador que bloquea `SameSite=None`; no se canjea el código) o un error del IdP en el canje (`FEDERATION_NO_ID_TOKEN`, por ejemplo `invalid_client` si el Team ID, el Key ID o el Services ID no coinciden con los de Apple). Los eventos de auditoría relevantes son `JIT_PROVISIONED`, `JIT_DENIED` (`JIT_RULE_DENIED`, `JIT_EMAIL_CONFLICT`, `JIT_NO_EMAIL`) y `JIT_LINKED`.
+El navegador siempre ve `error=federation_failed` (o la pantalla `/error` si falló el binding al navegador). El motivo está en el log del servidor (`Federación rechazada (<código>)`): `FEDERATION_SECRET` (la `.p8` no se pudo descifrar o no es una clave P-256), `FEDERATION_AUD`/`FEDERATION_ISS`/`FEDERATION_NONCE`, `FEDERATION_HD` (cuenta fuera del dominio de Workspace permitido), `federation-binding-mismatch` (el callback llegó sin la cookie de binding o con la de otra transacción: un enlace de login CSRF, otra pestaña/navegador o un navegador que bloquea `SameSite=None`; no se canjea el código). Cada desajuste queda **auditado** como `FEDERATION_BINDING_MISMATCH` (acción `federation.binding-mismatch`, resultado `denied`, actor `anonymous`) con el `source` (id público de la fuente) y la `interaction` (id interno de la interacción), y **nunca** el valor ni el hash de la cookie ni el `state`; muchos seguidos desde un mismo origen son una señal de intento de login CSRF o un error del IdP en el canje (`FEDERATION_NO_ID_TOKEN`, por ejemplo `invalid_client` si el Team ID, el Key ID o el Services ID no coinciden con los de Apple). Los eventos de auditoría relevantes son `JIT_PROVISIONED`, `JIT_DENIED` (`JIT_RULE_DENIED`, `JIT_EMAIL_CONFLICT`, `JIT_NO_EMAIL`) y `JIT_LINKED`.
 
 ## 12.10 Documentos legales: publicar una versión y operar la aceptación
 
@@ -501,3 +546,77 @@ El navegador siempre ve `error=federation_failed` (o la pantalla `/error` si fal
 | Una app recibe `consent_required` con `prompt=none`         | Falta aceptar la versión vigente: abrir el flujo interactivo                                                                    |
 | El alta responde 422 `TERMS_REQUIRED`                       | El cliente no envía `acceptedDocuments` con los ids de `GET /v1/tenants/:slug/legal` (o publicaron una versión durante el alta) |
 | `resume` falla con `invalid_request` (`TERMS_NOT_ACCEPTED`) | Un cliente propio saltó la pantalla de términos: debe seguir el `next: "terms"` del login                                       |
+
+## 12.11 Migrar usuarios desde otro sistema
+
+Para pasar las personas de un sistema anterior a guardian **sin pedirles una contraseña nueva**, importá sus hashes tal como están: guardian los verifica en el primer ingreso y los reemplaza por Argon2id. La API es `POST /v1/admin/tenants/$T/users/import` ([4b.5.0](04b-api-administracion.md#50-importación-masiva-de-usuarios-con-hashes-heredados-oleada-20a)); la consola trae el mismo flujo en **Usuarios → Importar usuarios**.
+
+```mermaid
+sequenceDiagram
+  participant A as Administración
+  participant G as guardian
+  participant U as Persona
+  A->>G: POST users/import (dryRun: true)
+  G-->>A: { created, skipped, rejected[] } sin escribir
+  A->>G: POST users/import (dryRun: false)
+  G-->>A: usuarios creados con el hash heredado
+  U->>G: login con su contraseña de siempre
+  G->>G: verifica el hash heredado (bcrypt, PBKDF2, scrypt)
+  G->>G: lo reemplaza por Argon2id (sin renovar la edad de la contraseña)
+  G-->>U: sesión iniciada
+```
+
+### Formatos aceptados
+
+| Formato  | Ejemplo de forma                                              |
+| -------- | ------------------------------------------------------------- |
+| bcrypt   | `$2a$10$...`, `$2b$...`, `$2y$...` (costo 4 a 15)             |
+| PBKDF2   | `$pbkdf2-sha256$i=600000$<sal>$<hash>` o `$pbkdf2-sha512$...` |
+| scrypt   | `$scrypt$ln=15,r=8,p=1$<sal>$<hash>`                          |
+| Argon2id | `$argon2id$v=19$m=19456,t=2,p=1$<sal>$<hash>`                 |
+
+Todo lo demás (MD5 o SHA sin sal, phpass de WordPress, formatos propietarios) **no se acepta**: esa fila se importa sin `passwordHash` y la persona define su contraseña por **recuperación**. Los topes y el detalle de cada formato están en [4b.5.0](04b-api-administracion.md#50-importación-masiva-de-usuarios-con-hashes-heredados-oleada-20a).
+
+### Cómo exportar y convertir (genérico)
+
+1. **Exportá** de tu sistema una fila por persona con identificador, correo, nombre, si el correo está verificado y el hash **tal como está guardado**. Usá una cuenta de solo lectura y tratá el archivo como un secreto: **contiene hashes**; guardalo cifrado y borralo al terminar.
+2. **Convertí** el hash al formato de la tabla si hace falta:
+   - **bcrypt** (PHP `password_hash`, Laravel, Rails/Devise, Node `bcrypt`, Spring `BCryptPasswordEncoder`): ya sirve tal cual. Si tu sistema antepone un prefijo, **quitalo**: Spring Security con `DelegatingPasswordEncoder` guarda `{bcrypt}$2a$10$...` y se importa solo `$2a$10$...`.
+   - **PBKDF2 de Django** (`pbkdf2_sha256$<iteraciones>$<sal>$<hash base64>`): la sal de Django es texto y va en base64 en el formato PHC. Con este fragmento:
+
+     ```python
+     import base64
+
+     def django_a_phc(guardado: str) -> str:
+         algoritmo, iteraciones, sal, resumen = guardado.split("$")
+         # pbkdf2_sha256 -> sha256, pbkdf2_sha512 -> sha512
+         digest = algoritmo.split("_", 1)[1]
+         sal_b64 = base64.b64encode(sal.encode()).decode().rstrip("=")
+         return f"$pbkdf2-{digest}$i={iteraciones}${sal_b64}${resumen.rstrip('=')}"
+
+     # django_a_phc("pbkdf2_sha256$870000$Xy12AbCdEfGh$<base64>")
+     # -> "$pbkdf2-sha256$i=870000$WHkxMkFiQ2RFZkdo$<base64>"
+     ```
+
+   - **passlib** (`$pbkdf2-sha256$29000$<sal>$<hash>`, base64 adaptado con `.`): ya sirve tal cual (guardian acepta con o sin `i=` y el alfabeto con `.`).
+   - **Spring `{pbkdf2}` y `{scrypt}`, ASP.NET Identity y otros formatos binarios o hexadecimales**: no son PHC. Convertilos a PHC con un script equivalente al de Django si conocés sus parámetros (sal, iteraciones, longitud del resumen), o importá sin hash.
+3. **Armá el JSON** (`{ "users": [ { "username", "email", "name", "passwordHash", "emailVerified", "roles" } ] }`) en lotes de **hasta 1000 filas** y subilo con `dryRun: true` primero: revisá `rejected` (cada fila con su motivo) hasta que quede vacío o aceptable.
+4. **Importá de verdad** (`dryRun: false`). Volver a correr el mismo archivo es seguro: los que ya existen salen como `skipped` y no se pisan.
+
+### Qué pasa después
+
+- **Primer ingreso correcto**: la contraseña se verifica contra el hash heredado y se reescribe como Argon2id en el mismo login. A partir de ahí el hash heredado ya no existe en la base. La edad de la contraseña **no** se renueva (si usás `PASSWORD_MAX_AGE_DAYS`, cuenta desde el alta importada).
+- **Ingreso fallido**: no cambia nada y cuenta como cualquier otro fallo (bloqueo por intentos incluido).
+- **Sin `passwordHash`**: el usuario queda sin credencial y usa "Olvidé mi contraseña".
+- **Quién no entra nunca** conserva el hash heredado: si querés cerrar el período de migración, listá los usuarios con `lastLoginAt: null` y forzá la recuperación o dalos de baja.
+- **Seguridad del hash heredado**: bcrypt y PBKDF2 con pocas iteraciones son más débiles que Argon2id; guardian los acepta con topes para no habilitar un DoS (un costo desmedido se rechaza en la importación), pero no los endurece. Por eso conviene que migren pronto.
+
+### Troubleshooting
+
+| Síntoma                                                      | Causa y remedio                                                                                                              |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `rejected` con `password_hash_unsupported`                   | Formato desconocido o fuera de los topes: quitá prefijos (`{bcrypt}`), convertí a PHC o importá sin hash                     |
+| La persona importada no puede entrar con su clave de siempre | El hash exportado no era el de esa clave (o bcrypt con una clave de más de 72 bytes, que no se trunca): usar la recuperación |
+| 401 `insufficient_user_authentication`                       | La importación pide MFA reciente (step-up): reautenticá con `acr_values=mfa&max_age=900`                                     |
+| 413                                                          | El cuerpo supera `BODY_LIMIT_BYTES`: subilo (p. ej. `2097152`) o partí el archivo en lotes más chicos                        |
+| 409                                                          | Carrera con otra alta del mismo correo: no quedó nada a medias, repetí el archivo                                            |

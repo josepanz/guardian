@@ -126,6 +126,37 @@ describe("aceptación de términos en el login (e2e, sin base)", () => {
       expect(["consent", "resume"]).toContain(next.next);
     });
 
+    it("términos + aviso no bloqueante: tras aceptar sale el aviso (una sola vez) y recién después sigue", async () => {
+      await publish("terms", 1);
+      await t.prisma.user.update({ where: { id: world.user.id }, data: { displayName: null } });
+      try {
+        const { id, csrf, next } = await login();
+        expect(next.next).toBe("terms"); // los avisos se difieren hasta aceptar
+        const docs = bodyOf(await terms(id).expect(200)).documents as { id: string }[];
+        const accepted = await postTerms(id, csrf, "terms", {
+          accepted: docs.map((d) => d.id),
+        }).expect(200);
+        expect(bodyOf(accepted).next).toBe("notice");
+        const notices = bodyOf(
+          await request(t.app.getHttpServer()).get(`/v1/interactions/${id}/notices`).expect(200),
+        );
+        expect(notices).toMatchObject({ missingName: true });
+        expect(["consent", "resume"]).toContain((notices.continue as { next: string }).next);
+      } finally {
+        await t.prisma.user.update({ where: { id: world.user.id }, data: { displayName: "Ana" } });
+      }
+    });
+
+    it("sin avisos, tras aceptar los términos sigue directo (sin paso notice)", async () => {
+      await publish("terms", 1);
+      const { id, csrf } = await login();
+      const docs = bodyOf(await terms(id).expect(200)).documents as { id: string }[];
+      const accepted = await postTerms(id, csrf, "terms", {
+        accepted: docs.map((d) => d.id),
+      }).expect(200);
+      expect(["consent", "resume"]).toContain(bodyOf(accepted).next);
+    });
+
     it("con un documento obligatorio: tras autenticar pide términos; nada se ve antes de autenticar", async () => {
       await publish("terms", 1);
       const id = await startInteraction(t, authorizeQuery({ client: spa, pkce: newPkce() }));

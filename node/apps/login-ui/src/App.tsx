@@ -105,7 +105,7 @@ function Screen(props: {
       return interactionId === undefined ? (
         <ErrorScreen />
       ) : (
-        <ConsentScreen api={api} interactionId={interactionId} go={go} />
+        <ConsentScreen api={api} interactionId={interactionId} navigate={navigate} go={go} />
       );
     case "terms":
       return interactionId === undefined ? (

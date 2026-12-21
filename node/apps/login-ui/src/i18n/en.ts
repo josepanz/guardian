@@ -20,6 +20,7 @@ export const en: Messages = {
   "login.federation.continue": "Continue with {name}",
   "login.federation.google": "Continue with Google",
   "login.federation.apple": "Continue with Apple",
+  "login.federation.providerNamed": "Continue with {provider} ({name})",
   "login.error.federation": "We could not complete sign-in with that provider. Please try again.",
   "register.title": "Create an account",
   "register.name": "Name (optional)",

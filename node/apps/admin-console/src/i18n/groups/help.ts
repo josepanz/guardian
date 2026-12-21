@@ -153,6 +153,8 @@ const es = {
     "App Links (Android) y Universal Links (iOS) son redirects https verificados por el sistema operativo: son lo más seguro porque solo tu app puede abrirlos. El esquema propio (com.example.app:/callback, dominio inverso con al menos un punto) lo puede reclamar otra app instalada en el dispositivo: por eso se pide consentimiento. El loopback http://127.0.0.1 o http://[::1] (nunca localhost) sirve para escritorio y CLI; el puerto es libre.",
   "help.oauth.trusted":
     "Solo para apps propias: permite no pedir consentimiento aunque el redirect sea un esquema propio, que otra app podría reclamar. El cambio queda auditado.",
+  "help.oauth.attestation":
+    "Comprueba que las credenciales llegan de la app oficial y de un dispositivo reconocido (Play Integrity en Android, App Attest en iOS). Sombra verifica y audita sin bloquear: úsala primero. Obligatoria rechaza al que no pruebe. Sube el costo de un cliente falso, pero no lo hace imposible; Play Integrity necesita la cuenta de servicio de Google configurada en el servidor.",
   "help.about": "Ayuda sobre {field}",
   "help.includeDeleted":
     "Muestra también lo eliminado lógicamente, para poder restaurarlo. Requiere el permiso de auditoría.",
@@ -357,6 +359,8 @@ const en = {
     "App Links (Android) and Universal Links (iOS) are https redirects verified by the operating system: the safest choice because only your app can open them. A custom scheme (com.example.app:/callback, reverse domain with at least one dot) can be claimed by another app installed on the device, which is why consent is asked. Loopback http://127.0.0.1 or http://[::1] (never localhost) suits desktop and CLI apps; the port is free.",
   "help.oauth.trusted":
     "First-party apps only: lets you skip consent even when the redirect is a custom scheme, which another app could claim. The change is audited.",
+  "help.oauth.attestation":
+    "Checks that credentials come from the official app on a recognized device (Play Integrity on Android, App Attest on iOS). Shadow verifies and audits without blocking: use it first. Enforced rejects whoever does not prove it. It raises the cost of a fake client but does not make it impossible; Play Integrity needs the Google service account configured on the server.",
   "help.about": "Help about {field}",
   "help.includeDeleted":
     "Also shows logically deleted items so you can restore them. Requires the audit permission.",
@@ -559,6 +563,8 @@ const pt = {
     "App Links (Android) e Universal Links (iOS) são redirects https verificados pelo sistema operacional: são o mais seguro porque só o seu app pode abri-los. O esquema próprio (com.example.app:/callback, domínio reverso com pelo menos um ponto) pode ser reivindicado por outro app instalado no dispositivo: por isso se pede consentimento. O loopback http://127.0.0.1 ou http://[::1] (nunca localhost) serve para desktop e CLI; a porta é livre.",
   "help.oauth.trusted":
     "Somente para apps próprios: permite não pedir consentimento mesmo que o redirect seja um esquema próprio, que outro app poderia reivindicar. A alteração fica auditada.",
+  "help.oauth.attestation":
+    "Verifica se as credenciais vêm do app oficial em um dispositivo reconhecido (Play Integrity no Android, App Attest no iOS). Sombra verifica e audita sem bloquear: use-a primeiro. Obrigatória rejeita quem não comprovar. Aumenta o custo de um cliente falso, mas não o torna impossível; o Play Integrity precisa da conta de serviço do Google configurada no servidor.",
   "help.about": "Ajuda sobre {field}",
   "help.includeDeleted":
     "Mostra também o que foi excluído logicamente, para poder restaurá-lo. Exige a permissão de auditoria.",

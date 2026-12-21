@@ -32,6 +32,8 @@ export interface AuditInput {
   readonly outcome: AuditOutcome;
   /** Código interno estable; nunca secretos ni PII. */
   readonly reason?: string;
+  /** Origen del flujo (`native`); se guarda en el detalle de los códigos que lo declaran. */
+  readonly origin?: string;
   /** Código del catálogo; si falta, se clasifica por `action`/`outcome`/`reason`. */
   readonly code?: AuditCode;
   /** Detalle tipado del código (ver `AUDIT_CODES`); si falta, se deriva de los campos del evento. */

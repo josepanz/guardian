@@ -1,9 +1,12 @@
 // Tipo de cliente, tipo de aplicación y redirect URIs del alta de un cliente OAuth, con validación en
 // vivo según el tipo (RFC 8252 para las apps nativas). Campos NO controlados por FormData: el estado
 // local solo alimenta los mensajes; el cuerpo lo arma la página y el servidor valida de nuevo.
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { tenantPath } from "../api/http";
+import { bool, obj } from "../api/parse";
 import { Area, Select } from "../components/ui";
 import { useI18n } from "../i18n/I18nProvider";
+import { useSession } from "../state/session";
 import type { Translate } from "../i18n";
 import { type ApplicationKind, redirectProblems } from "./redirect-rules";
 
@@ -13,12 +16,41 @@ const splitLines = (raw: string): string[] =>
     .map((l) => l.trim())
     .filter((l) => l !== "");
 
+const rulesParser = obj<{ production: boolean }>({ production: bool });
+
+/**
+ * `production` del servidor (`GET .../clients/rules`): decide si un cliente web admite `http` a loopback.
+ * Hasta saberlo (o si no se puede leer) se asume producción: lo más estricto, nunca más permisivo.
+ */
+export function useServerProduction(): boolean {
+  const { api, can, tenantId } = useSession();
+  const [production, setProduction] = useState(true);
+  const allowed = can("clients:read");
+  useEffect(() => {
+    if (!allowed) return;
+    let cancelled = false;
+    api
+      .get(tenantPath(tenantId, "/clients/rules"), rulesParser)
+      .then((r) => {
+        if (!cancelled) setProduction(r.production);
+      })
+      .catch(() => {
+        if (!cancelled) setProduction(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, allowed, tenantId]);
+  return production;
+}
+
 function Problems(props: {
   readonly t: Translate;
   readonly uris: readonly string[];
   readonly kind: ApplicationKind;
+  readonly production: boolean;
 }) {
-  const found = redirectProblems(props.uris, props.kind);
+  const found = redirectProblems(props.uris, props.kind, props.production);
   if (found.length === 0) return null;
   return (
     <ul className="gd-hint" role="status" aria-live="polite">
@@ -42,6 +74,7 @@ export function ClientRedirectFields(props: {
   const [redirects, setRedirects] = useState("");
   const [postLogout, setPostLogout] = useState("");
   const native = appType === "native";
+  const production = useServerProduction();
   return (
     <>
       <Select
@@ -85,7 +118,7 @@ export function ClientRedirectFields(props: {
           setRedirects(e.target.value);
         }}
       />
-      <Problems t={t} uris={splitLines(redirects)} kind={appType} />
+      <Problems t={t} uris={splitLines(redirects)} kind={appType} production={production} />
       <Area
         label={t("oauthClients.postLogout")}
         name="postLogout"
@@ -93,7 +126,7 @@ export function ClientRedirectFields(props: {
           setPostLogout(e.target.value);
         }}
       />
-      <Problems t={t} uris={splitLines(postLogout)} kind={appType} />
+      <Problems t={t} uris={splitLines(postLogout)} kind={appType} production={production} />
     </>
   );
 }

@@ -13,6 +13,7 @@ import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 import { Tour } from "../tour/Tour";
 import { parsePermissionLines } from "./resource-draft";
+import { ResourceClientGrants } from "./ResourceClientGrants";
 
 export function ResourceDetail(props: {
   readonly resourceId: string;
@@ -199,6 +200,7 @@ export function ResourceDetail(props: {
           </form>
         )}
       </Section>
+      <ResourceClientGrants detail={detail} base={base} />
     </>
   );
 }

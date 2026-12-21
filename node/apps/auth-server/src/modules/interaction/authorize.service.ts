@@ -10,7 +10,7 @@ import {
   AuthorizeRequestService,
   type AuthorizeParams,
 } from "./authorize-request.service";
-import { InteractionService } from "./interaction.service";
+import { InteractionService, type BeginResult } from "./interaction.service";
 import { ParService } from "./par.service";
 
 @Injectable()
@@ -21,7 +21,8 @@ export class AuthorizeService {
     private readonly interactions: InteractionService,
   ) {}
 
-  async authorize(rawQuery: unknown, cookieHeader?: string): Promise<string> {
+  /** URL de destino y, si se creó una interacción de navegador, la cookie de binding a fijar. */
+  async authorize(rawQuery: unknown, cookieHeader?: string): Promise<BeginResult> {
     const params = OAuthParams.from(rawQuery);
     const client = await this.validator.loadClient(params.get("client_id"));
     try {
@@ -33,7 +34,7 @@ export class AuthorizeService {
       return await this.interactions.begin(client, validated, cookieHeader);
     } catch (e) {
       if (e instanceof AuthorizeRedirectError) {
-        return this.validator.redirectTo(e.redirectUri, e.state, { error: e.code });
+        return { url: this.validator.redirectTo(e.redirectUri, e.state, { error: e.code }) };
       }
       if (e instanceof OAuthError) throw e;
       throw e;

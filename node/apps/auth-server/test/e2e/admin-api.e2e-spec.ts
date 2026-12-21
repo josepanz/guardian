@@ -291,8 +291,25 @@ describe("API de administración (e2e, sin base)", () => {
       const token = await tokenFor(t, user, a.tenant);
       const target = user.publicId;
       await api(t, token).get("/v1/admin/tenants").expect(403);
+      await t.prisma.webhookEndpoint.create({
+        data: {
+          tenantId: a.tenant.id,
+          endpointId: "wh_admin",
+          name: "Sesiones",
+          url: "https://hooks.example.com/in",
+          events: ["session.revoked"],
+          status: "active",
+          deletedAt: null,
+        },
+      });
+      const before = t.prisma.webhookEvent.rows.filter((e) => e.type === "session.revoked").length;
       await asAdmin().patch(`${mine}/users/${target}`, { status: "disabled" }).expect(200);
       await api(t, token).get("/v1/admin/tenants").expect(401);
+      const revoked = t.prisma.webhookEvent.rows.filter((e) => e.type === "session.revoked");
+      expect(revoked.length).toBeGreaterThan(before);
+      expect(
+        revoked.slice(before).every((e) => (e.payload as { reason?: string }).reason === "admin"),
+      ).toBe(true);
       await asAdmin().delete(`${mine}/users/${target}`).expect(204);
       await asAdmin().get(`${mine}/users/${target}`).expect(404);
       const me = a.admin.publicId;

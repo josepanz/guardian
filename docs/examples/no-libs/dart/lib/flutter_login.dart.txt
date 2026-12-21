@@ -1,6 +1,7 @@
 // Flutter: login OIDC con Authorization Code + PKCE usando paquetes estándar (NO hay SDK de guardian).
-// NO se compila en la CI porque requiere el SDK de Flutter; la lógica pura (step-up y vencimiento) está en
-// step_up.dart y sí se analiza y se prueba. Añadí a pubspec.yaml, con versiones exactas:
+// La CI lo analiza (job `flutter` de docs-snippets: `flutter analyze` sobre un proyecto mínimo donde este archivo
+// es lib/flutter_login.dart); la lógica pura (step-up y vencimiento) está en step_up.dart y además se prueba.
+// Añadí a pubspec.yaml, con versiones exactas:
 //   flutter_appauth: 13.3.0, flutter_secure_storage: 11.2.0, http: 1.7.0
 //
 // Registrá en guardian un cliente `applicationType: "native"` (público, sin secreto, PKCE S256) con

@@ -13,6 +13,7 @@ import { TokenEndpointService } from "../modules/grants/token-endpoint.service";
 import { TokenResponseService } from "../modules/grants/token-response.service";
 import { AuthorizationCodeIssuer } from "../modules/interaction/authorization-code.issuer";
 import { AuthorizeService } from "../modules/interaction/authorize.service";
+import { clearInteractionCookie } from "../modules/interaction/interaction-binding";
 import { ParService } from "../modules/interaction/par.service";
 import { IntrospectionService } from "../modules/oauth/introspection.service";
 import { LogoutService } from "../modules/oauth/logout.service";
@@ -51,13 +52,21 @@ export class OAuthController {
     @Query() query: unknown,
     @Res() res: Response,
   ): Promise<void> {
-    res.redirect(302, await this.authorizeService.authorize(query, one(req.headers.cookie)));
+    const { url, setCookie } = await this.authorizeService.authorize(
+      query,
+      one(req.headers.cookie),
+    );
+    if (setCookie !== undefined) res.append("Set-Cookie", setCookie);
+    res.redirect(302, url);
   }
 
+  /** Último paso del login de navegador: exige la cookie de binding y la borra al completar. */
   @Get("authorize/resume")
-  async resume(@Query() query: unknown, @Res() res: Response): Promise<void> {
+  async resume(@Req() req: Request, @Query() query: unknown, @Res() res: Response): Promise<void> {
     const id = OAuthParams.from(query).require("interaction_id");
-    res.redirect(302, await this.codeIssuer.resume(id));
+    const url = await this.codeIssuer.resume(id, one(req.headers.cookie));
+    res.append("Set-Cookie", clearInteractionCookie(id));
+    res.redirect(302, url);
   }
 
   @Post("token")

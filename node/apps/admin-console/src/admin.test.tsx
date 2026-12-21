@@ -252,6 +252,7 @@ describe("fuentes de identidad", () => {
       expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
         enabled: true,
         federatedMfaPolicy: "trust_idp_amr",
+        config: {}, // sin plantilla: el formulario genérico reenvía la config vigente (20f)
       });
     });
     await user.click(screen.getByRole("button", { name: "Editar interna" }));
