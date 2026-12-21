@@ -248,7 +248,7 @@ export function makeAssertion(o: AssertionOptions): string {
       new Map<string, Uint8Array>([
         ["signature", new Uint8Array(signature)],
         ["authenticatorData", new Uint8Array(authData)],
-      ]) as never,
+      ]),
     ),
   ).toString("base64");
 }
