@@ -349,20 +349,22 @@ createServer((req, res) => {
 }).listen(3000);
 ```
 
-## 14.10 Receptor en Java con el verificador existente
+## 14.10 Receptor en Java con `WebhookVerifier`
 
-En Java usá `Grs1Verifier` (core, Java 8) con `Grs1Key.hmac`; la deduplicación y el análisis del JSON son tuyos (por ejemplo, con Jackson y un `INSERT` con `UNIQUE(event_id)`). Ejemplo con un servlet:
+En Java usá `WebhookVerifier` (`io.github.josepanz.guardian.core.webhook`, core, Java 8): hace lo mismo que `verifyWebhook` de Node y en el mismo orden (firma GRS-1 y reloj, cabeceras `Guardian-Event-*` **firmadas** y coherentes con el cuerpo, forma del sobre, deduplicación por `id`). La comparación de la firma es en tiempo constante y una firma inválida **no** consume el nonce. Sus pruebas usan una entrega firmada por el código Node (`signRequest`), así que lo que firma guardian es lo que verifica la librería. Para producción pasale un `NonceStore` y un `WebhookEventStore` compartidos entre réplicas (Redis `SET NX` o una tabla con `UNIQUE(event_id)`); `MemoryNonceStore` y `MemoryWebhookEventStore` son por proceso.
 
 ```java
 import io.github.josepanz.guardian.core.GuardianException;
 import io.github.josepanz.guardian.core.grs.Grs1Key;
-import io.github.josepanz.guardian.core.grs.Grs1Request;
-import io.github.josepanz.guardian.core.grs.Grs1Verifier;
 import io.github.josepanz.guardian.core.grs.MemoryNonceStore;
+import io.github.josepanz.guardian.core.webhook.MemoryWebhookEventStore;
+import io.github.josepanz.guardian.core.webhook.VerifiedWebhook;
+import io.github.josepanz.guardian.core.webhook.WebhookVerifier;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
@@ -372,43 +374,66 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
 public class GuardianWebhookServlet extends HttpServlet {
-  private static final String KID = System.getenv("GUARDIAN_WEBHOOK_KID");
-  private final Grs1Verifier verifier;
+  private final WebhookVerifier verifier;
 
   public GuardianWebhookServlet() {
     byte[] key = Base64.getUrlDecoder().decode(System.getenv("GUARDIAN_WEBHOOK_KEY"));
     Map<String, Grs1Key> keys = new HashMap<String, Grs1Key>();
-    keys.put(KID, Grs1Key.hmac(key));
-    // Producción: un NonceStore compartido (Redis SET NX); MemoryNonceStore es por proceso.
-    this.verifier = new Grs1Verifier(keys, 300, new MemoryNonceStore());
+    keys.put(System.getenv("GUARDIAN_WEBHOOK_KID"), Grs1Key.hmac(key)); // al rotar, registrá las dos
+    this.verifier =
+        new WebhookVerifier(
+            keys,
+            300,
+            new MemoryNonceStore(), // producción: un NonceStore compartido
+            new MemoryWebhookEventStore(), // producción: un WebhookEventStore compartido
+            WebhookVerifier.DEFAULT_DEDUPE_TTL_SECONDS);
   }
 
   @Override
   protected void doPost(HttpServletRequest req, HttpServletResponse res) throws IOException {
-    byte[] body = req.getInputStream().readAllBytes();
+    byte[] body = readAll(req.getInputStream()); // bytes CRUDOS: la firma cubre su hash
     List<String[]> headers = new ArrayList<String[]>();
     for (Enumeration<String> names = req.getHeaderNames(); names.hasMoreElements(); ) {
       String name = names.nextElement();
-      headers.add(new String[] {name.toLowerCase(), req.getHeader(name)});
+      headers.add(new String[] {name, req.getHeader(name)});
     }
+    VerifiedWebhook event;
     try {
-      verifier.verify(
-          new Grs1Request("POST", req.getRequestURI(), headers, body),
-          req.getHeader("Authorization"),
-          System.currentTimeMillis() / 1000L);
+      event =
+          verifier.verify(
+              "POST", req.getRequestURI(), headers, body, System.currentTimeMillis() / 1000L);
     } catch (GuardianException e) {
-      res.setStatus("STORE_UNAVAILABLE".equals(e.getCode()) ? 503 : 401);
+      String code = e.getCode();
+      res.setStatus(
+          "STORE_UNAVAILABLE".equals(code)
+              ? 503
+              : code.startsWith("WEBHOOK_BAD") || "WEBHOOK_EVENT_MISMATCH".equals(code) ? 400 : 401);
       return;
     }
-    // 1) comprobar que Guardian-Event-Id y Guardian-Event-Type vienen FIRMADOS (en el campo headers
-    //    del Authorization) y que coinciden con el JSON; 2) INSERT en una tabla con UNIQUE(event_id):
-    //    si ya existe, responder 204 igual; 3) procesar el evento.
-    res.setStatus(204);
+    if (!event.duplicate()) {
+      try {
+        // procesar event.type(), event.data()...
+      } catch (RuntimeException e) {
+        event.release(); // que el reintento del emisor vuelva a entrar
+        res.setStatus(500);
+        return;
+      }
+    }
+    res.setStatus(204); // un duplicado también responde 2xx
+  }
+
+  private static byte[] readAll(InputStream in) throws IOException {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    byte[] buffer = new byte[4096];
+    for (int n = in.read(buffer); n >= 0; n = in.read(buffer)) {
+      out.write(buffer, 0, n);
+    }
+    return out.toByteArray();
   }
 }
 ```
 
-`readAllBytes` requiere Java 9 o más; con Java 8 leé el cuerpo con un bucle sobre el `InputStream`. El verificador comprueba firma, reloj y nonce; **vos** debés exigir que las cabeceras `guardian-event-*` figuren en la lista `headers=` de la firma (parseá el `Authorization` con `Grs1Verifier.parseAuthorization`, que expone `headerNames()`) y comparar el `id` del cuerpo con la cabecera, igual que hace `verifyWebhook` en Node.
+Los códigos de `GuardianException.getCode()` son los de GRS-1 (`MISSING_AUTHORIZATION`, `UNKNOWN_KID`, `TS_OUT_OF_SKEW`, `INVALID_SIGNATURE`, `REPLAYED_NONCE`...) más `WEBHOOK_HEADERS_NOT_SIGNED`, `WEBHOOK_BAD_BODY`, `WEBHOOK_EVENT_MISMATCH` y `STORE_UNAVAILABLE`: **401** a los de firma, **400** a los del cuerpo, **503** ante el store. `VerifiedWebhook` expone `id()`, `type()`, `version()`, `occurredAt()`, `sequence()`, `tenant()`, `data()` (mapa inmutable), `attempt()`, `duplicate()` y `release()`. Si no querés la librería, el receptor sin dependencias en [14.9](#149-receptor-en-node-sin-librerías-solo-nodecrypto) (Node) y en [PHP](10-modos-de-integracion.md#1089-php-solo-openssl-sin-librerías) usa el mismo texto canónico.
 
 ## 14.11 Rotar la clave del webhook sin perder eventos
 

@@ -1,5 +1,5 @@
 // Sincronía guía <-> ejemplos: cada bloque de docs/guide cuya primera línea es un comentario
-// `// archivo: docs/examples/no-libs/...` (o `# archivo: ...`) debe ser un fragmento LITERAL del archivo real
+// `// archivo: docs/examples/...` (o `# archivo: ...`) debe ser un fragmento LITERAL del archivo real
 // (salvo la sangría, que prettier cambia en los bloques ts).
 // Así los fragmentos de la guía (Go, Python, Java, C#, Dart, ts nocheck) no se desincronizan de los
 // proyectos que la CI compila (workflow docs-snippets).
@@ -57,20 +57,21 @@ function normalize(text: string): string {
     .join("\n");
 }
 
-describe("guía <-> docs/examples/no-libs", () => {
+describe("guía <-> docs/examples", () => {
   const blocks = readdirSync(guideDir)
     .filter((f) => f.endsWith(".md"))
     .flatMap((f) => extractMarked(f, readFileSync(join(guideDir, f), "utf8")));
 
   it("la guía marca al menos un fragmento por lenguaje", () => {
     const langs = new Set(blocks.map((b) => b.lang));
-    for (const l of ["ts", "java", "go", "python", "csharp", "dart"]) expect(langs).toContain(l);
+    for (const l of ["ts", "java", "go", "python", "csharp", "dart", "php"])
+      expect(langs).toContain(l);
   });
 
   it.each(blocks.map((b) => [`${b.guide}:${String(b.line)} -> ${b.path}`, b] as const))(
     "%s es un fragmento literal del archivo",
     (_name, b) => {
-      expect(b.path.startsWith("docs/examples/no-libs/")).toBe(true);
+      expect(b.path.startsWith("docs/examples/")).toBe(true);
       const file = join(repoRoot, b.path);
       expect(existsSync(file)).toBe(true);
       const real = normalize(readFileSync(file, "utf8"));

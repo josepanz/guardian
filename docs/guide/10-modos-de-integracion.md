@@ -922,7 +922,7 @@ Recomendaciones de operación:
 
 ## 10.8 Validar tokens sin las librerías de guardian
 
-Los access tokens de guardian son JWT firmados que se verifican con OIDC estándar: **no necesitás ninguna librería de guardian** en tu backend, sea Node, Java, Go, Python, .NET o Dart. Alcanza con un verificador JWT del lenguaje y con respetar la lista de comprobaciones de abajo. Cada lenguaje tiene un mini proyecto compilable en [`docs/examples/no-libs/`](../examples/no-libs/README.md) (con versiones exactas) que la CI compila en cada cambio; los fragmentos de esta sección están copiados literalmente de esos archivos y un test falla si se desincronizan.
+Los access tokens de guardian son JWT firmados que se verifican con OIDC estándar: **no necesitás ninguna librería de guardian** en tu backend, sea Node, Java (con o sin Spring), Go, Python, .NET, Dart o PHP. Alcanza con un verificador JWT del lenguaje y con respetar la lista de comprobaciones de abajo. Cada lenguaje tiene un mini proyecto compilable en [`docs/examples/no-libs/`](../examples/no-libs/README.md) (con versiones exactas) que la CI compila en cada cambio; los fragmentos de esta sección están copiados literalmente de esos archivos y un test falla si se desincronizan.
 
 ```mermaid
 sequenceDiagram
@@ -1166,16 +1166,81 @@ Backend Dart con `shelf` y el paquete `jose` de pub: [`docs/examples/no-libs/dar
 
 **Google y Apple en la app.** Con `flutter_appauth` el usuario toca "Continuar con Google" o "Continuar con Apple" **en login-ui** (que se abre en el navegador del sistema) y vuelve a la app por el redirect registrado: ver el caso completo en [11.12](11-casos.md#1112-entrar-con-google-o-con-apple-web-y-móvil). El botón **nativo** (`sign_in_with_apple`, `google_sign_in`) que obtiene un `id_token` local **no se puede canjear hoy** por tokens de guardian: `jwt-bearer` y `token-exchange` exigen un cliente confidencial y una JWKS del emisor registrada a mano, y una app móvil es un cliente público. Es el alcance de la oleada 20 (login nativo); hasta entonces usá el flujo del navegador.
 
-### 10.8.9 Webhooks y otros lenguajes
+### 10.8.9 PHP (solo `openssl`, sin librerías)
 
-- **Verificar webhooks (GRS-1)** sin librería: el receptor Node con `node:crypto` está en [14.9](./14-eventos-webhooks.md#149-receptor-en-node-sin-librerías-solo-nodecrypto); no se duplica acá.
-- **PHP**: no se incluye un proyecto. `firebase/php-jwt` con `JWK::parseKeySet` y `JWT::decode` con un `Key` por `kid` sigue las mismas diez reglas: lista de `alg` cerrada, `iss`, `aud`, `typ` y rechazo de `cnf`, que hay que comprobar a mano sobre el resultado.
+Proyecto: [`docs/examples/no-libs/php`](../examples/no-libs/php) (PHP 8.2 o más, extensión `openssl`; sin Composer ni `firebase/php-jwt`). Arma la clave pública de la JWKS a mano (`SubjectPublicKeyInfo` en DER, para RSA de 2048 bits o más y EC P-256), pasa la firma `R || S` de ES256 a DER para `openssl_verify`, ata el `alg` del token al tipo de la clave (un RS256 contra una clave EC se rechaza) y trae su propia caché de JWKS con refresco limitado ante un `kid` desconocido. Una clave AKP (ML-DSA, perfiles `pq`/`hybrid`) se ignora: `openssl` no la soporta ([10.8.2](#1082-algoritmos-y-perfiles-de-firma)). Si preferís una librería, `firebase/php-jwt` con `JWK::parseKeySet` sigue las mismas reglas, pero `aud`, `typ` y `cnf` quedan de tu lado.
 
-### 10.8.10 Introspección (RFC 7662) como alternativa
+```php
+// archivo: docs/examples/no-libs/php/src/Jwks.php
+        [$keyAlg, $pem] = $this->cache->get($kid);
+        if ($keyAlg !== $alg) {
+            throw new AuthException(401); // el alg del token debe coincidir con el tipo de la clave
+        }
+        $signature = b64urlDecode($parts[2]);
+        if ($alg === 'ES256') {
+            if (strlen($signature) !== 64) {
+                throw new AuthException(401);
+            }
+            $signature = ecdsaRawToDer($signature);
+        }
+        $ok = openssl_verify($parts[0] . '.' . $parts[1], $signature, $pem, OPENSSL_ALGO_SHA256);
+        if ($ok !== 1) {
+            throw new AuthException(401);
+        }
+        $claims = self::json(b64urlDecode($parts[1]));
+        $now = ($this->now)();
+        $aud = $claims['aud'] ?? null;
+        $audiences = is_array($aud) ? $aud : [$aud];
+        $exp = $claims['exp'] ?? null;
+        $nbf = $claims['nbf'] ?? null;
+        if (($claims['iss'] ?? null) !== $this->issuer
+            || !in_array($this->audience, $audiences, true)
+            || !is_int($exp) && !is_float($exp)
+            || $exp + self::LEEWAY < $now
+            || ((is_int($nbf) || is_float($nbf)) && $nbf - self::LEEWAY > $now)
+            || !is_string($claims['sub'] ?? null)
+            || array_key_exists('cnf', $claims)
+        ) {
+            throw new AuthException(401);
+        }
+        return $claims;
+```
+
+Además trae el **receptor de webhooks** ([14](./14-eventos-webhooks.md)) en [`Webhook.php`](../examples/no-libs/php/src/Webhook.php) (`hash_hmac` y `hash_equals`, comparación en tiempo constante) y un servidor de prueba (`php -S 127.0.0.1:4200 -t public`). La CI (job `php` de `docs-snippets`) corre `php -l` y [`tests/run.php`](../examples/no-libs/php/tests/run.php), que genera claves ES256 y RS256 con `openssl` y verifica una entrega de webhook firmada por el código Node de guardian.
+
+### 10.8.10 Spring Boot 3 (resource server)
+
+Proyecto: [`docs/examples/spring-resource-server`](../examples/spring-resource-server) (Spring Boot 3.4.1, Java 17, `spring-boot-starter-oauth2-resource-server`). El `issuer` (`https://auth.example.com`) da el discovery y la JWKS (descarga perezosa y con caché); el decoder fija `alg` en `ES256`/`RS256` y `typ` en `at+jwt`, y a los validadores por defecto (`iss`, `exp`, `nbf`) suma uno propio para `aud`. El claim `permissions` pasa a authorities `PERM_<permiso>` y `@PreAuthorize("@permissions.has(authentication, 'orders:read')")` entiende el comodín `orders:*`. Si usás las librerías de guardian, el starter `guardian-spring-boot3-starter` hace esto con `GuardianAuthz` ([8](08-librerias-java.md)); esta receta es para quien prefiere Spring Security puro.
+
+```java
+// archivo: docs/examples/spring-resource-server/src/main/java/example/resourceserver/SecurityConfig.java
+    NimbusJwtDecoder decoder = NimbusJwtDecoder.withIssuerLocation(issuer)
+        .jwsAlgorithms(algs -> {
+          algs.clear();
+          algs.add(SignatureAlgorithm.ES256);
+          algs.add(SignatureAlgorithm.RS256);
+        })
+        .jwtProcessorCustomizer(
+            processor -> processor.setJWSTypeVerifier(new DefaultJOSEObjectTypeVerifier<>(new JOSEObjectType("at+jwt"))))
+        .build();
+    OAuth2TokenValidator<Jwt> validator =
+        new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefaultWithIssuer(issuer), new AudienceValidator(audience));
+    decoder.setJwtValidator(validator);
+    return decoder;
+```
+
+La CI (job `spring-resource-server`) compila y corre sus pruebas con el `JwtDecoder` mockeado (401 sin token o con token inválido, 200 con el permiso, comodín, 403 sin el permiso o sin el claim, y el validador de `aud`).
+
+### 10.8.11 Webhooks y otros lenguajes
+
+- **Verificar webhooks (GRS-1)** sin librería: Node con `node:crypto` en [14.9](./14-eventos-webhooks.md#149-receptor-en-node-sin-librerías-solo-nodecrypto) y PHP en [10.8.9](#1089-php-solo-openssl-sin-librerías); con las librerías de guardian, `verifyWebhook` en Node ([9](09-librerias-node.md)) y `WebhookVerifier` en Java ([14.10](./14-eventos-webhooks.md#1410-receptor-en-java-con-el-verificador-existente)).
+- **Otros lenguajes** (Ruby, Rust, Elixir...): las diez reglas de [10.8.1](#1081-qué-validar-checklist) no cambian; usá el verificador JWT del lenguaje y comprobá a mano lo que no traiga (`aud`, `typ`, `cnf`).
+
+### 10.8.12 Introspección (RFC 7662) como alternativa
 
 Los access tokens son JWT que se validan localmente: no cuestan una llamada por request. Si necesitás **revocación inmediata** (un token revocado o de una sesión cerrada deja de valer antes de su `exp`, que es de 15 minutos como máximo), o si tu lenguaje no tiene un buen verificador JWT, tu backend puede preguntarle al servidor: `POST /oauth2/introspect` con las credenciales de un **cliente confidencial** (`introspection_endpoint` del discovery; ver [04a](./04a-api-publica.md#post-oauth2introspect)). Responde `{"active": true, "sub", "aud", "scope", "exp", ...}` (y `permissions` si el token lo lleva) o `{"active": false}`; comprobá igual `aud` y `iss` en la respuesta. Cuesta una ida y vuelta por request (cacheá el resultado unos segundos) y acopla tu disponibilidad a la del auth-server; la respuesta no incluye `acr`, así que para el step-up seguís leyendo el JWT. Se pueden combinar: validación local siempre y introspección solo para rutas críticas.
 
-### 10.8.11 Errores comunes
+### 10.8.13 Errores comunes
 
 - Aceptar el `alg` que trae el token, o dejar `none`/`HS256` habilitados: la lista de `alg` va en el verificador, no se lee del token.
 - No comprobar `aud`: cualquier token válido de guardian (pedido para otra API) pasa. Es el error más caro.
@@ -1297,7 +1362,7 @@ Para un Universal Link, el dominio asociado (`applinks:app.example.com`) en _Sig
 
 ### 10.9.3 La app: login, refresh, API, step-up y logout
 
-Dependencias con versiones exactas en `pubspec.yaml`: `flutter_appauth: 13.3.0`, `flutter_secure_storage: 11.2.0` y `http: 1.7.0`. El ejemplo completo está en [`flutter_login.dart.txt`](../examples/no-libs/dart/lib/flutter_login.dart.txt) (no se compila en la CI porque exige el SDK de Flutter) y la lógica pura, sin Flutter, en [`step_up.dart`](../examples/no-libs/dart/lib/step_up.dart), que sí se analiza y se prueba en la CI (`dart analyze --fatal-infos` y `dart test`).
+Dependencias con versiones exactas en `pubspec.yaml`: `flutter_appauth: 13.3.0`, `flutter_secure_storage: 11.2.0` y `http: 1.7.0`. El ejemplo completo está en [`flutter_login.dart.txt`](../examples/no-libs/dart/lib/flutter_login.dart.txt) (la CI lo analiza con `flutter analyze` en un proyecto mínimo generado, Flutter 3.44.8) y la lógica pura, sin Flutter, en [`step_up.dart`](../examples/no-libs/dart/lib/step_up.dart), que sí se analiza y se prueba en la CI (`dart analyze --fatal-infos` y `dart test`).
 
 **Login.** `authorizeAndExchangeCode` abre el navegador del sistema (nunca un `WebView`), hace PKCE solo y usa el discovery del `issuer`. El parámetro `resource` fija la audiencia del access token y, con ella, los `permissions` de esa API ([18b](./04b-api-administracion.md)); `prompt` y `acr_values` permiten forzar login o MFA:
 
