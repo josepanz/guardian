@@ -393,6 +393,79 @@ describe("clientes OAuth por API (e2e, sin base)", () => {
     );
   });
 
+  it("atestación de app (20c): solo en nativos, forma cerrada, normalizada y auditada", async () => {
+    const native = (name: string, over: Record<string, unknown> = {}): Record<string, unknown> =>
+      spa(name, {
+        applicationType: "native",
+        redirectUris: ["com.example.app:/oauth2redirect"],
+        allowedOrigins: [],
+        ...over,
+      });
+    const fp =
+      "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99";
+    const android = { packageName: "com.example.app", certSha256: [fp] };
+    const ios = { teamId: "ABCDE12345", bundleId: "com.example.app", environment: "production" };
+    const created = bodyOf(
+      await admin
+        .post(BASE(a), native("Att", { attestation: { mode: "shadow", android, ios } }))
+        .expect(201),
+    );
+    expect(created.attestation).toEqual({
+      mode: "shadow",
+      android: {
+        packageName: "com.example.app",
+        certSha256: [fp.replaceAll(":", "").toLowerCase()],
+        requireDeviceIntegrity: "device",
+        requirePlayRecognized: true,
+      },
+      ios,
+    });
+    const id = String(created.id);
+    // Cambio de modo y de nivel exigido.
+    const updated = bodyOf(
+      await admin
+        .patch(`${BASE(a)}/${id}`, {
+          attestation: {
+            mode: "enforce",
+            android: { ...android, requireDeviceIntegrity: "strong" },
+          },
+        })
+        .expect(200),
+    );
+    expect(updated.attestation).toMatchObject({
+      mode: "enforce",
+      android: { requireDeviceIntegrity: "strong" },
+    });
+    expect((updated.attestation as JsonObject).ios).toBeUndefined();
+    // Razones cerradas (422): forma, plataforma faltante, huella mala y cliente web.
+    for (const [doc, reason] of [
+      [{ mode: "enforce" }, "attestation.platform"],
+      [{ mode: "raro", android }, "attestation.mode"],
+      [
+        { mode: "enforce", android: { ...android, certSha256: ["abc"] } },
+        "attestation.android.certSha256",
+      ],
+      [{ mode: "enforce", ios: { ...ios, teamId: "x" } }, "attestation.ios"],
+      [{ mode: "enforce", android, extra: true }, "attestation.unknownKey"],
+    ] as const) {
+      const res = await admin.patch(`${BASE(a)}/${id}`, { attestation: doc }).expect(422);
+      expect(reasons(res)).toContain(reason);
+    }
+    const web = bodyOf(await admin.post(BASE(a), spa("Web att")).expect(201));
+    const notNative = await admin
+      .patch(`${BASE(a)}/${String(web.id)}`, { attestation: { mode: "enforce", android } })
+      .expect(422);
+    expect(reasons(notNative)).toContain("attestation.notNative");
+    // `null` la quita y vuelve a verse como apagada.
+    const cleared = bodyOf(
+      await admin.patch(`${BASE(a)}/${id}`, { attestation: null }).expect(200),
+    );
+    expect(cleared.attestation).toBeNull();
+    expect(t.prisma.auditEvent.rows.map((r) => String(r.action))).toContain(
+      "admin.oauth-clients.update-attestation",
+    );
+  });
+
   it("cada cambio queda auditado", () => {
     const actions = t.prisma.auditEvent.rows.map((r) => String(r.action));
     for (const verb of [

@@ -46,6 +46,11 @@ import {
   validateClientMfa,
 } from "../mfa/mfa-policy";
 import {
+  parseAttestation,
+  validateAttestation,
+  type ClientAttestation,
+} from "../attestation/attestation-config";
+import {
   type ApplicationType,
   type ClientDraft,
   clientProblems,
@@ -82,6 +87,8 @@ export interface OAuthClientView {
   readonly refreshIdleTtlSeconds: number;
   /** Política MFA propia del cliente (`null` = no aporta: rigen tenant y roles). */
   readonly mfa: { readonly mode?: string; readonly allowedFactors?: readonly string[] } | null;
+  /** Atestación de app del login nativo (`null` = apagada). Ver `attestation-config.ts`. */
+  readonly attestation: ClientAttestation | null;
   /** Generaciones de secreto (solo la pista de 4 caracteres, nunca el valor). */
   readonly secrets: readonly SecretView[];
   readonly jwks: readonly JwkView[];
@@ -126,6 +133,8 @@ export interface CreateOAuthClientInput {
   readonly refreshIdleTtlSeconds?: number | undefined;
   /** Política MFA del cliente: `{ mode: optional|required, allowedFactors? }`; `null` la quita. */
   readonly mfa?: Record<string, unknown> | null | undefined;
+  /** Atestación de app (solo nativos): `{ mode, android?, ios? }`; `null` la quita. */
+  readonly attestation?: Record<string, unknown> | null | undefined;
   /** `private_key_jwt`: clave pública inicial (opcional; sin ella el cliente no puede autenticarse). */
   readonly publicJwk?: unknown;
 }
@@ -178,6 +187,7 @@ const view = (
   refreshAbsoluteTtlSeconds: c.refreshAbsoluteTtlSeconds,
   refreshIdleTtlSeconds: c.refreshIdleTtlSeconds,
   mfa: parseClientMfa(c.mfa) ?? null,
+  attestation: parseAttestation(c.attestation) ?? null,
   secrets: secrets
     .map((s) => ({
       generation: s.generation,
@@ -302,6 +312,26 @@ export class AdminOAuthClientsService {
     return JSON.parse(JSON.stringify(mfa)) as Prisma.InputJsonObject;
   }
 
+  /**
+   * `attestation` del cliente: forma cerrada (422 con razones) y solo en clientes nativos de confianza
+   * (el login nativo es lo único que la usa). `undefined` = no cambia; `null` = la quita.
+   */
+  private attestationValue(
+    attestation: Record<string, unknown> | null | undefined,
+    app: { readonly applicationType?: string | undefined },
+  ): Prisma.InputJsonObject | typeof Prisma.DbNull | undefined {
+    if (attestation === undefined) return undefined;
+    if (attestation === null) return Prisma.DbNull;
+    const { problems: found, value } = validateAttestation(attestation);
+    const problems = [...found];
+    const active = attestation.mode === "shadow" || attestation.mode === "enforce";
+    if (active && app.applicationType !== "native") problems.push("attestation.notNative");
+    if (problems.length > 0 || value === undefined) {
+      throw new PolicyViolationException("OAUTH_CLIENT_INVALID", problems);
+    }
+    return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonObject;
+  }
+
   private assertValid(d: ClientDraft): void {
     const problems = clientProblems(d, {
       isProduction: this.config.isProduction,
@@ -357,6 +387,7 @@ export class AdminOAuthClientsService {
     );
     this.assertValid(draft);
     const mfaValue = await this.mfaValue(admin.tenantId, input.mfa);
+    const attestationValue = this.attestationValue(input.attestation, draft);
     let jwk: { alg: "ES256" | "EdDSA"; publicJwk: Record<string, string> } | undefined;
     if (input.publicJwk !== undefined) {
       if (method !== "private_key_jwt")
@@ -390,6 +421,7 @@ export class AdminOAuthClientsService {
           refreshAbsoluteTtlSeconds: draft.refreshAbsoluteTtlSeconds,
           refreshIdleTtlSeconds: draft.refreshIdleTtlSeconds,
           ...(mfaValue === undefined ? {} : { mfa: mfaValue }),
+          ...(attestationValue === undefined ? {} : { attestation: attestationValue }),
         },
       });
       if (issued !== undefined) {
@@ -408,6 +440,9 @@ export class AdminOAuthClientsService {
     });
     await this.ensurePqFor(draft.tokenProfile, admin);
     await auditAdmin(this.audit, admin, "oauth-clients", "create", row.publicId);
+    if (attestationValue !== undefined) {
+      await auditAdmin(this.audit, admin, "oauth-clients", "update-attestation", row.publicId);
+    }
     if (row.trustedFirstParty) {
       await auditAdmin(
         this.audit,
@@ -434,6 +469,7 @@ export class AdminOAuthClientsService {
     const draft = this.draft(current, input, current);
     this.assertValid(draft);
     const mfaValue = await this.mfaValue(admin.tenantId, input.mfa);
+    const attestationValue = this.attestationValue(input.attestation, current);
     const updated = await this.prisma.client.update({
       where: { id: current.id },
       data: {
@@ -456,12 +492,16 @@ export class AdminOAuthClientsService {
         refreshAbsoluteTtlSeconds: draft.refreshAbsoluteTtlSeconds,
         refreshIdleTtlSeconds: draft.refreshIdleTtlSeconds,
         ...(mfaValue === undefined ? {} : { mfa: mfaValue }),
+        ...(attestationValue === undefined ? {} : { attestation: attestationValue }),
       },
     });
     await this.ensurePqFor(draft.tokenProfile, admin);
     await auditAdmin(this.audit, admin, "oauth-clients", "update", updated.publicId);
     if (input.mfa !== undefined) {
       await auditAdmin(this.audit, admin, "oauth-clients", "update-mfa-policy", updated.publicId);
+    }
+    if (input.attestation !== undefined) {
+      await auditAdmin(this.audit, admin, "oauth-clients", "update-attestation", updated.publicId);
     }
     if (
       input.trustedFirstParty !== undefined &&

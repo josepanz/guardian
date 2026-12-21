@@ -37,6 +37,12 @@ const REASON = { reason: "string" } as const;
 const CLIENT = { clientId: "string", reason: "string" } as const;
 /** Como `CLIENT`, más el origen del flujo (`native` = API de login nativo; ausente = navegador). */
 const CLIENT_ORIGIN = { clientId: "string", reason: "string", origin: "string" } as const;
+const ATTESTATION = {
+  clientId: "string",
+  reason: "string",
+  origin: "string",
+  mode: "string",
+} as const;
 const FLOW_DETAIL = {
   flow: "string",
   resourceId: "string",
@@ -385,6 +391,28 @@ export const AUDIT_CODES = {
     "A federation callback arrived from a different browser than the one that started the flow (source {{source}}, interaction {{interaction}}); it was discarded.",
     { source: "string", interaction: "string", reason: "string" },
   ),
+  // --- atestación de app del login nativo (oleada 20c): solo códigos de motivo, nunca tokens ni claves
+  APP_ATTESTATION_VERIFIED: T(
+    "Atestación de app verificada",
+    "App attestation verified",
+    "La app del cliente {{clientId}} pasó la atestación ({{reason}}, modo {{mode}}).",
+    "The app of client {{clientId}} passed attestation ({{reason}}, mode {{mode}}).",
+    ATTESTATION,
+  ),
+  APP_ATTESTATION_FAILED: T(
+    "Atestación de app fallida",
+    "App attestation failed",
+    "La atestación de la app del cliente {{clientId}} falló o faltó ({{reason}}, modo {{mode}}).",
+    "App attestation for client {{clientId}} failed or was missing ({{reason}}, mode {{mode}}).",
+    ATTESTATION,
+  ),
+  CLIENT_ATTESTATION_CHANGED: T(
+    "Atestación de app del cliente cambiada",
+    "Client app attestation changed",
+    "Se cambió la configuración de atestación de app de un cliente nativo ({{resourceId}}).",
+    "The app attestation settings of a native client were changed ({{resourceId}}).",
+    { resourceId: "string" },
+  ),
   // --- importación masiva de usuarios (oleada 20a): solo conteos, nunca hashes ni correos
   USERS_IMPORTED: T(
     "Usuarios importados",
@@ -711,6 +739,10 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
       return "LEGAL_EXPORTED";
     case "admin.users.import":
       return "USERS_IMPORTED";
+    case "native.attestation":
+      return ok(e) ? "APP_ATTESTATION_VERIFIED" : "APP_ATTESTATION_FAILED";
+    case "admin.oauth-clients.update-attestation":
+      return "CLIENT_ATTESTATION_CHANGED";
     case "federation.binding-mismatch":
       return "FEDERATION_BINDING_MISMATCH";
     case "admin.maker-checker.policy":

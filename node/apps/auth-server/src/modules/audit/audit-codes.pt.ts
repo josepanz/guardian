@@ -182,6 +182,20 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     description:
       "Um callback de federação chegou de um navegador diferente do que iniciou o fluxo (fonte {{source}}, interação {{interaction}}); foi descartado.",
   },
+  APP_ATTESTATION_VERIFIED: {
+    name: "Atestação do app verificada",
+    description: "O app do cliente {{clientId}} passou na atestação ({{reason}}, modo {{mode}}).",
+  },
+  APP_ATTESTATION_FAILED: {
+    name: "Atestação do app falhou",
+    description:
+      "A atestação do app do cliente {{clientId}} falhou ou não foi enviada ({{reason}}, modo {{mode}}).",
+  },
+  CLIENT_ATTESTATION_CHANGED: {
+    name: "Atestação de app do cliente alterada",
+    description:
+      "A configuração de atestação de app de um cliente nativo foi alterada ({{resourceId}}).",
+  },
   USERS_IMPORTED: {
     name: "Usuários importados",
     description:

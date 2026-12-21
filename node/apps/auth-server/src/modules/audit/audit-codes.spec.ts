@@ -91,6 +91,9 @@ describe("catálogo cerrado de eventos (AUDIT_CODES)", () => {
       [ev("admin.users.import"), "USERS_IMPORTED"],
       [ev("federation.binding-mismatch", "denied"), "FEDERATION_BINDING_MISMATCH"],
       [ev("admin.legal.export"), "LEGAL_EXPORTED"],
+      [ev("native.attestation"), "APP_ATTESTATION_VERIFIED"],
+      [ev("native.attestation", "failure"), "APP_ATTESTATION_FAILED"],
+      [ev("admin.oauth-clients.update-attestation"), "CLIENT_ATTESTATION_CHANGED"],
       [ev("admin.legal.create"), "CONFIG_CREATED"],
       [ev("algo.que.no.existe"), "OTHER_EVENT"],
     ];
@@ -225,6 +228,27 @@ describe("eventos de la oleada 20a (es/en/pt)", () => {
       expect(text.name.length).toBeGreaterThan(0);
       expect(text.description).toContain(d.source);
       expect(text.description).toContain(d.interaction);
+    }
+  });
+
+  it("APP_ATTESTATION_*: solo cliente, motivo, origen y modo; textos en es/en/pt", () => {
+    const d = { clientId: "cl_abc", reason: "ANDROID_NONCE", origin: "native", mode: "shadow" };
+    for (const code of ["APP_ATTESTATION_VERIFIED", "APP_ATTESTATION_FAILED"] as const) {
+      expect(validateDetail(code, d)).toBe(true);
+      expect(validateDetail(code, { ...d, token: "x" })).toBe(false);
+      expect(Object.keys(AUDIT_CODES[code].detail).sort()).toEqual([
+        "clientId",
+        "mode",
+        "origin",
+        "reason",
+      ]);
+      for (const locale of AUDIT_LOCALES) {
+        const text = describeAuditEvent(code, locale, d);
+        expect(text.name.length).toBeGreaterThan(0);
+        expect(text.description).toContain("cl_abc");
+        expect(text.description).toContain("ANDROID_NONCE");
+        expect(text.description).toContain("shadow");
+      }
     }
   });
 });

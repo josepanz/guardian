@@ -555,6 +555,9 @@ model Client {
   // Política MFA propia del cliente (oleada 18a): `{ mode: optional|required, allowedFactors? }`.
   // Nulo = no aporta (rigen tenant y roles); nunca baja lo que exigen ellos.
   mfa                       Json?
+  // Atestación de app del login nativo (oleada 20c): `{ mode: off|shadow|enforce, android?, ios? }`.
+  // Nulo = `off` (sin atestación). Solo tiene efecto en clientes nativos de confianza.
+  attestation               Json?
   createdAt                 DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt                 DateTime?        @map("deleted_at") @db.Timestamptz(3)
@@ -577,6 +580,7 @@ model Client {
   authCodes     AuthorizationCode[]
   consents      ConsentGrant[]
   interactions  OAuthInteraction[]
+  attestKeys    AppAttestKey[]
   parRequests   ParRequest[]
   deviceAuths   DeviceAuthorization[]
 
@@ -2092,4 +2096,27 @@ model LegalAcceptance {
   @@unique([userId, documentId])
   @@index([tenantId, documentId])
   @@map("legal_acceptance")
+}
+
+// Claves de App Attest (iOS) aceptadas por cliente nativo (oleada 20c). Tabla operativa (alta rotación
+// del contador): sin columnas estándar ni trigger de auditoría de datos, como las del outbox. Solo se
+// guarda la clave PÚBLICA y el contador de la última aserción (debe crecer estrictamente).
+model AppAttestKey {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  clientId    String   @map("client_id") @db.Uuid
+  // SHA-256 de la clave pública (punto EC sin comprimir), base64url sin relleno.
+  keyId       String   @map("key_id")
+  // SPKI DER en base64 de la clave pública P-256.
+  publicKey   String   @map("public_key")
+  counter     Int      @default(0)
+  // `production` | `development`
+  environment String
+  lastUsedAt  DateTime @default(now()) @map("last_used_at") @db.Timestamptz(3)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, keyId])
+  @@map("app_attest_key")
 }

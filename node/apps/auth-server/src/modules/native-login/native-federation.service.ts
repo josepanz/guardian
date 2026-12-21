@@ -43,6 +43,8 @@ export interface NativeFederatedInput {
   readonly nonce?: string | undefined;
   /** Solo Apple, primer login: `{ name: { firstName, lastName } }`. NO verificado. */
   readonly user?: Readonly<Record<string, unknown>> | undefined;
+  /** Prueba de atestación de app (cuerpo o cabecera); ver `AppAttestationService`. */
+  readonly attestation?: unknown;
 }
 
 @Injectable()
@@ -63,6 +65,7 @@ export class NativeFederationService {
     const i = await this.native.load(flowId, input.clientId);
     if (i.row.status !== "pending")
       throw new NativeLoginError("invalid_request", 400, "FLOW_STATE");
+    await this.native.attest(i, input.attestation);
     const source = await this.prisma.identitySource.findFirst({
       where: {
         publicId: input.sourceId.slice(0, 64),

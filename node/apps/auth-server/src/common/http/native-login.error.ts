@@ -11,6 +11,7 @@ export type NativeErrorCode =
   | "access_denied"
   | "captcha_required"
   | "mfa_enrollment_required"
+  | "attestation_failed"
   | "temporarily_unavailable";
 
 export const NATIVE_ERROR_DESCRIPTIONS: Readonly<Record<NativeErrorCode, string>> = {
@@ -21,6 +22,7 @@ export const NATIVE_ERROR_DESCRIPTIONS: Readonly<Record<NativeErrorCode, string>
   access_denied: "Acceso denegado.",
   captcha_required: "Se requiere una verificación anti-bot válida.",
   mfa_enrollment_required: "La cuenta debe registrar un segundo factor con el flujo de navegador.",
+  attestation_failed: "No se pudo verificar la integridad de la aplicación.",
   temporarily_unavailable: "Servicio temporalmente no disponible.",
 };
 

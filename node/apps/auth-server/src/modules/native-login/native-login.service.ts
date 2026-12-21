@@ -16,6 +16,10 @@ import { OAuthError } from "../../common/oauth/oauth-error";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
+import {
+  AppAttestationService,
+  type AttestationOffer,
+} from "../attestation/app-attestation.service";
 import { CaptchaEnforcementService } from "../captcha/captcha-enforcement.service";
 import { asConfig } from "../identity/source-config";
 import { providerOf, nativeClientIdsOf } from "../federation/federation-provider";
@@ -85,6 +89,7 @@ export class NativeLoginService {
     private readonly audit: AuditService,
     private readonly captcha: CaptchaEnforcementService,
     private readonly opaque: OpaqueTokenService,
+    private readonly attestation: AppAttestationService,
   ) {}
 
   /** Nonce que la app debe pasar al SDK del IdP (derivado del flujo con HMAC: sin estado extra). */
@@ -116,6 +121,7 @@ export class NativeLoginService {
     readonly expires_in: number;
     readonly next: "password";
     readonly captcha: unknown;
+    readonly attestation: AttestationOffer;
     readonly federation: readonly unknown[];
     readonly federation_nonce?: string;
   }> {
@@ -183,6 +189,7 @@ export class NativeLoginService {
         header: "X-Captcha-Token",
         actions: login === undefined ? {} : { login: { site_key: login.siteKey } },
       },
+      attestation: this.attestation.offer(client, flowId),
       federation: sources.map(({ src, cfg }) => ({
         source: src.publicId,
         kind: providerOf(cfg) ?? "oidc",
@@ -224,14 +231,31 @@ export class NativeLoginService {
     }
   }
 
+  /**
+   * Atestación de app del paso de credenciales (oleada 20c). Una prueba mala cuenta como intento fallido
+   * del flujo (limita las llamadas a Google por flujo); "no se pudo verificar" (503) no cuenta.
+   */
+  async attest(i: LoadedInteraction, evidence: unknown): Promise<void> {
+    try {
+      await this.attestation.check(i, evidence);
+    } catch (e) {
+      if (e instanceof NativeLoginError && e.nativeCode === "attestation_failed") {
+        await this.countFailure(i);
+      }
+      throw e;
+    }
+  }
+
   async password(
     flowId: string,
     clientId: string,
     username: string,
     password: string,
     ip: string | undefined,
+    attestation?: unknown,
   ): Promise<NativeStep> {
     const i = await this.load(flowId, clientId);
+    await this.attest(i, attestation);
     try {
       const result = await this.interactions.login(flowId.slice(0, ID_MAX), username, password, ip);
       return await this.advance(i.rawId, result.next);

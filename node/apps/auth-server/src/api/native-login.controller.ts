@@ -29,6 +29,7 @@ import { NativeFederationService } from "../modules/native-login/native-federati
 import { NativeLoginService, type NativeStep } from "../modules/native-login/native-login.service";
 import { STRICT } from "./strict-throttle";
 
+const ATTESTATION_HEADER = "Guardian-App-Attestation";
 const FACTOR_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 class ClientBound {
@@ -86,7 +87,14 @@ export class NativeStartDto extends ClientBound {
   prompt?: string;
 }
 
-export class NativePasswordDto extends ClientBound {
+/** Prueba de atestación de app (oleada 20c): también puede ir en la cabecera `Guardian-App-Attestation`. */
+class AttestedBound extends ClientBound {
+  @IsOptional()
+  @IsObject()
+  attestation?: Record<string, unknown>;
+}
+
+export class NativePasswordDto extends AttestedBound {
   @IsString()
   @MinLength(1)
   @MaxLength(254)
@@ -137,7 +145,7 @@ export class NativeTermsDto extends ClientBound {
   accept!: AcceptedDocument[];
 }
 
-export class NativeFederatedDto extends ClientBound {
+export class NativeFederatedDto extends AttestedBound {
   @IsString()
   @MinLength(1)
   @MaxLength(64)
@@ -194,7 +202,14 @@ export class NativeLoginController {
     @Param("id") id: string,
     @Body() dto: NativePasswordDto,
   ): Promise<NativeStep> {
-    return this.login.password(id, dto.client_id, dto.username, dto.password, req.ip);
+    return this.login.password(
+      id,
+      dto.client_id,
+      dto.username,
+      dto.password,
+      req.ip,
+      dto.attestation ?? req.header(ATTESTATION_HEADER),
+    );
   }
 
   /** `send_otp` envía el código por email/SMS; `verify` comprueba un código (totp, otp o recovery). */
@@ -226,13 +241,18 @@ export class NativeLoginController {
 
   @Post(":id/federated")
   @HttpCode(200)
-  loginFederated(@Param("id") id: string, @Body() dto: NativeFederatedDto): Promise<NativeStep> {
+  loginFederated(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() dto: NativeFederatedDto,
+  ): Promise<NativeStep> {
     return this.federated.login(id, {
       clientId: dto.client_id,
       sourceId: dto.source,
       idToken: dto.id_token,
       nonce: dto.nonce,
       user: dto.user,
+      attestation: dto.attestation ?? req.header(ATTESTATION_HEADER),
     });
   }
 }

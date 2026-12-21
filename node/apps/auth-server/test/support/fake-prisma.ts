@@ -563,6 +563,10 @@ export class FakePrisma {
     deletedAt: null,
   }));
   readonly legalAcceptance = new Table([["userId", "documentId"]]);
+  readonly appAttestKey = new Table([["clientId", "keyId"]], undefined, () => ({
+    counter: 0,
+    lastUsedAt: fakeNow(),
+  }));
   readonly userRole = new Table([["userId", "roleId"]], undefined, () => ({
     expiresAt: null,
     assignedBy: null,

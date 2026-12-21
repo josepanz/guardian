@@ -18,6 +18,7 @@ export type OpaqueKind =
   | "federation-state"
   | "federation-binding"
   | "native-fed-nonce"
+  | "native-attest-challenge"
   | "login-ip"
   | "device-code"
   | "user-code";
