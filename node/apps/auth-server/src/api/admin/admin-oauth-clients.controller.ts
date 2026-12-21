@@ -67,6 +67,17 @@ export class AdminOAuthClientsController {
     return secret === undefined ? client : { ...client, secret: secret.secret };
   }
 
+  /**
+   * Reglas de validación que dependen del entorno, para que la consola use la MISMA que el servidor
+   * (espejo de `oauth-client-rules`): hoy solo si es producción (en producción un cliente web no
+   * acepta `http` a loopback). Va antes de `:clientId` para no ser tomada como un id.
+   */
+  @Get("rules")
+  @RequirePermissions("clients:read")
+  rules(): { production: boolean } {
+    return this.clients.rules();
+  }
+
   @Get(":clientId")
   @RequirePermissions("clients:read")
   get(

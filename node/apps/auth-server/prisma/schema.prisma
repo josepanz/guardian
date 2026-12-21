@@ -371,19 +371,19 @@ model User {
   checksum         String?
   changeSignature  String?    @map("change_signature")
 
-  tenant         Tenant             @relation(fields: [tenantId], references: [id])
-  identitySource IdentitySource?    @relation(fields: [identitySourceId], references: [id])
-  credential     UserCredential?
-  memberships    TenantMembership[]
-  roles          UserRole[]
-  permissions    UserPermission[]
-  mfaFactors     MfaFactor[]
-  otpChallenges  OtpChallenge[]
-  recoveryCodes  RecoveryCode[]
-  sessions       Session[]
-  ssoSessions    SsoSession[]
-  userTokens     UserToken[]
-  consents       ConsentGrant[]
+  tenant           Tenant             @relation(fields: [tenantId], references: [id])
+  identitySource   IdentitySource?    @relation(fields: [identitySourceId], references: [id])
+  credential       UserCredential?
+  memberships      TenantMembership[]
+  roles            UserRole[]
+  permissions      UserPermission[]
+  mfaFactors       MfaFactor[]
+  otpChallenges    OtpChallenge[]
+  recoveryCodes    RecoveryCode[]
+  sessions         Session[]
+  ssoSessions      SsoSession[]
+  userTokens       UserToken[]
+  consents         ConsentGrant[]
   legalAcceptances LegalAcceptance[]
 
   @@unique([tenantId, email])
@@ -571,7 +571,7 @@ model Client {
   checksum                  String?
   changeSignature           String?          @map("change_signature")
 
-  tenant        Tenant              @relation(fields: [tenantId], references: [id])
+  tenant        Tenant                     @relation(fields: [tenantId], references: [id])
   secrets       ClientSecret[]
   jwks          ClientJwk[]
   apiClients    ApiClient[]
@@ -581,6 +581,8 @@ model Client {
   consents      ConsentGrant[]
   interactions  OAuthInteraction[]
   attestKeys    AppAttestKey[]
+  // Permisos de recursos asignados a este cliente M2M (oleada 20e).
+  grants        ClientResourcePermission[]
   parRequests   ParRequest[]
   deviceAuths   DeviceAuthorization[]
 
@@ -842,30 +844,30 @@ model CredentialEvent {
 
 // Espejo en DB de las versiones de master key (el material nunca se guarda aquí).
 model MasterKeyVersion {
-  id          String    @id @default(uuid(7)) @db.Uuid
-  version     Int       @unique
-  state       KeyState
+  id               String    @id @default(uuid(7)) @db.Uuid
+  version          Int       @unique
+  state            KeyState
   // Valor de control de la ROOT (KCV de 6 hex) para verificar sin exponerla.
-  kcv         String
-  provider    String
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
-  activatedAt DateTime? @map("activated_at") @db.Timestamptz(3)
-  retiredAt   DateTime? @map("retired_at") @db.Timestamptz(3)
+  kcv              String
+  provider         String
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  activatedAt      DateTime? @map("activated_at") @db.Timestamptz(3)
+  retiredAt        DateTime? @map("retired_at") @db.Timestamptz(3)
   // Provider `db`: ROOT cifrada con la KEK (iv ‖ ct ‖ tag, AAD `guardian:root:v<n>`) y la versión
   // de KEK usada. Nunca se devuelve ni se audita (`wrapped_root` está en data_audit_redaction).
-  wrappedRoot Bytes?    @map("wrapped_root")
-  kekVersion  Int?      @map("kek_version")
+  wrappedRoot      Bytes?    @map("wrapped_root")
+  kekVersion       Int?      @map("kek_version")
   // Pedido de maker-checker que activa esta versión (solo en estado `pending`).
-  pendingRequestId String? @map("pending_request_id")
+  pendingRequestId String?   @map("pending_request_id")
   // Columnas estándar de auditoría de datos (14a): las completa el trigger.
-  createdBy       String?   @map("created_by")
-  lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
-  lastChangedBy   String?   @map("last_changed_by")
-  changedReason   String?   @map("changed_reason")
-  audVersion      Int       @default(1) @map("aud_version")
-  checksum        String?
-  changeSignature String?   @map("change_signature")
+  createdBy        String?   @map("created_by")
+  lastChangedAt    DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy    String?   @map("last_changed_by")
+  changedReason    String?   @map("changed_reason")
+  audVersion       Int       @default(1) @map("aud_version")
+  checksum         String?
+  changeSignature  String?   @map("change_signature")
 
   @@map("master_key_version")
 }
@@ -1049,7 +1051,7 @@ model Role {
   checksum        String?
   changeSignature String?      @map("change_signature")
 
-  tenant         Tenant                  @relation(fields: [tenantId], references: [id])
+  tenant         Tenant                   @relation(fields: [tenantId], references: [id])
   permissions    RolePermission[]
   users          UserRole[]
   // Permisos de recursos (APIs) del integrador asignados a este rol (oleada 18b).
@@ -1647,8 +1649,9 @@ model ResourcePermission {
   checksum        String?
   changeSignature String?   @map("change_signature")
 
-  resource ResourceServer           @relation(fields: [resourceId], references: [id])
+  resource ResourceServer             @relation(fields: [resourceId], references: [id])
   grants   RoleResourcePermission[]
+  clients  ClientResourcePermission[]
 
   // Único parcial (resource_id, key WHERE deleted_at IS NULL) solo en SQL: migración 20261230000000.
   @@index([tenantId])
@@ -1680,6 +1683,32 @@ model RoleResourcePermission {
   @@index([tenantId])
   @@index([resourcePermissionId])
   @@map("role_resource_permission")
+}
+
+// Asignación cliente M2M -> permiso de un recurso (oleada 20e). Borrado físico (como el de roles): el
+// trigger de auditoría de datos conserva el historial.
+model ClientResourcePermission {
+  id                   String    @id @default(uuid(7)) @db.Uuid
+  tenantId             String    @map("tenant_id") @db.Uuid
+  clientId             String    @map("client_id") @db.Uuid
+  resourcePermissionId String    @map("resource_permission_id") @db.Uuid
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy            String?   @map("created_by")
+  lastChangedAt        DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy        String?   @map("last_changed_by")
+  changedReason        String?   @map("changed_reason")
+  audVersion           Int       @default(1) @map("aud_version")
+  checksum             String?
+  changeSignature      String?   @map("change_signature")
+
+  client             Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  resourcePermission ResourcePermission @relation(fields: [resourcePermissionId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, resourcePermissionId])
+  @@index([tenantId])
+  @@index([resourcePermissionId])
+  @@map("client_resource_permission")
 }
 
 // ------------------------------------------------------------------ oleada 6: usuarios y SSO
@@ -1769,38 +1798,38 @@ model FederationTransaction {
 // con `webhookSigningKey(tenant, endpointId)`; el receptor la recibe una sola vez al registrar.
 // Entrega con reintentos y backoff exponencial acotados por los campos de abajo.
 model WebhookEndpoint {
-  id              String                @id @default(uuid(7)) @db.Uuid
-  publicId        String                @unique @default(nanoid()) @map("public_id")
-  tenantId        String                @map("tenant_id") @db.Uuid
+  id               String                @id @default(uuid(7)) @db.Uuid
+  publicId         String                @unique @default(nanoid()) @map("public_id")
+  tenantId         String                @map("tenant_id") @db.Uuid
   // Segmento de derivación de la clave y parte del `kid` (`v<versión>.<endpointId>`).
-  endpointId      String                @map("endpoint_id")
-  name            String
-  url             String
+  endpointId       String                @map("endpoint_id")
+  name             String
+  url              String
   // Eventos suscriptos (`recurso.acción`); vacío = ninguno.
-  events          String[]
-  status          WebhookEndpointStatus @default(active)
+  events           String[]
+  status           WebhookEndpointStatus @default(active)
   // Reintentos adicionales al primer intento, con backoff exponencial: base * 2^n, tope en maxMs.
-  maxRetries      Int                   @default(5) @map("max_retries")
-  backoffBaseMs   Int                   @default(500) @map("backoff_base_ms")
-  backoffMaxMs    Int                   @default(30000) @map("backoff_max_ms")
+  maxRetries       Int                   @default(5) @map("max_retries")
+  backoffBaseMs    Int                   @default(500) @map("backoff_base_ms")
+  backoffMaxMs     Int                   @default(30000) @map("backoff_max_ms")
   // Última entrega: estado HTTP (o 0 si no hubo respuesta) y fecha; sin cuerpos ni secretos.
-  lastStatus      Int?                  @map("last_status")
-  lastDeliveryAt  DateTime?             @map("last_delivery_at") @db.Timestamptz(3)
+  lastStatus       Int?                  @map("last_status")
+  lastDeliveryAt   DateTime?             @map("last_delivery_at") @db.Timestamptz(3)
   // Generación de la clave de firma (oleada 14f): la clave se deriva de `endpointId` (generación 1)
   // o de `endpointId.g<n>` (rotada); rotar la sube y el receptor recibe la clave nueva una sola vez.
-  secretGeneration Int                  @default(1) @map("secret_generation")
-  deletedAt       DateTime?             @map("deleted_at") @db.Timestamptz(3)
-  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  secretGeneration Int                   @default(1) @map("secret_generation")
+  deletedAt        DateTime?             @map("deleted_at") @db.Timestamptz(3)
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
   // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger
   // `fn_guardian_data_audit`; el código de la aplicación no las escribe.
-  createdBy       String?               @map("created_by")
-  lastChangedAt   DateTime?             @map("last_changed_at") @db.Timestamptz(3)
-  lastChangedBy   String?               @map("last_changed_by")
-  changedReason   String?               @map("changed_reason")
-  audVersion      Int                   @default(1) @map("aud_version")
-  checksum        String?
-  changeSignature String?               @map("change_signature")
+  createdBy        String?               @map("created_by")
+  lastChangedAt    DateTime?             @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy    String?               @map("last_changed_by")
+  changedReason    String?               @map("changed_reason")
+  audVersion       Int                   @default(1) @map("aud_version")
+  checksum         String?
+  changeSignature  String?               @map("change_signature")
 
   tenant     Tenant            @relation(fields: [tenantId], references: [id])
   deliveries WebhookDelivery[]

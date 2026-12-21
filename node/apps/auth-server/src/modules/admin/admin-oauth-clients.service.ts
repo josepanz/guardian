@@ -365,6 +365,11 @@ export class AdminOAuthClientsService {
     return { items, nextCursor: page.nextCursor };
   }
 
+  /** Reglas que dependen del entorno; no revela nada más que si es producción. */
+  rules(): { production: boolean } {
+    return { production: this.config.isProduction };
+  }
+
   async get(tenantId: string, publicId: string, withDeleted = false): Promise<OAuthClientView> {
     return this.render(await this.find(tenantId, publicId, withDeleted));
   }
@@ -466,6 +471,9 @@ export class AdminOAuthClientsService {
     input: UpdateOAuthClientInput,
   ): Promise<OAuthClientView> {
     const current = await this.find(admin.tenantId, publicId);
+    // Copias previas: el diff para auditar se calcula contra lo que había, no contra la fila editada.
+    const previousAudiences = [...current.audiences];
+    const previousTrusted = current.trustedFirstParty;
     const draft = this.draft(current, input, current);
     this.assertValid(draft);
     const mfaValue = await this.mfaValue(admin.tenantId, input.mfa);
@@ -503,15 +511,24 @@ export class AdminOAuthClientsService {
     if (input.attestation !== undefined) {
       await auditAdmin(this.audit, admin, "oauth-clients", "update-attestation", updated.publicId);
     }
-    if (
-      input.trustedFirstParty !== undefined &&
-      input.trustedFirstParty !== current.trustedFirstParty
-    ) {
+    if (input.trustedFirstParty !== undefined && input.trustedFirstParty !== previousTrusted) {
       await auditAdmin(
         this.audit,
         admin,
         "oauth-clients",
         "update-trusted-first-party",
+        updated.publicId,
+      );
+    }
+    if (
+      input.audiences !== undefined &&
+      [...input.audiences].sort().join("\n") !== [...previousAudiences].sort().join("\n")
+    ) {
+      await auditAdmin(
+        this.audit,
+        admin,
+        "oauth-clients",
+        "update-resource-allowlist",
         updated.publicId,
       );
     }

@@ -393,6 +393,39 @@ describe("clientes OAuth por API (e2e, sin base)", () => {
     );
   });
 
+  it("reglas del entorno (20e): la consola lee `production` con clients:read; sin permiso, 403", async () => {
+    expect(bodyOf(await admin.get(`${BASE(a)}/rules`).expect(200))).toEqual({ production: false });
+    expect(bodyOf(await auditor.get(`${BASE(a)}/rules`).expect(200))).toEqual({
+      production: false,
+    });
+    await nobody.get(`${BASE(a)}/rules`).expect(403);
+    await other.get(`${BASE(a)}/rules`).expect(404);
+  });
+
+  it("allowlist de recursos editable (20e): valida, aplica y audita solo si cambia", async () => {
+    const created = bodyOf(await admin.post(BASE(a), spa("al")).expect(201));
+    const url = `${BASE(a)}/${String(created.id)}`;
+    const actions = (): string[] =>
+      t.prisma.auditEvent.rows
+        .map((r) => String(r.action))
+        .filter((x) => x === "admin.oauth-clients.update-resource-allowlist");
+    // Lo inválido no cambia nada (sin comodines ni valores que no son URI de recurso).
+    expect(
+      reasons(await admin.patch(url, { audiences: ["https://*.example.com"] }).expect(422)),
+    ).toContain("audiences");
+    expect(actions()).toHaveLength(0);
+    const two = bodyOf(
+      await admin.patch(url, { audiences: [AUD, "https://api2.example.com"] }).expect(200),
+    );
+    expect(two.audiences).toEqual([AUD, "https://api2.example.com"]);
+    expect(actions()).toHaveLength(1);
+    // Mandar lo mismo (aunque en otro orden) no es un cambio: no se audita de nuevo.
+    await admin.patch(url, { audiences: ["https://api2.example.com", AUD] }).expect(200);
+    expect(actions()).toHaveLength(1);
+    // Sin permiso de edición: 403.
+    await auditor.patch(url, { audiences: [AUD] }).expect(403);
+  });
+
   it("atestación de app (20c): solo en nativos, forma cerrada, normalizada y auditada", async () => {
     const native = (name: string, over: Record<string, unknown> = {}): Record<string, unknown> =>
       spa(name, {

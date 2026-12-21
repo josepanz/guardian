@@ -220,6 +220,11 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     description:
       "A marca de cliente próprio de confiança de um app nativo foi alterada ({{resourceId}}).",
   },
+  CLIENT_RESOURCE_ALLOWLIST_CHANGED: {
+    name: "Allowlist de recursos do cliente alterada",
+    description:
+      "A lista de recursos (audiências) que um cliente OAuth pode solicitar foi alterada ({{resourceId}}).",
+  },
   MFA_POLICY_CHANGED: {
     name: "Política MFA alterada",
     description: "A política MFA foi alterada ({{resourceId}}).",

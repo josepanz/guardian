@@ -557,6 +557,7 @@ export class FakePrisma {
     deletedAt: null,
   }));
   readonly roleResourcePermission = new Table([["roleId", "resourcePermissionId"]]);
+  readonly clientResourcePermission = new Table([["clientId", "resourcePermissionId"]]);
   readonly legalDocument = new Table([["tenantId", "type", "version"]], undefined, () => ({
     publicId: nanoid(),
     required: true,

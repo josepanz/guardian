@@ -451,6 +451,13 @@ export const AUDIT_CODES = {
     "The first-party trust flag of a native app client was changed ({{resourceId}}).",
     { resourceId: "string" },
   ),
+  CLIENT_RESOURCE_ALLOWLIST_CHANGED: T(
+    "Allowlist de recursos del cliente cambiada",
+    "Client resource allowlist changed",
+    "Se cambió la lista de recursos (audiencias) que un cliente OAuth puede pedir ({{resourceId}}).",
+    "The list of resources (audiences) an OAuth client may request was changed ({{resourceId}}).",
+    { resourceId: "string" },
+  ),
   MFA_POLICY_CHANGED: T(
     "Política MFA cambiada",
     "MFA policy changed",
@@ -730,6 +737,8 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
       return "MFA_POLICY_CHANGED";
     case "admin.oauth-clients.update-trusted-first-party":
       return "CLIENT_TRUSTED_FIRST_PARTY_CHANGED";
+    case "admin.oauth-clients.update-resource-allowlist":
+      return "CLIENT_RESOURCE_ALLOWLIST_CHANGED";
     case "admin.tenants.update-token-profile":
     case "admin.oauth-clients.update-token-profile":
       return "TOKEN_PROFILE_CHANGED";
