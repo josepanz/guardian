@@ -1,3 +1,30 @@
+## [1.8.0](https://github.com/josepanz/guardian/compare/v1.7.0...v1.8.0) (2026-12-21)
+
+### Features
+
+* **admin-console:** eventos de webhook por catálogo, entregas, reentrega y prueba ([7cb3a45](https://github.com/josepanz/guardian/commit/7cb3a450f2d1e19027f1c57ffb745208270fc401))
+* **admin-console:** pantalla Recursos (APIs) con catálogo y asignación a roles ([8dd29e9](https://github.com/josepanz/guardian/commit/8dd29e92c1af5e098e01d9d4fd5feabce6595d94))
+* **admin-console:** sección MFA en clientes OAuth y factores/rol en tenants ([3d670e8](https://github.com/josepanz/guardian/commit/3d670e8fbe58dfbe73437ba80b0c0a69df245f3f))
+* **auth-server:** eventos de negocio por webhook con outbox, despachador y reentrega ([3e49d73](https://github.com/josepanz/guardian/commit/3e49d737db9f9e272355ed3f2817356ec2fc57a6))
+* **auth-server:** modo un solo servicio con UIs estáticas y migración/seed al arrancar (oleada 18d) ([7654e9f](https://github.com/josepanz/guardian/commit/7654e9f18973f4ad62254094f0228fd5e2b46255))
+* **auth-server:** política MFA por cliente OAuth además de tenant y rol ([97d7d76](https://github.com/josepanz/guardian/commit/97d7d76a3ed0250d19fe03cd6ba5d4c97e100d87))
+* **auth-server:** recursos (APIs) con catálogo de permisos y claim permissions por recurso ([9672060](https://github.com/josepanz/guardian/commit/9672060aefaa437e2ae996aff0713a87182abb1c))
+* **auth-server:** recursos y permisos de aplicación declarativos en guardian-seed ([2b5e7b1](https://github.com/josepanz/guardian/commit/2b5e7b11d99751b9f41c1b2eb0de3cd700251fae))
+* **core-node:** verifyWebhook para recibir eventos con firma GRS-1 y deduplicación por id ([c00d322](https://github.com/josepanz/guardian/commit/c00d322c9029a91213d5adbd03f46c8c28c2d013))
+* **core:** permisos de recurso y audiencia en la política de acceso ([bc9b49f](https://github.com/josepanz/guardian/commit/bc9b49fc6f8767287c02d94486ea44b6e80a8c53))
+* **deploy:** imagen guardian-standalone en un solo servicio y manifiestos para PaaS (oleada 18d) ([c32816c](https://github.com/josepanz/guardian/commit/c32816cfd81f0705257ab2b50f0302f31651dccb))
+* **express:** requireResourcePermissions valida aud y permisos del recurso ([b3a7a78](https://github.com/josepanz/guardian/commit/b3a7a7834f91eecad9c067c8329c3c16259c5ee8))
+* **java:** permisos de recurso en core y en [@guardian](https://github.com/guardian)Authz.hasResourcePermission ([ac4a0b4](https://github.com/josepanz/guardian/commit/ac4a0b4db5140090fc5855b7936b0cf388e2cceb))
+* **nestjs:** @RequireResourcePermissions valida aud y permisos del recurso ([5fc6155](https://github.com/josepanz/guardian/commit/5fc6155f374f8499e8332a7f044944206133dcad))
+* **node:** NOTIFY_SMS_PROVIDERS=none apaga el canal SMS y quita el factor sms (oleada 18f) ([6176555](https://github.com/josepanz/guardian/commit/6176555426408691a2e82852bb583860c553c7f3))
+
+### Bug Fixes
+
+* **auth-server:** admin-resources en el catálogo de pantallas (versión 5) ([2d90121](https://github.com/josepanz/guardian/commit/2d90121523b54f6931aaa787cca40d0afd706d8d))
+* **auth-server:** el claim permissions prioriza al usuario sobre la rama M2M ([c97e39d](https://github.com/josepanz/guardian/commit/c97e39d13f36e6dcbb3657582fa4916c8d3c3cb5))
+* **deploy:** imagen de migración sobre distroless y Job con el usuario nonroot ([6f92049](https://github.com/josepanz/guardian/commit/6f920498873d68d0ba3346cac6de53875736169a))
+* **deploy:** imagen standalone sobre distroless como el auth-server ([513149c](https://github.com/josepanz/guardian/commit/513149c18baa7b19b7aed3e308cc1b373d9c0c51))
+
 ## [1.7.0](https://github.com/josepanz/guardian/compare/v1.6.0...v1.7.0) (2026-12-18)
 
 ### Features
