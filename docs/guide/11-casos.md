@@ -1252,7 +1252,7 @@ En admin-console es **Clientes OAuth → Nuevo cliente** con _Tipo de aplicació
 
 ### Paso 2. La app
 
-El fragmento está en [`flutter_login.dart.txt`](../examples/no-libs/dart/lib/flutter_login.dart.txt): `flutter_appauth` con el `clientId` del paso 1, el mismo redirect registrado y `issuer` apuntando al auth-server. En Android, `appAuthRedirectScheme: 'com.example.app'` en `build.gradle`; en iOS, el esquema `com.example.app` en `CFBundleURLTypes` del `Info.plist`. Para un App Link, registrá `https://app.example.com/callback` y usalo en su lugar (más seguro: ver [4b](./04b-api-administracion.md#clientes-nativos-apps-móviles-y-de-escritorio-rfc-8252)).
+La guía completa de Flutter (configuración de Android e iOS, refresh, step-up y logout) está en [10.9](./10-modos-de-integracion.md#109-apps-flutter-ios-y-android). El fragmento está en [`flutter_login.dart.txt`](../examples/no-libs/dart/lib/flutter_login.dart.txt): `flutter_appauth` con el `clientId` del paso 1, el mismo redirect registrado y `issuer` apuntando al auth-server. En Android, `appAuthRedirectScheme: 'com.example.app'` en `build.gradle`; en iOS, el esquema `com.example.app` en `CFBundleURLTypes` del `Info.plist`. Para un App Link, registrá `https://app.example.com/callback` y usalo en su lugar (más seguro: ver [4b](./04b-api-administracion.md#clientes-nativos-apps-móviles-y-de-escritorio-rfc-8252)).
 
 ### Comprobar
 
