@@ -194,8 +194,13 @@ jobs:
         include:
           - image: auth-server
             file: deploy/docker/auth-server.Dockerfile
+            target: runtime
+          - image: auth-server-migrate
+            file: deploy/docker/auth-server.Dockerfile
+            target: migrate
           - image: standalone
             file: deploy/docker/standalone.Dockerfile
+            target: runtime
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -206,7 +211,7 @@ jobs:
         with:
           context: .
           file: ${{ matrix.file }}
-          target: runtime
+          target: ${{ matrix.target }}
           load: true
           push: false
           tags: guardian-${{ matrix.image }}:scan
