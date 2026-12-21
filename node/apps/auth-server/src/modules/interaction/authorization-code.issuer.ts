@@ -22,8 +22,12 @@ export class AuthorizationCodeIssuer {
     private readonly devices: DeviceAuthorizationService,
   ) {}
 
-  /** Completa la interacción y devuelve la URL de redirección con el código. */
-  async resume(interactionId: string): Promise<string> {
+  /**
+   * Completa la interacción y devuelve la URL de redirección con el código. Exige la cookie de binding
+   * del navegador que inició la interacción (`cookieHeader`) ANTES de reclamarla.
+   */
+  async resume(interactionId: string, cookieHeader: string | undefined): Promise<string> {
+    await this.interactions.assertBrowser(interactionId, cookieHeader);
     const i = await this.interactions.claim(interactionId);
     if (i.params.deviceId !== undefined && i.params.deviceId !== null) {
       // Autorización de dispositivo (RFC 8628): no hay código ni redirect al cliente; se aprueba y se

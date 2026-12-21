@@ -63,7 +63,7 @@ describe("notificaciones de Apple (e2e, sin base)", () => {
     request(t.app.getHttpServer()).post(source).send({ payload });
 
   async function jws(
-    event: Record<string, unknown> | string,
+    event: Record<string, unknown>,
     o: {
       iss?: string;
       aud?: string;
@@ -73,7 +73,7 @@ describe("notificaciones de Apple (e2e, sin base)", () => {
     } = {},
   ): Promise<string> {
     const signer = await importPKCS8(pem(o.signer ?? key), "ES256");
-    const jwt = new SignJWT({ events: typeof event === "string" ? event : JSON.stringify(event) })
+    const jwt = new SignJWT({ events: JSON.stringify(event) })
       .setProtectedHeader({ alg: "ES256", kid: KID })
       .setIssuer(o.iss ?? "https://appleid.apple.com")
       .setAudience(o.aud ?? CLIENT_ID)

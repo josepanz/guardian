@@ -46,10 +46,15 @@ export class FederationController {
 
   /** Crea la transacción, fija la cookie de binding y redirige (302) al IdP. 404 si no corresponde. */
   @Get("start")
-  async start(@Query() query: Record<string, unknown>, @Res() res: Response): Promise<void> {
+  async start(
+    @Query() query: Record<string, unknown>,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
     const { redirectUrl, setCookie } = await this.federation.start(
       str(query.interaction_id) ?? "",
       str(query.source) ?? "",
+      req.headers.cookie,
     );
     res.setHeader("Cache-Control", "no-store");
     res.append("Set-Cookie", setCookie);

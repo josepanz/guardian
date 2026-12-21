@@ -214,7 +214,10 @@ export class FederationService {
   async start(
     interactionId: string,
     sourcePublicId: string,
+    cookieHeader?: string,
   ): Promise<{ readonly redirectUrl: string; readonly setCookie: string }> {
+    // Binding de la interacción al navegador (20d): el inicio es una navegación top-level (cookie Lax).
+    await this.interactions.assertBrowser(interactionId, cookieHeader);
     const { i, source, cfg, url, clientId } = await this.prepare(interactionId, sourcePublicId);
 
     const state = randomToken(32);

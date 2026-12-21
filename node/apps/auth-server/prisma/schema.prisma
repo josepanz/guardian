@@ -1457,6 +1457,11 @@ model OAuthInteraction {
   // Desafío WebAuthn vigente (un solo uso) y su vencimiento.
   mfaChallenge          String?           @map("mfa_challenge")
   mfaChallengeExpiresAt DateTime?         @map("mfa_challenge_expires_at") @db.Timestamptz(3)
+  // HMAC del valor de la cookie `__Secure-gd_ix_*` del navegador que inició la interacción (oleada 20d).
+  // Nulo solo en las interacciones nativas (sin navegador).
+  browserBindingHash    String?           @map("browser_binding_hash")
+  // Hay avisos no bloqueantes del login que se muestran DESPUÉS de aceptar los términos (oleada 20d).
+  noticePending         Boolean           @default(false) @map("notice_pending")
   expiresAt             DateTime          @map("expires_at") @db.Timestamptz(3)
   createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
