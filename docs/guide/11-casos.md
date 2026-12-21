@@ -14,6 +14,7 @@ Casos paso a paso, de cero a una prueba que falla o pasa. Cada uno indica qué i
 | [11.8 Validar el email en el alta de usuarios](#118-validar-el-email-en-el-alta-de-usuarios-de-mi-sistema)       | Un ruleset de email (allowlist/denylist) que decide quién puede registrarse            |
 | [11.9 Proteger el alta pública con reglas propias](#119-proteger-el-alta-pública-de-guardian-con-reglas-propias) | El auto-registro y el alta por la API de administración aplican un ruleset (sin alias) |
 | [11.10 App de servicios con API, backoffice y móvil](#1110-app-de-servicios-con-api-backoffice-y-móvil)          | Permisos propios de la API por recurso, en roles y en el token (con y sin librerías)   |
+| [11.11 App móvil nativa con esquema propio](#1111-app-móvil-nativa-con-esquema-propio-o-app-links)               | Cliente nativo (RFC 8252): esquema propio o App Links, PKCE y consentimiento           |
 | Microservicio Spring Boot que consume y expone M2M                                                               | En Java: [`08-librerias-java.md#m2m-java`](./08-librerias-java.md#m2m-java)            |
 
 Convenciones de los ejemplos: `$AS` es el origen del auth-server (`https://auth.example.com`), `$T` el id público del tenant, `$ADMIN_TOKEN` un access token de administrador (audiencia `<ISSUER_URL>/v1/admin`) y la audiencia de tu API es `https://api.example.com`. Los endpoints de administración están en [API de administración](./04b-api-administracion.md) y los flujos en [Flujos](./05-flujos.md). Para elegir el modo de integración que corresponde, mirá [Modos de integración](./10-modos-de-integracion.md).
@@ -1217,3 +1218,44 @@ En Java con Spring Security estándar (resource server de Spring), `aud` y `perm
 - Sacale `orders:create` al rol `customer` (PUT con la lista nueva): la persona sigue con su token hasta que vence (≤ 15 minutos) y en el siguiente access token (o `refresh_token`) el permiso ya no está.
 - Deshabilitá el recurso (`PATCH { "status": "disabled" }`): los tokens nuevos salen sin `permissions` y la API rechaza todo con 403.
 - Auditoría: cada cambio de catálogo y de asignaciones queda como `CONFIG_*` con el verbo `admin.resources.*`, y en la auditoría de datos (`resource_server`, `resource_permission`, `role_resource_permission`).
+
+---
+
+## 11.11 App móvil nativa con esquema propio o App Links
+
+**Objetivo:** una app Flutter (Android e iOS) que inicia sesión con Authorization Code + PKCE contra guardian, con el redirect de esquema propio `com.example.app:/oauth2redirect` (o, si preferís, un App Link `https`).
+
+```mermaid
+flowchart LR
+  A[App Flutter] -->|abre el navegador del sistema| AS[auth-server]
+  AS -->|302 com.example.app:/oauth2redirect con code| A
+  A -->|POST /oauth2/token con code_verifier| AS
+  A -->|Bearer| API[API https://api.example.com]
+```
+
+### Paso 1. Registrar el cliente nativo
+
+```bash
+curl -sS -X POST "$AS/v1/admin/tenants/$T/clients" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"App móvil","type":"public","applicationType":"native",
+       "grantTypes":["authorization_code","refresh_token"],
+       "redirectUris":["com.example.app:/oauth2redirect"],
+       "postLogoutRedirectUris":["com.example.app:/logout"],
+       "scopes":["openid","profile"],"audiences":["https://api.example.com"]}'
+# 201 {"clientId":"cl_...","applicationType":"native","requireConsent":true, ...}  -> client_id de la app
+```
+
+En admin-console es **Clientes OAuth → Nuevo cliente** con _Tipo de aplicación_ = nativa; el formulario marca en vivo cada línea de redirect que no cumple (esquema sin punto, `localhost`, `javascript:`...).
+
+### Paso 2. La app
+
+El fragmento está en [`flutter_login.dart.txt`](../examples/no-libs/dart/lib/flutter_login.dart.txt): `flutter_appauth` con el `clientId` del paso 1, el mismo redirect registrado y `issuer` apuntando al auth-server. En Android, `appAuthRedirectScheme: 'com.example.app'` en `build.gradle`; en iOS, el esquema `com.example.app` en `CFBundleURLTypes` del `Info.plist`. Para un App Link, registrá `https://app.example.com/callback` y usalo en su lugar (más seguro: ver [4b](./04b-api-administracion.md#clientes-nativos-apps-móviles-y-de-escritorio-rfc-8252)).
+
+### Comprobar
+
+- La primera vez aparece la pantalla de **consentimiento** (los nativos la piden por defecto); aprobar vuelve a la app por el esquema propio con `code`, `state` e `iss`.
+- Un `redirect_uri` distinto del registrado (otro esquema, otra ruta, mayúsculas) responde **400** sin redirigir.
+- Sin `code_challenge` (o con `plain`) vuelve a la app con `error=invalid_request`.
+- Reusar un refresh token ya rotado revoca toda la familia ([5.7](05-flujos.md#57-refresh-con-rotación-y-detección-de-reuso)).
+- **Salvedad de seguridad:** otra app del dispositivo puede registrar el mismo esquema (RFC 8252 §8.6); PKCE impide que canjee el código y el consentimiento muestra quién pide acceso. Para apps de alto riesgo preferí App Links / Universal Links.

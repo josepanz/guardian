@@ -120,6 +120,35 @@ Content-Type: application/x-www-form-urlencoded
 grant_type=authorization_code&code=...&redirect_uri=https%3A%2F%2Fapp.example.com%2Fcb&code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk&client_id=spa-demo
 ```
 
+### App nativa: esquema propio y loopback (RFC 8252)
+
+Una app móvil o de escritorio es un cliente público con `applicationType: "native"` ([4b](04b-api-administracion.md#clientes-nativos-apps-móviles-y-de-escritorio-rfc-8252)). El flujo es el mismo Authorization Code + PKCE, abierto en el navegador del sistema (nunca en un WebView embebido) y devuelto a la app por el redirect registrado.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant A as App nativa
+  participant B as Navegador del sistema
+  participant AS as auth-server
+  A->>A: genera code_verifier y code_challenge S256 y el state
+  A->>B: abre /oauth2/authorize con redirect_uri com.example.app:/oauth2redirect
+  B->>AS: GET /oauth2/authorize
+  AS->>AS: redirect_uri coincide exacto con el registrado y PKCE S256 presente
+  AS-->>B: login-ui y consentimiento explícito
+  AS-->>B: 302 com.example.app:/oauth2redirect con code, state e iss
+  B->>A: el sistema operativo entrega la URL a la app
+  A->>AS: POST /oauth2/token con code, code_verifier y el mismo redirect_uri
+  AS->>AS: valida el verifier y consume el código una sola vez
+  AS-->>A: access_token, refresh_token rotativo e id_token
+```
+
+- **App Links / Universal Links (https)**: lo más seguro, porque solo la app dueña del dominio abre el enlace. Es la primera opción.
+- **Esquema propio** (`com.example.app:/oauth2redirect`): dominio inverso con al menos un punto. Es más débil porque otra app instalada puede reclamar el mismo esquema (RFC 8252 §8.6); PKCE impide que use el código, y el consentimiento explícito deja al usuario ver quién pide acceso. Un cliente nativo nace con `requireConsent: true`; omitirlo con esquema propio exige el flag auditado `trustedFirstParty`.
+- **Loopback** (`http://127.0.0.1:{puerto}/callback` o `http://[::1]:{puerto}/callback`, nunca `localhost`): para escritorio y CLI. La app abre un puerto libre y lo manda en el `redirect_uri`; el servidor ignora el puerto **solo** al comparar con el registrado (host, ruta y query deben coincidir). En `/oauth2/token` hay que repetir el mismo `redirect_uri`, puerto incluido.
+- Un error posterior a validar el redirect (por ejemplo, falta PKCE) vuelve por el mismo esquema con `error`, `state` e `iss`; un redirect no registrado es **400** y no redirige.
+
+---
+
 ---
 
 ## 5.4 BFF: cookies HttpOnly y CSRF
