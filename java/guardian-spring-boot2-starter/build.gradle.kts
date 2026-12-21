@@ -8,7 +8,7 @@ guardian {
     description.set("Starter de Spring Boot 2.7 para guardian (Java 8+).")
 }
 
-val boot = "2.7.18"
+val boot = "4.2.1"
 
 dependencies {
     api(project(":guardian-core"))
