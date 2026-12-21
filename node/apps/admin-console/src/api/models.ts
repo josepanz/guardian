@@ -511,6 +511,28 @@ export const identitySource: Parser<IdentitySource> = obj<IdentitySource>({
   deletedAt: withDefault(strOrNull, null),
 });
 
+export interface SourcePreset {
+  readonly id: "google" | "apple";
+  readonly name: string;
+  readonly fields: readonly {
+    readonly key: string;
+    readonly required: boolean;
+    readonly kind: "text" | "list" | "secret" | "boolean";
+  }[];
+  readonly outboundHosts: readonly string[];
+}
+const presetField: Parser<SourcePreset["fields"][number]> = obj<SourcePreset["fields"][number]>({
+  key: str,
+  required: bool,
+  kind: (v) => (v === "text" || v === "list" || v === "secret" || v === "boolean" ? v : undefined),
+});
+export const sourcePreset: Parser<SourcePreset> = obj<SourcePreset>({
+  id: (v) => (v === "google" || v === "apple" ? v : undefined),
+  name: str,
+  fields: arrayOf(presetField),
+  outboundHosts: strings,
+});
+
 export interface Me {
   readonly subject: string;
   readonly email: string;
