@@ -4,8 +4,10 @@ import {
   bffClientSeeds,
   CLIENT_PROFILE_SEEDS,
   DEV_DEFAULT_ADMIN_PASSWORD,
+  NATIVE_CLIENT_SEED,
   resolveSeedSettings,
 } from "./seed-data";
+import { clientProblems } from "../src/modules/admin/oauth-client-rules";
 
 describe("resolveSeedSettings", () => {
   it("usa la contraseña de desarrollo con warning cuando no hay env", () => {
@@ -100,5 +102,27 @@ describe("bffClientSeeds", () => {
         /:(read|verify|create|update|delete|test|rotate|retire|purge)$/.test(p),
       ),
     ).toBe(true);
+  });
+});
+
+describe("NATIVE_CLIENT_SEED", () => {
+  it("es un cliente nativo válido según las reglas del servidor, también en producción", () => {
+    const d = {
+      type: NATIVE_CLIENT_SEED.type,
+      applicationType: NATIVE_CLIENT_SEED.applicationType,
+      requireConsent: NATIVE_CLIENT_SEED.requireConsent,
+      tokenEndpointAuthMethod: NATIVE_CLIENT_SEED.tokenEndpointAuthMethod,
+      redirectUris: NATIVE_CLIENT_SEED.redirectUris,
+      postLogoutRedirectUris: NATIVE_CLIENT_SEED.postLogoutRedirectUris,
+      allowedOrigins: NATIVE_CLIENT_SEED.allowedOrigins,
+      grantTypes: NATIVE_CLIENT_SEED.grantTypes,
+      scopes: NATIVE_CLIENT_SEED.scopes,
+      audiences: NATIVE_CLIENT_SEED.audiences,
+      accessTokenTtlSeconds: 600,
+      refreshAbsoluteTtlSeconds: 2_592_000,
+      refreshIdleTtlSeconds: 604_800,
+      cookieSession: false,
+    };
+    expect(clientProblems(d, { isProduction: true, accessTokenMaxTtlSeconds: 900 })).toEqual([]);
   });
 });

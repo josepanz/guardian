@@ -264,6 +264,8 @@ export class FakePrisma {
     publicId: nanoid(),
     status: "active",
     deletedAt: null,
+    applicationType: "web",
+    trustedFirstParty: false,
     redirectUris: [],
     postLogoutRedirectUris: [],
     allowedOrigins: [],

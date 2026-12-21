@@ -45,13 +45,22 @@ import {
   parseTenantPolicy,
   validateClientMfa,
 } from "../mfa/mfa-policy";
-import { type ClientDraft, clientProblems, SECRET_AUTH_METHODS } from "./oauth-client-rules";
+import {
+  type ApplicationType,
+  type ClientDraft,
+  clientProblems,
+  SECRET_AUTH_METHODS,
+} from "./oauth-client-rules";
 
 export interface OAuthClientView {
   readonly id: string;
   readonly clientId: string;
   readonly name: string;
   readonly type: "public" | "confidential";
+  /** `web` o `native` (RFC 8252). */
+  readonly applicationType: ApplicationType;
+  /** Solo nativos: cliente propio de confianza (puede omitir el consentimiento con esquema propio). */
+  readonly trustedFirstParty: boolean;
   /** `active` | `suspended` | `revoked` | `deleted` (borrado lógico). */
   readonly status: string;
   readonly deletedAt: string | null;
@@ -96,6 +105,10 @@ export interface JwkView {
 export interface CreateOAuthClientInput {
   readonly name: string;
   readonly type: "public" | "confidential";
+  /** `web` (por defecto) o `native`: nativo = público + PKCE, esquema propio y loopback (RFC 8252). */
+  readonly applicationType?: ApplicationType | undefined;
+  /** Solo nativos; auditado. Permite no pedir consentimiento con esquema propio. */
+  readonly trustedFirstParty?: boolean | undefined;
   readonly tokenEndpointAuthMethod?: string | undefined;
   readonly redirectUris?: readonly string[] | undefined;
   readonly postLogoutRedirectUris?: readonly string[] | undefined;
@@ -118,7 +131,7 @@ export interface CreateOAuthClientInput {
 }
 
 export type UpdateOAuthClientInput = Partial<
-  Omit<CreateOAuthClientInput, "type" | "tokenEndpointAuthMethod" | "publicJwk">
+  Omit<CreateOAuthClientInput, "type" | "applicationType" | "tokenEndpointAuthMethod" | "publicJwk">
 >;
 
 export interface IssuedClientSecret {
@@ -145,6 +158,8 @@ const view = (
   clientId: c.clientId,
   name: c.name,
   type: c.type,
+  applicationType: c.applicationType,
+  trustedFirstParty: c.trustedFirstParty,
   status: c.deletedAt === null ? c.status : "deleted",
   deletedAt: c.deletedAt?.toISOString() ?? null,
   redirectUris: c.redirectUris,
@@ -220,12 +235,19 @@ export class AdminOAuthClientsService {
   }
 
   private draft(
-    base: Pick<Client, "type" | "tokenEndpointAuthMethod">,
+    base: Pick<Client, "type" | "tokenEndpointAuthMethod"> & {
+      readonly applicationType?: ApplicationType;
+    },
     i: Partial<CreateOAuthClientInput>,
     c?: Client,
   ): ClientDraft {
+    const applicationType = base.applicationType ?? "web";
     return {
       type: base.type,
+      applicationType,
+      // Nativo: el consentimiento explícito es el valor por defecto (RFC 8252 §8.6).
+      requireConsent: i.requireConsent ?? c?.requireConsent ?? applicationType === "native",
+      trustedFirstParty: i.trustedFirstParty ?? c?.trustedFirstParty ?? false,
       tokenEndpointAuthMethod: base.tokenEndpointAuthMethod,
       redirectUris: i.redirectUris ?? c?.redirectUris ?? [],
       postLogoutRedirectUris: i.postLogoutRedirectUris ?? c?.postLogoutRedirectUris ?? [],
@@ -325,7 +347,14 @@ export class AdminOAuthClientsService {
   ): Promise<{ client: OAuthClientView; secret?: IssuedClientSecret }> {
     const method =
       input.tokenEndpointAuthMethod ?? (input.type === "public" ? "none" : "client_secret_basic");
-    const draft = this.draft({ type: input.type, tokenEndpointAuthMethod: method }, input);
+    const draft = this.draft(
+      {
+        type: input.type,
+        applicationType: input.applicationType ?? "web",
+        tokenEndpointAuthMethod: method,
+      },
+      input,
+    );
     this.assertValid(draft);
     const mfaValue = await this.mfaValue(admin.tenantId, input.mfa);
     let jwk: { alg: "ES256" | "EdDSA"; publicJwk: Record<string, string> } | undefined;
@@ -343,6 +372,8 @@ export class AdminOAuthClientsService {
           clientId,
           name: input.name,
           type: input.type,
+          applicationType: draft.applicationType ?? "web",
+          trustedFirstParty: draft.trustedFirstParty ?? false,
           redirectUris: [...draft.redirectUris],
           postLogoutRedirectUris: [...draft.postLogoutRedirectUris],
           allowedOrigins: [...draft.allowedOrigins],
@@ -351,7 +382,7 @@ export class AdminOAuthClientsService {
           audiences: [...draft.audiences],
           tokenEndpointAuthMethod: method,
           tokenMode: input.tokenMode ?? "embedded",
-          requireConsent: input.requireConsent ?? false,
+          requireConsent: draft.requireConsent ?? false,
           dpopRequired: input.dpopRequired ?? false,
           cookieSession: draft.cookieSession,
           tokenProfile: draft.tokenProfile ?? null,
@@ -377,6 +408,15 @@ export class AdminOAuthClientsService {
     });
     await this.ensurePqFor(draft.tokenProfile, admin);
     await auditAdmin(this.audit, admin, "oauth-clients", "create", row.publicId);
+    if (row.trustedFirstParty) {
+      await auditAdmin(
+        this.audit,
+        admin,
+        "oauth-clients",
+        "update-trusted-first-party",
+        row.publicId,
+      );
+    }
     return {
       client: await this.render(row),
       ...(issued === undefined ? {} : { secret: { secret: issued.secret, generation: 1 } }),
@@ -406,6 +446,9 @@ export class AdminOAuthClientsService {
         audiences: [...draft.audiences],
         ...(input.tokenMode === undefined ? {} : { tokenMode: input.tokenMode }),
         ...(input.requireConsent === undefined ? {} : { requireConsent: input.requireConsent }),
+        ...(input.trustedFirstParty === undefined
+          ? {}
+          : { trustedFirstParty: input.trustedFirstParty }),
         ...(input.dpopRequired === undefined ? {} : { dpopRequired: input.dpopRequired }),
         cookieSession: draft.cookieSession,
         tokenProfile: draft.tokenProfile ?? null,
@@ -419,6 +462,18 @@ export class AdminOAuthClientsService {
     await auditAdmin(this.audit, admin, "oauth-clients", "update", updated.publicId);
     if (input.mfa !== undefined) {
       await auditAdmin(this.audit, admin, "oauth-clients", "update-mfa-policy", updated.publicId);
+    }
+    if (
+      input.trustedFirstParty !== undefined &&
+      input.trustedFirstParty !== current.trustedFirstParty
+    ) {
+      await auditAdmin(
+        this.audit,
+        admin,
+        "oauth-clients",
+        "update-trusted-first-party",
+        updated.publicId,
+      );
     }
     if (input.tokenProfile !== undefined) {
       await auditAdmin(

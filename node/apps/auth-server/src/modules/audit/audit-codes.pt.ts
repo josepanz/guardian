@@ -168,6 +168,11 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     name: "Perfil de assinatura de tokens alterado",
     description: "O perfil criptográfico de assinatura de tokens foi alterado ({{resourceId}}).",
   },
+  CLIENT_TRUSTED_FIRST_PARTY_CHANGED: {
+    name: "Cliente nativo de confiança alterado",
+    description:
+      "A marca de cliente próprio de confiança de um app nativo foi alterada ({{resourceId}}).",
+  },
   MFA_POLICY_CHANGED: {
     name: "Política MFA alterada",
     description: "A política MFA foi alterada ({{resourceId}}).",

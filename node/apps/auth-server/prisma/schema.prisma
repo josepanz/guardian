@@ -147,6 +147,15 @@ enum ClientType {
   @@map("client_type")
 }
 
+// Tipo de aplicación del cliente (OIDC Dynamic Registration `application_type`, RFC 8252): `native` habilita
+// esquemas propios y loopback con puerto variable en los redirects y exige cliente público con PKCE S256.
+enum ApplicationType {
+  web
+  native
+
+  @@map("application_type")
+}
+
 enum CredentialStatus {
   active
   suspended
@@ -517,6 +526,10 @@ model Client {
   clientId                  String           @unique @map("client_id")
   name                      String
   type                      ClientType
+  // Inmutable tras el alta (como `type`). `native` solo con `type = public`.
+  applicationType           ApplicationType  @default(web) @map("application_type")
+  // Solo nativos: permite no pedir consentimiento con esquema propio (RFC 8252 §8.6); cambio auditado.
+  trustedFirstParty         Boolean          @default(false) @map("trusted_first_party")
   status                    CredentialStatus @default(active)
   redirectUris              String[]         @map("redirect_uris")
   postLogoutRedirectUris    String[]         @map("post_logout_redirect_uris")

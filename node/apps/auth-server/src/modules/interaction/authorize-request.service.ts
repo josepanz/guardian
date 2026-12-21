@@ -9,6 +9,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import type { Client } from "@prisma/client";
 import { isValidPkceChallenge } from "@josepanz/guardian-core";
 import { OAuthError } from "../../common/oauth/oauth-error";
+import { redirectUriMatches } from "../../common/oauth/redirect-uri";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import type { OAuthParams } from "../oauth/params";
@@ -118,11 +119,17 @@ export class AuthorizeRequestService {
     return client;
   }
 
-  /** Coincidencia exacta; sin `redirect_uri` solo vale si hay exactamente uno registrado. */
+  /**
+   * Coincidencia exacta (salvo el puerto del loopback IP de un cliente nativo, RFC 8252 §7.3); sin
+   * `redirect_uri` solo vale si hay exactamente uno registrado.
+   */
   resolveRedirectUri(client: Client, requested: string | undefined): string {
     const only = client.redirectUris.length === 1 ? client.redirectUris[0] : undefined;
     const uri = requested ?? only;
-    if (uri === undefined || !client.redirectUris.includes(uri)) {
+    if (
+      uri === undefined ||
+      !redirectUriMatches(client.applicationType, client.redirectUris, uri)
+    ) {
       throw new OAuthError("invalid_request", { reason: "REDIRECT_URI_NOT_REGISTERED" });
     }
     return uri;

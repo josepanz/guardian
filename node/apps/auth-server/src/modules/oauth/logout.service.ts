@@ -9,6 +9,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import type { Client } from "@prisma/client";
 import { verifyJwtWithJwks } from "@josepanz/guardian-core";
 import { OAuthError } from "../../common/oauth/oauth-error";
+import { redirectUriMatches } from "../../common/oauth/redirect-uri";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
@@ -64,7 +65,10 @@ export class LogoutService {
       await this.sso.revokeAllForUser(session.userId);
     }
     const target = params.get("post_logout_redirect_uri");
-    if (target === undefined || !client.postLogoutRedirectUris.includes(target)) {
+    if (
+      target === undefined ||
+      !redirectUriMatches(client.applicationType, client.postLogoutRedirectUris, target)
+    ) {
       return this.loggedOutUrl();
     }
     const url = new URL(target);

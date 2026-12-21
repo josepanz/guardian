@@ -212,3 +212,89 @@ describe("clientProblems", () => {
     );
   });
 });
+
+describe("cliente nativo (RFC 8252)", () => {
+  const native: ClientDraft = {
+    ...base,
+    applicationType: "native",
+    redirectUris: ["com.example.app:/callback", "http://127.0.0.1/cb"],
+    postLogoutRedirectUris: ["com.example.app:/logout"],
+    allowedOrigins: [],
+    requireConsent: true,
+  };
+
+  it("un cliente público nativo válido no tiene problemas, también en producción", () => {
+    expect(clientProblems(native, ctx)).toEqual([]);
+    expect(clientProblems(native, prod)).toEqual([]);
+  });
+
+  it("solo puede ser público y sin sesión BFF", () => {
+    expect(
+      clientProblems(
+        {
+          ...native,
+          type: "confidential",
+          tokenEndpointAuthMethod: "client_secret_basic",
+          redirectUris: ["https://app.example.com/cb"],
+          postLogoutRedirectUris: [],
+        },
+        ctx,
+      ),
+    ).toContain("applicationType.native.public");
+    expect(clientProblems({ ...native, cookieSession: true }, ctx)).toContain(
+      "applicationType.native.cookieSession",
+    );
+  });
+
+  it("un cliente web no acepta esquema propio ni loopback en producción (reglas de antes)", () => {
+    const web: ClientDraft = { ...base, redirectUris: ["com.example.app:/callback"] };
+    expect(clientProblems(web, ctx)).toContain("redirectUris");
+    expect(isValidRedirectUri("http://127.0.0.1:8080/cb", true)).toBe(false);
+    expect(isValidRedirectUri("http://127.0.0.1:8080/cb", true, "web")).toBe(false);
+    expect(isValidRedirectUri("http://127.0.0.1:8080/cb", true, "native")).toBe(true);
+    expect(isValidRedirectUri("http://localhost:8080/cb", false, "native")).toBe(false);
+    expect(isValidRedirectUri("http://localhost:8080/cb", false, "web")).toBe(true);
+  });
+
+  it("los post-logout siguen las mismas reglas del nativo", () => {
+    expect(
+      clientProblems({ ...native, postLogoutRedirectUris: ["javascript:alert(1)"] }, ctx),
+    ).toContain("postLogoutRedirectUris");
+    expect(
+      clientProblems({ ...native, postLogoutRedirectUris: ["http://127.0.0.1:9/bye"] }, ctx),
+    ).toEqual([]);
+  });
+
+  it("esquema propio sin consentimiento exige trustedFirstParty", () => {
+    expect(clientProblems({ ...native, requireConsent: false }, ctx)).toContain(
+      "requireConsent.nativePrivateScheme",
+    );
+    expect(
+      clientProblems({ ...native, requireConsent: false, trustedFirstParty: true }, ctx),
+    ).toEqual([]);
+    // Sin esquema propio no hay riesgo de que otra app reclame el redirect.
+    expect(
+      clientProblems(
+        {
+          ...native,
+          requireConsent: false,
+          redirectUris: ["http://127.0.0.1/cb"],
+          postLogoutRedirectUris: [],
+        },
+        ctx,
+      ),
+    ).toEqual([]);
+  });
+
+  it("trustedFirstParty solo existe en nativos", () => {
+    expect(clientProblems({ ...base, trustedFirstParty: true }, ctx)).toContain(
+      "trustedFirstParty.native",
+    );
+  });
+
+  it("los grants confidenciales siguen prohibidos para un nativo", () => {
+    expect(
+      clientProblems({ ...native, grantTypes: ["authorization_code", "client_credentials"] }, ctx),
+    ).toContain("grantTypes.public");
+  });
+});

@@ -360,6 +360,13 @@ export const AUDIT_CODES = {
     "The token signing profile was changed ({{resourceId}}).",
     { resourceId: "string" },
   ),
+  CLIENT_TRUSTED_FIRST_PARTY_CHANGED: T(
+    "Cliente nativo de confianza cambiado",
+    "Native client trust flag changed",
+    "Se cambió la marca de cliente propio de confianza de una app nativa ({{resourceId}}).",
+    "The first-party trust flag of a native app client was changed ({{resourceId}}).",
+    { resourceId: "string" },
+  ),
   MFA_POLICY_CHANGED: T(
     "Política MFA cambiada",
     "MFA policy changed",
@@ -633,6 +640,8 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
     case "admin.tenants.update-mfa-policy":
     case "admin.oauth-clients.update-mfa-policy":
       return "MFA_POLICY_CHANGED";
+    case "admin.oauth-clients.update-trusted-first-party":
+      return "CLIENT_TRUSTED_FIRST_PARTY_CHANGED";
     case "admin.tenants.update-token-profile":
     case "admin.oauth-clients.update-token-profile":
       return "TOKEN_PROFILE_CHANGED";
