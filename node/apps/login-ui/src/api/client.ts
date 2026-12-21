@@ -13,8 +13,12 @@ export interface InteractionView {
   /** La interacción autoriza un dispositivo (RFC 8628): el consentimiento lo aclara. */
   readonly device: boolean;
   readonly csrfToken: string;
-  /** Fuentes de federación habilitadas (botones "continuar con..."). */
-  readonly federation: readonly { readonly id: string; readonly name: string }[];
+  /** Fuentes de federación habilitadas (botones "continuar con..."); `provider` = botón de marca. */
+  readonly federation: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly provider?: "google" | "apple";
+  }[];
   /** El tenant permite entrar sin contraseña con una passkey. */
   readonly passkeyLogin: boolean;
 }
@@ -112,12 +116,16 @@ function parseView(v: unknown): InteractionView | undefined {
   if (typeof slug !== "string" || typeof name !== "string" || typeof v.client.name !== "string") {
     return undefined;
   }
-  const federation = Array.isArray(v.federation)
-    ? (v.federation as unknown[]).flatMap((f) =>
-        isRecord(f) && typeof f.id === "string" && typeof f.name === "string"
-          ? [{ id: f.id, name: f.name }]
-          : [],
-      )
+  const federation: InteractionView["federation"] = Array.isArray(v.federation)
+    ? (v.federation as unknown[]).flatMap((f) => {
+        if (!isRecord(f) || typeof f.id !== "string" || typeof f.name !== "string") return [];
+        const provider = f.provider === "google" || f.provider === "apple" ? f.provider : undefined;
+        return [
+          provider === undefined
+            ? { id: f.id, name: f.name }
+            : { id: f.id, name: f.name, provider },
+        ];
+      })
     : [];
   return {
     step,

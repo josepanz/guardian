@@ -9,6 +9,7 @@ import { useBranding } from "../branding/BrandingProvider";
 import { Alert } from "../components/Alert";
 import { CaptchaSlot, NO_CAPTCHA, type CaptchaState } from "../components/CaptchaSlot";
 import { Field } from "../components/Field";
+import { ProviderIcon } from "../components/ProviderIcon";
 import { ScreenScope } from "../components/ScreenScope";
 import { Layout } from "../components/Layout";
 import { useI18n } from "../i18n/I18nProvider";
@@ -220,11 +221,14 @@ export function LoginScreen(props: {
             <button
               key={source.id}
               type="button"
-              className="gd-button gd-button--secondary"
+              className={`gd-button gd-button--secondary${source.provider === undefined ? "" : ` gd-provider gd-provider--${source.provider}`}`}
               disabled={busy}
               onClick={() => void federate(source.id)}
             >
-              {t("login.federation.continue", { name: source.name })}
+              {source.provider !== undefined && <ProviderIcon provider={source.provider} />}
+              {source.provider === undefined
+                ? t("login.federation.continue", { name: source.name })
+                : t(`login.federation.${source.provider}`)}
             </button>
           ))}
         </section>

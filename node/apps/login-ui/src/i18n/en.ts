@@ -18,6 +18,8 @@ export const en: Messages = {
   "login.error.expired": "The sign-in session expired. Go back to the application and start again.",
   "login.federation": "Other ways to sign in",
   "login.federation.continue": "Continue with {name}",
+  "login.federation.google": "Continue with Google",
+  "login.federation.apple": "Continue with Apple",
   "login.error.federation": "We could not complete sign-in with that provider. Please try again.",
   "register.title": "Create an account",
   "register.name": "Name (optional)",

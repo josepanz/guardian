@@ -19,6 +19,8 @@ export const pt: Messages = {
   "login.error.expired": "A sessão de login expirou. Volte ao aplicativo e comece novamente.",
   "login.federation": "Outras formas de entrar",
   "login.federation.continue": "Continuar com {name}",
+  "login.federation.google": "Continuar com Google",
+  "login.federation.apple": "Continuar com Apple",
   "login.error.federation": "Não foi possível concluir o login com esse provedor. Tente novamente.",
   "register.title": "Criar uma conta",
   "register.name": "Nome (opcional)",

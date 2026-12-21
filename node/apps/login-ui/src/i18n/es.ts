@@ -17,6 +17,8 @@ export const es = {
   "login.error.expired": "La sesión de inicio expiró. Volvé a la aplicación e iniciá de nuevo.",
   "login.federation": "Otras formas de ingresar",
   "login.federation.continue": "Continuar con {name}",
+  "login.federation.google": "Continuar con Google",
+  "login.federation.apple": "Continuar con Apple",
   "login.error.federation": "No pudimos completar el ingreso con ese proveedor. Intentá de nuevo.",
   "register.title": "Crear una cuenta",
   "register.name": "Nombre (opcional)",

@@ -234,6 +234,30 @@ a {
   margin-top: calc(1rem * var(--gd-spacing));
 }
 
+/* Botones de marca (Google, Apple): ícono + texto, con los colores que piden sus guías. */
+.gd-provider {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+}
+
+.gd-provider--google {
+  background: #ffffff;
+  color: #1f1f1f;
+  border: 1px solid #747775;
+}
+
+.gd-provider--apple {
+  background: #000000;
+  color: #ffffff;
+  border: 1px solid #000000;
+}
+
+.gd-provider-icon {
+  flex: none;
+}
+
 .gd-methods {
   display: grid;
   gap: 0.5rem;
