@@ -321,6 +321,9 @@ describe("autoservicio /v1/me (e2e, sin base)", () => {
       await t.prisma.webhookEndpoint.create({
         data: {
           tenantId: tenant.id,
+          endpointId: "wh_me",
+          name: "Sesiones",
+          url: "https://hooks.example.com/in",
           events: ["session.revoked"],
           status: "active",
           deletedAt: null,

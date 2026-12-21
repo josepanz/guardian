@@ -45,6 +45,9 @@ describe("endpoint de token (e2e, sin base)", () => {
     await t.prisma.webhookEndpoint.create({
       data: {
         tenantId: world.tenant.id,
+        endpointId: "wh_token",
+        name: "Sesiones",
+        url: "https://hooks.example.com/in",
         events: ["session.revoked"],
         status: "active",
         deletedAt: null,

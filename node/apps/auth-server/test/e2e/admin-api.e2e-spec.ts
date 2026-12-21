@@ -294,6 +294,9 @@ describe("API de administración (e2e, sin base)", () => {
       await t.prisma.webhookEndpoint.create({
         data: {
           tenantId: a.tenant.id,
+          endpointId: "wh_admin",
+          name: "Sesiones",
+          url: "https://hooks.example.com/in",
           events: ["session.revoked"],
           status: "active",
           deletedAt: null,
