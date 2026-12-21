@@ -100,15 +100,16 @@ El cuerpo es JSON (`Content-Type: application/json`) con este sobre; **ningún c
 
 `session.revoked` (oleada 20a) avisa a tu sistema de que una sesión dejó de valer: es el evento para cerrar la sesión propia de tu aplicación o alertar de un cierre inesperado. Lleva `sessionId` (el `sid` público de los tokens), `userId` (el `publicId` de la persona, también el `subject` del evento), `clientId` (el `client_id` del protocolo, si la sesión nació en un cliente) y `reason`. **No hay `id` ni datos personales**, y nunca IP, user-agent ni tokens. Se emite **una vez por sesión** realmente revocada: revocar otra vez una sesión que ya estaba revocada no genera un evento nuevo. No hay comodín de familia: se suscribe por su nombre exacto.
 
-| `reason`           | Camino que revocó la sesión                                                                                           |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| `user`             | La persona, desde "Mi cuenta": cierra una sesión o "cerrar las demás" (`DELETE /v1/me/sessions/:id`, `revoke-others`) |
-| `admin`            | Un administrador desactiva o borra al usuario (se revocan todas sus sesiones)                                         |
-| `logout`           | Cierre de sesión: RP-initiated (`GET /oauth2/logout`), logout BFF o de la interacción de login                        |
-| `reuse_detected`   | Reuso de un código de autorización ya canjeado o de un refresh token ya rotado (se revoca la sesión entera)           |
-| `password_changed` | Cambio de contraseña desde "Mi cuenta" (revoca las otras) o reset por enlace (revoca todas)                           |
-| `token_revoked`    | El cliente revoca un refresh token por RFC 7009 (`POST /oauth2/revoke`): cae la sesión ligada                         |
-| `consent_denied`   | La persona deniega el consentimiento o los términos en la pantalla de consentimiento                                  |
+| `reason`             | Camino que revocó la sesión                                                                                                                                 |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `user`               | La persona, desde "Mi cuenta": cierra una sesión o "cerrar las demás" (`DELETE /v1/me/sessions/:id`, `revoke-others`)                                       |
+| `admin`              | Un administrador desactiva o borra al usuario (se revocan todas sus sesiones)                                                                               |
+| `logout`             | Cierre de sesión: RP-initiated (`GET /oauth2/logout`), logout BFF o de la interacción de login                                                              |
+| `reuse_detected`     | Reuso de un código de autorización ya canjeado o de un refresh token ya rotado (se revoca la sesión entera)                                                 |
+| `password_changed`   | Cambio de contraseña desde "Mi cuenta" (revoca las otras) o reset por enlace (revoca todas)                                                                 |
+| `token_revoked`      | El cliente revoca un refresh token por RFC 7009 (`POST /oauth2/revoke`): cae la sesión ligada                                                               |
+| `consent_denied`     | La persona deniega el consentimiento o los términos en la pantalla de consentimiento                                                                        |
+| `federation_revoked` | Apple avisó (notificación server-to-server) que la persona revocó el consentimiento o borró su cuenta: se desvincula la identidad y caen todas sus sesiones |
 
 Ejemplo del cuerpo recibido:
 

@@ -472,6 +472,39 @@ Requisitos de despliegue:
 - `Secure` exige https en producción (en desarrollo, `http://localhost` lo acepta el navegador). Un navegador que bloquee las cookies `SameSite=None` hace fallar el login con Apple: el síntoma es `federation-binding-mismatch` en el log del servidor (y un evento de auditoría `FEDERATION_BINDING_MISMATCH`) y el navegador en `/error`.
 - Las transacciones creadas antes de actualizar a esta versión no tienen binding y fallan en genérico: el usuario solo repite el login.
 
+### Cookie de la interacción (`__Secure-gd_ix_`)
+
+Desde la oleada 20d **toda** interacción de login de navegador (no solo la federación) queda ligada al navegador que la inició. `GET /oauth2/authorize` fija una cookie por interacción y cada paso la exige ([5.3](05-flujos.md#binding-de-la-interacción-al-navegador-oleada-20d)).
+
+| Atributo  | Valor                                                                                                                          |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Nombre    | `__Secure-gd_ix_<id corto>`: 12 caracteres del SHA-256 del `interaction_id` (no revela el id; no depende de la master key)     |
+| Valor     | 256 bits aleatorios; en la base solo su HMAC (`oauth_interaction.browser_binding_hash`)                                        |
+| Flags     | `HttpOnly; Secure`, sin `Domain`; `SameSite=Lax` (el último paso y el inicio de federación son navegaciones de nivel superior) |
+| `Path`    | `/`: cubre `/v1/interactions`, `/v1/federation/start` y `/oauth2/authorize/resume`, que no comparten otro prefijo              |
+| `Max-Age` | `INTERACTION_TTL_SECONDS`; se borra al completar la interacción en `resume`                                                    |
+| Exentas   | Interacciones nativas (`/v1/native/login/*`): no hay navegador                                                                 |
+
+Requisitos y operación:
+
+- login-ui debe llamar al auth-server **desde el mismo origen o sitio** con rutas relativas (el comportamiento de fábrica, `credentials: "same-origin"`): la cookie viaja sola y la UI no necesitó cambios. Detrás de un proxy, no quites `Set-Cookie` de `/oauth2/authorize` ni de `/v1/device/verify`, ni `Cookie` en `/v1/interactions/*`, `/v1/federation/start` y `/oauth2/authorize/resume`.
+- Desarrollo sin https: se sigue la convención del resto de las cookies (`Secure` con prefijo); `http://localhost` lo aceptan los navegadores actuales. En un host `http` que no sea `localhost` el navegador la descarta y **ningún login de navegador funciona**: usá https (o `localhost`).
+- Un navegador que bloquea las cookies propias, o abrir el enlace de login en otro navegador o perfil, muestra la pantalla de «interacción expirada»: la persona repite el login desde la aplicación.
+- **Al actualizar:** las interacciones que estaban en vuelo (TTL de 10 minutos por defecto) no tienen hash y se rechazan; la persona solo reinicia. La migración `20270104000000_interaction_browser_binding` agrega dos columnas (nula y booleana con default): compatible hacia atrás.
+- **Auditoría:** cada rechazo es `INTERACTION_BINDING_MISMATCH` (acción `interaction.binding-mismatch`, resultado `denied`, actor `anonymous`) con la interacción (id interno) y el cliente, y **nunca** el valor ni el hash de la cookie ni el `interaction_id`. Pocos casos son navegadores con cookies bloqueadas; una ráfaga es un intento de login CSRF o de reuso de un `interaction_id` robado. Solo se audita una interacción **viva** (las inexistentes o vencidas dan el mismo 404 sin evento).
+- Pruebas: los e2e simulan al navegador con `test/support/browser-jar.ts` (reenvía la cookie de esa interacción); `withoutBrowserJar` simula a otro navegador.
+
+### Notificaciones de Apple: dónde configurar la URL
+
+Para que guardian reciba los avisos de revocación de consentimiento y borrado de cuenta ([5.8](05-flujos.md#notificaciones-server-to-server-de-apple-oleada-20d)):
+
+1. En la fuente Apple ya creada, anotá su **id público** (el `id` que devuelve la API de fuentes).
+2. En [Apple Developer](https://developer.apple.com/account) → Certificates, Identifiers & Profiles → **Identifiers** → tu **Services ID** (el `clientId` de la fuente) → Configure Sign in with Apple → campo **Server-to-Server Notification Endpoint**.
+3. Cargá `https://<tu-issuer>/v1/federation/apple/notifications/<id público de la fuente>` (por ejemplo `https://auth.example.com/v1/federation/apple/notifications/src_EXAMPLE`). Debe ser https con certificado público válido y accesible desde internet.
+4. Si usás también el login nativo, los avisos de la app (bundle id) llegan al endpoint del **App ID**/Services ID que lo tenga configurado; el `aud` aceptado incluye `clientId`, `audiences` y `nativeClientIds` de la fuente.
+
+Operación: el host de la JWKS de Apple (`appleid.apple.com`) ya está en la allowlist de salida del preset ([12.9](#129-login-con-google-y-con-apple-allowlist-de-salida-y-rotación-de-la-clave-p8)). La respuesta es `200` para cualquier notificación firmada válida, así que Apple no reintenta; un `400` en el panel de Apple suele ser una fuente equivocada en la URL (404), un `aud` que no es el Services ID, o un reloj del servidor desfasado más de 24 h. Cada notificación procesada queda auditada como `FEDERATION_APPLE_NOTIFICATION`; la revocación de sesiones genera `session.revoked` con `reason: "federation_revoked"`. Que el usuario local **no se borre** es deliberado: revisá en la consola a quién se le desvinculó la identidad y decidí si darlo de baja.
+
 ### Qué mirar si falla
 
 El navegador siempre ve `error=federation_failed` (o la pantalla `/error` si falló el binding al navegador). El motivo está en el log del servidor (`Federación rechazada (<código>)`): `FEDERATION_SECRET` (la `.p8` no se pudo descifrar o no es una clave P-256), `FEDERATION_AUD`/`FEDERATION_ISS`/`FEDERATION_NONCE`, `FEDERATION_HD` (cuenta fuera del dominio de Workspace permitido), `federation-binding-mismatch` (el callback llegó sin la cookie de binding o con la de otra transacción: un enlace de login CSRF, otra pestaña/navegador o un navegador que bloquea `SameSite=None`; no se canjea el código). Cada desajuste queda **auditado** como `FEDERATION_BINDING_MISMATCH` (acción `federation.binding-mismatch`, resultado `denied`, actor `anonymous`) con el `source` (id público de la fuente) y la `interaction` (id interno de la interacción), y **nunca** el valor ni el hash de la cookie ni el `state`; muchos seguidos desde un mismo origen son una señal de intento de login CSRF o un error del IdP en el canje (`FEDERATION_NO_ID_TOKEN`, por ejemplo `invalid_client` si el Team ID, el Key ID o el Services ID no coinciden con los de Apple). Los eventos de auditoría relevantes son `JIT_PROVISIONED`, `JIT_DENIED` (`JIT_RULE_DENIED`, `JIT_EMAIL_CONFLICT`, `JIT_NO_EMAIL`) y `JIT_LINKED`.

@@ -81,6 +81,7 @@ La columna **Auth** usa estos términos:
 | POST      | `/v1/interactions/:id/mfa/enroll/webauthn/verify`                   | Interacción + CSRF                                 |
 | GET       | `/v1/federation/start`                                              | Pública (`interaction_id` opaco; fija la cookie)   |
 | GET       | `/v1/federation/callback`                                           | Pública (`state` + cookie de binding)              |
+| POST      | `/v1/federation/apple/notifications/:source`                        | Pública (JWS firmado por Apple)                    |
 | GET       | `/v1/tenants/:slug/legal`                                           | Pública (solo con el registro habilitado)          |
 | POST      | `/v1/tenants/:slug/register`                                        | Origin + captcha si el tenant lo exige             |
 | POST      | `/v1/tenants/:slug/verify-email`                                    | Origin                                             |
@@ -309,6 +310,8 @@ El navegador sigue a login-ui, que usa `/v1/interactions/:id/*` (sección 6). Si
 ```
 
 Errores redirigidos: `invalid_request`, `unauthorized_client`, `invalid_scope`, `login_required`, `consent_required`, `unsupported_response_type`.
+
+**Cookie de la interacción (oleada 20d).** Si la respuesta crea una interacción de navegador (a login-ui, a `/consent` o a `resume` por SSO), trae `Set-Cookie: __Secure-gd_ix_<id corto>=<valor>; Path=/; Max-Age=<INTERACTION_TTL_SECONDS>; Secure; HttpOnly; SameSite=Lax`. Todos los pasos posteriores (`/v1/interactions/:id/*`, `GET /v1/federation/start`, `GET /oauth2/authorize/resume`) exigen esa cookie; sin ella, `404` igual que una interacción vencida. Ver [5.3](05-flujos.md#binding-de-la-interacción-al-navegador-oleada-20d).
 
 ### GET /oauth2/authorize/resume
 
@@ -713,6 +716,27 @@ curl -s https://auth.example.com/v1/interactions/INTERACTION_ID/mfa/verify \
 ```
 
 Errores: 400 (validación o código incorrecto, genérico), 403, 404, 429.
+
+### POST /v1/federation/apple/notifications/:source
+
+Notificaciones server-to-server de «Sign in with Apple» (oleada 20d). `:source` es el id público de la fuente `apple`. Cuerpo: `{"payload": "<JWS>"}` (hasta 8 KiB). Pública: la autenticidad la da la firma de Apple (JWKS de la fuente), el `iss`, la `aud` (Services ID, `audiences` o `nativeClientIds`) y un `iat` de las últimas 24 h. Es idempotente (`jti` o hash del JWS). Acciones y garantías en [5.8](05-flujos.md#notificaciones-server-to-server-de-apple-oleada-20d); la URL que se carga en Apple Developer, en [12.9](12-operacion.md#notificaciones-de-apple-dónde-configurar-la-url).
+
+| Código | Cuándo                                                                                     |
+| ------ | ------------------------------------------------------------------------------------------ |
+| 200    | Firma válida (también `sub` inexistente o tipo desconocido); respuesta `{}`                |
+| 400    | Cuerpo sin `payload` válido, firma inválida, `iss`/`aud` equivocados, `iat` viejo o futuro |
+| 404    | La fuente no existe, está deshabilitada o no es de Apple                                   |
+| 429    | Límite por IP superado                                                                     |
+
+```bash
+curl -si -X POST https://auth.example.com/v1/federation/apple/notifications/src_EXAMPLE \
+  -H 'Content-Type: application/json' \
+  -d '{"payload":"eyJhbGciOiJFUzI1NiIsImtpZCI6IkVYQU1QTEUifQ.eyJpc3MiOiJodHRwczovL2FwcGxlaWQuYXBwbGUuY29tIn0.EXAMPLE"}'
+# HTTP/1.1 200 OK
+# {}
+```
+
+Contenido de `events` (texto JSON dentro del JWS): `{"type":"consent-revoked","sub":"001234.abcdef.5678","event_time":1767225600000}`.
 
 ### GET /v1/federation/callback
 
