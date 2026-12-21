@@ -29,6 +29,34 @@ const es = {
   "oauthClients.kind": "Tipo de cliente",
   "oauthClients.kind.public": "público (SPA o móvil, con PKCE)",
   "oauthClients.kind.confidential": "confidencial (servidor)",
+  "oauthClients.col.app": "Aplicación",
+  "oauthClients.appType": "Tipo de aplicación",
+  "oauthClients.appType.web": "web (sitio, SPA o servidor)",
+  "oauthClients.appType.native": "nativa (móvil o escritorio, RFC 8252)",
+  "oauthClients.nativePublicOnly":
+    'Una aplicación nativa es siempre un cliente público (sin secreto) con PKCE: elegí "público".',
+  "oauthClients.redirectsHint.native":
+    "Exactos, sin comodines: https (App Links / Universal Links), esquema propio en dominio inverso (com.example.app:/callback) o loopback http://127.0.0.1 / http://[::1] (el puerto es libre).",
+  "oauthClients.trusted": "Cliente propio de confianza (puede omitir el consentimiento)",
+  "oauthClients.redirectProblem.malformed":
+    "Línea {line}: no es una URI absoluta válida (sin espacios, comodines ni barras invertidas).",
+  "oauthClients.redirectProblem.fragment": "Línea {line}: no puede llevar fragmento (#).",
+  "oauthClients.redirectProblem.userinfo": "Línea {line}: no puede llevar usuario ni contraseña.",
+  "oauthClients.redirectProblem.web.scheme":
+    "Línea {line}: una app web usa https (http solo a localhost fuera de producción). Para esquema propio o loopback elegí aplicación nativa.",
+  "oauthClients.redirectProblem.scheme.denied":
+    "Línea {line}: ese esquema es peligroso o genérico y no se admite.",
+  "oauthClients.redirectProblem.scheme.noDomain":
+    "Línea {line}: el esquema propio debe ser un dominio inverso en minúsculas con al menos un punto (com.example.app).",
+  "oauthClients.redirectProblem.scheme.uppercase": "Línea {line}: el esquema va en minúsculas.",
+  "oauthClients.redirectProblem.scheme.noPath":
+    "Línea {line}: falta la ruta tras el esquema (com.example.app:/callback).",
+  "oauthClients.redirectProblem.loopback.localhost":
+    "Línea {line}: usá 127.0.0.1 o [::1], nunca localhost (RFC 8252 §8.3).",
+  "oauthClients.redirectProblem.loopback.notIp":
+    "Línea {line}: http solo se admite a 127.0.0.1 o [::1]; para otro host usá https.",
+  "oauthClients.redirectProblem.loopback.port":
+    "Línea {line}: el puerto debe estar entre 1 y 65535, sin ceros a la izquierda.",
   "oauthClients.method": "Autenticación en el token endpoint",
   "oauthClients.grants": "Grants permitidos",
   "oauthClients.redirects": "Redirect URIs (una por línea)",
@@ -287,6 +315,34 @@ export const integrations: Pack<typeof es> = {
     "oauthClients.kind": "Client type",
     "oauthClients.kind.public": "public (SPA or mobile, with PKCE)",
     "oauthClients.kind.confidential": "confidential (server)",
+    "oauthClients.col.app": "Application",
+    "oauthClients.appType": "Application type",
+    "oauthClients.appType.web": "web (site, SPA or server)",
+    "oauthClients.appType.native": "native (mobile or desktop, RFC 8252)",
+    "oauthClients.nativePublicOnly":
+      'A native application is always a public client (no secret) with PKCE: pick "public".',
+    "oauthClients.redirectsHint.native":
+      "Exact, no wildcards: https (App Links / Universal Links), a reverse-domain custom scheme (com.example.app:/callback) or loopback http://127.0.0.1 / http://[::1] (the port is free).",
+    "oauthClients.trusted": "Trusted first-party client (may skip consent)",
+    "oauthClients.redirectProblem.malformed":
+      "Line {line}: not a valid absolute URI (no spaces, wildcards or backslashes).",
+    "oauthClients.redirectProblem.fragment": "Line {line}: it cannot carry a fragment (#).",
+    "oauthClients.redirectProblem.userinfo": "Line {line}: it cannot carry a user or password.",
+    "oauthClients.redirectProblem.web.scheme":
+      "Line {line}: a web app uses https (http only to localhost outside production). For a custom scheme or loopback pick native application.",
+    "oauthClients.redirectProblem.scheme.denied":
+      "Line {line}: that scheme is dangerous or generic and is not accepted.",
+    "oauthClients.redirectProblem.scheme.noDomain":
+      "Line {line}: a custom scheme must be a lowercase reverse domain with at least one dot (com.example.app).",
+    "oauthClients.redirectProblem.scheme.uppercase": "Line {line}: the scheme must be lowercase.",
+    "oauthClients.redirectProblem.scheme.noPath":
+      "Line {line}: the path after the scheme is missing (com.example.app:/callback).",
+    "oauthClients.redirectProblem.loopback.localhost":
+      "Line {line}: use 127.0.0.1 or [::1], never localhost (RFC 8252 §8.3).",
+    "oauthClients.redirectProblem.loopback.notIp":
+      "Line {line}: http is only accepted to 127.0.0.1 or [::1]; for any other host use https.",
+    "oauthClients.redirectProblem.loopback.port":
+      "Line {line}: the port must be between 1 and 65535, without leading zeros.",
     "oauthClients.method": "Token endpoint authentication",
     "oauthClients.grants": "Allowed grants",
     "oauthClients.redirects": "Redirect URIs (one per line)",
@@ -539,6 +595,35 @@ export const integrations: Pack<typeof es> = {
     "oauthClients.kind": "Tipo de cliente",
     "oauthClients.kind.public": "público (SPA ou mobile, com PKCE)",
     "oauthClients.kind.confidential": "confidencial (servidor)",
+    "oauthClients.col.app": "Aplicação",
+    "oauthClients.appType": "Tipo de aplicação",
+    "oauthClients.appType.web": "web (site, SPA ou servidor)",
+    "oauthClients.appType.native": "nativa (móvel ou desktop, RFC 8252)",
+    "oauthClients.nativePublicOnly":
+      'Uma aplicação nativa é sempre um cliente público (sem segredo) com PKCE: escolha "público".',
+    "oauthClients.redirectsHint.native":
+      "Exatos, sem curingas: https (App Links / Universal Links), esquema próprio em domínio reverso (com.example.app:/callback) ou loopback http://127.0.0.1 / http://[::1] (a porta é livre).",
+    "oauthClients.trusted": "Cliente próprio de confiança (pode dispensar o consentimento)",
+    "oauthClients.redirectProblem.malformed":
+      "Linha {line}: não é uma URI absoluta válida (sem espaços, curingas ou barras invertidas).",
+    "oauthClients.redirectProblem.fragment": "Linha {line}: não pode ter fragmento (#).",
+    "oauthClients.redirectProblem.userinfo": "Linha {line}: não pode ter usuário nem senha.",
+    "oauthClients.redirectProblem.web.scheme":
+      "Linha {line}: um app web usa https (http somente para localhost fora de produção). Para esquema próprio ou loopback escolha aplicação nativa.",
+    "oauthClients.redirectProblem.scheme.denied":
+      "Linha {line}: esse esquema é perigoso ou genérico e não é aceito.",
+    "oauthClients.redirectProblem.scheme.noDomain":
+      "Linha {line}: o esquema próprio deve ser um domínio reverso em minúsculas com pelo menos um ponto (com.example.app).",
+    "oauthClients.redirectProblem.scheme.uppercase":
+      "Linha {line}: o esquema deve estar em minúsculas.",
+    "oauthClients.redirectProblem.scheme.noPath":
+      "Linha {line}: falta o caminho após o esquema (com.example.app:/callback).",
+    "oauthClients.redirectProblem.loopback.localhost":
+      "Linha {line}: use 127.0.0.1 ou [::1], nunca localhost (RFC 8252 §8.3).",
+    "oauthClients.redirectProblem.loopback.notIp":
+      "Linha {line}: http só é aceito para 127.0.0.1 ou [::1]; para outro host use https.",
+    "oauthClients.redirectProblem.loopback.port":
+      "Linha {line}: a porta deve estar entre 1 e 65535, sem zeros à esquerda.",
     "oauthClients.method": "Autenticação no token endpoint",
     "oauthClients.grants": "Grants permitidos",
     "oauthClients.redirects": "Redirect URIs (uma por linha)",

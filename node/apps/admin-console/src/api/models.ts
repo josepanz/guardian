@@ -575,6 +575,9 @@ export interface OAuthClient {
   readonly clientId: string;
   readonly name: string;
   readonly type: string;
+  /** `web` o `native` (RFC 8252). */
+  readonly applicationType: string;
+  readonly trustedFirstParty: boolean;
   readonly status: string;
   readonly deletedAt: string | null;
   readonly redirectUris: readonly string[];
@@ -595,6 +598,8 @@ export const oauthClient: Parser<OAuthClient> = obj<OAuthClient>({
   clientId: str,
   name: str,
   type: str,
+  applicationType: withDefault(str, "web"),
+  trustedFirstParty: withDefault(bool, false),
   status: str,
   deletedAt: withDefault(strOrNull, null),
   redirectUris: withDefault(strings, []),
