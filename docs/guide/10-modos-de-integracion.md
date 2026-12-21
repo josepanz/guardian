@@ -1233,7 +1233,7 @@ La CI (job `spring-resource-server`) compila y corre sus pruebas con el `JwtDeco
 
 ### 10.8.11 Webhooks y otros lenguajes
 
-- **Verificar webhooks (GRS-1)** sin librería: Node con `node:crypto` en [14.9](./14-eventos-webhooks.md#149-receptor-en-node-sin-librerías-solo-nodecrypto) y PHP en [10.8.9](#1089-php-solo-openssl-sin-librerías); con las librerías de guardian, `verifyWebhook` en Node ([9](09-librerias-node.md)) y `WebhookVerifier` en Java ([14.10](./14-eventos-webhooks.md#1410-receptor-en-java-con-el-verificador-existente)).
+- **Verificar webhooks (GRS-1)** sin librería: Node con `node:crypto` en [14.9](./14-eventos-webhooks.md#149-receptor-en-node-sin-librerías-solo-nodecrypto) y PHP en [10.8.9](#1089-php-solo-openssl-sin-librerías); con las librerías de guardian, `verifyWebhook` en Node ([9](09-librerias-node.md)) y `WebhookVerifier` en Java ([14.10](./14-eventos-webhooks.md#1410-receptor-en-java-con-webhookverifier)).
 - **Otros lenguajes** (Ruby, Rust, Elixir...): las diez reglas de [10.8.1](#1081-qué-validar-checklist) no cambian; usá el verificador JWT del lenguaje y comprobá a mano lo que no traiga (`aud`, `typ`, `cnf`).
 
 ### 10.8.12 Introspección (RFC 7662) como alternativa
