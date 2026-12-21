@@ -147,6 +147,12 @@ const es = {
   // Ayudas contextuales
   "help.mfa.policy":
     "Opcional por defecto; obligatorio solo si lo marcás. Rige el modo más estricto entre tenant, rol y cliente, y los factores permitidos son la intersección de los tres niveles.",
+  "help.oauth.appType":
+    "Web: sitio, SPA o servidor (redirects https; http solo a localhost fuera de producción). Nativa: app móvil o de escritorio (RFC 8252): siempre cliente público con PKCE, y admite App Links / Universal Links (https), esquema propio o loopback.",
+  "help.oauth.nativeRedirects":
+    "App Links (Android) y Universal Links (iOS) son redirects https verificados por el sistema operativo: son lo más seguro porque solo tu app puede abrirlos. El esquema propio (com.example.app:/callback, dominio inverso con al menos un punto) lo puede reclamar otra app instalada en el dispositivo: por eso se pide consentimiento. El loopback http://127.0.0.1 o http://[::1] (nunca localhost) sirve para escritorio y CLI; el puerto es libre.",
+  "help.oauth.trusted":
+    "Solo para apps propias: permite no pedir consentimiento aunque el redirect sea un esquema propio, que otra app podría reclamar. El cambio queda auditado.",
   "help.about": "Ayuda sobre {field}",
   "help.includeDeleted":
     "Muestra también lo eliminado lógicamente, para poder restaurarlo. Requiere el permiso de auditoría.",
@@ -345,6 +351,12 @@ const en = {
     "Downloads the rules as CSV in the same format the import accepts; cells are protected against formulas.",
   "help.mfa.policy":
     "Optional by default; required only if you set it. The strictest mode among tenant, role and client applies, and the allowed factors are the intersection of the three levels.",
+  "help.oauth.appType":
+    "Web: site, SPA or server (https redirects; http only to localhost outside production). Native: mobile or desktop app (RFC 8252): always a public client with PKCE, and it supports App Links / Universal Links (https), a custom scheme or loopback.",
+  "help.oauth.nativeRedirects":
+    "App Links (Android) and Universal Links (iOS) are https redirects verified by the operating system: the safest choice because only your app can open them. A custom scheme (com.example.app:/callback, reverse domain with at least one dot) can be claimed by another app installed on the device, which is why consent is asked. Loopback http://127.0.0.1 or http://[::1] (never localhost) suits desktop and CLI apps; the port is free.",
+  "help.oauth.trusted":
+    "First-party apps only: lets you skip consent even when the redirect is a custom scheme, which another app could claim. The change is audited.",
   "help.about": "Help about {field}",
   "help.includeDeleted":
     "Also shows logically deleted items so you can restore them. Requires the audit permission.",
@@ -541,6 +553,12 @@ const pt = {
     "Baixa as regras em CSV no mesmo formato que a importação aceita; as células são protegidas contra fórmulas.",
   "help.mfa.policy":
     "Opcional por padrão; obrigatório somente se você marcar. Vale o modo mais estrito entre tenant, papel e cliente, e os fatores permitidos são a interseção dos três níveis.",
+  "help.oauth.appType":
+    "Web: site, SPA ou servidor (redirects https; http somente para localhost fora de produção). Nativa: app móvel ou desktop (RFC 8252): sempre cliente público com PKCE, e aceita App Links / Universal Links (https), esquema próprio ou loopback.",
+  "help.oauth.nativeRedirects":
+    "App Links (Android) e Universal Links (iOS) são redirects https verificados pelo sistema operacional: são o mais seguro porque só o seu app pode abri-los. O esquema próprio (com.example.app:/callback, domínio reverso com pelo menos um ponto) pode ser reivindicado por outro app instalado no dispositivo: por isso se pede consentimento. O loopback http://127.0.0.1 ou http://[::1] (nunca localhost) serve para desktop e CLI; a porta é livre.",
+  "help.oauth.trusted":
+    "Somente para apps próprios: permite não pedir consentimento mesmo que o redirect seja um esquema próprio, que outro app poderia reivindicar. A alteração fica auditada.",
   "help.about": "Ajuda sobre {field}",
   "help.includeDeleted":
     "Mostra também o que foi excluído logicamente, para poder restaurá-lo. Exige a permissão de auditoria.",

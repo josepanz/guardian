@@ -9,6 +9,7 @@ import { useBranding } from "../branding/BrandingProvider";
 import { Alert } from "../components/Alert";
 import { CaptchaSlot, NO_CAPTCHA, type CaptchaState } from "../components/CaptchaSlot";
 import { Field } from "../components/Field";
+import { ProviderIcon } from "../components/ProviderIcon";
 import { ScreenScope } from "../components/ScreenScope";
 import { Layout } from "../components/Layout";
 import { useI18n } from "../i18n/I18nProvider";
@@ -38,8 +39,8 @@ export function LoginScreen(props: {
       .getInteraction(interactionId)
       .then((v) => {
         if (cancelled) return;
-        if (v.step === "consent") {
-          navigate(`/consent?interaction_id=${encodeURIComponent(interactionId)}`);
+        if (v.step === "consent" || v.step === "terms") {
+          navigate(`/${v.step}?interaction_id=${encodeURIComponent(interactionId)}`);
           return;
         }
         if (v.step === "mfa" || v.step === "enroll") {
@@ -73,7 +74,12 @@ export function LoginScreen(props: {
     setError(undefined);
     try {
       const next = await api.login(interactionId, emailValue.trim(), passwordValue, captcha.token);
-      if (next.next === "consent" || next.next === "mfa" || next.next === "notice") {
+      if (
+        next.next === "consent" ||
+        next.next === "terms" ||
+        next.next === "mfa" ||
+        next.next === "notice"
+      ) {
         navigate(`/${next.next}?interaction_id=${encodeURIComponent(interactionId)}`);
         return;
       }
@@ -116,7 +122,12 @@ export function LoginScreen(props: {
         return;
       }
       const next = await api.passkeyVerify(interactionId, response);
-      if (next.next === "consent" || next.next === "mfa" || next.next === "notice") {
+      if (
+        next.next === "consent" ||
+        next.next === "terms" ||
+        next.next === "mfa" ||
+        next.next === "notice"
+      ) {
         navigate(`/${next.next}?interaction_id=${encodeURIComponent(interactionId)}`);
         return;
       }
@@ -220,11 +231,14 @@ export function LoginScreen(props: {
             <button
               key={source.id}
               type="button"
-              className="gd-button gd-button--secondary"
+              className={`gd-button gd-button--secondary${source.provider === undefined ? "" : ` gd-provider gd-provider--${source.provider}`}`}
               disabled={busy}
               onClick={() => void federate(source.id)}
             >
-              {t("login.federation.continue", { name: source.name })}
+              {source.provider !== undefined && <ProviderIcon provider={source.provider} />}
+              {source.provider === undefined
+                ? t("login.federation.continue", { name: source.name })
+                : t(`login.federation.${source.provider}`)}
             </button>
           ))}
         </section>

@@ -87,6 +87,9 @@ describe("catálogo cerrado de eventos (AUDIT_CODES)", () => {
       [ev("admin.captcha-sites.delete"), "CONFIG_DELETED"],
       [ev("admin.captcha-sites.clear-client-data"), "CAPTCHA_CLIENT_DATA_CLEARED"],
       [ev("admin.api-clients.credential.rotate"), "CONFIG_UPDATED"],
+      [ev("legal.accept"), "LEGAL_ACCEPTED"],
+      [ev("admin.legal.export"), "LEGAL_EXPORTED"],
+      [ev("admin.legal.create"), "CONFIG_CREATED"],
       [ev("algo.que.no.existe"), "OTHER_EVENT"],
     ];
     for (const [event, code] of table) expect(resolveAuditCode(event), event.action).toBe(code);

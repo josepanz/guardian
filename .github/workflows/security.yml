@@ -15,7 +15,8 @@ on:
 
 concurrency:
   group: security-${{ github.ref }}
-  cancel-in-progress: true
+  # Solo se cancela en PRs: un push a develop/qa/master nunca cancela a otro.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
 
@@ -25,6 +26,15 @@ env:
   CODE_SCANNING: ${{ (github.event.repository.private == false || vars.GHAS == 'true') && 'true' || 'false' }}
 
 jobs:
+  # Decide si corre trivy (ver promotion-gate.yml). En develop y PRs a develop siempre corre.
+  gate:
+    name: promotion-gate
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    uses: ./.github/workflows/promotion-gate.yml
+
   codeql:
     name: codeql (${{ matrix.language }})
     runs-on: ubuntu-24.04
@@ -184,6 +194,8 @@ jobs:
 
   trivy-image:
     name: trivy (imagen ${{ matrix.image }})
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.outputs.heavy != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

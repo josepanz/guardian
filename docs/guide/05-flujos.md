@@ -120,6 +120,35 @@ Content-Type: application/x-www-form-urlencoded
 grant_type=authorization_code&code=...&redirect_uri=https%3A%2F%2Fapp.example.com%2Fcb&code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk&client_id=spa-demo
 ```
 
+### App nativa: esquema propio y loopback (RFC 8252)
+
+Una app móvil o de escritorio es un cliente público con `applicationType: "native"` ([4b](04b-api-administracion.md#clientes-nativos-apps-móviles-y-de-escritorio-rfc-8252)). El flujo es el mismo Authorization Code + PKCE, abierto en el navegador del sistema (nunca en un WebView embebido) y devuelto a la app por el redirect registrado.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant A as App nativa
+  participant B as Navegador del sistema
+  participant AS as auth-server
+  A->>A: genera code_verifier y code_challenge S256 y el state
+  A->>B: abre /oauth2/authorize con redirect_uri com.example.app:/oauth2redirect
+  B->>AS: GET /oauth2/authorize
+  AS->>AS: redirect_uri coincide exacto con el registrado y PKCE S256 presente
+  AS-->>B: login-ui y consentimiento explícito
+  AS-->>B: 302 com.example.app:/oauth2redirect con code, state e iss
+  B->>A: el sistema operativo entrega la URL a la app
+  A->>AS: POST /oauth2/token con code, code_verifier y el mismo redirect_uri
+  AS->>AS: valida el verifier y consume el código una sola vez
+  AS-->>A: access_token, refresh_token rotativo e id_token
+```
+
+- **App Links / Universal Links (https)**: lo más seguro, porque solo la app dueña del dominio abre el enlace. Es la primera opción.
+- **Esquema propio** (`com.example.app:/oauth2redirect`): dominio inverso con al menos un punto. Es más débil porque otra app instalada puede reclamar el mismo esquema (RFC 8252 §8.6); PKCE impide que use el código, y el consentimiento explícito deja al usuario ver quién pide acceso. Un cliente nativo nace con `requireConsent: true`; omitirlo con esquema propio exige el flag auditado `trustedFirstParty`.
+- **Loopback** (`http://127.0.0.1:{puerto}/callback` o `http://[::1]:{puerto}/callback`, nunca `localhost`): para escritorio y CLI. La app abre un puerto libre y lo manda en el `redirect_uri`; el servidor ignora el puerto **solo** al comparar con el registrado (host, ruta y query deben coincidir). En `/oauth2/token` hay que repetir el mismo `redirect_uri`, puerto incluido.
+- Un error posterior a validar el redirect (por ejemplo, falta PKCE) vuelve por el mismo esquema con `error`, `state` e `iss`; un redirect no registrado es **400** y no redirige.
+
+---
+
 ---
 
 ## 5.4 BFF: cookies HttpOnly y CSRF
@@ -271,23 +300,67 @@ sequenceDiagram
   participant AS as auth-server
   participant IdP as IdP externo
   LUI->>AS: POST /v1/interactions/:id/federate con sourceId
-  AS->>AS: crea FederationTransaction con state, verificador PKCE y nonce cifrados GEE-1
-  AS-->>LUI: next redirect con redirectUrl del IdP
-  LUI->>U: navega al authorization_endpoint del IdP
+  AS-->>LUI: next redirect con redirectUrl de GET /v1/federation/start
+  LUI->>U: navega a /v1/federation/start en el origen del issuer
+  U->>AS: GET /v1/federation/start con interaction_id y source
+  AS->>AS: crea FederationTransaction con state, verificador PKCE, nonce y HMAC del binding cifrados GEE-1
+  AS-->>U: Set-Cookie __Secure-gd_fed con el binding y 302 al authorization_endpoint
   U->>IdP: login en el IdP
   IdP->>U: 302 a /v1/federation/callback con code y state
-  U->>AS: GET /v1/federation/callback
+  U->>AS: GET /v1/federation/callback con la cookie de binding
+  AS->>AS: exige la cookie del binding antes de canjear el código
   AS->>IdP: canje del código con PKCE
   AS->>AS: valida id_token: JWKS, iss, aud, azp, exp, iat, nonce
   AS->>AS: JIT por reglas, política MFA federada
-  AS-->>U: Set-Cookie SSO y 302 a login-ui o a resume
+  AS-->>U: Set-Cookie SSO, borra la cookie de binding y 302 a login-ui o a resume
 ```
 
 - El `state` es de un solo uso (marca atómica `usedAt`) y vence en 600 s. Toda falla vuelve a login-ui con `error=federation_failed`; el texto del IdP nunca sale.
 - El `id_token` se valida con la JWKS del IdP (estática o `jwksUri` dentro de `OUTBOUND_ALLOWED_HOSTS`), con algoritmos `RS256`, `ES256` o `EdDSA`. El email solo habilita el JIT si viene `email_verified`, salvo que la fuente declare `trustUnverifiedEmail`.
 - **JIT (aprovisionamiento)**: si el usuario no está vinculado, el ruleset de la fuente (allow/deny por email o dominio con `equals`, `suffix`, `glob`, `regex` RE2) decide. Nunca se vincula a una cuenta existente por coincidencia de email (anti toma de cuenta); el conflicto se rechaza y se audita. El alta crea usuario y membresía en una transacción.
 - **MFA federada**: `federatedMfaPolicy` por fuente: `require_local_mfa` (por defecto) o `trust_idp_amr`; solo con confianza explícita **y** un `amr` fuerte del IdP se omite el factor local.
-- El callback no lleva CSRF ni Origin: la protección es el `state` ligado a la interacción.
+- **Binding al navegador (login CSRF, RFC 6749 §10.12).** El `state` solo no alcanza: no dice _qué navegador_ inició el flujo. Sin más, un atacante podría iniciar un login federado en su navegador, autenticarse en el IdP con su cuenta, **no** seguir el redirect final y hacer que la víctima abra `/v1/federation/callback?code=…&state=…` (o que le auto-envíe un formulario POST): la víctima quedaría con la sesión SSO de la cuenta del atacante. Por eso `GET /v1/federation/start` genera un _binding_ aleatorio de 256 bits, guarda solo su HMAC con clave dentro del secreto cifrado de la transacción y lo entrega al navegador en la cookie `__Secure-gd_fed_<id>` (`HttpOnly; Secure; SameSite=None; Path=/v1/federation/callback; Max-Age=600`, el `<id>` son 12 caracteres del hash del `state`, así que varias pestañas en paralelo no se pisan). El callback exige esa cookie y compara el HMAC en tiempo constante **antes** de canjear el código. Si falta o no coincide: error genérico (`/error` de login-ui, sin revelar la interacción), la transacción queda consumida, no se canjea el `code`, no se fija la cookie SSO y el log registra `federation-binding-mismatch` sin datos sensibles. En éxito y en fallo el callback borra la cookie (`Max-Age=0`).
+- **Inicio por navegación.** El inicio es una navegación de nivel superior al **origen del issuer** (donde también está el callback), no un `fetch` de login-ui: así la cookie se fija en el origen correcto aunque login-ui viva en otro (`LOGIN_UI_URL` distinto de `ISSUER_URL`). `POST /federate` (con CSRF) solo valida la interacción y la fuente y devuelve la URL de `start`. `start` no necesita CSRF: solo crea una transacción para una interacción pendiente cuyo `interaction_id` opaco es la credencial, y la cookie queda ligada al navegador que la recorre. Funciona igual en la imagen `standalone` (`SERVE_UI`, un solo origen) y en el despliegue de varias imágenes.
+- El callback no lleva CSRF ni Origin: la protección es el `state` de un solo uso más el binding al navegador.
+
+#### Google y Apple
+
+Google es OIDC estándar con las particularidades del [preset](04b-api-administracion.md) (`hd`, `email_verified`). **Sign in with Apple** difiere en cuatro cosas, resueltas dentro del mismo módulo (sin duplicar el flujo):
+
+1. el `client_secret` es un JWT ES256 firmado por guardian con la `.p8` (se genera por canje);
+2. con los scopes `name email` Apple exige `response_mode=form_post`: el callback llega por **POST** `application/x-www-form-urlencoded` (`code`, `state`, `id_token`, y `user` solo la primera vez);
+3. el `id_token` trae `email_verified` como texto y, con email oculto, un correo relay;
+4. el nombre (`user`) no está verificado.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as Navegador
+  participant LUI as login-ui
+  participant AS as auth-server
+  participant A as Apple
+  LUI->>AS: POST /v1/interactions/:id/federate con sourceId de Apple
+  AS-->>LUI: redirectUrl de GET /v1/federation/start en el origen del issuer
+  LUI->>U: navega a start
+  U->>AS: GET /v1/federation/start
+  AS->>AS: crea la transaccion en la base con state HMAC, verificador PKCE, nonce y HMAC del binding cifrados
+  AS-->>U: Set-Cookie __Secure-gd_fed con SameSite None y 302 a appleid.apple.com con response_mode form_post
+  U->>A: login con el ID de Apple
+  A->>U: pagina que envia un formulario POST cross-site
+  U->>AS: POST /v1/federation/callback con la cookie de binding, code, state, id_token y user solo la primera vez
+  AS->>AS: busca la transaccion por state HMAC, exige el binding y la marca usada
+  AS->>AS: firma el client_secret JWT ES256 con la p8 cifrada
+  AS->>A: POST /auth/token con code, code_verifier y client_secret
+  A-->>AS: id_token firmado por Apple
+  AS->>AS: valida iss, aud o audiences, exp, iat y nonce contra la JWKS de Apple
+  AS->>AS: JIT por reglas y nombre de user solo si el usuario no tiene nombre
+  AS-->>U: Set-Cookie SSO y 303 a login-ui o a resume
+```
+
+- **CSRF y cookies.** El POST llega desde otro sitio (`appleid.apple.com`), y un navegador no envía cookies `SameSite=Lax` ni `Strict` en una petición cross-site que no es un GET de navegación. Por eso la cookie de binding `__Secure-gd_fed_<id>` se emite con **`SameSite=None`** (siempre con `Secure` y `HttpOnly`, y con el `Path` acotado a `/v1/federation/callback` para que ninguna otra petición la reciba). La transacción sigue viviendo **en la base**, ligada al `state` (HMAC con clave, un solo uso atómico, vence en 600 s); la cookie solo prueba que el navegador que vuelve de Apple es el que inició el flujo (ver _Binding al navegador_ arriba). Un POST sin `state` válido, repetido, vencido, o **sin la cookie de binding**, vuelve a login-ui con error genérico y sin cookie SSO. El `id_token` que llega en el formulario **se ignora**: la identidad sale del canje del código con el `client_secret`, nunca de lo que trae el navegador.
+- **303.** El POST se responde con `303 See Other` para que el navegador siga con GET (el `GET /v1/federation/callback` de Google y de los IdP genéricos sigue respondiendo `302`).
+- **Cookie SSO.** La cookie de sesión se fija en la respuesta del POST (una navegación de nivel superior) y el siguiente salto es un GET a `resume`, que sí la envía.
+- Fallos siempre genéricos: la razón queda en el log del servidor y el texto de Apple nunca llega al navegador.
 
 ### LDAP
 
@@ -815,7 +888,49 @@ sequenceDiagram
 
 Reglas que conviene recordar: los permisos salen **solo del recurso pedido** (nunca de otro), un `scope` que nombra permisos del catálogo los acota, un recurso deshabilitado o borrado emite el token sin `permissions`, y un cambio de roles se nota en el siguiente access token (a lo sumo 15 minutos; el `refresh_token` también recalcula). Para pedir más de una API, pedí un token por `resource`.
 
-## 5.20 Enlaces útiles
+## 5.20 Aceptación de términos en el login
+
+Si el tenant publicó un documento legal **obligatorio** (términos o privacidad, [4b.23](04b-api-administracion.md#23-documentos-legales-y-aceptación-de-términos-por-tenant-oleada-19d)), nadie obtiene un código de autorización sin haber aceptado su **versión vigente**. El paso va justo después de autenticar y antes de los avisos y del consentimiento OAuth, y corre por el mismo punto de cierre de login para **todas** las fuentes: contraseña, segundo factor, passkey, federación (Google, Apple, OIDC genérico) y JIT. Antes de autenticar no se muestra nada (la pantalla pide la interacción ya autenticada y, si no, responde 404).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as Persona
+  participant UI as login-ui
+  participant AS as auth-server
+  participant App as App cliente
+  U->>UI: Ingresa con cualquier fuente
+  UI->>AS: POST login o federacion o passkey
+  AS->>AS: Calcula documentos obligatorios vigentes sin aceptar
+  AS-->>UI: next terms
+  UI->>AS: GET terms con la interaccion autenticada
+  AS-->>UI: Documentos pendientes con enlaces https y texto corto
+  alt Acepta todas las casillas
+    UI->>AS: POST terms con los ids aceptados
+    AS->>AS: Inserta la aceptacion y el evento consent.accepted en la misma transaccion
+    AS-->>UI: next consent o resume
+    UI->>AS: GET resume
+    AS->>AS: Reverifica que no falte nada y emite el codigo
+    AS-->>App: Redirect con code
+  else Rechaza
+    UI->>AS: POST terms decline
+    AS-->>UI: redirect al cliente con error access_denied
+    UI->>App: Navega al redirect_uri con el error
+  end
+```
+
+Reglas que conviene recordar:
+
+- **Vigente** = la versión viva más alta de cada tipo cuya vigencia ya empezó. Una versión nueva obligatoria obliga a **reaceptar** a todos en su próximo inicio de sesión; una informativa o programada a futuro no bloquea.
+- **SSO y `prompt=none`.** Con una sesión SSO y términos pendientes, un login normal salta directo a la pantalla de términos; `prompt=none` responde `consent_required` al `redirect_uri` (error OIDC estándar). **Nunca hay aceptación implícita**, tampoco para clientes nativos o de confianza.
+- **Fail-closed.** `GET /oauth2/authorize/resume` vuelve a calcular lo pendiente: si alguien se saltea la pantalla, no hay código (`TERMS_NOT_ACCEPTED`).
+- **Alta autoservicio.** El registro muestra las casillas de los documentos vigentes (`GET /v1/tenants/:slug/legal`) y exige `acceptedDocuments` (422 `TERMS_REQUIRED` si faltan); la aceptación se inserta en la misma transacción que la cuenta y su `user.created`. La exigencia no depende de que la cuenta exista (anti-enumeración).
+- **Device grant.** Pasa por el mismo paso; rechazar marca la autorización como `denied`.
+- **Evento.** Cada aceptación emite `consent.accepted` en el outbox ([capítulo 14](14-eventos-webhooks.md)) con datos mínimos (`id` de la persona, tipo, `documentId`, versión y `acceptedAt`).
+- **"Mi cuenta"** lista qué versiones aceptó la persona y cuándo (`GET /v1/me/legal`).
+- **Recorte.** Los avisos no bloqueantes (contraseña por vencer, nombre faltante) no se muestran en el mismo inicio de sesión en que se aceptan términos; siguen visibles en "Mi cuenta".
+
+## 5.21 Enlaces útiles
 
 - Especificaciones normativas y vectores: [`spec/`](../../spec/README.md).
 - Modelo de seguridad y de amenazas: [SECURITY-MODEL](../SECURITY-MODEL.md) y [THREAT-MODEL](../THREAT-MODEL.md).

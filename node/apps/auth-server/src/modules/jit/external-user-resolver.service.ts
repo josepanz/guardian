@@ -4,7 +4,10 @@
 //  - Si no existe: el ruleset de la fuente decide (allow/deny por email o dominio, RE2). Sin
 //    regla que lo permita se rechaza (`jit.defaultEffect` puede cambiarlo, explícito).
 //  - NUNCA se vincula a una cuenta preexistente por coincidencia de email (toma de cuenta por un
-//    IdP que afirma un email ajeno): el conflicto se rechaza y queda en la auditoría.
+//    IdP que afirma un email ajeno): el conflicto se rechaza y queda en la auditoría. Única
+//    excepción, explícita y auditada (`jit.link`): la fuente declara `linkByVerifiedEmail: true`,
+//    el IdP afirma el email como verificado (no vale `trustUnverifiedEmail`) y la cuenta local está
+//    activa, sin vincular a ninguna fuente y con el email verificado en guardian.
 //  - El alta (usuario + membresía) es una sola transacción.
 import { Injectable } from "@nestjs/common";
 import type { IdentitySource, User } from "@prisma/client";
@@ -20,6 +23,8 @@ export interface ExternalProfile {
   readonly subject: string;
   readonly email?: string | undefined;
   readonly emailVerified?: boolean | undefined;
+  /** El IdP afirmó `email_verified` (sin contar `trustUnverifiedEmail`): requisito de `linkByVerifiedEmail`. */
+  readonly emailVerifiedByIdp?: boolean | undefined;
   readonly displayName?: string | undefined;
   /**
    * Atributos o claims de la fuente (grupos, departamento...) para las reglas `map`; se normalizan
@@ -56,6 +61,50 @@ export class ExternalUserResolver {
     return null;
   }
 
+  /** Cuenta local: sin fuente o de la fuente `internal` (nunca una cuenta ya federada o de LDAP). */
+  private async isLocalOrigin(user: User): Promise<boolean> {
+    if (user.identitySourceId === null) return true;
+    const origin = await this.prisma.identitySource.findFirst({
+      where: { id: user.identitySourceId },
+    });
+    return origin?.kind === "internal";
+  }
+
+  /** Vincula por email verificado solo si la fuente lo habilitó y la cuenta cumple todo; si no, conflicto. */
+  private async linkOrDeny(
+    source: IdentitySource,
+    profile: ExternalProfile,
+    taken: User,
+  ): Promise<User | null> {
+    const allowed =
+      cfgBool(asConfig(source.config), "linkByVerifiedEmail") === true &&
+      profile.emailVerifiedByIdp === true &&
+      taken.status === "active" &&
+      taken.deletedAt === null &&
+      taken.emailVerified &&
+      taken.externalId === null &&
+      (await this.isLocalOrigin(taken));
+    if (!allowed) return this.deny(source, "JIT_EMAIL_CONFLICT");
+    const linked = await this.prisma.user.updateMany({
+      where: { id: taken.id, identitySourceId: taken.identitySourceId, externalId: null },
+      data: { identitySourceId: source.id, externalId: profile.subject },
+    });
+    if (linked.count === 0) return this.deny(source, "JIT_EMAIL_CONFLICT");
+    await this.audit.recordSafe({
+      scope: `scope:global`,
+      tenantId: source.tenantId,
+      actor: `user:${taken.publicId}`,
+      action: "jit.link",
+      resource: `identity-source:${source.publicId}`,
+      outcome: "success",
+      reason: "JIT_LINKED_BY_EMAIL",
+    });
+    const user = await this.prisma.user.findFirst({ where: { id: taken.id } });
+    if (user === null) return null;
+    await this.mapping.sync(source, user, profile.attributes);
+    return user;
+  }
+
   async resolve(source: IdentitySource, profile: ExternalProfile): Promise<User | null> {
     if (profile.subject === "") return null;
     const linked = await this.prisma.user.findFirst({
@@ -69,6 +118,13 @@ export class ExternalUserResolver {
     if (linked !== null) {
       if (linked.status !== "active") return null;
       await this.mapping.sync(source, linked, profile.attributes); // resincroniza en cada login
+      // Solo completa un nombre vacío (p. ej. el `user` no verificado de Apple): nunca lo pisa.
+      if ((linked.displayName === null || linked.displayName === "") && profile.displayName) {
+        return this.prisma.user.update({
+          where: { id: linked.id },
+          data: { displayName: profile.displayName },
+        });
+      }
       return linked;
     }
 
@@ -86,7 +142,7 @@ export class ExternalUserResolver {
     const taken = await this.prisma.user.findFirst({
       where: { tenantId: source.tenantId, email },
     });
-    if (taken !== null) return this.deny(source, "JIT_EMAIL_CONFLICT");
+    if (taken !== null) return this.linkOrDeny(source, profile, taken);
     try {
       const created = await this.prisma.$transaction(async (tx) => {
         const user = await tx.user.create({

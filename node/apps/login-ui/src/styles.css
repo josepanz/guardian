@@ -216,6 +216,39 @@ a {
   padding-left: 1.25rem;
 }
 
+/* Documentos legales (términos y privacidad): lista con su casilla de aceptación. */
+.gd-legal {
+  list-style: none;
+  margin: 0 0 calc(1rem * var(--gd-spacing));
+  padding: 0;
+}
+
+.gd-legal-item {
+  margin-bottom: calc(0.75rem * var(--gd-spacing));
+}
+
+.gd-legal-name {
+  margin: 0 0 0.25rem;
+  font-weight: 600;
+}
+
+.gd-legal-text {
+  margin: 0 0 0.25rem;
+  white-space: pre-line;
+}
+
+.gd-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.gd-legal-box {
+  border: 0;
+  margin: 0 0 calc(1rem * var(--gd-spacing));
+  padding: 0;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .gd-button {
     transition: opacity 0.15s;
@@ -232,6 +265,30 @@ a {
   display: grid;
   gap: 0.5rem;
   margin-top: calc(1rem * var(--gd-spacing));
+}
+
+/* Botones de marca (Google, Apple): ícono + texto, con los colores que piden sus guías. */
+.gd-provider {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+}
+
+.gd-provider--google {
+  background: #ffffff;
+  color: #1f1f1f;
+  border: 1px solid #747775;
+}
+
+.gd-provider--apple {
+  background: #000000;
+  color: #ffffff;
+  border: 1px solid #000000;
+}
+
+.gd-provider-icon {
+  flex: none;
 }
 
 .gd-methods {

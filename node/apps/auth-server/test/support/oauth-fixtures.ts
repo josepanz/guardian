@@ -208,6 +208,37 @@ export function postInteraction(
     .send(body);
 }
 
+export interface FederationStart {
+  /** URL del IdP a la que redirige `GET /v1/federation/start`. */
+  readonly idpUrl: URL;
+  /** `Set-Cookie` crudo de la cookie de binding. */
+  readonly setCookie: string;
+  /** `nombre=valor` listo para la cabecera `Cookie` del callback. */
+  readonly cookie: string;
+}
+
+/**
+ * Sigue la navegación de inicio de la federación (la que devuelve `POST /federate`): `start` fija la
+ * cookie de binding y redirige (302) al IdP.
+ */
+export async function followFederationStart(
+  t: TestApp,
+  redirectUrl: string,
+): Promise<FederationStart> {
+  const start = new URL(redirectUrl);
+  expect(start.origin).toBe(ISSUER);
+  expect(start.pathname).toBe("/v1/federation/start");
+  const res = await request(t.app.getHttpServer())
+    .get(`${start.pathname}${start.search}`)
+    .expect(302);
+  const setCookie = String(res.headers["set-cookie"]);
+  return {
+    idpUrl: new URL(String(res.headers.location)),
+    setCookie,
+    cookie: setCookie.split(";")[0] ?? "",
+  };
+}
+
 export interface CodeResult {
   readonly code: string;
   readonly state: string | null;

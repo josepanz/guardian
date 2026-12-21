@@ -5,7 +5,16 @@
 // una navegación a `/oauth2/authorize/resume`.
 import { Body, Controller, Get, HttpCode, Param, Post, Req, Res, UseGuards } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
-import { IsBoolean, IsEmail, IsObject, IsString, MaxLength, MinLength } from "class-validator";
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsEmail,
+  IsObject,
+  IsString,
+  MaxLength,
+  MinLength,
+} from "class-validator";
 import type { Request, Response } from "express";
 import { Public } from "../common/decorators/public.decorator";
 import { CaptchaGuard, RequireCaptcha } from "../modules/captcha/captcha.guard";
@@ -42,6 +51,15 @@ export class PasskeyVerifyDto {
 export class ConsentDto {
   @IsBoolean()
   approve!: boolean;
+}
+
+/** Ids públicos de los documentos legales que la persona marcó como aceptados. */
+export class AcceptTermsDto {
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  accepted!: string[];
 }
 
 const ID_MAX = 128;
@@ -85,6 +103,32 @@ export class InteractionController {
     return this.interactions.noticesView(id.slice(0, ID_MAX));
   }
 
+  /** Documentos pendientes de aceptación (solo con la interacción ya autenticada; si no, 404). */
+  @Get(":id/terms")
+  @Throttle(STRICT)
+  terms(@Param("id") id: string): Promise<unknown> {
+    return this.interactions.termsView(id.slice(0, ID_MAX));
+  }
+
+  @Post(":id/terms")
+  @HttpCode(200)
+  acceptTerms(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() dto: AcceptTermsDto,
+  ): Promise<unknown> {
+    this.guard(req, id);
+    return this.interactions.acceptTerms(id.slice(0, ID_MAX), dto.accepted);
+  }
+
+  /** Rechazar los términos cancela la interacción con `access_denied`. */
+  @Post(":id/terms/decline")
+  @HttpCode(200)
+  declineTerms(@Req() req: Request, @Param("id") id: string): Promise<unknown> {
+    this.guard(req, id);
+    return this.interactions.declineTerms(id.slice(0, ID_MAX));
+  }
+
   @Post(":id/login")
   @HttpCode(200)
   @RequireCaptcha("login")
@@ -125,7 +169,11 @@ export class InteractionController {
     return next;
   }
 
-  /** Inicia el login con un IdP externo: responde la URL a la que navega el navegador. */
+  /**
+   * Inicia el login con un IdP externo: responde la URL a la que navega el navegador. Es la de
+   * `GET /v1/federation/start` en el origen del issuer, que fija la cookie de binding del `state` y
+   * redirige al IdP (la cookie no puede fijarse por esta llamada: login-ui puede estar en otro origen).
+   */
   @Post(":id/federate")
   @HttpCode(200)
   async federate(
@@ -134,7 +182,7 @@ export class InteractionController {
     @Body() dto: FederateDto,
   ): Promise<unknown> {
     this.guard(req, id);
-    return { next: "redirect", redirectUrl: await this.federation.start(id, dto.sourceId) };
+    return { next: "redirect", redirectUrl: await this.federation.startUrl(id, dto.sourceId) };
   }
 
   @Post(":id/consent")

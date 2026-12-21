@@ -9,6 +9,7 @@ import { LdapIdentitySource } from "../identity/sources/ldap-identity.source";
 import { RemoteVerifierSource } from "../identity/sources/remote-verifier.source";
 import { EmailRulesModule } from "../email-rules/email-rules.module";
 import { JitModule } from "../jit/jit.module";
+import { LegalModule } from "../legal/legal.module";
 import { MfaModule } from "../mfa/mfa.module";
 import { OutboundModule } from "../outbound/outbound.module";
 import { SsoService } from "../session/sso.service";
@@ -81,6 +82,7 @@ const GRANTS = [
     MfaModule,
     EmailRulesModule,
     ResourcesModule,
+    LegalModule,
   ],
   providers: [
     OpaqueTokenService,

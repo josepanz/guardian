@@ -1,23 +1,130 @@
-// Flutter: login OIDC con Authorization Code + PKCE usando flutter_appauth (NO se compila en la CI:
-// requiere el SDK de Flutter). Añadí `flutter_appauth` a pubspec.yaml con una versión exacta.
+// Flutter: login OIDC con Authorization Code + PKCE usando paquetes estándar (NO hay SDK de guardian).
+// NO se compila en la CI porque requiere el SDK de Flutter; la lógica pura (step-up y vencimiento) está en
+// step_up.dart y sí se analiza y se prueba. Añadí a pubspec.yaml, con versiones exactas:
+//   flutter_appauth: 13.3.0, flutter_secure_storage: 11.2.0, http: 1.7.0
 //
-// OJO con el redirect URI: guardian hoy solo acepta https (y loopback en desarrollo). Un esquema propio
-// como `com.example.app:/callback` todavía NO está soportado. Camino de hoy: App Links (Android) y
-// Universal Links (iOS) con un redirect https, p. ej. https://app.example.com/callback, y registrá
-// exactamente esa URL en el cliente OAuth de guardian.
+// Registrá en guardian un cliente `applicationType: "native"` (público, sin secreto, PKCE S256) con
+// EXACTAMENTE el mismo redirect que usás acá (RFC 8252). Guía: docs/guide/10-modos-de-integracion.md, 10.9.
+import 'dart:convert';
+
 import 'package:flutter_appauth/flutter_appauth.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
 
-const _appAuth = FlutterAppAuth();
+import 'step_up.dart';
 
-Future<String?> login() async {
-  final result = await _appAuth.authorizeAndExchangeCode(
-    AuthorizationTokenRequest(
-      'mobile-app', // client_id público (sin secreto) con PKCE
-      'https://app.example.com/callback', // App Link / Universal Link
-      issuer: 'https://auth.example.com', // flutter_appauth usa el discovery del issuer
-      scopes: ['openid', 'profile'],
-      additionalParameters: {'resource': 'https://api.example.com'}, // aud del access token (RFC 8707)
-    ),
-  );
-  return result?.accessToken; // mandalo como `Authorization: Bearer <token>` a tu API
+const _issuer = 'https://auth.example.com'; // flutter_appauth usa el discovery del issuer
+const _clientId = 'cl_xxxxxxxx'; // clientId que devolvió la API de administración (público, sin secreto)
+const _redirect = 'com.example.app:/oauth2redirect'; // esquema propio (o un App Link https)
+const _postLogout = 'com.example.app:/logout'; // registrado en postLogoutRedirectUris
+const _api = 'https://api.example.com'; // el `resource` (RFC 8707): será el `aud` del access token
+const _scopes = ['openid', 'profile']; // el refresh token sale por el grant refresh_token del cliente
+
+/// Sesión local: SIEMPRE en el almacén seguro (Keychain / Keystore), nunca en SharedPreferences.
+class AuthService {
+  AuthService({FlutterAppAuth? appAuth, FlutterSecureStorage? storage, http.Client? client})
+      : _appAuth = appAuth ?? const FlutterAppAuth(),
+        _storage = storage ?? const FlutterSecureStorage(),
+        _http = client ?? http.Client();
+
+  final FlutterAppAuth _appAuth;
+  final FlutterSecureStorage _storage;
+  final http.Client _http;
+  Future<void>? _refreshing; // un solo refresh a la vez: con rotación, dos en paralelo cuentan como reuso
+
+  /// Login en el navegador del sistema. [acrValues] y [maxAge] piden step-up; [prompt] fuerza `login`.
+  Future<void> login({String? acrValues, int? maxAge, String? prompt}) async {
+    final result = await _appAuth.authorizeAndExchangeCode(
+      AuthorizationTokenRequest(
+        _clientId,
+        _redirect,
+        issuer: _issuer,
+        scopes: _scopes,
+        promptValues: prompt == null ? null : [prompt],
+        additionalParameters: {
+          'resource': _api,
+          if (acrValues != null) 'acr_values': acrValues,
+          if (maxAge != null) 'max_age': '$maxAge',
+        },
+      ),
+    );
+    await _save(result.accessToken, result.refreshToken, result.idToken, result.accessTokenExpirationDateTime);
+  }
+
+  /// Access token vigente; renueva antes de usarlo si vence en menos de un minuto.
+  Future<String?> accessToken() async {
+    final exp = DateTime.tryParse(await _storage.read(key: 'expires_at') ?? '');
+    if (needsRefresh(exp, DateTime.now())) await refresh();
+    return _storage.read(key: 'access_token');
+  }
+
+  Future<void> refresh() => _refreshing ??= _doRefresh().whenComplete(() => _refreshing = null);
+
+  Future<void> _doRefresh() async {
+    final refreshToken = await _storage.read(key: 'refresh_token');
+    if (refreshToken == null) throw const SessionExpired();
+    try {
+      final r = await _appAuth.token(
+        TokenRequest(_clientId, _redirect, issuer: _issuer, refreshToken: refreshToken, scopes: _scopes),
+      );
+      // La rotación entrega un refresh token NUEVO y el anterior deja de servir: guardá siempre el nuevo.
+      await _save(r.accessToken, r.refreshToken ?? refreshToken, r.idToken, r.accessTokenExpirationDateTime);
+    } on FlutterAppAuthPlatformException catch (e) {
+      if (mustLogOut(e.platformErrorDetails.error)) {
+        await _clear(); // vencido, revocado o reusado (guardian revocó la familia): no se reintenta
+        throw const SessionExpired();
+      }
+      rethrow; // red caída u otro error transitorio: no cerrar la sesión
+    }
+  }
+
+  /// Cierra la sesión en guardian (RP-initiated logout) y borra los tokens locales.
+  Future<void> logout() async {
+    final idToken = await _storage.read(key: 'id_token');
+    await _clear();
+    if (idToken == null) return;
+    await _appAuth.endSession(
+      EndSessionRequest(idTokenHint: idToken, postLogoutRedirectUrl: _postLogout, issuer: _issuer),
+    );
+  }
+
+  /// GET con Bearer. 401 normal: renueva una vez y reintenta. 401 de step-up: reautentica con lo que pide la API.
+  Future<http.Response> get(String path) async {
+    var res = await _send(path);
+    if (res.statusCode != 401) return res;
+    final step = parseStepUp(res.headers['www-authenticate']);
+    if (step != null) {
+      await login(acrValues: step.acrValues, maxAge: step.maxAge, prompt: 'login');
+    } else {
+      await refresh(); // lanza SessionExpired si el refresh ya no sirve
+    }
+    res = await _send(path); // un solo reintento
+    return res;
+  }
+
+  Future<http.Response> _send(String path) async =>
+      _http.get(Uri.parse('$_api$path'), headers: {'Authorization': 'Bearer ${await accessToken()}'});
+
+  /// Permisos del usuario sobre la API (claim `permissions` del access token), solo para mostrar u ocultar UI.
+  /// La API es quien decide: un 403 significa que falta el permiso y NO se arregla reautenticando.
+  Future<List<String>> permissions() async {
+    final parts = (await _storage.read(key: 'access_token'))?.split('.');
+    if (parts == null || parts.length != 3) return const [];
+    final claims = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1])))) as Map<String, dynamic>;
+    return [...?(claims['permissions'] as List?)?.cast<String>()];
+  }
+
+  Future<void> _save(String? access, String? refresh, String? id, DateTime? exp) async {
+    if (access == null) throw const SessionExpired();
+    await _storage.write(key: 'access_token', value: access);
+    if (refresh != null) await _storage.write(key: 'refresh_token', value: refresh);
+    if (id != null) await _storage.write(key: 'id_token', value: id);
+    if (exp != null) await _storage.write(key: 'expires_at', value: exp.toUtc().toIso8601String());
+  }
+
+  Future<void> _clear() => _storage.deleteAll();
+}
+
+class SessionExpired implements Exception {
+  const SessionExpired();
 }

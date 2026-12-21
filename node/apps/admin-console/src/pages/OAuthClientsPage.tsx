@@ -28,6 +28,8 @@ import type { Translate } from "../i18n";
 import { useAction } from "../hooks/useAction";
 import { MfaFactorChecks, MFA_FACTORS, mfaModeOptions } from "./mfa-fields";
 import { useList } from "../hooks/useList";
+import { ClientRedirectFields } from "./ClientRedirectFields";
+import type { ApplicationKind } from "./redirect-rules";
 import { useSession } from "../state/session";
 import { AUTH_METHODS, DEFAULT_GRANT, GRANTS, SECRET_METHODS } from "./oauth-grants";
 
@@ -120,6 +122,10 @@ export function OAuthClientsPage() {
   );
   const [once, setOnce] = useState<Once | undefined>(undefined);
   const [selected, setSelected] = useState<OAuthClient | undefined>(undefined);
+  // Tipo de aplicación y de cliente del alta (alimentan la validación en vivo de los redirects).
+  const [appType, setAppType] = useState<ApplicationKind>("web");
+  const [kind, setKind] = useState<"public" | "confidential">("public");
+  const [formKey, setFormKey] = useState(0);
   const action = useAction();
   const base = (id: string): string => tenantPath(tenantId, `/clients/${encodeURIComponent(id)}`);
 
@@ -128,6 +134,7 @@ export function OAuthClientsPage() {
     const form = event.currentTarget;
     const data = new FormData(form);
     const type = text(data, "type") === "confidential" ? "confidential" : "public";
+    const native = text(data, "appType") === "native";
     const method = text(data, "method");
     let publicJwk: unknown;
     const rawJwk = text(data, "jwk");
@@ -152,6 +159,12 @@ export function OAuthClientsPage() {
         audiences: [
           ...new Set([...lines(data, "audiences"), ...checked(data, RESOURCE_ALLOW_FIELD)]),
         ],
+        ...(native
+          ? {
+              applicationType: "native",
+              ...(data.get("trusted") === "on" ? { trustedFirstParty: true } : {}),
+            }
+          : {}),
         requireConsent: data.get("consent") === "on",
         dpopRequired: data.get("dpop") === "on",
         cookieSession: data.get("cookie") === "on",
@@ -169,6 +182,9 @@ export function OAuthClientsPage() {
     }, t("oauthClients.created"));
     if (ok) {
       form.reset();
+      setAppType("web");
+      setKind("public");
+      setFormKey((k) => k + 1);
       list.reload();
     }
   }
@@ -199,6 +215,7 @@ export function OAuthClientsPage() {
             { header: t("integ.name"), cell: (c) => c.name },
             { header: "client_id", cell: (c) => <code>{c.clientId}</code> },
             { header: t("integ.type"), cell: (c) => c.type },
+            { header: t("oauthClients.col.app"), cell: (c) => c.applicationType },
             { header: t("oauthClients.col.auth"), cell: (c) => c.tokenEndpointAuthMethod },
             {
               header: t("oauthClients.col.profile"),
@@ -296,20 +313,13 @@ export function OAuthClientsPage() {
       {can("clients:create") && (
         <Section title={t("oauthClients.new")}>
           <form
+            key={formKey}
             onSubmit={(e) => {
               void create(e);
             }}
             noValidate
           >
             <Field label={t("oauthClients.name")} name="name" maxLength={120} required />
-            <Select
-              label={t("oauthClients.kind")}
-              name="type"
-              options={[
-                { value: "public", label: t("oauthClients.kind.public") },
-                { value: "confidential", label: t("oauthClients.kind.confidential") },
-              ]}
-            />
             <Select
               label={t("oauthClients.method")}
               name="method"
@@ -328,18 +338,30 @@ export function OAuthClientsPage() {
                 />
               ))}
             </fieldset>
-            <Area
-              label={t("oauthClients.redirects")}
-              name="redirects"
-              hint={t("oauthClients.redirectsHint")}
+            <ClientRedirectFields
+              appType={appType}
+              onAppType={setAppType}
+              kind={kind}
+              onKind={setKind}
             />
-            <Area label={t("oauthClients.postLogout")} name="postLogout" />
             <Area label={t("oauthClients.origins")} name="origins" />
             <Field label={t("oauthClients.scopes")} name="scopes" />
             <Area label={t("oauthClients.audiences")} name="audiences" />
             <ResourceAllowlist />
             <Area label={t("oauthClients.jwk")} name="jwk" hint={t("oauthClients.jwkHint")} />
-            <Check label={t("oauthClients.consent")} name="consent" />
+            <Check
+              key={`consent-${appType}`}
+              label={t("oauthClients.consent")}
+              name="consent"
+              defaultChecked={appType === "native"}
+            />
+            {appType === "native" && (
+              <Check
+                label={t("oauthClients.trusted")}
+                name="trusted"
+                help={t("help.oauth.trusted")}
+              />
+            )}
             <Check label={t("oauthClients.dpop")} name="dpop" />
             <Check label={t("oauthClients.cookie")} name="cookie" />
             <Select

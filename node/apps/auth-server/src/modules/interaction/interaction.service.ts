@@ -10,6 +10,10 @@
 // pendiente (`pendingUserId`) hasta que un segundo factor verifique (módulo mfa-flow); recién ahí
 // se crea la sesión, con `amr` y `acr` reales. Si `acr_values` pide más que la sesión SSO, se abre
 // una interacción de step-up (ya con usuario pendiente) en lugar de reutilizarla.
+// Términos (oleada 19d): al cerrar la autenticación, si el usuario no aceptó la versión vigente de algún
+// documento legal bloqueante del tenant, el siguiente paso es `terms` (antes de avisos y consentimiento).
+// "Falta aceptar" se calcula siempre contra la base; `claim` lo reverifica (fail-closed). Con `prompt=none`
+// la falta de aceptación es `consent_required`: nunca hay aceptación implícita.
 import { Inject, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import type { Client, OAuthInteraction, Tenant, User } from "@prisma/client";
 import { RateLimitedException } from "../../common/http/problem.exceptions";
@@ -18,6 +22,9 @@ import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
+import { LegalService, toPublic, type LegalDocumentPublic } from "../legal/legal.service";
+import { providerOf, type FederationProvider } from "../federation/federation-provider";
+import { asConfig } from "../identity/source-config";
 import { AuthenticationService } from "../identity/authentication.service";
 import { ACR_MFA, acrFromAmr, acrLevel, requestedAcrLevel } from "../mfa/acr";
 import { clientRequiresMfa, parseClientMfa } from "../mfa/mfa-policy";
@@ -50,7 +57,7 @@ export interface LoadedInteraction {
 }
 
 export interface InteractionView {
-  readonly step: "login" | "mfa" | "enroll" | "consent";
+  readonly step: "login" | "mfa" | "enroll" | "terms" | "consent";
   /** La interacción reautentica una sesión existente con un segundo factor (RFC 9470). */
   readonly stepUp: boolean;
   readonly tenant: { readonly slug: string; readonly name: string };
@@ -59,7 +66,12 @@ export interface InteractionView {
   /** La interacción autoriza un dispositivo (RFC 8628): la pantalla lo aclara al consentir. */
   readonly device: boolean;
   /** Fuentes de federación habilitadas (botones "continuar con..."). */
-  readonly federation: readonly { readonly id: string; readonly name: string }[];
+  readonly federation: readonly {
+    readonly id: string;
+    readonly name: string;
+    /** Solo en Google y Apple: la pantalla muestra su botón de marca. */
+    readonly provider?: FederationProvider;
+  }[];
   /** El tenant permite entrar sin contraseña con una passkey (solo en el paso `login`). */
   readonly passkeyLogin: boolean;
 }
@@ -73,6 +85,8 @@ export interface LoginResult {
 export type InteractionNext =
   | { readonly next: "mfa" }
   | { readonly next: "consent" }
+  /** Aceptación de términos pendiente (documentos legales bloqueantes del tenant). */
+  | { readonly next: "terms" }
   /** Aviso no bloqueante posterior al login (contraseña por vencer, nombre faltante). */
   | { readonly next: "notice" }
   | { readonly next: "resume"; readonly resumeUrl: string }
@@ -93,6 +107,7 @@ export class InteractionService {
     private readonly sso: SsoService,
     private readonly mfa: MfaService,
     private readonly notices: AccountNoticesService,
+    private readonly legal: LegalService,
   ) {}
 
   private async createRow(
@@ -178,7 +193,8 @@ export class InteractionService {
     const consented =
       !params.prompt.includes("consent") &&
       (!client.requireConsent || (await this.hasConsent(user.id, client, params)));
-    if (!consented && none) {
+    const termsPending = (await this.legal.missingFor(client.tenantId, user.id)).length > 0;
+    if ((!consented || termsPending) && none) {
       throw new AuthorizeRedirectError(params.redirectUri, params.state, "consent_required");
     }
     const created = await this.sessions.create({
@@ -194,6 +210,7 @@ export class InteractionService {
       sessionId: created.id,
       consented,
     });
+    if (termsPending) return this.loginUiUrl("/terms", id);
     return consented ? this.resumeNext(id).resumeUrl : this.loginUiUrl("/consent", id);
   }
 
@@ -247,6 +264,13 @@ export class InteractionService {
 
   async view(i: LoadedInteraction): Promise<InteractionView> {
     let step: InteractionView["step"] = i.row.status === "pending" ? "login" : "consent";
+    if (
+      step === "consent" &&
+      i.row.userId !== null &&
+      (await this.legal.missingFor(i.tenant.id, i.row.userId)).length > 0
+    ) {
+      step = "terms";
+    }
     if (step === "login" && i.row.pendingUserId !== null) {
       const pending = await this.pendingUser(i);
       step =
@@ -268,7 +292,14 @@ export class InteractionService {
       tenant: { slug: i.tenant.slug, name: i.tenant.name },
       client: { name: i.client.name },
       scopes: parseScopes(i.params.scope),
-      federation: sources.map((src) => ({ id: src.publicId, name: src.name })),
+      federation: sources.map((src) => {
+        const provider = providerOf(asConfig(src.config));
+        return {
+          id: src.publicId,
+          name: src.name,
+          ...(provider === undefined ? {} : { provider }),
+        };
+      }),
       passkeyLogin: step === "login" && parseAuthSettings(i.tenant.settings).passkeyLogin,
     };
   }
@@ -373,13 +404,17 @@ export class InteractionService {
       outcome: "success",
     });
     await this.mfa.loginAlert(user, i.tenant, i.client.name);
+    // Términos pendientes: antes que avisos y consentimiento (la persona ya está autenticada).
+    const termsPending = (await this.legal.missingFor(i.tenant.id, user.id)).length > 0;
     // Avisos tras una autenticación EXITOSA (no en un step-up: el usuario ya los vio al entrar).
     const notice = !stepUp && hasLoginNotice(await this.notices.forUser(user));
-    const next: InteractionNext = notice
-      ? { next: "notice" }
-      : consented
-        ? this.resumeNext(i.rawId)
-        : { next: "consent" };
+    const next: InteractionNext = termsPending
+      ? { next: "terms" }
+      : notice
+        ? { next: "notice" }
+        : consented
+          ? this.resumeNext(i.rawId)
+          : { next: "consent" };
     return { next, ...(sso === undefined ? {} : { sso }) };
   }
 
@@ -403,6 +438,43 @@ export class InteractionService {
     };
   }
 
+  /** Usuario ya autenticado en esta interacción (si no, 404: nada se revela antes de autenticar). */
+  private async authenticatedUser(i: LoadedInteraction): Promise<User> {
+    if (i.row.status !== "authenticated" || i.row.userId === null) throw new NotFoundException();
+    const user = await this.prisma.user.findFirst({
+      where: { id: i.row.userId, tenantId: i.tenant.id, status: "active", deletedAt: null },
+    });
+    if (user === null) throw new NotFoundException();
+    return user;
+  }
+
+  /** Documentos que la persona recién autenticada debe aceptar (404 si la interacción no está autenticada). */
+  async termsView(id: string): Promise<{ readonly documents: readonly LegalDocumentPublic[] }> {
+    const i = await this.load(id);
+    const user = await this.authenticatedUser(i);
+    return { documents: (await this.legal.missingFor(i.tenant.id, user.id)).map(toPublic) };
+  }
+
+  /** Acepta los documentos pendientes (deben cubrirse todos) y sigue el flujo. */
+  async acceptTerms(id: string, accepted: readonly string[]): Promise<InteractionNext> {
+    const i = await this.load(id);
+    const user = await this.authenticatedUser(i);
+    await this.legal.acceptMissing(i.tenant, user, accepted);
+    return this.afterTerms(i);
+  }
+
+  /** Rechaza los términos: se cancela la interacción con `access_denied` (sin sesión de cliente). */
+  async declineTerms(id: string): Promise<InteractionNext> {
+    const i = await this.load(id);
+    await this.authenticatedUser(i);
+    return this.deny(i);
+  }
+
+  /** Paso siguiente a los términos: consentimiento o `resume` (los avisos no se repiten acá). */
+  private afterTerms(i: LoadedInteraction): InteractionNext {
+    return i.row.consented ? this.resumeNext(i.rawId) : { next: "consent" };
+  }
+
   private async hasConsent(
     userId: string,
     client: Client,
@@ -419,34 +491,7 @@ export class InteractionService {
     if (i.row.status !== "authenticated" || i.row.consented || i.row.userId === null) {
       throw new NotFoundException();
     }
-    if (!approve) {
-      if (i.row.sessionId !== null) await this.sessions.revoke(i.row.sessionId);
-      if (i.params.deviceId !== undefined && i.params.deviceId !== null) {
-        await this.prisma.deviceAuthorization.updateMany({
-          where: { id: i.params.deviceId, status: "pending" },
-          data: { status: "denied" },
-        });
-        const denier = await this.prisma.user.findFirst({ where: { id: i.row.userId } });
-        await this.audit.recordSafe({
-          scope: `tenant:${i.tenant.publicId}`,
-          tenantId: i.tenant.id,
-          actor: denier === null ? "anonymous" : `user:${denier.publicId}`,
-          action: "device.deny",
-          resource: `client:${i.client.clientId}`,
-          outcome: "success",
-        });
-      }
-      await this.prisma.oAuthInteraction.update({
-        where: { id: i.row.id },
-        data: { status: "completed" },
-      });
-      return {
-        next: "redirect",
-        redirectUrl: this.validator.redirectTo(i.params.redirectUri, i.params.state, {
-          error: "access_denied",
-        }),
-      };
-    }
+    if (!approve) return this.deny(i);
     const requested = parseScopes(i.params.scope);
     const previous = await this.prisma.consentGrant.findFirst({
       where: { userId: i.row.userId, clientId: i.client.id },
@@ -464,6 +509,39 @@ export class InteractionService {
     return this.resumeNext(id);
   }
 
+  /** Cancela la interacción con `access_denied` al `redirect_uri` (denegar consentimiento o términos). */
+  private async deny(i: LoadedInteraction): Promise<InteractionNext> {
+    if (i.row.sessionId !== null) await this.sessions.revoke(i.row.sessionId);
+    if (i.params.deviceId !== undefined && i.params.deviceId !== null) {
+      await this.prisma.deviceAuthorization.updateMany({
+        where: { id: i.params.deviceId, status: "pending" },
+        data: { status: "denied" },
+      });
+      const denier =
+        i.row.userId === null
+          ? null
+          : await this.prisma.user.findFirst({ where: { id: i.row.userId } });
+      await this.audit.recordSafe({
+        scope: `tenant:${i.tenant.publicId}`,
+        tenantId: i.tenant.id,
+        actor: denier === null ? "anonymous" : `user:${denier.publicId}`,
+        action: "device.deny",
+        resource: `client:${i.client.clientId}`,
+        outcome: "success",
+      });
+    }
+    await this.prisma.oAuthInteraction.update({
+      where: { id: i.row.id },
+      data: { status: "completed" },
+    });
+    return {
+      next: "redirect",
+      redirectUrl: this.validator.redirectTo(i.params.redirectUri, i.params.state, {
+        error: "access_denied",
+      }),
+    };
+  }
+
   private resumeNext(id: string): { readonly next: "resume"; readonly resumeUrl: string } {
     const url = new URL(`${this.config.issuer}/oauth2/authorize/resume`);
     url.searchParams.set("interaction_id", id);
@@ -475,6 +553,10 @@ export class InteractionService {
     const i = await this.load(id);
     if (i.row.status !== "authenticated" || !i.row.consented || i.row.sessionId === null) {
       throw new OAuthError("invalid_request", { reason: "INTERACTION_NOT_READY" });
+    }
+    // Fail-closed: aunque la UI se saltee la pantalla de términos, sin aceptación no hay código.
+    if ((await this.legal.missingFor(i.tenant.id, i.row.userId ?? "")).length > 0) {
+      throw new OAuthError("invalid_request", { reason: "TERMS_NOT_ACCEPTED" });
     }
     const claimed = await this.prisma.oAuthInteraction.updateMany({
       where: { id: i.row.id, status: "authenticated", consented: true },

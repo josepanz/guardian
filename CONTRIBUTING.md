@@ -125,4 +125,4 @@ Para cambios que afecten el diseño, una especificación o un contrato público,
 
 ## Revisión
 
-Todo PR necesita CI verde y una revisión. El owner puede hacer bypass. Se espera que los revisores sigan la checklist de [`.context/agents/code-reviewer.md`](.context/agents/code-reviewer.md).
+Todo PR necesita CI verde y una revisión. En qa y master el CI pesado (imágenes, Trivy, humo) se saltea si ya pasó en develop; ver [`docs/guide/12-operacion.md`](docs/guide/12-operacion.md) (sección 12.8, variables `FULL_CI_QA` y `FULL_CI_MASTER`). El owner puede hacer bypass. Se espera que los revisores sigan la checklist de [`.context/agents/code-reviewer.md`](.context/agents/code-reviewer.md).

@@ -27,6 +27,10 @@ export function followNext(
     to.navigate(`/consent?interaction_id=${encodeURIComponent(to.interactionId)}`);
     return;
   }
+  if (done.next === "terms") {
+    to.navigate(`/terms?interaction_id=${encodeURIComponent(to.interactionId)}`);
+    return;
+  }
   if (done.next === "notice") {
     to.navigate(`/notice?interaction_id=${encodeURIComponent(to.interactionId)}`);
     return;

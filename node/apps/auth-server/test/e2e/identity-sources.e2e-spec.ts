@@ -26,6 +26,7 @@ import {
   csrfFor,
   decodeJwt,
   ecKeyPair,
+  followFederationStart,
   newPkce,
   postInteraction,
   redeem,
@@ -331,9 +332,11 @@ describe("oidc-federation (IdP falso con jose)", () => {
   ) {
     const started = await begin();
     expect(started.res.status).toBe(200);
-    const url = new URL(String(bodyOf(started.res).redirectUrl));
+    const start = await followFederationStart(env.t, String(bodyOf(started.res).redirectUrl));
+    const url = start.idpUrl;
     expect(`${url.origin}${url.pathname}`).toBe(`${idp.issuer}/authorize`);
     const q = url.searchParams;
+    cookies.set(q.get("state") ?? "", start.cookie);
     expect(q.get("response_type")).toBe("code");
     expect(q.get("code_challenge_method")).toBe("S256");
     expect(q.get("redirect_uri")).toBe(`${ISSUER}/v1/federation/callback`);
@@ -345,11 +348,16 @@ describe("oidc-federation (IdP falso con jose)", () => {
       redirectUri: q.get("redirect_uri") ?? "",
       ...(tamper === undefined ? {} : { tamper }),
     });
-    return { ...started, code, state: q.get("state") ?? "" };
+    return { ...started, code, state: q.get("state") ?? "", cookie: start.cookie };
   }
 
-  const callback = (query: Record<string, string>): request.Test =>
-    request(env.t.app.getHttpServer()).get("/v1/federation/callback").query(query);
+  /** Cookie de binding del navegador que inició cada `state` (lo que enviaría ese navegador). */
+  const cookies = new Map<string, string>();
+  const callback = (query: Record<string, string>, cookie?: string | null): request.Test => {
+    const req = request(env.t.app.getHttpServer()).get("/v1/federation/callback").query(query);
+    const sent = cookie === undefined ? cookies.get(query.state ?? "") : (cookie ?? undefined);
+    return sent === undefined ? req : req.set("Cookie", sent);
+  };
 
   const expectFailure = (res: request.Response, interactionId?: string): void => {
     expect(res.status).toBe(302);
@@ -362,7 +370,10 @@ describe("oidc-federation (IdP falso con jose)", () => {
     } else {
       expect(loc.pathname).toBe("/error");
     }
-    expect(JSON.stringify(res.headers)).not.toContain("set-cookie");
+    // nunca fija la cookie SSO; solo puede borrar la cookie de binding
+    const set = [res.headers["set-cookie"] ?? []].flat().map(String);
+    expect(set.some((c) => c.startsWith("__Host-gdn_sso="))).toBe(false);
+    expect(set.every((c) => /^__Secure-gd_fed_[\w-]+=; .*Max-Age=0/.test(c))).toBe(true);
   };
 
   it("la pantalla lista las fuentes de federación (solo id público y nombre)", async () => {
@@ -447,6 +458,73 @@ describe("oidc-federation (IdP falso con jose)", () => {
     await callback({ code: flow.code, state: flow.state }).expect(302);
     expect(env.t.prisma.user.rows.filter((u) => u.externalId === "idp-sub-1")).toHaveLength(1);
     expectFailure(await callback({ code: flow.code, state: flow.state }));
+  });
+
+  describe("binding del state al navegador (login CSRF)", () => {
+    const spec = (sub: string) => ({ sub, email: `${sub}@example.com`, emailVerified: true });
+    const ssoSet = (res: request.Response): boolean =>
+      [res.headers["set-cookie"] ?? []]
+        .flat()
+        .map(String)
+        .some((c) => c.startsWith("__Host-gdn_sso="));
+
+    it("start fija la cookie de binding con HttpOnly, Secure, SameSite=None, Path acotado y Max-Age de la transacción", async () => {
+      const started = await begin();
+      const url = new URL(String(bodyOf(started.res).redirectUrl));
+      expect(`${url.origin}${url.pathname}`).toBe(`${ISSUER}/v1/federation/start`); // origen del issuer
+      const start = await followFederationStart(env.t, url.toString());
+      expect(start.setCookie).toMatch(/^__Secure-gd_fed_[\w-]{12}=[\w-]{43}; /);
+      expect(start.setCookie).toContain("; Path=/v1/federation/callback");
+      expect(start.setCookie).toContain("; Max-Age=600");
+      expect(start.setCookie).toContain("; Secure");
+      expect(start.setCookie).toContain("; HttpOnly");
+      expect(start.setCookie).toContain("; SameSite=None");
+      expect(start.setCookie).not.toContain("Domain=");
+    });
+
+    it("callback sin la cookie (víctima de un enlace del atacante): falla y no fija la sesión SSO", async () => {
+      const flow = await authorizeAtIdp(spec("cs-1"));
+      const res = await callback({ code: flow.code, state: flow.state }, null);
+      expectFailure(res); // genérico: ni siquiera revela la interacción
+      expect(ssoSet(res)).toBe(false);
+      expect(env.t.prisma.user.rows.some((u) => u.externalId === "cs-1")).toBe(false);
+      expect(idp.tokenRequests.every((r) => r.get("code") !== flow.code)).toBe(true); // no se canjeó el code
+      // la transacción quedó consumida: ni con la cookie correcta se puede reintentar
+      expectFailure(await callback({ code: flow.code, state: flow.state }, flow.cookie));
+    });
+
+    it("cookie de otra transacción o con valor ajeno: falla", async () => {
+      const a = await authorizeAtIdp(spec("cs-2a"));
+      const b = await authorizeAtIdp(spec("cs-2b"));
+      expectFailure(await callback({ code: a.code, state: a.state }, b.cookie));
+      const forged = `${a.cookie.split("=")[0] ?? ""}=${"A".repeat(43)}`;
+      expectFailure(await callback({ code: b.code, state: b.state }, forged));
+      expect(env.t.prisma.user.rows.some((u) => String(u.externalId).startsWith("cs-2"))).toBe(
+        false,
+      );
+    });
+
+    it("varias transacciones en paralelo (pestañas): cada una con su cookie; con todas juntas también", async () => {
+      const a = await authorizeAtIdp(spec("cs-3a"));
+      const b = await authorizeAtIdp(spec("cs-3b"));
+      const jar = `${a.cookie}; ${b.cookie}`;
+      const rb = await callback({ code: b.code, state: b.state }, jar).expect(302);
+      expect(ssoSet(rb)).toBe(true);
+      expect(env.t.prisma.user.rows.some((u) => u.externalId === "cs-3b")).toBe(true);
+      const ra = await callback({ code: a.code, state: a.state }, jar).expect(302);
+      expect(ssoSet(ra)).toBe(true);
+    });
+
+    it("con la cookie correcta entra y el callback la borra (Max-Age=0)", async () => {
+      const flow = await authorizeAtIdp(spec("cs-4"));
+      const res = await callback({ code: flow.code, state: flow.state }).expect(302);
+      const set = [res.headers["set-cookie"] ?? []].flat().map(String);
+      expect(set.some((c) => c.startsWith("__Host-gdn_sso="))).toBe(true);
+      const name = flow.cookie.split("=")[0] ?? "";
+      expect(set).toContain(
+        `${name}=; Path=/v1/federation/callback; Max-Age=0; Secure; HttpOnly; SameSite=None`,
+      );
+    });
   });
 
   it.each([
@@ -557,7 +635,7 @@ describe("oidc-federation (IdP falso con jose)", () => {
       const loc = new URL(String(cb.headers.location));
       expect(`${loc.origin}${loc.pathname}`).toBe(`${LOGIN_UI_ORIGIN}/login`);
       expect(loc.searchParams.get("interaction_id")).toBe(flow.interactionId);
-      expect(cb.headers["set-cookie"]).toBeUndefined();
+      expect(String(cb.headers["set-cookie"])).not.toContain("__Host-gdn_sso=");
       expect(await stepOf(flow.interactionId)).toBe("enroll");
       expect(sessionOf("local1@example.com")).toBeUndefined();
     });

@@ -24,6 +24,7 @@ import {
   type MeView,
   type SessionView,
 } from "../modules/users/self-service.service";
+import { type MyLegalView } from "../modules/legal/legal.service";
 import { STRICT } from "./strict-throttle";
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -95,6 +96,12 @@ export class MeController {
       ip: p.ip,
     });
     return this.self.profile(p, [...new Set(permissions)].sort());
+  }
+
+  /** Versiones de términos que la persona aceptó y cuándo, y lo que todavía le falta aceptar. */
+  @Get("legal")
+  legal(@CurrentUser() p: SelfPrincipal): Promise<MyLegalView> {
+    return this.self.legal(p);
   }
 
   /** Edita el nombre para mostrar. El email no se edita desde el autoservicio. */
