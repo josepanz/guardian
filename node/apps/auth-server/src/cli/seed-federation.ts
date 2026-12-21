@@ -43,7 +43,7 @@ const ENV_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-function readSecret(
+export function readSecret(
   item: Record<string, unknown>,
   env: RawEnv,
   read: Reader,

@@ -14,6 +14,7 @@ import { type ClientMfaPolicy } from "../modules/mfa/mfa-policy";
 import { parseClientMfaSeed } from "./seed-clients";
 import { parseFederationSources, type FederationSourceSeed } from "./seed-federation";
 import { parseLegalDocuments, type LegalDocumentSeed } from "./seed-legal";
+import { parseOAuthClients, type OAuthClientSeed } from "./seed-oauth-clients";
 import { parseResources, type ResourceSeed } from "./seed-resources";
 
 export const DEV_DEFAULT_ADMIN_PASSWORD = "ChangeMe-dev-only-0001";
@@ -41,6 +42,8 @@ export interface SeedPlan {
   readonly legalDocuments: readonly LegalDocumentSeed[];
   /** Fuentes de login con Google/Apple (`federationSources`); vacío si no hay. */
   readonly federationSources: readonly FederationSourceSeed[];
+  /** Clientes OAuth genéricos de ejemplo (`oauthClients`); vacío si no hay. */
+  readonly oauthClients: readonly OAuthClientSeed[];
   /** Archivo donde van las secretas de los sitios nuevos (`GUARDIAN_SEED_SECRETS_OUT`). */
   readonly secretsOut: string | undefined;
 }
@@ -109,7 +112,8 @@ const str = (o: Record<string, unknown> | undefined, k: string): string | undefi
  * "resources": [ { "identifier", "name", "permissions": ["orders:read", { "key", "description" }],
  * "roles": { "orders-admin": ["orders:read"] } } ],
  * "legalDocuments": [ { "type": "terms", "required": true, "content": { "es": { "url": "https://example.com/terminos" } } } ],
- * "federationSources": [ { "preset": "google", "name", "config": { "clientId" }, "secretEnv" | "secretFile" } ] }`. Las variables de entorno, si están, tienen precedencia.
+ * "federationSources": [ { "preset": "google", "name", "config": { "clientId" }, "secretEnv" | "secretFile" } ],
+ * "oauthClients": [ { "kind": "web" | "spa" | "native" | "m2m", "clientId", "redirectUris", "secretEnv" | "secretFile" } ] }`. Las variables de entorno, si están, tienen precedencia.
  */
 function loadFile(path: string | undefined, read: Reader, problems: string[], optional = false) {
   if (path === undefined)
@@ -121,6 +125,7 @@ function loadFile(path: string | undefined, read: Reader, problems: string[], op
       resources: undefined,
       legalDocuments: undefined,
       federationSources: undefined,
+      oauthClients: undefined,
     };
   try {
     const doc: unknown = JSON.parse(read(path));
@@ -135,6 +140,7 @@ function loadFile(path: string | undefined, read: Reader, problems: string[], op
       resources: doc.resources,
       legalDocuments: doc.legalDocuments,
       federationSources: doc.federationSources,
+      oauthClients: doc.oauthClients,
     };
   } catch (e) {
     // Con GUARDIAN_SEED_FILE_OPTIONAL=true un archivo ausente equivale a no tener archivo (Job de k8s con
@@ -148,6 +154,7 @@ function loadFile(path: string | undefined, read: Reader, problems: string[], op
         resources: undefined,
         legalDocuments: undefined,
         federationSources: undefined,
+        oauthClients: undefined,
       };
     }
     problems.push("GUARDIAN_SEED_FILE: archivo ilegible o no es JSON válido");
@@ -158,6 +165,7 @@ function loadFile(path: string | undefined, read: Reader, problems: string[], op
       clientMfa: undefined,
       resources: undefined,
       federationSources: undefined,
+      oauthClients: undefined,
     };
   }
 }
@@ -231,6 +239,14 @@ export function resolveSeedPlan(env: RawEnv, args: SeedArgs, read: Reader = read
   const resources = parseResources(file.resources, problems);
   const legalDocuments = parseLegalDocuments(file.legalDocuments, problems);
   const federationSources = parseFederationSources(file.federationSources, env, read, problems);
+  const oauthClients = parseOAuthClients(
+    file.oauthClients,
+    env,
+    read,
+    resources,
+    production,
+    problems,
+  );
   const secretsOut = args.secretsOut ?? trimmed(env.GUARDIAN_SEED_SECRETS_OUT);
 
   if (production) {
@@ -253,6 +269,7 @@ export function resolveSeedPlan(env: RawEnv, args: SeedArgs, read: Reader = read
     resources,
     legalDocuments,
     federationSources,
+    oauthClients,
     secretsOut,
   };
 }
