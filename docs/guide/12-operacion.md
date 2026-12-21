@@ -41,9 +41,21 @@ Son públicos, no pasan por el rate limit y no devuelven detalles internos.
 
 Con `OTEL_ENABLED=true` (obligatorio también `OTEL_EXPORTER_OTLP_ENDPOINT`, si no el arranque falla) el server exporta trazas OTLP por HTTP. `OTEL_SERVICE_NAME` (por defecto `guardian-auth-server`) identifica el servicio.
 
+**Métricas.** El mismo SDK exporta métricas por OTLP al mismo colector (`<endpoint>/v1/metrics`) sin configurar nada más; se ajustan con las variables estándar de OpenTelemetry: `OTEL_METRICS_EXPORTER=none` las apaga, `prometheus` expone un scrape en el puerto `OTEL_EXPORTER_PROMETHEUS_PORT` (9464 por defecto) y `console` las imprime. Con `OTEL_ENABLED=false` los instrumentos son no-op (costo cero). Hoy las emite el despachador de webhooks (siguiente sección); las métricas horarias del captcha viven en la base y se leen por la API de administración.
+
 ### Eventos de negocio (webhooks)
 
-El despachador corre en cada réplica (`WEBHOOKS_DISPATCH_ENABLED`, `WEBHOOKS_DISPATCH_INTERVAL_MS`, `WEBHOOKS_DISPATCH_BATCH`) y no expone métricas propias: la señal está en la tabla `webhook_delivery`, que se consulta con SQL de solo lectura (o desde el historial del panel, [14.7](14-eventos-webhooks.md)). Consultas para tus alertas:
+El despachador corre en cada réplica (`WEBHOOKS_DISPATCH_ENABLED`, `WEBHOOKS_DISPATCH_INTERVAL_MS`, `WEBHOOKS_DISPATCH_BATCH`). Emite **métricas OpenTelemetry** (con `OTEL_ENABLED=true`, ver arriba) y además la señal queda en la tabla `webhook_delivery`, que se consulta con SQL de solo lectura (o desde el historial del panel, [14.7](14-eventos-webhooks.md)).
+
+| Métrica                               | Tipo             | Etiquetas                                                           | Qué mide                                                                                  |
+| ------------------------------------- | ---------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `guardian.webhook.deliveries`         | contador         | `outcome` (`delivered`, `retried`, `failed`, `discarded`), `reason` | Cada resultado de una entrega: entregada, reprogramada (reintento), fallida o descartada. |
+| `guardian.webhook.attempts`           | contador         | `result` (`success`, `http_4xx`, `http_5xx`, `error`)               | Intentos HTTP contra tus receptores (`error` = sin respuesta: red, timeout, host).        |
+| `guardian.webhook.attempt.duration`   | histograma (ms)  | `result`                                                            | Latencia de cada intento HTTP.                                                            |
+| `guardian.webhook.pending`            | gauge            | —                                                                   | Entregas `pending` en el outbox (solo réplicas con `WEBHOOKS_DISPATCH_ENABLED=true`).     |
+| `guardian.webhook.oldest_pending_age` | gauge (segundos) | —                                                                   | Atraso de la entrega vencida más vieja; 0 si no hay. Debería ser de segundos.             |
+
+`reason` sale de un conjunto cerrado (`none`, `timeout`, `network`, `circuit_open`, `retries_exhausted`, `endpoint_deleted`, `endpoint_inactive`, `event_unknown`, `tenant_gone`, `unexpected`, `http_4xx`, `http_5xx`, `other`): **nunca** lleva el endpoint, el tenant ni la URL (cardinalidad acotada y sin datos de tus receptores). Los gauges consultan la base cada intervalo de exportación y solo se registran en las réplicas que despachan, para no contarlos N veces; en un despliegue con despacho dedicado tomá el valor de **cualquiera** de esas réplicas (no los sumes). Alertas sugeridas: `increase(guardian.webhook.deliveries{outcome="failed"}) > 0`, `guardian.webhook.oldest_pending_age > 900` y `rate(guardian.webhook.attempts{result="error"})` sostenido. Una métrica que falla nunca tumba una entrega. Consultas SQL equivalentes para tus alertas:
 
 ```sql
 -- dead-letter de la última hora, por endpoint

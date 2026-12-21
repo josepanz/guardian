@@ -416,7 +416,7 @@ public class GuardianWebhookServlet extends HttpServlet {
 
 ## 14.12 Operación y seguridad
 
-- **Qué mirar**: entregas `failed` (dead-letter) y la antigüedad de la entrega `pending` más vieja; consultas y umbrales en [12.2](12-operacion.md). El estado HTTP y la fecha de la última entrega de cada endpoint se ven en la lista de webhooks.
+- **Qué mirar**: entregas `failed` (dead-letter) y la antigüedad de la entrega `pending` más vieja; consultas y umbrales en [12.2](12-operacion.md). Las mismas señales salen como métricas OpenTelemetry (`guardian.webhook.deliveries`, `guardian.webhook.attempts`, `guardian.webhook.attempt.duration`, `guardian.webhook.pending`, `guardian.webhook.oldest_pending_age`; tabla y alertas en [12](12-operacion.md)), sin endpoint ni URL en las etiquetas. El estado HTTP y la fecha de la última entrega de cada endpoint se ven en la lista de webhooks.
 - **Réplicas**: cada entrega se reclama con un lease (compare-and-set sobre estado, intentos, próximo intento y `locked_until`): dos réplicas no entregan lo mismo a la vez. Un proceso caído suelta el lease al vencer (60 s) y otra réplica retoma; por eso la entrega es "al menos una vez".
 - **Despacho dedicado**: `WEBHOOKS_DISPATCH_ENABLED=false` en los pods de API y `true` en uno o más pods dedicados. Los eventos se escriben igual desde todos.
 - **Retención**: `WEBHOOKS_RETENTION_DAYS` (30). La purga borra entregas más viejas (sea cual sea su estado) y luego los eventos sin entregas.
