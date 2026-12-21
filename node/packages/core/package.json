@@ -1,6 +1,6 @@
 {
   "name": "@josepanz/guardian-core",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Core criptográfico de guardian (GKD-1, GAK-1, GRS-1, GEE-1, GCT-1, GKB-1, SSS-1, OTP y tokens).",
   "license": "Apache-2.0",
   "type": "module",
@@ -62,7 +62,7 @@
   "devDependencies": {
     "@vitest/coverage-v8": "5.1.2",
     "fast-check": "^4.11.0",
-    "ioredis": "^6.1.1"
+    "ioredis": "^6.2.0"
   },
   "bin": {
     "guardian-keyceremony": "./dist/cli.js"
