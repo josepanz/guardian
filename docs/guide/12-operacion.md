@@ -365,3 +365,139 @@ kubectl -n guardian-prod get pods,hpa,pdb
 kubectl -n guardian-prod logs job/guardian-migrate
 curl -fsS https://auth.example.com/health/ready
 ```
+
+## 12.8 CI y promociones
+
+El flujo de ramas es `feature → develop → qa → master`. En develop se corre **todo** el CI; en qa y master se evita repetir lo pesado cuando el código ya pasó en develop y la promoción solo agrega archivos de release. Lo decide un guardián reutilizable: `.github/workflows/promotion-gate.yml` (job `promotion-gate`, salida `heavy`).
+
+```mermaid
+flowchart TD
+  E[PR o push] --> B{Rama destino}
+  B -->|develop u otra| H[heavy true: todo corre]
+  B -->|qa o master| V{FULL_CI_QA o FULL_CI_MASTER es true?}
+  V -->|si| H
+  V -->|no| D{Ancestro de develop con ci-deploy, security y ci-node en success?}
+  D -->|no o no se pudo verificar| H
+  D -->|si| F{Solo cambian archivos de release?}
+  F -->|no| H
+  F -->|si| L[heavy false: se saltean los jobs pesados]
+```
+
+**Qué se saltea (solo si `heavy=false`):** el build de las imágenes y el humo con compose, el humo del standalone (`ci-deploy`: jobs `images` y `standalone`) y Trivy sobre las 3 imágenes (`security`: `trivy-image`). Son los jobs de 3 a 8 minutos.
+
+**Qué nunca se saltea:** lint, typecheck y tests unitarios (`ci-node`, `ci-java`, `ci-spec`), integración y Playwright, CodeQL, Semgrep, gitleaks, pnpm audit, dependency review, `docs-snippets`, la guía PDF y, sobre todo, **`release`** (construye, firma y publica las imágenes en cada push a develop, qa y master).
+
+**Condiciones para saltear (todas):**
+
+1. La variable del ambiente no fuerza el CI completo.
+2. El último commit de `develop` que es ancestro del head (`git merge-base`) tiene `ci-deploy`, `security` y `ci-node` en `success` en su **push a develop**.
+3. `git diff --name-only <ese commit> <head>` toca solo la lista cerrada de archivos que escribe semantic-release: `CHANGELOG.md` (en cualquier nivel), `node/apps/*/package.json`, `node/packages/*/package.json`, `node/package.json` y `java/gradle.properties`; y en los manifiestos solo cambia la línea de versión.
+
+Si cualquier condición falla, o no se puede verificar (API caída, falta un run, el CI de develop sigue en curso), el resultado es `heavy=true`: el gate falla siempre hacia la calidad. El motivo queda en el resumen del job (`$GITHUB_STEP_SUMMARY`): sha de develop usado, estado de cada workflow, archivos distintos y valor de la variable.
+
+Los jobs pesados usan `if: needs.gate.outputs.heavy != 'false'` (incluye el caso de que el gate falle) y un job saltado cuenta como correcto para GitHub, así que ningún check queda pendiente (los rulesets del repo hoy no exigen checks por nombre).
+
+### Forzar el CI completo por ambiente
+
+```bash
+gh variable set FULL_CI_QA --body true       # qa corre todo siempre
+gh variable set FULL_CI_MASTER --body true   # master corre todo siempre
+gh variable set FULL_CI_QA --body false      # vuelve al modo ahorro
+gh variable delete FULL_CI_MASTER            # equivale a no definida
+```
+
+Develop siempre corre todo; no hay variable para él.
+
+### Concurrencia
+
+Cada workflow agrupa por `workflow + rama`. Solo los PR cancelan la corrida anterior (`cancel-in-progress` es `true` para `pull_request`); un push a develop, qa o master nunca cancela a otro, para no perder un release o una evidencia.
+
+### Dependencias de CI con hashes
+
+Los `pip install` de CI usan `--require-hashes` (`docs/examples/no-libs/python/requirements.txt` y `spec/reference/requirements-pq.txt`, generados con `pip-compile --generate-hashes` desde el `.in` del mismo directorio). Para actualizar una versión, editá el `.in` y regenerá el `.txt`.
+
+## 12.9 Login con Google y con Apple: allowlist de salida y rotación de la clave `.p8`
+
+### Allowlist de salida
+
+El token endpoint y la JWKS de cada proveedor son llamadas de salida y deben estar en `OUTBOUND_ALLOWED_HOSTS` **antes** de crear la fuente (si no, la API responde 422 `config.tokenEndpoint` o `config.jwksUri`):
+
+| Proveedor | Hosts                                                                |
+| --------- | -------------------------------------------------------------------- |
+| Google    | `accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com` |
+| Apple     | `appleid.apple.com`                                                  |
+
+```bash
+OUTBOUND_ALLOWED_HOSTS=accounts.google.com,oauth2.googleapis.com,www.googleapis.com,appleid.apple.com
+```
+
+La pantalla de la consola y `GET /v1/admin/tenants/:tenantId/identity-sources/presets` muestran esta lista por plantilla. El navegador del usuario visita `accounts.google.com` y `appleid.apple.com` por su cuenta; esa visita no pasa por la allowlist del servidor.
+
+### Rotar la clave `.p8` de Apple
+
+La `.p8` es el secreto de la fuente (cifrada con GEE-1, nunca se devuelve). Apple deja tener varias keys activas a la vez, así que la rotación no corta el servicio:
+
+1. En Apple Developer creá una **key nueva** con "Sign in with Apple" y bajá su `.p8`; anotá su Key ID.
+2. `PATCH /v1/admin/tenants/$T/identity-sources/$SRC` con el `config` actualizado (`keyId` nuevo; el resto igual) **y** `secret` = la `.p8` nueva, en la misma llamada (si no, el canje firmaría con la clave vieja bajo el `kid` nuevo). Exige step-up y valida que sea una EC P-256 (422 `secret` si no).
+3. Probá un login con Apple. El `client_secret` se firma por canje, así que el cambio rige desde el siguiente login, sin reinicio.
+4. Revocá la key vieja en Apple.
+
+Si se compromete la `.p8`, revocala en Apple primero (corta el riesgo de inmediato) y después seguí los pasos 1 a 3. No hay caché que invalidar: nada del `client_secret` sobrevive 10 minutos.
+
+### Revocaciones desde Apple y baja de usuarios
+
+Cuando una persona revoca el acceso desde su ID de Apple, o borra su cuenta de Apple, Apple puede avisar por **notificaciones servidor a servidor**; guardian **no las recibe todavía** (recorte de esta versión). Mientras tanto, la cuenta sigue en guardian pero no puede volver a entrar por Apple (Apple deja de emitir códigos). Si la baja es obligatoria, desactivala desde Usuarios. Para Google no hay notificación equivalente.
+
+### Rotar el secreto de cliente de Google
+
+`PATCH` con `secret` nuevo (la consola de Google permite dos secretos activos a la vez: cargá el nuevo, probá y deshabilitá el viejo).
+
+### Cookie de binding de la federación y `SameSite=None`
+
+El login federado (Google, Apple y OIDC genérico) fija una cookie por transacción para que solo el navegador que lo inició pueda completarlo (defensa contra _login CSRF_, RFC 6749 §10.12; ver [5.8](05-flujos.md#58-usuarios-externos-federación-oidc-ldap-y-verificador-remoto)):
+
+| Atributo   | Valor                                                                                                                                                      |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nombre     | `__Secure-gd_fed_<id>`, con `<id>` = 12 caracteres del hash del `state` (varias pestañas en paralelo, una cookie cada una)                                 |
+| Valor      | 256 bits aleatorios; en la base solo está su HMAC (dentro del secreto cifrado de la transacción)                                                           |
+| Flags      | `HttpOnly; Secure`, sin `Domain`                                                                                                                           |
+| `SameSite` | **`None`**: Apple devuelve el resultado con un `POST` cross-site (`response_mode=form_post`) y un navegador no envía cookies `Lax` ni `Strict` en ese caso |
+| `Path`     | `/v1/federation/callback`: ninguna otra petición al servidor la recibe                                                                                     |
+| `Max-Age`  | 600 s (la vida de la transacción); el callback la borra en éxito y en fallo                                                                                |
+
+Requisitos de despliegue:
+
+- `GET /v1/federation/start` y `/v1/federation/callback` se sirven desde el **origen del issuer** (`ISSUER_URL`) y el navegador debe poder llegar a ambos: el inicio es una navegación de nivel superior, no un `fetch` de login-ui, justamente para que la cookie quede en el origen del callback aunque `LOGIN_UI_URL` sea otro. En la imagen `standalone` (`SERVE_UI`) todo es un solo origen.
+- Un proxy o CDN delante del auth-server no debe quitar `Set-Cookie` de `/v1/federation/start` ni `Cookie` en `/v1/federation/callback`, ni cachear esas rutas (las respuestas llevan `Cache-Control: no-store`).
+- `Secure` exige https en producción (en desarrollo, `http://localhost` lo acepta el navegador). Un navegador que bloquee las cookies `SameSite=None` hace fallar el login con Apple: el síntoma es `federation-binding-mismatch` en el log del servidor y el navegador en `/error`.
+- Las transacciones creadas antes de actualizar a esta versión no tienen binding y fallan en genérico: el usuario solo repite el login.
+
+### Qué mirar si falla
+
+El navegador siempre ve `error=federation_failed` (o la pantalla `/error` si falló el binding al navegador). El motivo está en el log del servidor (`Federación rechazada (<código>)`): `FEDERATION_SECRET` (la `.p8` no se pudo descifrar o no es una clave P-256), `FEDERATION_AUD`/`FEDERATION_ISS`/`FEDERATION_NONCE`, `FEDERATION_HD` (cuenta fuera del dominio de Workspace permitido), `federation-binding-mismatch` (el callback llegó sin la cookie de binding o con la de otra transacción: un enlace de login CSRF, otra pestaña/navegador o un navegador que bloquea `SameSite=None`; no se canjea el código) o un error del IdP en el canje (`FEDERATION_NO_ID_TOKEN`, por ejemplo `invalid_client` si el Team ID, el Key ID o el Services ID no coinciden con los de Apple). Los eventos de auditoría relevantes son `JIT_PROVISIONED`, `JIT_DENIED` (`JIT_RULE_DENIED`, `JIT_EMAIL_CONFLICT`, `JIT_NO_EMAIL`) y `JIT_LINKED`.
+
+## 12.10 Documentos legales: publicar una versión y operar la aceptación
+
+**Publicar una versión nueva** (términos o privacidad) cambia lo que el login exige a todo el tenant, por eso pide MFA reciente (`acr` 2, 15 min) y queda auditado. Antes de publicar una versión **obligatoria**:
+
+1. Dejá los textos finales publicados en una URL `https` estable (la versión guarda el enlace, no el contenido de la página: si el sitio cambia, cambia lo que ve quien aceptó; versioná también la página o publicá el texto corto en `content.<idioma>.text`).
+2. Decidí la vigencia. Sin `effectiveFrom`, rige **ya** y la próxima vez que cada persona pida un código verá la pantalla. Para un aviso previo, programá una fecha (`effectiveFrom`, hasta 366 días): hasta entonces sigue la versión anterior.
+3. Publicá (consola: **Documentos legales**, o `POST /v1/admin/tenants/$T/legal/documents`, [4b.23](04b-api-administracion.md#23-documentos-legales-y-aceptación-de-términos-por-tenant-oleada-19d)). El número de versión lo asigna el servidor.
+4. Verificá con un usuario de prueba: login → pantalla de términos → aceptar. El conteo de la versión sube en el listado.
+
+**Qué pasa con las sesiones abiertas.** Los access y refresh tokens ya emitidos siguen valiendo hasta su vencimiento: la exigencia se aplica al **pedir un código nuevo** (login, SSO, renovación interactiva). `prompt=none` de una app con sesión SSO recibe `consent_required` hasta que la persona acepte en un flujo interactivo: las apps con renovación silenciosa deben saber abrirlo.
+
+**Equivocaste una versión.** No se edita: borrala (`DELETE`, con MFA) para que deje de contar (la vigencia vuelve a la anterior viva) y publicá la correcta. Las aceptaciones de la borrada se conservan. Restaurarla es `POST .../restore`.
+
+**Para pausar la exigencia** sin borrar nada, publicá una versión nueva con `required: false` (informativa): no bloquea a nadie y la anterior queda como historial.
+
+**Datos y retención.** `legal_acceptance` guarda `user_id`, documento, versión, vía y `accepted_at`: sin IP ni User-Agent. Es evidencia, así que la purga periódica **no** la toca; se elimina en cascada solo si se borra físicamente al usuario (hoy guardian solo hace borrado lógico de usuarios). Un trigger impide modificarla. La auditoría de datos cubre `legal_document` (columnas y trigger estándar) y el evento `LEGAL_ACCEPTED` queda en la cadena de auditoría. Ver el estado en el CSV (`legal:export`, auditado) o en el webhook `consent.accepted` ([capítulo 14](14-eventos-webhooks.md)).
+
+**Troubleshooting.**
+
+| Síntoma                                                     | Causa y remedio                                                                                                                 |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Nadie ve la pantalla de términos                            | No hay versión **obligatoria vigente**: revisá `state` (`scheduled`/`superseded`/`deleted`) y `required` en el listado          |
+| Una app recibe `consent_required` con `prompt=none`         | Falta aceptar la versión vigente: abrir el flujo interactivo                                                                    |
+| El alta responde 422 `TERMS_REQUIRED`                       | El cliente no envía `acceptedDocuments` con los ids de `GET /v1/tenants/:slug/legal` (o publicaron una versión durante el alta) |
+| `resume` falla con `invalid_request` (`TERMS_NOT_ACCEPTED`) | Un cliente propio saltó la pantalla de términos: debe seguir el `next: "terms"` del login                                       |

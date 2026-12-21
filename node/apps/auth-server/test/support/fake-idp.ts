@@ -1,10 +1,19 @@
 // IdP OIDC falso en proceso para los tests (jose): endpoint de token (verifica PKCE S256, secreto
 // del cliente y redirect_uri) y JWKS. Permite emitir `id_token` válidos y variantes rotas para los
 // casos negativos (nonce, aud, iss, expirado, otra clave, alg none).
+import { verify, type KeyObject } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { pkceS256Verify } from "@josepanz/guardian-core";
 import { SignJWT, exportJWK, generateKeyPair, type JWK } from "jose";
+
+/** Modo Sign in with Apple: el `client_secret` debe ser un JWT ES256 válido de esa Team/Key. */
+export interface AppleMode {
+  readonly teamId: string;
+  readonly keyId: string;
+  /** Clave pública P-256 que corresponde a la `.p8` configurada en la fuente. */
+  readonly publicKey: KeyObject;
+}
 
 export interface IdpCode {
   readonly sub: string;
@@ -14,6 +23,12 @@ export interface IdpCode {
   readonly name?: string | null;
   /** `amr` que el IdP declara en el id_token (RFC 8176). */
   readonly amr?: readonly string[];
+  /** Audiencia del id_token (por defecto el `client_id`). */
+  readonly aud?: string;
+  /** `email_verified` como texto ("true"/"false"), como hace Apple. */
+  readonly emailVerifiedAsText?: boolean;
+  /** Claims extra del id_token (`hd`, `is_private_email`...). */
+  readonly extraClaims?: Readonly<Record<string, unknown>>;
   readonly nonce: string;
   readonly challenge: string;
   readonly redirectUri: string;
@@ -32,9 +47,47 @@ export interface FakeIdp {
   close(): Promise<void>;
 }
 
-export async function startFakeIdp(clock: () => number): Promise<FakeIdp> {
+export async function startFakeIdp(clock: () => number, apple?: AppleMode): Promise<FakeIdp> {
   const clientId = "guardian-fed";
   const clientSecret = "idp-client-secret-0001";
+  /** Valida el `client_secret` JWT de Apple: firma ES256, kid, iss, sub, aud y vigencia. */
+  const appleSecretOk = (jwt: string | null): boolean => {
+    try {
+      return appleSecretOk0(jwt);
+    } catch {
+      return false; // un JWT mal formado es un secreto inválido, nunca una excepción del servidor
+    }
+  };
+  const appleSecretOk0 = (jwt: string | null): boolean => {
+    if (apple === undefined || jwt === null) return false;
+    const [h, p, sig] = jwt.split(".");
+    if (h === undefined || p === undefined || sig === undefined) return false;
+    const header = JSON.parse(Buffer.from(h, "base64url").toString("utf8")) as Record<
+      string,
+      unknown
+    >;
+    const claims = JSON.parse(Buffer.from(p, "base64url").toString("utf8")) as Record<
+      string,
+      unknown
+    >;
+    const now = clock();
+    return (
+      header.alg === "ES256" &&
+      header.kid === apple.keyId &&
+      claims.iss === apple.teamId &&
+      claims.sub === clientId &&
+      claims.aud === "https://appleid.apple.com" &&
+      typeof claims.exp === "number" &&
+      claims.exp > now &&
+      claims.exp <= now + 15_552_000 &&
+      verify(
+        "sha256",
+        Buffer.from(`${h}.${p}`),
+        { key: apple.publicKey, dsaEncoding: "ieee-p1363" },
+        Buffer.from(sig, "base64url"),
+      )
+    );
+  };
   const { privateKey, publicKey } = await generateKeyPair("ES256");
   const other = await generateKeyPair("ES256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "idp-1", alg: "ES256", use: "sig" };
@@ -49,13 +102,19 @@ export async function startFakeIdp(clock: () => number): Promise<FakeIdp> {
       ...(spec.name === null ? {} : { name: spec.name ?? "Usuario Federado" }),
       nonce: spec.tamper === "nonce" ? "otro-nonce" : spec.nonce,
       ...(spec.email === undefined ? {} : { email: spec.email }),
-      ...(spec.emailVerified === undefined ? {} : { email_verified: spec.emailVerified }),
+      ...(spec.emailVerified === undefined
+        ? {}
+        : {
+            email_verified:
+              spec.emailVerifiedAsText === true ? String(spec.emailVerified) : spec.emailVerified,
+          }),
+      ...(spec.extraClaims ?? {}),
       ...(spec.amr === undefined ? {} : { amr: spec.amr }),
     };
     const jwt = new SignJWT(claims)
       .setProtectedHeader({ alg: "ES256", kid: "idp-1", typ: "JWT" })
       .setIssuer(spec.tamper === "iss" ? "https://evil.example.org" : issuer)
-      .setAudience(spec.tamper === "aud" ? "otro-cliente" : clientId)
+      .setAudience(spec.tamper === "aud" ? "otro-cliente" : (spec.aud ?? clientId))
       .setIssuedAt(now)
       .setExpirationTime(spec.tamper === "expired" ? now - 3600 : now + 300);
     if (spec.tamper === "none") {
@@ -87,7 +146,9 @@ export async function startFakeIdp(clock: () => number): Promise<FakeIdp> {
           spec !== undefined &&
           form.get("grant_type") === "authorization_code" &&
           form.get("client_id") === clientId &&
-          form.get("client_secret") === (spec.tamper === "bad-secret" ? "x" : clientSecret) &&
+          (apple === undefined
+            ? form.get("client_secret") === (spec.tamper === "bad-secret" ? "x" : clientSecret)
+            : appleSecretOk(form.get("client_secret"))) &&
           form.get("redirect_uri") === spec.redirectUri &&
           pkceS256Verify(form.get("code_verifier") ?? "", spec.challenge);
         if (spec === undefined || !valid) {

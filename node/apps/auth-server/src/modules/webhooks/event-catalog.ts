@@ -41,6 +41,8 @@ export const EVENT_CATALOG: readonly EventDefinition[] = [
   ev("user.mfa_enrolled", ["id", "factor"]),
   ev("user.mfa_removed", ["id", "factor"]),
   ev("user.roles_changed", ["id", "change", "roleId", "roleName"]),
+  // Aceptación de un documento legal (oleada 19d): ids públicos, tipo, versión y fecha; sin datos personales.
+  ev("consent.accepted", ["id", "documentType", "documentId", "version", "acceptedAt"]),
 ];
 
 export const TEST_EVENT_TYPE = "webhook.test";

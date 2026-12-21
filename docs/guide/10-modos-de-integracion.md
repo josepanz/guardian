@@ -9,6 +9,7 @@ Antes de empezar conviene tener a mano:
 - [Flujos](./05-flujos.md): secuencias de cada protocolo.
 - [Librerías Node](./09-librerias-node.md): opciones de cada paquete.
 - [10.8 Validar tokens sin las librerías de guardian](#108-validar-tokens-sin-las-librerías-de-guardian): Node, Java, Go, Python, .NET y Dart con librerías estándar.
+- [10.9 Apps Flutter (iOS y Android)](#109-apps-flutter-ios-y-android): login nativo con `flutter_appauth`, sin SDK propio.
 
 ## 10.1 Árbol de decisión
 
@@ -436,16 +437,18 @@ curl -sS -X POST "$AS/v1/admin/tenants/$T/identity-sources" \
   }'
 ```
 
-| Clave de `config`                        | Default                | Efecto                                                                                                              |
-| ---------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `issuer`, `clientId`                     | (obligatorias)         | Se exigen en el `id_token` (`iss` y `aud`)                                                                          |
-| `authorizationEndpoint`, `tokenEndpoint` | (obligatorias)         | `https` en producción. El de autorización no pasa por la allowlist de salida (lo abre el navegador); el de token sí |
-| `jwksUri` o `jwks`                       | una de las dos         | JWKS del IdP, por URL o estática                                                                                    |
-| `scope`                                  | `openid email profile` | Scopes pedidos                                                                                                      |
-| `tokenAuthMethod`                        | secreto en el cuerpo   | `client_secret_basic` manda `Authorization: Basic`                                                                  |
-| `allowedAlgs`                            | `["RS256","ES256"]`    | Subconjunto de `RS256`, `ES256`, `EdDSA`                                                                            |
-| `emailClaim`, `nameClaim`                | `email`, `name`        | Claims de donde salen los datos del usuario                                                                         |
-| `trustUnverifiedEmail`                   | `false`                | Aceptar el email aunque `email_verified` no sea `true`                                                              |
+| Clave de `config`                                                  | Default                | Efecto                                                                                                                                                                                                       |
+| ------------------------------------------------------------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `issuer`, `clientId`                                               | (obligatorias)         | Se exigen en el `id_token` (`iss` y `aud`)                                                                                                                                                                   |
+| `authorizationEndpoint`, `tokenEndpoint`                           | (obligatorias)         | `https` en producción. El de autorización no pasa por la allowlist de salida (lo abre el navegador); el de token sí                                                                                          |
+| `jwksUri` o `jwks`                                                 | una de las dos         | JWKS del IdP, por URL o estática                                                                                                                                                                             |
+| `scope`                                                            | `openid email profile` | Scopes pedidos                                                                                                                                                                                               |
+| `tokenAuthMethod`                                                  | secreto en el cuerpo   | `client_secret_basic` manda `Authorization: Basic`                                                                                                                                                           |
+| `allowedAlgs`                                                      | `["RS256","ES256"]`    | Subconjunto de `RS256`, `ES256`, `EdDSA`                                                                                                                                                                     |
+| `emailClaim`, `nameClaim`                                          | `email`, `name`        | Claims de donde salen los datos del usuario                                                                                                                                                                  |
+| `trustUnverifiedEmail`                                             | `false`                | Aceptar el email aunque `email_verified` no sea `true`                                                                                                                                                       |
+| `provider`, `allowedHostedDomains`, `audiences`, `teamId`, `keyId` | —                      | Variantes **Google** (`hd` de Workspace) y **Apple** (`client_secret` JWT, `audiences`): se completan con `preset` ([04b, 6.0](./04b-api-administracion.md#60-plantillas-google-y-apple-sign-in-with-apple)) |
+| `linkByVerifiedEmail`                                              | `false`                | Vincular una cuenta local por email que el IdP verificó (auditado; apagado por defecto)                                                                                                                      |
 
 La política MFA del login federado (`federatedMfaPolicy`) es `require_local_mfa` por defecto: aunque el IdP ya haya hecho MFA, guardian pide su propio segundo factor. `trust_idp_amr` confía en el `amr` del IdP; cambiarla exige step-up y queda auditado.
 
@@ -1159,7 +1162,9 @@ Backend Dart con `shelf` y el paquete `jose` de pub: [`docs/examples/no-libs/dar
     return claims;
 ```
 
-**App Flutter.** Para el login se usa Authorization Code con PKCE y `flutter_appauth` (ejemplo en [`flutter_login.dart.txt`](../examples/no-libs/dart/lib/flutter_login.dart.txt), no compilado en la CI porque exige el SDK de Flutter). **Importante, hoy:** guardian solo acepta redirect URIs `https` (y `http` hacia loopback fuera de producción); un esquema propio como `com.example.app:/callback` **todavía no está soportado** y se llegaría en una oleada siguiente. El camino de hoy son los **App Links** (Android) y los **Universal Links** (iOS) con un redirect `https` (por ejemplo `https://app.example.com/callback`), registrado tal cual en el cliente OAuth. En Android configurás `assetlinks.json` y un `intent-filter` con `android:autoVerify="true"`; en iOS, `apple-app-site-association` y el dominio asociado. Los clientes públicos móviles usan siempre PKCE (`S256`), sin secreto.
+**App Flutter.** Sin SDK propio: `flutter_appauth` + `flutter_secure_storage` con Authorization Code y PKCE. El alta del cliente nativo, la configuración de Android e iOS, el refresh con rotación, el step-up y el logout están en [10.9](#109-apps-flutter-ios-y-android); el ejemplo completo en [`flutter_login.dart.txt`](../examples/no-libs/dart/lib/flutter_login.dart.txt).
+
+**Google y Apple en la app.** Con `flutter_appauth` el usuario toca "Continuar con Google" o "Continuar con Apple" **en login-ui** (que se abre en el navegador del sistema) y vuelve a la app por el redirect registrado: ver el caso completo en [11.12](11-casos.md#1112-entrar-con-google-o-con-apple-web-y-móvil). El botón **nativo** (`sign_in_with_apple`, `google_sign_in`) que obtiene un `id_token` local **no se puede canjear hoy** por tokens de guardian: `jwt-bearer` y `token-exchange` exigen un cliente confidencial y una JWKS del emisor registrada a mano, y una app móvil es un cliente público. Es el alcance de la oleada 20 (login nativo); hasta entonces usá el flujo del navegador.
 
 ### 10.8.9 Webhooks y otros lenguajes
 
@@ -1181,3 +1186,196 @@ Los access tokens son JWT que se validan localmente: no cuestan una llamada por 
 - Confundir 401 y 403: sin token o token inválido, 401; permiso insuficiente, 403; `acr` o autenticación vieja, 401 con `insufficient_user_authentication`.
 - Aceptar un ID token como access token (comprobá `typ: at+jwt`) o un token con `cnf` sin validar la prueba de posesión.
 - Tolerancia de reloj de minutos u horas: con 30 s sobra.
+
+## 10.9 Apps Flutter (iOS y Android)
+
+**Decisión: guardian no publica un SDK de Dart ni de Flutter.** El login de una app móvil es OpenID Connect estándar (Authorization Code + PKCE en el navegador del sistema, RFC 8252) y ya existen paquetes mantenidos que lo hacen bien: `flutter_appauth` (envoltorio de AppAuth para Android e iOS), `flutter_secure_storage` (Keychain y Keystore) y `http` o `dio`. Un SDK propio sería código de seguridad más que mantener, atado a un solo framework, sin nada que `flutter_appauth` no haga contra el discovery de guardian. Lo que esta sección aporta es la receta: cómo registrar el cliente, qué configurar en cada plataforma y cómo manejar refresh, step-up y logout. Para validar tokens en un backend Dart, ver [10.8.8](#1088-dart-backend-y-flutter).
+
+```mermaid
+sequenceDiagram
+    participant App as App Flutter
+    participant Nav as Navegador del sistema
+    participant AS as auth-server
+    participant API as Tu API
+    App->>Nav: authorizeAndExchangeCode con PKCE y resource
+    Nav->>AS: GET /oauth2/authorize
+    AS-->>Nav: login, MFA, terminos y consentimiento
+    Nav-->>App: redirect con code
+    App->>AS: POST /oauth2/token con code_verifier
+    AS-->>App: access, refresh e id token
+    App->>API: Bearer access token
+    API-->>App: 401 insufficient_user_authentication con acr_values
+    App->>Nav: login de nuevo con acr_values y max_age
+    App->>AS: POST /oauth2/token grant refresh_token
+    AS-->>App: access y refresh NUEVO
+```
+
+### 10.9.1 Registrar el cliente nativo
+
+Con la API de administración (el mismo cuerpo se carga en admin-console, **Clientes OAuth → Nuevo cliente**, con _Tipo de aplicación_ = nativa):
+
+```bash
+curl -sS -X POST "$AS/v1/admin/tenants/$T/clients" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"App móvil","type":"public","applicationType":"native",
+       "grantTypes":["authorization_code","refresh_token"],
+       "redirectUris":["com.example.app:/oauth2redirect","https://app.example.com/callback"],
+       "postLogoutRedirectUris":["com.example.app:/logout"],
+       "scopes":["openid","profile","email"],
+       "audiences":["https://api.example.com"],
+       "requireConsent":true}'
+# 201 {"clientId":"cl_...","applicationType":"native","type":"public","requireConsent":true,"trustedFirstParty":false, ...}
+```
+
+El `clientId` lo genera el servidor y es lo que va en la app (no es un secreto: el cliente es público). Los campos y las razones de rechazo están en [4b, Clientes nativos](./04b-api-administracion.md#clientes-nativos-apps-móviles-y-de-escritorio-rfc-8252). **El `seed.json` no declara clientes OAuth propios** (solo los de la consola y de Mi cuenta, más tenants, recursos, captcha, términos y federación), así que el alta de la app se hace por la API, la consola o un API Client; si la guardás como código, que sea el `curl` de arriba en tu pipeline.
+
+| Redirect                                                         | Pros                                                                                                                       | Contras                                                                                                                                                                                                |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **App Link / Universal Link** `https://app.example.com/callback` | Solo la app dueña del dominio lo abre (verificado por el sistema). Puede omitir el consentimiento sin `trustedFirstParty`. | Exige publicar `assetlinks.json` y `apple-app-site-association` en tu dominio, y no abre desde un navegador embebido o en algunos emuladores.                                                          |
+| **Esquema propio** `com.example.app:/oauth2redirect`             | Cero infraestructura: solo el manifiesto y el `Info.plist`.                                                                | Cualquier app instalada puede declarar el mismo esquema (RFC 8252 §8.6). PKCE evita que canjee el código, pero guardian muestra consentimiento siempre; omitirlo exige `trustedFirstParty` (auditado). |
+| **Loopback** `http://127.0.0.1/callback`                         | Es lo indicado en escritorio y CLI. El puerto es libre.                                                                    | No sirve en móvil. Nunca `localhost`: es `127.0.0.1` o `[::1]`.                                                                                                                                        |
+
+En producción móvil conviene el App Link; el esquema propio es el camino rápido para desarrollo y apps sin dominio. Se pueden registrar los dos y usar uno por entorno.
+
+### 10.9.2 Configuración de la plataforma
+
+**Android.** El esquema propio se declara en `android/app/build.gradle` (lo lee `flutter_appauth`; es solo el esquema, sin la ruta):
+
+```groovy
+android {
+    defaultConfig {
+        manifestPlaceholders += [appAuthRedirectScheme: 'com.example.app']
+    }
+}
+```
+
+Para un App Link, el `intent-filter` verificado en `AndroidManifest.xml` (la `activity` que recibe el redirect) y el archivo en `https://app.example.com/.well-known/assetlinks.json`:
+
+```xml
+<intent-filter android:autoVerify="true">
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <category android:name="android.intent.category.BROWSABLE" />
+    <data android:scheme="https" android:host="app.example.com" android:pathPrefix="/callback" />
+</intent-filter>
+```
+
+```json
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.example.app",
+      "sha256_cert_fingerprints": ["AA:BB:CC:...:FF"]
+    }
+  }
+]
+```
+
+**iOS.** El esquema propio va en `ios/Runner/Info.plist`:
+
+```xml
+<key>CFBundleURLTypes</key>
+<array>
+  <dict>
+    <key>CFBundleURLSchemes</key>
+    <array><string>com.example.app</string></array>
+  </dict>
+</array>
+```
+
+Para un Universal Link, el dominio asociado (`applinks:app.example.com`) en _Signing & Capabilities → Associated Domains_ y el archivo `https://app.example.com/.well-known/apple-app-site-association` (sin extensión, `application/json`, sin redirecciones):
+
+```json
+{
+  "applinks": {
+    "details": [{ "appIDs": ["TEAMID.com.example.app"], "components": [{ "/": "/callback*" }] }]
+  }
+}
+```
+
+### 10.9.3 La app: login, refresh, API, step-up y logout
+
+Dependencias con versiones exactas en `pubspec.yaml`: `flutter_appauth: 13.3.0`, `flutter_secure_storage: 11.2.0` y `http: 1.7.0`. El ejemplo completo está en [`flutter_login.dart.txt`](../examples/no-libs/dart/lib/flutter_login.dart.txt) (no se compila en la CI porque exige el SDK de Flutter) y la lógica pura, sin Flutter, en [`step_up.dart`](../examples/no-libs/dart/lib/step_up.dart), que sí se analiza y se prueba en la CI (`dart analyze --fatal-infos` y `dart test`).
+
+**Login.** `authorizeAndExchangeCode` abre el navegador del sistema (nunca un `WebView`), hace PKCE solo y usa el discovery del `issuer`. El parámetro `resource` fija la audiencia del access token y, con ella, los `permissions` de esa API ([18b](./04b-api-administracion.md)); `prompt` y `acr_values` permiten forzar login o MFA:
+
+```dart
+// archivo: docs/examples/no-libs/dart/lib/flutter_login.dart.txt
+    final result = await _appAuth.authorizeAndExchangeCode(
+      AuthorizationTokenRequest(
+        _clientId,
+        _redirect,
+        issuer: _issuer,
+        scopes: _scopes,
+        promptValues: prompt == null ? null : [prompt],
+        additionalParameters: {
+          'resource': _api,
+          if (acrValues != null) 'acr_values': acrValues,
+          if (maxAge != null) 'max_age': '$maxAge',
+        },
+      ),
+    );
+```
+
+Todo lo que haga falta antes de emitir el código ocurre en el navegador y la app no hace nada: **MFA**, **aceptación de términos** ([11.13](./11-casos.md)), consentimiento y el login con Google o Apple ([11.12](./11-casos.md#1112-entrar-con-google-o-con-apple-web-y-móvil)), que son botones de la pantalla de guardian. El botón nativo con `id_token` local no existe todavía (oleada 20).
+
+**Guardado.** Access, refresh e id token van en `flutter_secure_storage`. Nunca en `SharedPreferences`, en un archivo ni en el log.
+
+**Refresh con rotación.** Cada `refresh_token` sirve **una vez**: la respuesta trae uno nuevo y la app tiene que guardarlo siempre. Reusar uno ya usado hace que guardian revoque toda la familia ([5.7](./05-flujos.md#57-refresh-con-rotación-y-detección-de-reuso)). Por eso el servicio hace un solo refresh a la vez (dos hilos renovando con el mismo token parecen un reuso) y trata `invalid_grant` como sesión terminada:
+
+```dart
+// archivo: docs/examples/no-libs/dart/lib/flutter_login.dart.txt
+    try {
+      final r = await _appAuth.token(
+        TokenRequest(_clientId, _redirect, issuer: _issuer, refreshToken: refreshToken, scopes: _scopes),
+      );
+      // La rotación entrega un refresh token NUEVO y el anterior deja de servir: guardá siempre el nuevo.
+      await _save(r.accessToken, r.refreshToken ?? refreshToken, r.idToken, r.accessTokenExpirationDateTime);
+    } on FlutterAppAuthPlatformException catch (e) {
+      if (mustLogOut(e.platformErrorDetails.error)) {
+        await _clear(); // vencido, revocado o reusado (guardian revocó la familia): no se reintenta
+        throw const SessionExpired();
+      }
+      rethrow; // red caída u otro error transitorio: no cerrar la sesión
+    }
+```
+
+**Llamar a la API.** `Authorization: Bearer <access token>`; si el access token vence en menos de un minuto se renueva antes (`needsRefresh`, con margen por si el reloj del dispositivo está corrido). Un 401 normal se reintenta **una vez** tras renovar.
+
+**Step-up (RFC 9470).** Si la API exige MFA o una autenticación reciente responde `401` con `WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values="urn:guardian:acr:2", max_age="300"`. La app lo lee con `parseStepUp` y vuelve a hacer login con esos valores (`prompt: 'login'`); el token nuevo trae el `acr` y el `auth_time` que la API pide:
+
+```dart
+// archivo: docs/examples/no-libs/dart/lib/step_up.dart
+StepUpChallenge? parseStepUp(String? wwwAuthenticate) {
+  if (wwwAuthenticate == null) return null;
+  final header = wwwAuthenticate.trim();
+  if (!header.toLowerCase().startsWith('bearer ')) return null;
+  final params = <String, String>{
+    for (final m in _param.allMatches(header)) m.group(1)!.toLowerCase(): m.group(2)!.replaceAll(r'\"', '"'),
+  };
+  if (params['error'] != 'insufficient_user_authentication') return null;
+  final maxAge = int.tryParse(params['max_age'] ?? '');
+  return StepUpChallenge(
+    acrValues: params['acr_values'],
+    maxAge: maxAge != null && maxAge >= 0 ? maxAge : null,
+  );
+}
+```
+
+**403 por permisos.** Un `403` significa que el usuario no tiene el permiso: reautenticar no lo arregla. Mostrá el aviso y, si hace falta, pedí el permiso a un administrador. Leer `permissions` del token sirve para mostrar u ocultar botones, pero la API es la que decide.
+
+**Logout.** `endSession` con el `id_token` y el `post_logout_redirect_uri` registrado cierra la sesión en guardian (`/oauth2/logout`) y vuelve a la app; el servicio borra además todos los tokens locales (primero, para que un fallo de red no deje la sesión abierta en el teléfono).
+
+### 10.9.4 Errores comunes
+
+- **`redirect_uri` no coincide** (400, sin redirección): la comparación es exacta. Mayúsculas, otra ruta o una `/` de más fallan; el esquema de `build.gradle` (`com.example.app`) y el redirect de la app (`com.example.app:/oauth2redirect`) tienen que ser el mismo que el registrado.
+- **Esquema sin punto** (`myapp:/cb`) o genérico (`intent`, `chrome`): el alta responde 422 `redirectUris`; usá dominio inverso.
+- **`localhost` como loopback**: no se acepta; es `127.0.0.1` o `[::1]`.
+- **Reloj del dispositivo corrido**: la app cree que el token vence antes o después. Calculá el vencimiento con `expires_in` del servidor y deja margen; si el reloj está muy mal, el chequeo de `iss`/`exp` de tu API es el que cuenta.
+- **Tokens en `SharedPreferences`**: se leen con una copia de seguridad o un teléfono con root. Solo el almacén seguro.
+- **Guardar el access token y olvidar el refresh nuevo**: la segunda renovación usa un refresh ya rotado, guardian lo toma por reuso y cierra la sesión.
+- **Dos renovaciones en paralelo** (varias pantallas a la vez): mismo efecto; serializalas como hace `AuthService.refresh`.
+- **`WebView` en vez del navegador del sistema**: Google lo bloquea y el login no comparte sesión con el navegador (RFC 8252 §8.12).
+- **Cliente `confidential` para una app**: un nativo es siempre `public`; un secreto dentro del binario no es secreto.

@@ -14,7 +14,8 @@ on:
 
 concurrency:
   group: ci-java-${{ github.ref }}
-  cancel-in-progress: true
+  # Solo se cancela en PRs: un push a develop/qa/master nunca cancela a otro.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
 

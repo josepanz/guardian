@@ -224,9 +224,16 @@ const SOURCE_KINDS = [
 
 export const FEDERATED_MFA_POLICIES = ["trust_idp_amr", "require_local_mfa"] as const;
 
+export const SOURCE_PRESETS = ["google", "apple"] as const;
+
 export class CreateSourceDto {
   @IsIn(SOURCE_KINDS)
   kind!: (typeof SOURCE_KINDS)[number];
+
+  /** Plantilla de proveedor (solo `oidc_federation`): completa issuer, endpoints y scopes. */
+  @IsOptional()
+  @IsIn(SOURCE_PRESETS)
+  preset?: (typeof SOURCE_PRESETS)[number];
 
   @IsString()
   @MinLength(1)

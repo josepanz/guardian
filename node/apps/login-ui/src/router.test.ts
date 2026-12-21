@@ -42,7 +42,20 @@ describe("navegación de salida", () => {
     ).toBeUndefined();
     expect(targetFor({ next: "resume", resumeUrl: "javascript:alert(1)" })).toBeUndefined();
   });
-  it("redirect solo a http(s)", () => {
+  it("redirect solo a http(s) o a un esquema propio de dominio inverso (app nativa)", () => {
+    expect(
+      targetFor({ next: "redirect", redirectUrl: "com.example.app:/cb?error=access_denied" }),
+    ).toBe("com.example.app:/cb?error=access_denied");
+    for (const bad of [
+      "myapp:/cb",
+      "data:text/html,x",
+      "file:///etc/passwd",
+      "intent://x/",
+      "chrome.example.app:/cb",
+      "vbscript:x",
+    ]) {
+      expect(targetFor({ next: "redirect", redirectUrl: bad })).toBeUndefined();
+    }
     expect(
       targetFor({
         next: "redirect",

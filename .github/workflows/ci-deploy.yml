@@ -29,11 +29,21 @@ on:
 
 concurrency:
   group: ci-deploy-${{ github.ref }}
-  cancel-in-progress: true
+  # Solo se cancela en PRs: un push a develop/qa/master nunca cancela a otro.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
 
 jobs:
+  # Decide si corren los jobs pesados (ver promotion-gate.yml). En develop y PRs a develop siempre corren.
+  gate:
+    name: promotion-gate
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    uses: ./.github/workflows/promotion-gate.yml
+
   static:
     name: hadolint, compose y kustomize
     runs-on: ubuntu-24.04
@@ -74,7 +84,8 @@ jobs:
 
   images:
     name: build de imagenes y humo con compose
-    needs: static
+    needs: [static, gate]
+    if: ${{ !cancelled() && needs.static.result == 'success' && needs.gate.outputs.heavy != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -115,7 +126,8 @@ jobs:
 
   standalone:
     name: imagen standalone (un servicio, 512 MB) y humo
-    needs: static
+    needs: [static, gate]
+    if: ${{ !cancelled() && needs.static.result == 'success' && needs.gate.outputs.heavy != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:

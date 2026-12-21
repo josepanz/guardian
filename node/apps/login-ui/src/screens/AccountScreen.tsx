@@ -15,6 +15,7 @@ import {
   type AccountFactor,
   type AccountSession,
   type Me,
+  type MyLegal,
   type StepUpChallenge,
   type TotpSetup,
 } from "../api/account";
@@ -80,6 +81,7 @@ export function AccountScreen(props: {
   const [phase, setPhase] = useState<Phase>("loading");
   const [me, setMe] = useState<Me | undefined>(undefined);
   const [sessions, setSessions] = useState<readonly AccountSession[]>([]);
+  const [legal, setLegal] = useState<MyLegal | undefined>(undefined);
   const [wizard, setWizard] = useState<Wizard>({ kind: "none" });
   const [codes, setCodes] = useState<readonly string[] | undefined>(undefined);
   const [stepUp, setStepUp] = useState<StepUpChallenge | undefined>(undefined);
@@ -97,6 +99,13 @@ export function AccountScreen(props: {
         setMe(profile);
         setSessions(list);
         setPhase("ready");
+        // Aceptaciones: informativas, no bloquean la pantalla si no se pueden leer.
+        api
+          .legal()
+          .then((l) => {
+            if (!cancelled) setLegal(l);
+          })
+          .catch(() => undefined);
       })
       .catch((e: unknown) => {
         if (!cancelled)
@@ -377,6 +386,32 @@ export function AccountScreen(props: {
           </button>
         </form>
       </section>
+
+      {legal !== undefined && (legal.accepted.length > 0 || legal.pending.length > 0) && (
+        <section aria-labelledby="account-legal">
+          <h2 id="account-legal">{t("account.legal.title")}</h2>
+          <ul className="gd-legal">
+            {legal.accepted.map((a) => (
+              <li key={a.documentId}>
+                {t("account.legal.entry", {
+                  name: t(a.type === "terms" ? "terms.type.terms" : "terms.type.privacy"),
+                  version: String(a.version),
+                  date: when(a.acceptedAt, lang),
+                })}
+                {!a.current && <span className="gd-hint"> {t("account.legal.old")}</span>}
+              </li>
+            ))}
+          </ul>
+          {legal.pending.map((p) => (
+            <Notice key={p.id}>
+              {t("account.legal.pending", {
+                name: t(p.type === "terms" ? "terms.type.terms" : "terms.type.privacy"),
+                version: String(p.version),
+              })}
+            </Notice>
+          ))}
+        </section>
+      )}
 
       <section aria-labelledby="account-security">
         <h2 id="account-security">{t("account.security")}</h2>

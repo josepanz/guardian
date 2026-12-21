@@ -14,6 +14,7 @@ import {
   CLIENT_PROFILE_SEEDS,
   CONSUMER_SEED,
   M2M_CLIENT_SEED,
+  NATIVE_CLIENT_SEED,
   SOURCE_SEED,
   SPA_CLIENT_SEED,
   TENANT_SEED,
@@ -89,7 +90,7 @@ async function main(): Promise<void> {
           update: {},
         });
 
-        for (const c of [SPA_CLIENT_SEED, M2M_CLIENT_SEED]) {
+        for (const c of [SPA_CLIENT_SEED, M2M_CLIENT_SEED, NATIVE_CLIENT_SEED]) {
           await tx.client.upsert({
             where: { clientId: c.clientId },
             create: {
@@ -97,6 +98,9 @@ async function main(): Promise<void> {
               clientId: c.clientId,
               name: c.name,
               type: c.type,
+              ...("applicationType" in c
+                ? { applicationType: c.applicationType, requireConsent: c.requireConsent }
+                : {}),
               redirectUris: [...c.redirectUris],
               postLogoutRedirectUris: [...c.postLogoutRedirectUris],
               allowedOrigins: [...c.allowedOrigins],

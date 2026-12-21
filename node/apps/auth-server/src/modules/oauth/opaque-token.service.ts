@@ -16,6 +16,7 @@ export type OpaqueKind =
   | "password-reset"
   | "sso"
   | "federation-state"
+  | "federation-binding"
   | "login-ip"
   | "device-code"
   | "user-code";

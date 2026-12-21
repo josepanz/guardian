@@ -8,6 +8,8 @@
 // en producción, GUARDIAN_SEED_CONFIRM = el slug del tenant. Sin contraseña por defecto.
 // `captchaSites` del seed.json: sitios de captcha declarativos; las secretas de los NUEVOS van al
 // archivo GUARDIAN_SEED_SECRETS_OUT (0600), nunca a la salida.
+// `federationSources`: fuentes de login con Google/Apple; el secreto sale de una variable o archivo
+// (`secretEnv` / `secretFile`), nunca del seed.json.
 // Códigos de salida: 0 ok, 1 error de ejecución, 2 uso o configuración inválida.
 // Solo escribe estados y conteos: nunca contraseñas, hashes ni valores de variables.
 import "reflect-metadata";
@@ -17,6 +19,7 @@ import { ClockService } from "../core/crypto/clock.service";
 import { KeyRingService } from "../core/crypto/key-ring.service";
 import { AuditService } from "../modules/audit/audit.service";
 import { CaptchaKeysService } from "../modules/captcha/captcha-keys.service";
+import { SourceSecretService } from "../modules/identity/source-secret.service";
 import { fileSecretsSink, SeedCaptchaConfigError } from "./seed-captcha";
 import { previewCaptchaSites, runSeed, SEED_ACTOR, type CaptchaSeedDeps } from "./seed-run";
 import { parseSeedArgs, resolveSeedPlan, SeedConfigError } from "./seed-settings";
@@ -45,6 +48,7 @@ async function main(): Promise<number> {
     throw e;
   }
   const hasSites = plan.captchaSites.length > 0;
+  const hasFederation = plan.federationSources.length > 0;
   if (args.dryRun && !hasSites) {
     out({
       level: "info",
@@ -52,17 +56,25 @@ async function main(): Promise<number> {
       tenant: plan.tenant.slug,
       admin: plan.admin.email.replace(/^(.).*(@.*)$/, "$1***$2"),
       production: plan.production,
+      ...(hasFederation
+        ? {
+            federationSources: plan.federationSources.map((f) => ({
+              name: f.name,
+              secretAvailable: f.secret !== undefined,
+            })),
+          }
+        : {}),
     });
     return 0;
   }
   const config = loadAppConfig();
   const prisma = new PrismaService(config);
-  // La master key solo se carga si hay sitios: el HMAC de respuestas y secretas la necesita.
-  const keyRing = hasSites ? new KeyRingService(config, prisma) : undefined;
+  // La master key solo se carga si hay sitios o fuentes federadas: cifran sus secretos con ella.
+  const keyRing = hasSites || hasFederation ? new KeyRingService(config, prisma) : undefined;
   try {
     let captcha: CaptchaSeedDeps | undefined;
-    if (keyRing !== undefined) {
-      await keyRing.onModuleInit();
+    if (keyRing !== undefined) await keyRing.onModuleInit();
+    if (keyRing !== undefined && hasSites) {
       const audit = new AuditService(prisma, keyRing, new ClockService());
       captcha = {
         keys: new CaptchaKeysService(keyRing),
@@ -86,7 +98,16 @@ async function main(): Promise<number> {
       out({ level: "info", msg: "Seed (dry-run): no se escribió nada", captchaSites });
       return 0;
     }
-    const report = await runSeed(prisma, plan, env, captcha);
+    const sourceSecrets = keyRing === undefined ? undefined : new SourceSecretService(keyRing);
+    const report = await runSeed(
+      prisma,
+      plan,
+      env,
+      captcha,
+      sourceSecrets === undefined
+        ? undefined
+        : { seal: (id: string, secret: string) => sourceSecrets.seal(id, secret) },
+    );
     out({ level: "info", msg: "Seed aplicado", ...report });
     return 0;
   } finally {

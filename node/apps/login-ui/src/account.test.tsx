@@ -161,6 +161,43 @@ describe("login con federación", () => {
     );
   });
 
+  it("Google y Apple: botón de marca con su texto, ícono decorativo y sin estilos en línea", async () => {
+    const user = userEvent.setup();
+    const branded = {
+      ...VIEW,
+      federation: [
+        { id: "g-1", name: "Cuenta corporativa", provider: "google" },
+        { id: "a-1", name: "Apple ID", provider: "apple" },
+        { id: "x-1", name: "Otro", provider: "desconocido" },
+      ],
+    };
+    const { calls, go } = setup("/login", `?interaction_id=${ID}`, (c) => {
+      if (c.method === "GET" && c.path === `/v1/interactions/${ID}`)
+        return { status: 200, body: branded };
+      if (c.path.endsWith("/federate")) {
+        return {
+          status: 200,
+          body: { next: "redirect", redirectUrl: "https://appleid.apple.com/x" },
+        };
+      }
+      return undefined;
+    });
+    const google = await screen.findByRole("button", { name: "Continuar con Google" });
+    expect(google).toHaveClass("gd-provider--google");
+    expect(google.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(google.querySelector("[style]")).toBeNull();
+    // el nombre elegido por el admin no reemplaza a la marca; una fuente genérica usa su nombre
+    expect(screen.queryByRole("button", { name: /Cuenta corporativa/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continuar con Otro" })).not.toHaveClass(
+      "gd-provider",
+    );
+    await user.click(screen.getByRole("button", { name: "Continuar con Apple" }));
+    await waitFor(() => {
+      expect(go).toHaveBeenCalledWith("https://appleid.apple.com/x");
+    });
+    expect(calls.find((c: Call) => c.method === "POST")?.body).toEqual({ sourceId: "a-1" });
+  });
+
   it("sin fuentes no hay botones", async () => {
     setup("/login", `?interaction_id=${ID}`, (c) =>
       c.method === "GET" ? { status: 200, body: VIEW } : undefined,

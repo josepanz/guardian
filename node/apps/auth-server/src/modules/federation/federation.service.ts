@@ -10,9 +10,18 @@
 //    fuente declare `trustUnverifiedEmail`;
 //  - MFA: la fuente declara `federatedMfaPolicy` (`trust_idp_amr` | `require_local_mfa`, default el
 //    segundo); solo con confianza explícita Y `amr` fuerte del IdP se omite el factor local;
-//  - toda falla vuelve a login-ui con un error genérico; el texto del IdP nunca sale.
+//  - binding al navegador (login CSRF, RFC 6749 §10.12): `start` fija una cookie `__Secure-gd_fed_<id>`
+//    y `complete` la exige antes de canjear el código (ver `federation-binding.ts`);
+//  - toda falla vuelve a login-ui con un error genérico; el texto del IdP nunca sale;
+//  - variantes de proveedor (`config.provider`, oleada 19c): Google (`hd` de Workspace) y Apple
+//    (`client_secret` JWT ES256, callback `form_post` con `user` no verificado, `audiences`,
+//    `email_verified` como texto); ver `federation-provider.ts` y `apple-client-secret.ts`.
 import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
-import type { IdentitySource as IdentitySourceRow, User } from "@prisma/client";
+import type {
+  FederationTransaction,
+  IdentitySource as IdentitySourceRow,
+  User,
+} from "@prisma/client";
 import {
   GuardianError,
   decrypt,
@@ -22,6 +31,7 @@ import {
   verifyJwtWithJwks,
   type PublicJwk,
 } from "@josepanz/guardian-core";
+import { parseCookies } from "../../common/http/cookies";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { KeyRingService } from "../../core/crypto/key-ring.service";
@@ -47,6 +57,15 @@ import { ExternalUserResolver } from "../jit/external-user-resolver.service";
 import { OpaqueTokenService } from "../oauth/opaque-token.service";
 import { OutboundService, jsonObjectOf } from "../outbound/outbound.service";
 import { publicJwksFrom } from "../tokens/jwks";
+import { buildAppleClientSecret, parseApplePrivateKey } from "./apple-client-secret";
+import { bindingCookieName, bindingMatches, serializeBindingCookie } from "./federation-binding";
+import {
+  acceptedAudiences,
+  appleDisplayName,
+  claimIsTrue,
+  hostedDomainAllowed,
+  providerOf,
+} from "./federation-provider";
 
 const CONTEXT = "federation_transaction.secret_ciphertext";
 const TX_TTL_SECONDS = 600;
@@ -57,11 +76,18 @@ interface TxSecret {
   readonly verifier: string;
   readonly nonce: string;
   readonly interactionId: string;
+  /** HMAC (clave del anillo) del binding al navegador; el valor en claro solo viaja en la cookie. */
+  readonly binding: string;
 }
 
 export type FederationOutcome =
-  | { readonly ok: true; readonly redirectUrl: string; readonly login: LoginResult }
-  | { readonly ok: false; readonly redirectUrl: string };
+  | {
+      readonly ok: true;
+      readonly redirectUrl: string;
+      readonly login: LoginResult;
+      readonly clearCookie?: string;
+    }
+  | { readonly ok: false; readonly redirectUrl: string; readonly clearCookie?: string };
 
 function isTxSecret(v: unknown): v is TxSecret {
   return (
@@ -69,7 +95,8 @@ function isTxSecret(v: unknown): v is TxSecret {
     v !== null &&
     typeof (v as TxSecret).verifier === "string" &&
     typeof (v as TxSecret).nonce === "string" &&
-    typeof (v as TxSecret).interactionId === "string"
+    typeof (v as TxSecret).interactionId === "string" &&
+    typeof (v as TxSecret).binding === "string"
   );
 }
 
@@ -107,8 +134,8 @@ export class FederationService {
     return { ok: false, redirectUrl: url.toString() };
   }
 
-  /** URL del IdP a la que navega el navegador; 404 si la fuente no existe o no es de ese tenant. */
-  async start(interactionId: string, sourcePublicId: string): Promise<string> {
+  /** Valida interacción y fuente; 404 si no existe, no es de ese tenant o el IdP no es utilizable. */
+  private async prepare(interactionId: string, sourcePublicId: string) {
     const i = await this.interactions.load(interactionId);
     if (i.row.status !== "pending") throw new NotFoundException();
     const source = await this.prisma.identitySource.findFirst({
@@ -124,12 +151,45 @@ export class FederationService {
     const endpoint = cfgString(cfg, "authorizationEndpoint");
     const clientId = cfgString(cfg, "clientId");
     if (endpoint === undefined || clientId === undefined) throw new NotFoundException();
+    const url = new URL(endpoint);
+    if (url.protocol !== "https:" && (this.config.isProduction || url.protocol !== "http:")) {
+      throw new NotFoundException();
+    }
+    return { i, source, cfg, url, clientId };
+  }
+
+  /**
+   * URL de inicio a la que navega el navegador (top-level, en el origen del issuer, donde está el
+   * callback): `GET /v1/federation/start`. Solo valida; la transacción y la cookie de binding las crea
+   * `start` en esa navegación, para que la cookie quede en el origen del callback aunque login-ui
+   * viva en otro origen.
+   */
+  async startUrl(interactionId: string, sourcePublicId: string): Promise<string> {
+    await this.prepare(interactionId, sourcePublicId);
+    const url = new URL(`${this.config.issuer}/v1/federation/start`);
+    url.searchParams.set("interaction_id", interactionId);
+    url.searchParams.set("source", sourcePublicId);
+    return url.toString();
+  }
+
+  /** URL del IdP y cookie de binding; 404 si la fuente no existe o no es de ese tenant. */
+  async start(
+    interactionId: string,
+    sourcePublicId: string,
+  ): Promise<{ readonly redirectUrl: string; readonly setCookie: string }> {
+    const { i, source, cfg, url, clientId } = await this.prepare(interactionId, sourcePublicId);
 
     const state = randomToken(32);
     const verifier = randomToken(32);
     const nonce = randomToken(16);
+    const binding = randomToken(32);
     const { hash, version } = this.opaque.hashForStorage("federation-state", state);
-    const secret: TxSecret = { verifier, nonce, interactionId };
+    const secret: TxSecret = {
+      verifier,
+      nonce,
+      interactionId,
+      binding: this.opaque.hashForStorage("federation-binding", binding).hash,
+    };
     await this.prisma.federationTransaction.create({
       data: {
         tenantId: i.tenant.id,
@@ -144,36 +204,65 @@ export class FederationService {
         expiresAt: new Date(this.clock.nowDate().getTime() + TX_TTL_SECONDS * 1000),
       },
     });
-    const url = new URL(endpoint);
-    if (url.protocol !== "https:" && (this.config.isProduction || url.protocol !== "http:")) {
-      throw new NotFoundException();
-    }
     url.searchParams.set("response_type", "code");
     url.searchParams.set("client_id", clientId);
     url.searchParams.set("redirect_uri", this.redirectUri());
-    url.searchParams.set("scope", cfgString(cfg, "scope") ?? "openid email profile");
+    const provider = providerOf(cfg);
+    const scope =
+      cfgString(cfg, "scope") ?? (provider === "apple" ? "name email" : "openid email profile");
+    url.searchParams.set("scope", scope);
+    // Apple exige `form_post` cuando se piden `name` o `email`: el callback llega por POST.
+    if (provider === "apple" && /(^|\s)(name|email)(\s|$)/.test(scope)) {
+      url.searchParams.set("response_mode", "form_post");
+    }
+    const hosted = cfgStrings(cfg, "allowedHostedDomains");
+    if (provider === "google" && hosted.length === 1 && hosted[0] !== undefined) {
+      url.searchParams.set("hd", hosted[0]); // solo una pista de la pantalla de Google: se exige el claim `hd`
+    }
     url.searchParams.set("state", state);
     url.searchParams.set("nonce", nonce);
     url.searchParams.set("code_challenge", pkceS256Challenge(verifier));
     url.searchParams.set("code_challenge_method", "S256");
-    return url.toString();
+    return {
+      redirectUrl: url.toString(),
+      setCookie: serializeBindingCookie(bindingCookieName(hash), binding, TX_TTL_SECONDS),
+    };
   }
 
-  /** Callback del IdP: canjea el código, valida el `id_token` y cierra el login de la interacción. */
-  async complete(query: {
-    code?: string;
-    state?: string;
-    error?: string;
-  }): Promise<FederationOutcome> {
-    const { code, state } = query;
+  /**
+   * Callback del IdP: exige la cookie de binding del navegador que inició el flujo, canjea el código,
+   * valida el `id_token` y cierra el login de la interacción. `cookieHeader` es la cabecera `Cookie`.
+   * Si la transacción existe, la salida trae `clearCookie` para borrar la cookie de binding (éxito o fallo).
+   */
+  async complete(
+    query: {
+      code?: string;
+      state?: string;
+      error?: string;
+      /** Solo Apple (`form_post`, primera autorización): JSON con el nombre, NO verificado. */
+      user?: string;
+    },
+    cookieHeader: string | undefined,
+  ): Promise<FederationOutcome> {
+    const { state } = query;
     if (state === undefined || state === "") return this.fail(undefined);
     const hashes = this.opaque.candidates("federation-state", state).map((c) => c.hash);
     const tx = await this.prisma.federationTransaction.findFirst({
       where: { stateHash: { in: hashes } },
     });
-    if (tx === null || tx.expiresAt.getTime() <= this.clock.nowDate().getTime()) {
-      return this.fail(undefined);
-    }
+    if (tx === null) return this.fail(undefined);
+    const cookieName = bindingCookieName(tx.stateHash);
+    const outcome = await this.completeTx(tx, query, parseCookies(cookieHeader)[cookieName]);
+    return { ...outcome, clearCookie: serializeBindingCookie(cookieName, "", 0) };
+  }
+
+  private async completeTx(
+    tx: FederationTransaction,
+    query: { code?: string; error?: string; user?: string },
+    binding: string | undefined,
+  ): Promise<FederationOutcome> {
+    const { code } = query;
+    if (tx.expiresAt.getTime() <= this.clock.nowDate().getTime()) return this.fail(undefined);
     const claimed = await this.prisma.federationTransaction.updateMany({
       where: { id: tx.id, usedAt: null },
       data: { usedAt: this.clock.nowDate() },
@@ -194,6 +283,16 @@ export class FederationService {
     } catch {
       return this.fail(undefined);
     }
+    // Login CSRF: el navegador que vuelve del IdP debe ser el que inició el flujo. Sin cookie o con
+    // otra, se descarta sin tocar el código ni revelar la interacción (error genérico, tx ya consumida).
+    const presented =
+      binding === undefined || binding === ""
+        ? []
+        : this.opaque.candidates("federation-binding", binding).map((c) => c.hash);
+    if (!bindingMatches(secret.binding, presented)) {
+      this.logger.warn("federation-binding-mismatch");
+      return this.fail(undefined);
+    }
     const back = secret.interactionId;
     if (query.error !== undefined || code === undefined || code === "") return this.fail(back);
     try {
@@ -207,14 +306,22 @@ export class FederationService {
       const payload = await this.exchange(source, code, secret);
       const cfg = asConfig(source.config);
       const email = payload[cfgString(cfg, "emailClaim") ?? "email"];
-      const name = payload[cfgString(cfg, "nameClaim") ?? "name"];
-      const verified =
-        payload.email_verified === true || cfgBool(cfg, "trustUnverifiedEmail") === true;
+      const claimName = payload[cfgString(cfg, "nameClaim") ?? "name"];
+      // El nombre de Apple (`user`) no está verificado: solo rellena si el id_token no trae uno.
+      const name =
+        typeof claimName === "string" && claimName !== ""
+          ? claimName
+          : providerOf(cfg) === "apple"
+            ? appleDisplayName(query.user)
+            : undefined;
+      const idpVerified = claimIsTrue(payload.email_verified);
+      const verified = idpVerified || cfgBool(cfg, "trustUnverifiedEmail") === true;
       const user = await this.resolver.resolve(source, {
         subject: String(payload.sub),
         email: verified && typeof email === "string" ? email : undefined,
         emailVerified: verified,
-        displayName: typeof name === "string" ? name : undefined,
+        emailVerifiedByIdp: idpVerified,
+        displayName: name,
         attributes: payload,
       });
       if (user === null) return this.fail(back);
@@ -222,13 +329,15 @@ export class FederationService {
       const next =
         login.next.next === "mfa"
           ? this.uiUrl("/login", back) // login-ui elige `mfa` o `enroll` según el estado del usuario
-          : login.next.next === "consent"
-            ? this.uiUrl("/consent", back)
-            : login.next.next === "notice"
-              ? this.uiUrl("/notice", back)
-              : login.next.next === "resume"
-                ? login.next.resumeUrl
-                : this.fail(back).redirectUrl;
+          : login.next.next === "terms"
+            ? this.uiUrl("/terms", back)
+            : login.next.next === "consent"
+              ? this.uiUrl("/consent", back)
+              : login.next.next === "notice"
+                ? this.uiUrl("/notice", back)
+                : login.next.next === "resume"
+                  ? login.next.resumeUrl
+                  : this.fail(back).redirectUrl;
       return { ok: true, redirectUrl: next, login };
     } catch (e) {
       const code2 = e instanceof GuardianError ? e.code : e instanceof Error ? e.name : "ERROR";
@@ -286,8 +395,14 @@ export class FederationService {
       client_id: clientId,
       code_verifier: secret.verifier,
     });
-    const clientSecret = this.secrets.open(source);
-    if (source.secretCiphertext !== null && clientSecret === undefined) {
+    const clientSecret =
+      providerOf(cfg) === "apple"
+        ? this.appleClientSecret(source, cfg, clientId)
+        : this.secrets.open(source);
+    if (
+      (source.secretCiphertext !== null || providerOf(cfg) === "apple") &&
+      clientSecret === undefined
+    ) {
       throw new GuardianError("FEDERATION_SECRET");
     }
     const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded" };
@@ -311,13 +426,34 @@ export class FederationService {
     const { payload } = verifyJwtWithJwks(idToken, await this.jwksFor(source, cfg), {
       algorithms: algorithms.length > 0 ? algorithms : DEFAULT_ALGS,
     });
-    this.checkClaims(payload, { issuer, clientId, nonce: secret.nonce });
+    this.checkClaims(payload, { issuer, audiences: acceptedAudiences(cfg), nonce: secret.nonce });
+    if (!hostedDomainAllowed(cfg, payload)) throw new GuardianError("FEDERATION_HD");
     return payload;
+  }
+
+  /** JWT ES256 firmado con la `.p8` cifrada de la fuente; `undefined` si falta o no es una clave P-256. */
+  private appleClientSecret(
+    source: IdentitySourceRow,
+    cfg: ConfigObject,
+    clientId: string,
+  ): string | undefined {
+    const pem = this.secrets.open(source);
+    const teamId = cfgString(cfg, "teamId");
+    const keyId = cfgString(cfg, "keyId");
+    const key = pem === undefined ? undefined : parseApplePrivateKey(pem);
+    if (key === undefined || teamId === undefined || keyId === undefined) return undefined;
+    return buildAppleClientSecret({
+      teamId,
+      keyId,
+      clientId,
+      key,
+      nowSeconds: this.clock.nowSeconds(),
+    });
   }
 
   private checkClaims(
     payload: Readonly<Record<string, unknown>>,
-    want: { issuer: string; clientId: string; nonce: string },
+    want: { issuer: string; audiences: readonly string[]; nonce: string },
   ): void {
     const now = this.clock.nowSeconds();
     const skew = this.config.signing.clockSkewSeconds;
@@ -327,8 +463,12 @@ export class FederationService {
     );
     const { exp, iat, nbf } = payload;
     if (payload.iss !== want.issuer) throw new GuardianError("FEDERATION_ISS");
-    if (!audiences.includes(want.clientId)) throw new GuardianError("FEDERATION_AUD");
-    if (audiences.length > 1 && payload.azp !== want.clientId)
+    if (!audiences.some((a) => want.audiences.includes(a)))
+      throw new GuardianError("FEDERATION_AUD");
+    if (
+      audiences.length > 1 &&
+      (typeof payload.azp !== "string" || !want.audiences.includes(payload.azp))
+    )
       throw new GuardianError("FEDERATION_AZP");
     if (typeof exp !== "number" || now >= exp + skew) throw new GuardianError("FEDERATION_EXP");
     if (typeof iat !== "number" || iat > now + skew) throw new GuardianError("FEDERATION_IAT");

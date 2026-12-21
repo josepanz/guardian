@@ -1,12 +1,13 @@
 // Registro de cuenta (fuente `internal`). La respuesta del servidor es siempre la misma exista o
 // no el correo (anti-enumeración): la pantalla muestra "revisá tu correo". Razones de política de
 // contraseña: mensajes fijos (nunca texto del servidor). Sin tokens en JS ni almacenamiento.
-import { useRef, useState, type SyntheticEvent } from "react";
-import { ApiError, type GuardianApi } from "../api/client";
+import { useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { ApiError, type GuardianApi, type LegalDocument } from "../api/client";
 import { Alert } from "../components/Alert";
 import { CaptchaSlot, NO_CAPTCHA, type CaptchaState } from "../components/CaptchaSlot";
 import { Field } from "../components/Field";
 import { Layout } from "../components/Layout";
+import { LegalDocuments } from "../components/LegalDocuments";
 import { useI18n } from "../i18n/I18nProvider";
 import { reasonKeys } from "./PasswordFields";
 
@@ -23,6 +24,21 @@ export function RegisterScreen(props: {
   const [captcha, setCaptcha] = useState<CaptchaState>(NO_CAPTCHA);
   const [captchaNonce, setCaptchaNonce] = useState(0);
   const password = useRef<HTMLInputElement>(null);
+  const [documents, setDocuments] = useState<readonly LegalDocument[]>([]);
+  const [accepted, setAccepted] = useState<ReadonlySet<string>>(new Set());
+  const mustAccept = documents.filter((d) => d.required);
+  const allAccepted = mustAccept.every((d) => accepted.has(d.id));
+
+  useEffect(() => {
+    if (tenant === undefined) return;
+    let cancelled = false;
+    void api.getLegal(tenant).then((docs) => {
+      if (!cancelled) setDocuments(docs);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, tenant]);
   const back =
     interactionId === undefined
       ? "/login"
@@ -39,6 +55,10 @@ export function RegisterScreen(props: {
       setErrors([t("captcha.required")]);
       return;
     }
+    if (!allAccepted) {
+      setErrors([t("terms.required")]);
+      return;
+    }
     setBusy(true);
     setErrors([]);
     try {
@@ -48,10 +68,13 @@ export function RegisterScreen(props: {
         pass,
         typeof name === "string" ? name.trim() : undefined,
         captcha.token,
+        [...accepted],
       );
       setDone(true);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 422) {
+      if (e instanceof ApiError && e.status === 422 && e.reasons.includes("documents")) {
+        setErrors([t("terms.required")]);
+      } else if (e instanceof ApiError && e.status === 422) {
         setErrors(reasonKeys(e.reasons).map((k) => t(k)));
       } else if (e instanceof ApiError && e.status === 429) {
         setErrors([t("login.error.rateLimited")]);
@@ -101,6 +124,24 @@ export function RegisterScreen(props: {
         <p id="password-hint" className="gd-hint">
           {t("password.hint")}
         </p>
+        {documents.length > 0 && (
+          <fieldset className="gd-legal-box">
+            <legend>{t("register.terms.title")}</legend>
+            <LegalDocuments
+              documents={documents}
+              checked={accepted}
+              disabled={busy}
+              onToggle={(id, value) => {
+                setAccepted((prev) => {
+                  const next = new Set(prev);
+                  if (value) next.add(id);
+                  else next.delete(id);
+                  return next;
+                });
+              }}
+            />
+          </fieldset>
+        )}
         <CaptchaSlot
           api={api}
           tenant={tenant}
@@ -111,7 +152,7 @@ export function RegisterScreen(props: {
         <button
           className="gd-button"
           type="submit"
-          disabled={busy || (captcha.required && captcha.token === undefined)}
+          disabled={busy || !allAccepted || (captcha.required && captcha.token === undefined)}
         >
           {busy ? t("register.submitting") : t("register.submit")}
         </button>
