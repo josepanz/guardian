@@ -213,6 +213,8 @@ export {
   verifyRecoveryCode,
 } from "./otp.js";
 export type { OtpChallengeState } from "./otp.js";
+export { isAcceptedImportHash, legacyHashFormat } from "./legacy-password.js";
+export type { LegacyHashFormat } from "./legacy-password.js";
 export {
   PasswordVerifier,
   breachLookupKey,

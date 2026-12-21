@@ -3,6 +3,7 @@
 import { argon2idHash, argon2idVerify, ARGON2_PARAMS } from "./argon.js";
 import { createHash } from "node:crypto";
 import { utf8 } from "./bytes.js";
+import { legacyHashFormat, verifyLegacyPassword } from "./legacy-password.js";
 
 export const PASSWORD_PARAMS = ARGON2_PARAMS;
 
@@ -14,6 +15,10 @@ export function hashPassword(password: string): Promise<string> {
 
 export async function verifyPassword(phc: string, password: string): Promise<boolean> {
   try {
+    // Despacha por formato: argon2id (vigente) o heredado importable (bcrypt, PBKDF2, scrypt).
+    const format = legacyHashFormat(phc);
+    if (format === null) return false;
+    if (format !== "argon2id") return await verifyLegacyPassword(phc, password);
     return await argon2idVerify(phc, utf8(password));
   } catch {
     return false;
