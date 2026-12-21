@@ -756,16 +756,17 @@ sequenceDiagram
 
 **Errores.** Cuerpo `{ "error", "error_description" }` con texto fijo (nunca texto del IdP):
 
-| `error`                   | HTTP | Cuándo                                                                                                                                   |
-| ------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `invalid_request`         | 400  | Falta un campo, PKCE ausente o `plain`, `redirect_uri` no registrada, `prompt=consent`, campos desconocidos. Con flujo inexistente, 404. |
-| `unauthorized_client`     | 403  | El cliente no es nativo de confianza, está inactivo, no existe, exige consentimiento o el tenant está inactivo.                          |
-| `login_required`          | 400  | `prompt=none` (no hay sesión de navegador que reutilizar).                                                                               |
-| `invalid_grant`           | 401  | Contraseña, código MFA o `id_token` inválidos (mismo mensaje en todos los casos).                                                        |
-| `captcha_required`        | 403  | El tenant exige captcha en `login` y falta el token, o es inválido o ya se usó.                                                          |
-| `mfa_enrollment_required` | 403  | La cuenta debe **registrar** un factor (QR, passkey): se hace con el flujo de navegador.                                                 |
-| `access_denied`           | 403  | Rechazó los términos.                                                                                                                    |
-| `temporarily_unavailable` | 429  | Rate limit o bloqueo por IP; lleva `Retry-After`.                                                                                        |
+| `error`                   | HTTP      | Cuándo                                                                                                                                                                        |
+| ------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_request`         | 400       | Falta un campo, PKCE ausente o `plain`, `redirect_uri` no registrada, `prompt=consent`, campos desconocidos. Con flujo inexistente, 404.                                      |
+| `unauthorized_client`     | 403       | El cliente no es nativo de confianza, está inactivo, no existe, exige consentimiento o el tenant está inactivo.                                                               |
+| `login_required`          | 400       | `prompt=none` (no hay sesión de navegador que reutilizar).                                                                                                                    |
+| `invalid_grant`           | 401       | Contraseña, código MFA o `id_token` inválidos (mismo mensaje en todos los casos).                                                                                             |
+| `captcha_required`        | 403       | El tenant exige captcha en `login` y falta el token, o es inválido o ya se usó.                                                                                               |
+| `mfa_enrollment_required` | 403       | La cuenta debe **registrar** un factor (QR, passkey): se hace con el flujo de navegador.                                                                                      |
+| `access_denied`           | 403       | Rechazó los términos.                                                                                                                                                         |
+| `attestation_failed`      | 403       | El cliente está en `enforce` y la prueba de la app falta o no verifica (el motivo detallado solo queda en la auditoría).                                                      |
+| `temporarily_unavailable` | 429 o 503 | 429: rate limit o bloqueo por IP (con `Retry-After`). 503: la atestación Android no se pudo verificar (Google caído o sin cuenta de servicio) y el cliente está en `enforce`. |
 
 #### POST /v1/native/login/start
 
@@ -793,11 +794,12 @@ Cuerpo: `client_id` y `redirect_uri` (exacta, o loopback con puerto variable), `
       "native_client_ids": ["1234-ios.apps.example.com"]
     }
   ],
+  "attestation": { "required": true, "challenge": "q1Zr...EXAMPLE" },
   "federation_nonce": "Zm9v...EXAMPLE"
 }
 ```
 
-`next` es siempre `password` (un paso "identify" previo revelaría si la cuenta existe). `captcha.actions` está vacío si el tenant no exige captcha; si lo exige, la app obtiene el token con el widget o el API de captcha de [la sección 10](#10-captcha) y lo manda en `X-Captcha-Token` (un solo uso). `federation` lista solo las fuentes de Google, Apple u OIDC con `nativeClientIds`; `federation_nonce` es el nonce de **este flujo** que la app pasa al SDK del IdP.
+`attestation` indica si hace falta probar la integridad de la app y con qué desafío (ver [Atestación de app](#atestación-de-app-play-integrity-y-app-attest)); con el cliente en `off` es `{ "required": false }` y sin desafío. `next` es siempre `password` (un paso "identify" previo revelaría si la cuenta existe). `captcha.actions` está vacío si el tenant no exige captcha; si lo exige, la app obtiene el token con el widget o el API de captcha de [la sección 10](#10-captcha) y lo manda en `X-Captcha-Token` (un solo uso). `federation` lista solo las fuentes de Google, Apple u OIDC con `nativeClientIds`; `federation_nonce` es el nonce de **este flujo** que la app pasa al SDK del IdP.
 
 #### POST /v1/native/login/:flow/password
 
@@ -843,6 +845,56 @@ curl -sS -X PATCH "$AS/v1/admin/tenants/$T/identity-sources/$SRC" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
   -d '{"config":{"clientId":"WEB_CLIENT.apps.example.com","nativeClientIds":["1234-ios.apps.example.com","5678-android.apps.example.com"]}}'
 ```
+
+#### Atestación de app: Play Integrity y App Attest
+
+Capa opcional **por cliente nativo** que comprueba que las credenciales las manda la **app oficial, sin modificar, en un dispositivo reconocido**: Play Integrity en Android y App Attest en iOS. Se configura con `attestation` en el cliente OAuth ([4b](04b-api-administracion.md), consola: _Clientes OAuth → Credenciales → Atestación de app_). Modos, como en el captcha:
+
+| Modo      | Efecto                                                                                                                                                                                |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `off`     | Valor por defecto. No se anuncia ni se exige nada y no se audita.                                                                                                                     |
+| `shadow`  | Se verifica y se **audita** el resultado (`APP_ATTESTATION_VERIFIED` o `APP_ATTESTATION_FAILED`), pero el login **sigue**. Úsalo primero para medir cuántas apps legítimas fallarían. |
+| `enforce` | Prueba ausente o inválida: `403 { "error": "attestation_failed" }` genérico. Si Google no responde: `503 temporarily_unavailable` (fail-closed).                                      |
+
+```mermaid
+sequenceDiagram
+    participant App as App móvil
+    participant AS as auth-server
+    participant OS as Play Integrity o App Attest
+    participant G as API de Google
+    App->>AS: POST start
+    AS-->>App: flow_id y attestation con el desafío del flujo
+    App->>OS: pedir prueba con el desafío como nonce
+    OS-->>App: integrity_token o attestation y assertion
+    App->>AS: POST password o federated con la prueba
+    alt Android
+        AS->>G: decodeIntegrityToken con la cuenta de servicio
+        G-->>AS: veredicto
+    else iOS
+        AS->>AS: verificar cadena x5c, nonce y contador localmente
+    end
+    AS-->>App: next o 403 attestation_failed
+```
+
+**Desafío.** `start` devuelve `attestation.challenge`: un HMAC del `flow_id` con la master key (sin estado, vale solo para ese flujo y sobrevive a una rotación de master key). La app lo usa como `nonce` de Play Integrity o como `clientData` de App Attest. La **prueba es de un solo uso**: el token de Play Integrity se consume (anti-replay) y una aserción de App Attest exige un contador estrictamente creciente. Como el desafío es del flujo, un reintento de contraseña dentro del mismo flujo puede reusar el desafío pero **no** la misma prueba.
+
+**Dónde va la prueba.** En el paso de credenciales (`/password` o `/federated`), como campo `attestation` del cuerpo o como cabecera `Guardian-App-Attestation` (JSON, o JSON en base64url):
+
+```json
+{ "platform": "android", "integrity_token": "eyJ...EXAMPLE" }
+{ "platform": "ios", "key_id": "base64-de-la-clave", "attestation_object": "base64..." }
+{ "platform": "ios", "key_id": "base64-de-la-clave", "assertion": "base64..." }
+```
+
+En iOS se manda **exactamente una** de `attestation_object` (la primera vez que se usa una clave) o `assertion` (las siguientes); `client_data_hash` es opcional y, si viene, debe ser el SHA-256 del desafío (el servidor lo calcula él mismo).
+
+**Android (Play Integrity).** El servidor entrega el token a `POST https://playintegrity.googleapis.com/v1/{packageName}:decodeIntegrityToken` con una **cuenta de servicio** de Google (variable `PLAY_INTEGRITY_SERVICE_ACCOUNT_FILE` o `_JSON`, [3](03-configuracion.md); el token de acceso OAuth2 se firma RS256 y se cachea hasta que vence) y valida el veredicto: `requestPackageName` igual al `packageName` del cliente, `nonce` igual al desafío, marca de tiempo de **5 minutos** como máximo, `appRecognitionVerdict = PLAY_RECOGNIZED` si `requirePlayRecognized`, huella del certificado de firma dentro de `certSha256` y `deviceRecognitionVerdict` con el nivel pedido (`basic` < `device` < `strong`). Las llamadas a Google salen por el cliente saliente con allowlist: agregá `oauth2.googleapis.com` y `playintegrity.googleapis.com` a `OUTBOUND_ALLOWED_HOSTS`.
+
+**iOS (App Attest).** Todo se verifica **localmente**, sin servicios de Apple en línea. _Attestation_: formato `apple-appattest`; la cadena `x5c` llega a la raíz **Apple App Attestation Root CA** (embebida en el servidor, con su huella verificada por un test); el `nonce` de la extensión `1.2.840.113635.100.8.2` del certificado hoja es `SHA256(authData ‖ SHA256(desafío))`; `SHA256(clave pública)` es el `credentialId` y el `key_id`; `rpIdHash` es `SHA256("<teamId>.<bundleId>")`; contador 0; `aaguid` de producción o de desarrollo según el `environment` del cliente. La clave **pública**, su `key_id` y el contador se guardan en la tabla `app_attest_key` por cliente. _Assertion_: firma ECDSA sobre `SHA256(authenticatorData ‖ SHA256(desafío))`, `rpIdHash` y contador **mayor** que el guardado (la actualización es atómica: de dos aserciones con el mismo contador gana una). Una clave ya registrada no se registra de nuevo (`IOS_KEY_EXISTS`): tras mandar la attestation una vez, la app usa aserciones.
+
+**Auditoría.** Cada verificación en `shadow` y `enforce` deja `APP_ATTESTATION_VERIFIED` o `APP_ATTESTATION_FAILED` con `clientId`, `mode`, `origin: native` y un **código de motivo** (nunca el token ni la clave): `ATTEST_MISSING`, `ATTEST_MALFORMED`, `ANDROID_PACKAGE`, `ANDROID_NONCE`, `ANDROID_STALE`, `ANDROID_NOT_RECOGNIZED`, `ANDROID_CERT`, `ANDROID_DEVICE_INTEGRITY`, `ANDROID_TOKEN`, `ANDROID_REPLAY`, `ANDROID_NO_SERVICE_ACCOUNT`, `OUTBOUND_*`, `ATTEST_NONCE`, `ATTEST_RPID`, `ATTEST_COUNTER`, `ATTEST_AAGUID`, `ATTEST_KEY_MISMATCH`, `ATTEST_KEY_ID`, `CHAIN_*`, `IOS_KEY_EXISTS`, `IOS_KEY_UNKNOWN`, `ASSERT_SIGNATURE`, `ASSERT_COUNTER`. Un intento rechazado en `enforce` cuenta como intento fallido del flujo (5 cierran el flujo y limitan las llamadas a Google por flujo); un 503 no cuenta.
+
+> **Límites honestos.** La atestación **sube el costo** de un atacante que usa un cliente falso, un emulador o una app reempaquetada, pero **no lo hace imposible**: un dispositivo comprometido con un verdicto válido, un servicio de "farm" de dispositivos reales o una app legítima manejada por un script siguen pasando. Es una señal más junto a la contraseña, el captcha y el MFA, no un reemplazo. Play Integrity necesita una **cuenta de servicio** de Google configurada y tiene **cuota** diaria en el proyecto de Google Cloud; si se agota, en `enforce` el login nativo Android responde 503. App Attest no existe en todos los dispositivos ni en simuladores (la app debe tener un camino alternativo si `DCAppAttestService.isSupported` es falso, y en `enforce` ese dispositivo no podrá entrar). Empezá en `shadow`, mirá la auditoría y recién después pasá a `enforce`.
 
 #### Canje del code
 
