@@ -2,20 +2,21 @@
 
 Casos paso a paso, de cero a una prueba que falla o pasa. Cada uno indica qué instalar, qué configurar en guardian, el código y cómo comprobar el resultado. Los fragmentos TypeScript son autocontenidos y salen de [`examples/`](../../examples/) o se compilan junto con la guía.
 
-| Caso                                                                                                             | Qué resuelve                                                                           |
-| ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| [11.1 SPA React con BFF](#111-spa-react-con-bff)                                                                 | Login de una SPA sin tokens en JavaScript                                              |
-| [11.2 API NestJS protegida](#112-api-nestjs-protegida)                                                           | Usuarios, clientes máquina y step-up en una API NestJS                                 |
-| [11.3 API Express](#113-api-express)                                                                             | Lo mismo con Express                                                                   |
-| [11.4 M2M Node a Node](#114-m2m-node-a-node-client_credentials-y-grs-1)                                          | Un servicio llama a otro con `client_credentials` o con requests firmadas              |
-| [11.5 Federación con un IdP externo](#115-federación-con-un-idp-externo)                                         | Login con tu IdP OIDC                                                                  |
-| [11.6 Captcha propio en un formulario](#116-captcha-propio-en-un-formulario)                                     | Widget más `siteverify`                                                                |
-| [11.7 Perfil post-cuántico híbrido](#117-perfil-post-cuántico-híbrido)                                           | Firma y cifrado híbridos con el core                                                   |
-| [11.8 Validar el email en el alta de usuarios](#118-validar-el-email-en-el-alta-de-usuarios-de-mi-sistema)       | Un ruleset de email (allowlist/denylist) que decide quién puede registrarse            |
-| [11.9 Proteger el alta pública con reglas propias](#119-proteger-el-alta-pública-de-guardian-con-reglas-propias) | El auto-registro y el alta por la API de administración aplican un ruleset (sin alias) |
-| [11.10 App de servicios con API, backoffice y móvil](#1110-app-de-servicios-con-api-backoffice-y-móvil)          | Permisos propios de la API por recurso, en roles y en el token (con y sin librerías)   |
-| [11.11 App móvil nativa con esquema propio](#1111-app-móvil-nativa-con-esquema-propio-o-app-links)               | Cliente nativo (RFC 8252): esquema propio o App Links, PKCE y consentimiento           |
-| Microservicio Spring Boot que consume y expone M2M                                                               | En Java: [`08-librerias-java.md#m2m-java`](./08-librerias-java.md#m2m-java)            |
+| Caso                                                                                                             | Qué resuelve                                                                                    |
+| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| [11.1 SPA React con BFF](#111-spa-react-con-bff)                                                                 | Login de una SPA sin tokens en JavaScript                                                       |
+| [11.2 API NestJS protegida](#112-api-nestjs-protegida)                                                           | Usuarios, clientes máquina y step-up en una API NestJS                                          |
+| [11.3 API Express](#113-api-express)                                                                             | Lo mismo con Express                                                                            |
+| [11.4 M2M Node a Node](#114-m2m-node-a-node-client_credentials-y-grs-1)                                          | Un servicio llama a otro con `client_credentials` o con requests firmadas                       |
+| [11.5 Federación con un IdP externo](#115-federación-con-un-idp-externo)                                         | Login con tu IdP OIDC                                                                           |
+| [11.6 Captcha propio en un formulario](#116-captcha-propio-en-un-formulario)                                     | Widget más `siteverify`                                                                         |
+| [11.7 Perfil post-cuántico híbrido](#117-perfil-post-cuántico-híbrido)                                           | Firma y cifrado híbridos con el core                                                            |
+| [11.8 Validar el email en el alta de usuarios](#118-validar-el-email-en-el-alta-de-usuarios-de-mi-sistema)       | Un ruleset de email (allowlist/denylist) que decide quién puede registrarse                     |
+| [11.9 Proteger el alta pública con reglas propias](#119-proteger-el-alta-pública-de-guardian-con-reglas-propias) | El auto-registro y el alta por la API de administración aplican un ruleset (sin alias)          |
+| [11.10 App de servicios con API, backoffice y móvil](#1110-app-de-servicios-con-api-backoffice-y-móvil)          | Permisos propios de la API por recurso, en roles y en el token (con y sin librerías)            |
+| [11.11 App móvil nativa con esquema propio](#1111-app-móvil-nativa-con-esquema-propio-o-app-links)               | Cliente nativo (RFC 8252): esquema propio o App Links, PKCE y consentimiento                    |
+| [11.12 Entrar con Google o con Apple](#1112-entrar-con-google-o-con-apple-web-y-móvil)                           | Botones de marca, preset de Google y de Apple (form_post), vínculo por email y límites en móvil |
+| Microservicio Spring Boot que consume y expone M2M                                                               | En Java: [`08-librerias-java.md#m2m-java`](./08-librerias-java.md#m2m-java)                     |
 
 Convenciones de los ejemplos: `$AS` es el origen del auth-server (`https://auth.example.com`), `$T` el id público del tenant, `$ADMIN_TOKEN` un access token de administrador (audiencia `<ISSUER_URL>/v1/admin`) y la audiencia de tu API es `https://api.example.com`. Los endpoints de administración están en [API de administración](./04b-api-administracion.md) y los flujos en [Flujos](./05-flujos.md). Para elegir el modo de integración que corresponde, mirá [Modos de integración](./10-modos-de-integracion.md).
 
@@ -550,7 +551,7 @@ Todas las claves de `config` están explicadas en [Modos de integración, 10.3.3
 2. Entrá con un usuario de `example.org`. Si es la primera vez, se crea el usuario (JIT) con membresía al tenant y **sin roles**: asignale uno por API (`PUT /v1/admin/tenants/$T/users/$USER_ID/roles/$ROLE_ID`, permiso `roles:assign`).
 3. Con `require_local_mfa` (por defecto), guardian pide su propio segundo factor aunque el IdP ya lo haya hecho. Con `trust_idp_amr` confía en el `amr` del IdP.
 
-Si falla, el navegador vuelve a login-ui con `error=federation_failed` (nunca se reenvía el error del IdP). El motivo exacto queda en el log (`FEDERATION_ISS`, `FEDERATION_AUD`, `FEDERATION_NONCE`, `FEDERATION_EXP`, `FEDERATION_NO_ID_TOKEN`, entre otros) y en la auditoría (`jit` con `JIT_RULE_DENIED` o `JIT_EMAIL_CONFLICT`). Ese último significa que ya existía un usuario con ese email que no está vinculado a esta fuente: guardian nunca vincula por coincidencia de email.
+Si falla, el navegador vuelve a login-ui con `error=federation_failed` (nunca se reenvía el error del IdP). El motivo exacto queda en el log (`FEDERATION_ISS`, `FEDERATION_AUD`, `FEDERATION_NONCE`, `FEDERATION_EXP`, `FEDERATION_NO_ID_TOKEN`, entre otros) y en la auditoría (`jit` con `JIT_RULE_DENIED` o `JIT_EMAIL_CONFLICT`). Ese último significa que ya existía un usuario con ese email que no está vinculado a esta fuente: guardian no vincula por coincidencia de email salvo que la fuente declare, de forma explícita y auditada, `linkByVerifiedEmail` ([04b, 6.0](./04b-api-administracion.md#60-plantillas-google-y-apple-sign-in-with-apple)). Con un dominio de Google Workspace restringido por `hd`, el motivo del log es `FEDERATION_HD`.
 
 ## 11.6 Captcha propio en un formulario
 
@@ -1259,3 +1260,39 @@ El fragmento está en [`flutter_login.dart.txt`](../examples/no-libs/dart/lib/fl
 - Sin `code_challenge` (o con `plain`) vuelve a la app con `error=invalid_request`.
 - Reusar un refresh token ya rotado revoca toda la familia ([5.7](05-flujos.md#57-refresh-con-rotación-y-detección-de-reuso)).
 - **Salvedad de seguridad:** otra app del dispositivo puede registrar el mismo esquema (RFC 8252 §8.6); PKCE impide que canjee el código y el consentimiento muestra quién pide acceso. Para apps de alto riesgo preferí App Links / Universal Links.
+
+## 11.12 Entrar con Google o con Apple (web y móvil)
+
+**Objetivo:** que los usuarios entren con su cuenta de Google o de Apple, tanto desde la web como desde una app móvil que abre guardian en el navegador del sistema (el flujo de [11.11](#1111-app-móvil-nativa-con-esquema-propio-o-app-links)). guardian sigue siendo el emisor de los tokens de tu app.
+
+### Paso 1. En Google y en Apple
+
+- **Google** (consola de Google Cloud, _Credenciales_): cliente OAuth tipo "Aplicación web", redirect `https://auth.example.com/v1/federation/callback`. Anotá el ID y el secreto de cliente.
+- **Apple** (Apple Developer): un **Services ID** (será el `clientId`) con "Sign in with Apple" habilitado y el dominio y la _Return URL_ `https://auth.example.com/v1/federation/callback`; una **Key** con "Sign in with Apple" (descargás una sola vez el `.p8` y anotás su **Key ID**) y tu **Team ID**. El dominio debe ser público y con HTTPS: Apple no acepta `localhost`.
+
+### Paso 2. Permitir los hosts
+
+`OUTBOUND_ALLOWED_HOSTS=accounts.google.com,oauth2.googleapis.com,www.googleapis.com,appleid.apple.com` ([12.9](./12-operacion.md)).
+
+### Paso 3. Registrar las fuentes
+
+Los dos `curl` de [04b, 6.0](./04b-api-administracion.md#60-plantillas-google-y-apple-sign-in-with-apple) (`preset: "google"` y `preset: "apple"`), más una regla JIT que permita tu dominio:
+
+```bash
+curl -sS -X POST "$AS/v1/admin/tenants/$T/identity-sources/$SRC/rules" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"effect":"allow","field":"domain","operator":"equals","pattern":"example.com"}'
+```
+
+Sin regla que lo permita, el JIT rechaza (`jit.defaultEffect` puede cambiarlo, explícito). En la consola es **Fuentes de identidad → Nueva fuente → Plantilla de proveedor**.
+
+### Paso 4. Probar
+
+1. login-ui muestra **Continuar con Google** y **Continuar con Apple** (la marca viene de la plantilla, no del nombre que pongas a la fuente).
+2. Con Apple, el POST de vuelta llega a `/v1/federation/callback` y guardian responde `303`; ver [5.8](./05-flujos.md). Si elegís _ocultar mi email_, el usuario se crea con un correo `privaterelay.appleid.com`: es un reenvío, no la dirección real.
+3. Una cuenta local con el mismo email **no** se vincula (queda rechazada y auditada) salvo que enciendas `linkByVerifiedEmail`.
+
+### Móvil: qué funciona hoy y qué no
+
+- **Funciona:** la app Flutter o nativa abre `/oauth2/authorize` en el navegador del sistema (como en 11.11) y en login-ui el usuario toca "Continuar con Google/Apple"; el resultado vuelve a la app por el redirect de esquema propio con el `code` de guardian. Es el camino recomendado: no requiere nada extra en la app.
+- **No funciona todavía: el botón nativo de Apple o de Google dentro de la app** (el SDK devuelve un `id_token` local y la app quiere canjearlo por tokens de guardian sin abrir el navegador). `jwt-bearer` y `token-exchange` existen, pero solo admiten **clientes confidenciales**, validan contra la JWKS **registrada a mano** del emisor de confianza (guardian no la descarga, y Apple y Google la rotan) y no comprueban un `nonce` de la app; una app móvil pública no puede guardar un secreto de cliente. Registrar Apple o Google como `trusted_issuer` para ese caso **no es seguro con lo que hay hoy**, así que no se documenta como receta. Queda como recorte para la **oleada 20 (login nativo)**, que traerá el intercambio de `id_token` nativo para clientes públicos con JWKS remota por la allowlist y `nonce`.

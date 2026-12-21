@@ -318,6 +318,43 @@ sequenceDiagram
 - **MFA federada**: `federatedMfaPolicy` por fuente: `require_local_mfa` (por defecto) o `trust_idp_amr`; solo con confianza explícita **y** un `amr` fuerte del IdP se omite el factor local.
 - El callback no lleva CSRF ni Origin: la protección es el `state` ligado a la interacción.
 
+#### Google y Apple
+
+Google es OIDC estándar con las particularidades del [preset](04b-api-administracion.md) (`hd`, `email_verified`). **Sign in with Apple** difiere en cuatro cosas, resueltas dentro del mismo módulo (sin duplicar el flujo):
+
+1. el `client_secret` es un JWT ES256 firmado por guardian con la `.p8` (se genera por canje);
+2. con los scopes `name email` Apple exige `response_mode=form_post`: el callback llega por **POST** `application/x-www-form-urlencoded` (`code`, `state`, `id_token`, y `user` solo la primera vez);
+3. el `id_token` trae `email_verified` como texto y, con email oculto, un correo relay;
+4. el nombre (`user`) no está verificado.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as Navegador
+  participant LUI as login-ui
+  participant AS as auth-server
+  participant A as Apple
+  LUI->>AS: POST /v1/interactions/:id/federate con sourceId de Apple
+  AS->>AS: crea la transaccion en la base con state HMAC, verificador PKCE y nonce cifrados
+  AS-->>LUI: redirectUrl a appleid.apple.com con response_mode form_post
+  LUI->>U: navega a Apple
+  U->>A: login con el ID de Apple
+  A->>U: pagina que envia un formulario POST cross-site
+  U->>AS: POST /v1/federation/callback con code, state, id_token y user solo la primera vez
+  AS->>AS: busca la transaccion por state HMAC sin cookie y la marca usada
+  AS->>AS: firma el client_secret JWT ES256 con la p8 cifrada
+  AS->>A: POST /auth/token con code, code_verifier y client_secret
+  A-->>AS: id_token firmado por Apple
+  AS->>AS: valida iss, aud o audiences, exp, iat y nonce contra la JWKS de Apple
+  AS->>AS: JIT por reglas y nombre de user solo si el usuario no tiene nombre
+  AS-->>U: Set-Cookie SSO y 303 a login-ui o a resume
+```
+
+- **CSRF y cookies.** Como el POST viene de otro sitio, no puede depender de una cookie `SameSite=Lax`: la transacción vive **en la base**, ligada al `state` (HMAC con clave, un solo uso atómico, vence en 600 s), no en una cookie. Por eso no hace falta `SameSite=None`. El `state` es el anti-CSRF: un POST sin `state` válido, repetido o vencido vuelve a login-ui con `error=federation_failed` y sin cookie. El `id_token` que llega en el formulario **se ignora**: la identidad sale del canje del código con el `client_secret`, nunca de lo que trae el navegador.
+- **303.** El POST se responde con `303 See Other` para que el navegador siga con GET (el `GET /v1/federation/callback` de Google y de los IdP genéricos sigue respondiendo `302`).
+- **Cookie SSO.** La cookie de sesión se fija en la respuesta del POST (una navegación de nivel superior) y el siguiente salto es un GET a `resume`, que sí la envía.
+- Fallos siempre genéricos: la razón queda en el log del servidor y el texto de Apple nunca llega al navegador.
+
 ### LDAP
 
 Sin redirecciones: el usuario ingresa email y contraseña en el mismo formulario (`POST /v1/interactions/:id/login`). El servidor hace bind de servicio, busca **exactamente una** entrada (filtro de igualdad escapado, sin inyección), hace bind con la contraseña del usuario y aprovisiona por JIT con un id estable (`entryUUID` por defecto). Config de la fuente: `url`, `baseDn`, `bindDn`, `loginAttribute` (`mail`), `subjectAttribute`, `emailAttribute`, `nameAttribute`, `startTls`. Una contraseña vacía nunca se manda al servidor LDAP. El destino debe estar en `OUTBOUND_ALLOWED_HOSTS` y va detrás de un circuit breaker.

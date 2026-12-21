@@ -52,7 +52,7 @@ Textos personalizables en todas las pantallas de login-ui (por idioma `es`/`en`/
 
 ### Login (`/`, `/login`) — `login`
 
-- **Qué hace:** pide correo y contraseña; si el tenant tiene captcha activo para la acción, muestra el widget (`gd-captcha`); ofrece federación (`gd-federation`, un botón por fuente OIDC), passkey como primer factor (`gd-passkey`, `screenId` `passkey`) y enlaces a restablecer contraseña y registro (`gd-links`).
+- **Qué hace:** pide correo y contraseña; si el tenant tiene captcha activo para la acción, muestra el widget (`gd-captcha`); ofrece federación (`gd-federation`, un botón por fuente OIDC; las fuentes de **Google** y **Apple** muestran su botón de marca "Continuar con Google" / "Continuar con Apple" con un ícono SVG decorativo y las clases `gd-provider gd-provider--google|apple`, sin estilos en línea; el resto usa "Continuar con <nombre>"), passkey como primer factor (`gd-passkey`, `screenId` `passkey`) y enlaces a restablecer contraseña y registro (`gd-links`).
 - **Permisos:** ninguno (pantalla pública); la autoridad es la interacción en curso.
 - **Endpoints:** `GET /v1/interactions/:id` (describe la interacción), `POST /v1/interactions/:id/login`, `POST /v1/interactions/:id/federate`, `POST /v1/interactions/:id/passkey/options` y `.../passkey/verify`, `GET /v1/tenants/:slug/captcha` (política) y `GET /v1/tenants/:slug/branding`.
 - **Personalizable:** `loginTitle`, `loginSubtitle`, `footer`, logo, y el tema del widget con `screens.captcha-widget` (`theme`, `primary`, `radius`).
@@ -349,6 +349,8 @@ Dos listas: consumers (sistemas que llaman) y sources (sistemas que exponen APIs
 ### Identidades — `admin-sources`
 
 Fuentes de identidad (`internal`, `oidc-federation`, `ldap`, `remote-verifier`, `trusted-issuer`) y sus reglas JIT. En cada fuente que no es `internal` está **Reglas de mapeo de <fuente>**: atributo del usuario externo (grupos, departamento...) a un rol del tenant o a un claim, con operador (`equals`, `suffix`, `glob`, `regex` RE2), activar o inactivar, borrar y restaurar. El servidor rechaza roles privilegiados, claims reservados y claims fuera de la allowlist, y muestra las razones cerradas. Permisos: `identity-sources:create|update|delete`. Endpoints bajo `/v1/admin/tenants/:tenantId/identity-sources`.
+
+En **Nueva fuente** hay una **Plantilla de proveedor** (la lista sale de `GET .../identity-sources/presets`): con **Google** pide el ID y el secreto de cliente (campo de contraseña, solo escritura), los dominios de Workspace permitidos (`hd`, separados por coma) y la casilla _Vincular cuentas locales por email verificado_ (apagada, con ayuda contextual); con **Apple** pide Team ID, Key ID, Services ID, la clave privada `.p8` (solo escritura: nunca se vuelve a mostrar, solo `hasSecret`), audiencias extra (bundle ids) y la misma casilla. Debajo del selector avisa qué hosts agregar a la allowlist de salida (`OUTBOUND_ALLOWED_HOSTS`). El servidor completa issuer, endpoints y scopes, y muestra las razones cerradas de un 422. Crear exige step-up. i18n es/en/pt.
 
 ### Captcha — `admin-captcha`
 

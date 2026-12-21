@@ -415,3 +415,43 @@ Cada workflow agrupa por `workflow + rama`. Solo los PR cancelan la corrida ante
 ### Dependencias de CI con hashes
 
 Los `pip install` de CI usan `--require-hashes` (`docs/examples/no-libs/python/requirements.txt` y `spec/reference/requirements-pq.txt`, generados con `pip-compile --generate-hashes` desde el `.in` del mismo directorio). Para actualizar una versión, editá el `.in` y regenerá el `.txt`.
+
+## 12.9 Login con Google y con Apple: allowlist de salida y rotación de la clave `.p8`
+
+### Allowlist de salida
+
+El token endpoint y la JWKS de cada proveedor son llamadas de salida y deben estar en `OUTBOUND_ALLOWED_HOSTS` **antes** de crear la fuente (si no, la API responde 422 `config.tokenEndpoint` o `config.jwksUri`):
+
+| Proveedor | Hosts                                                                |
+| --------- | -------------------------------------------------------------------- |
+| Google    | `accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com` |
+| Apple     | `appleid.apple.com`                                                  |
+
+```bash
+OUTBOUND_ALLOWED_HOSTS=accounts.google.com,oauth2.googleapis.com,www.googleapis.com,appleid.apple.com
+```
+
+La pantalla de la consola y `GET /v1/admin/tenants/:tenantId/identity-sources/presets` muestran esta lista por plantilla. El navegador del usuario visita `accounts.google.com` y `appleid.apple.com` por su cuenta; esa visita no pasa por la allowlist del servidor.
+
+### Rotar la clave `.p8` de Apple
+
+La `.p8` es el secreto de la fuente (cifrada con GEE-1, nunca se devuelve). Apple deja tener varias keys activas a la vez, así que la rotación no corta el servicio:
+
+1. En Apple Developer creá una **key nueva** con "Sign in with Apple" y bajá su `.p8`; anotá su Key ID.
+2. `PATCH /v1/admin/tenants/$T/identity-sources/$SRC` con el `config` actualizado (`keyId` nuevo; el resto igual) **y** `secret` = la `.p8` nueva, en la misma llamada (si no, el canje firmaría con la clave vieja bajo el `kid` nuevo). Exige step-up y valida que sea una EC P-256 (422 `secret` si no).
+3. Probá un login con Apple. El `client_secret` se firma por canje, así que el cambio rige desde el siguiente login, sin reinicio.
+4. Revocá la key vieja en Apple.
+
+Si se compromete la `.p8`, revocala en Apple primero (corta el riesgo de inmediato) y después seguí los pasos 1 a 3. No hay caché que invalidar: nada del `client_secret` sobrevive 10 minutos.
+
+### Revocaciones desde Apple y baja de usuarios
+
+Cuando una persona revoca el acceso desde su ID de Apple, o borra su cuenta de Apple, Apple puede avisar por **notificaciones servidor a servidor**; guardian **no las recibe todavía** (recorte de esta versión). Mientras tanto, la cuenta sigue en guardian pero no puede volver a entrar por Apple (Apple deja de emitir códigos). Si la baja es obligatoria, desactivala desde Usuarios. Para Google no hay notificación equivalente.
+
+### Rotar el secreto de cliente de Google
+
+`PATCH` con `secret` nuevo (la consola de Google permite dos secretos activos a la vez: cargá el nuevo, probá y deshabilitá el viejo).
+
+### Qué mirar si falla
+
+El navegador siempre ve `error=federation_failed`. El motivo está en el log del servidor (`Federación rechazada (<código>)`): `FEDERATION_SECRET` (la `.p8` no se pudo descifrar o no es una clave P-256), `FEDERATION_AUD`/`FEDERATION_ISS`/`FEDERATION_NONCE`, `FEDERATION_HD` (cuenta fuera del dominio de Workspace permitido) o un error del IdP en el canje (`FEDERATION_NO_ID_TOKEN`, por ejemplo `invalid_client` si el Team ID, el Key ID o el Services ID no coinciden con los de Apple). Los eventos de auditoría relevantes son `JIT_PROVISIONED`, `JIT_DENIED` (`JIT_RULE_DENIED`, `JIT_EMAIL_CONFLICT`, `JIT_NO_EMAIL`) y `JIT_LINKED`.

@@ -393,25 +393,26 @@ curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/users/$USER_ID/permissions" \
 
 `SourceView`: `{ id, kind, name, enabled, status, deletedAt, priority, config, hasSecret, federatedMfaPolicy, createdAt }`. `status` es `active`, `disabled` o `deleted`.
 
-| Campo                | Reglas                                                                                                                                                       |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `kind`               | `internal`, `oidc_federation`, `ldap`, `remote_verifier`, `trusted_issuer` (solo al crear).                                                                  |
-| `name`               | 1 a 64.                                                                                                                                                      |
-| `enabled`            | boolean. En PATCH, `status` (`active` \| `disabled`) equivale; si vienen los dos, manda `status`.                                                            |
-| `priority`           | entero 0 a 10000.                                                                                                                                            |
-| `config`             | objeto **no secreto**, hasta 8192 bytes serializado. Una clave que parezca secreto (`secret`, `password`, `credential`, `private`, `api_key`...) se rechaza. |
-| `secret`             | 1 a 512. Se cifra con GEE-1; nunca se devuelve (`hasSecret`).                                                                                                |
-| `rotateSecret`       | PATCH, solo `remote_verifier`: genera una clave compartida nueva y la devuelve **una vez**.                                                                  |
-| `federatedMfaPolicy` | `trust_idp_amr` \| `require_local_mfa` (solo significativa en `oidc_federation`).                                                                            |
+| Campo                | Reglas                                                                                                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`               | `internal`, `oidc_federation`, `ldap`, `remote_verifier`, `trusted_issuer` (solo al crear).                                                                                           |
+| `preset`             | Solo al crear y solo con `oidc_federation`: `google` \| `apple`. El servidor completa issuer, endpoints, JWKS y scopes (ver [6.0](#60-plantillas-google-y-apple-sign-in-with-apple)). |
+| `name`               | 1 a 64.                                                                                                                                                                               |
+| `enabled`            | boolean. En PATCH, `status` (`active` \| `disabled`) equivale; si vienen los dos, manda `status`.                                                                                     |
+| `priority`           | entero 0 a 10000.                                                                                                                                                                     |
+| `config`             | objeto **no secreto**, hasta 8192 bytes serializado. Una clave que parezca secreto (`secret`, `password`, `credential`, `private`, `api_key`...) se rechaza.                          |
+| `secret`             | 1 a 512. Se cifra con GEE-1; nunca se devuelve (`hasSecret`).                                                                                                                         |
+| `rotateSecret`       | PATCH, solo `remote_verifier`: genera una clave compartida nueva y la devuelve **una vez**.                                                                                           |
+| `federatedMfaPolicy` | `trust_idp_amr` \| `require_local_mfa` (solo significativa en `oidc_federation`).                                                                                                     |
 
 Claves de `config` por tipo (las que lee el código):
 
-| Tipo                         | Obligatorias                                                                         | Opcionales                                                                                                    |
-| ---------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `ldap`                       | `url` (`ldap:` o `ldaps:`), `baseDn`; `secret` si hay `bindDn`                       | `bindDn`, `startTls`, `loginAttribute`, `emailAttribute`, `nameAttribute`, `subjectAttribute`, `claimMapping` |
-| `oidc_federation`            | `authorizationEndpoint`, `tokenEndpoint`, `issuer`, `clientId`, y `jwksUri` o `jwks` | `scope`, `tokenAuthMethod`, `emailClaim`, `nameClaim`, `allowedAlgs`, `trustUnverifiedEmail`, `claimMapping`  |
-| `remote_verifier`            | `url` (https)                                                                        | `trustEmail`, `claimMapping`; el `secret` es la clave GRS-1 compartida (se genera si no se envía)             |
-| `internal`, `trusted_issuer` | sin validación de `config`                                                           |                                                                                                               |
+| Tipo                         | Obligatorias                                                                         | Opcionales                                                                                                                                                                                                                                                            |
+| ---------------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ldap`                       | `url` (`ldap:` o `ldaps:`), `baseDn`; `secret` si hay `bindDn`                       | `bindDn`, `startTls`, `loginAttribute`, `emailAttribute`, `nameAttribute`, `subjectAttribute`, `claimMapping`                                                                                                                                                         |
+| `oidc_federation`            | `authorizationEndpoint`, `tokenEndpoint`, `issuer`, `clientId`, y `jwksUri` o `jwks` | `scope`, `tokenAuthMethod`, `emailClaim`, `nameClaim`, `allowedAlgs`, `trustUnverifiedEmail`, `claimMapping`, `provider`, `allowedHostedDomains`, `audiences`, `teamId`, `keyId`, `linkByVerifiedEmail` (ver [6.0](#60-plantillas-google-y-apple-sign-in-with-apple)) |
+| `remote_verifier`            | `url` (https)                                                                        | `trustEmail`, `claimMapping`; el `secret` es la clave GRS-1 compartida (se genera si no se envía)                                                                                                                                                                     |
+| `internal`, `trusted_issuer` | sin validación de `config`                                                           |                                                                                                                                                                                                                                                                       |
 
 En producción las URLs deben ser `https:` (`ldap:` solo con `startTls: true`) y el host de cada URL (salvo `authorizationEndpoint`) debe estar en `OUTBOUND_ALLOWED_HOSTS`. Error: **422** `SOURCE_CONFIG` con `reasons` como `config.url`, `config.baseDn`, `secret`, `config.size`.
 
@@ -430,6 +431,45 @@ curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/identity-sources" \
 ```
 
 Crear y modificar requieren **step-up** (definen cómo se confía en un IdP externo). En la respuesta de `remote_verifier` sin `secret` explícito, aparece `"secret": "<valor>"` una única vez. Flujo completo: [5. Flujos](05-flujos.md), federación.
+
+### 6.0 Plantillas Google y Apple (Sign in with Apple)
+
+Google y Apple se administran como una fuente `oidc_federation` más (mismo flujo, mismas reglas JIT, misma política MFA federada); la plantilla (`preset`) solo completa lo que ya sabe el proveedor y agrega las diferencias de protocolo. La consola las ofrece en **Fuentes de identidad → Nueva fuente → Plantilla de proveedor**.
+
+`GET /v1/admin/tenants/:tenantId/identity-sources/presets` (permiso `identity-sources:read`) devuelve `{ items: [{ id, name, config, fields, outboundHosts }] }`: `config` es lo fijo del proveedor, `fields` lo que hay que pedir (`kind`: `text`, `list`, `secret`, `boolean`) y `outboundHosts` los hosts que el operador debe agregar a `OUTBOUND_ALLOWED_HOSTS` (ver [12.9](12-operacion.md)). Con `preset`, lo fijo del proveedor **pisa** lo que mande el cliente (issuer, endpoints, JWKS, scope y `provider`), así que una plantilla no sirve para apuntar a otro host.
+
+| Plantilla | Campos que se envían                                                                                                                                                        | Hosts de salida                                                      |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `google`  | `config.clientId`; `secret` = secreto de cliente; opcionales `config.allowedHostedDomains`, `config.linkByVerifiedEmail`                                                    | `accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com` |
+| `apple`   | `config.teamId`, `config.keyId`, `config.clientId` (el **Services ID**); `secret` = clave privada `.p8` en PEM; opcionales `config.audiences`, `config.linkByVerifiedEmail` | `appleid.apple.com`                                                  |
+
+- **Google**: issuer `https://accounts.google.com`, scope `openid email profile`, `email_verified` obligatorio para el JIT. `allowedHostedDomains` (lista de hasta 20 dominios) restringe a cuentas de Google Workspace: el `id_token` debe traer el claim `hd` y coincidir (sin distinguir mayúsculas); una cuenta personal de `gmail.com` no trae `hd` y se rechaza. Con **un solo** dominio, el servidor también manda `hd=<dominio>` a Google como pista de la pantalla de selección de cuenta; el control real es el claim, no la pista.
+- **Apple**: scope `name email` con `response_mode=form_post` (el callback llega por **POST**, ver [5.8](05-flujos.md)). El `client_secret` que Apple pide en el canje no es una cadena fija: es un **JWT ES256** firmado por guardian con la `.p8` (header `kid` = Key ID; claims `iss` = Team ID, `sub` = Services ID, `aud` = `https://appleid.apple.com`, `iat`, `exp` a 10 minutos; se firma uno nuevo por canje). La `.p8` es el `secret` de la fuente: se cifra con GEE-1, **nunca se devuelve** (solo `hasSecret`) ni se loguea, y se valida al guardar (debe ser una clave EC P-256 legible; si no, 422 con `reasons: ["secret"]`). `audiences` lista audiencias extra aceptadas en el `id_token` (por ejemplo el bundle id de una app nativa); el `id_token` de la web trae como `aud` el Services ID. El `email_verified` de Apple puede venir como texto `"true"` y se acepta. Si el usuario eligió **ocultar su email**, Apple entrega un correo de relay (`is_private_email`): el JIT funciona igual, pero ese email es un reenvío de Apple, no la dirección real de la persona.
+- **El nombre de Apple no es identidad.** Apple manda el nombre solo la primera vez, en el campo `user` del POST; no está verificado. Se sanea (texto, sin caracteres de control, 100 caracteres) y **solo completa un nombre vacío** (alta JIT o usuario vinculado sin nombre): nunca pisa uno existente ni se usa para emails o roles.
+- **Vincular cuentas locales por email: `linkByVerifiedEmail`** (por defecto **apagado**). Sin el flag, un email federado que coincide con una cuenta local se rechaza (`JIT_EMAIL_CONFLICT`, auditado): evita que un IdP que afirma un email ajeno tome una cuenta. Con el flag encendido se vincula solo si se cumple **todo**: el IdP afirma `email_verified` (no vale `trustUnverifiedEmail`), la cuenta local está activa, sin borrado lógico, con el email verificado en guardian, sin `externalId` y es de la fuente `internal` o sin fuente (nunca una cuenta de LDAP ni ya federada). El vínculo guarda `externalId` e `identitySourceId` de la fuente, deja el evento `JIT_LINKED` (`action: jit.link`, `reason: JIT_LINKED_BY_EMAIL`, es/en/pt) y encender el flag queda auditado como `admin.identity-sources.link-by-email.enable`. Las contraseñas locales siguen funcionando.
+- Los usuarios que **revocan** el acceso desde Apple (Ajustes → ID de Apple → Iniciar sesión con Apple) siguen existiendo en guardian: las notificaciones servidor a servidor de Apple (consent-revoked, account-delete) **quedan fuera de esta versión**. Hasta entonces, desactivá o borrá al usuario desde la consola si la baja es obligatoria; el siguiente login por Apple fallará de todos modos porque Apple ya no emite el código.
+
+```bash
+# Google (restringido a un dominio de Workspace)
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/identity-sources" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"kind":"oidc_federation","preset":"google","name":"Google",
+       "config":{"clientId":"123456-abc.apps.googleusercontent.com","allowedHostedDomains":["example.com"]},
+       "secret":"secreto-de-cliente-de-google"}'
+
+# Apple (la .p8 en PEM, como cadena JSON con \n)
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/identity-sources" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d "$(jq -n --rawfile key AuthKey_KEY1234567.p8 '{
+        kind:"oidc_federation", preset:"apple", name:"Apple",
+        config:{teamId:"TEAM123456", keyId:"KEY1234567", clientId:"com.example.web",
+                audiences:["com.example.app"]},
+        secret:$key}')"
+```
+
+Errores **422** `SOURCE_CONFIG` con razones cerradas (nombres de campo, nunca valores): `kind` (preset con un tipo que no es `oidc_federation`), `secret` (falta, o la `.p8` no es una EC P-256), `config.clientId`, `config.teamId`, `config.keyId`, `config.provider`, `config.issuer`, `config.allowedHostedDomains`, `config.audiences`, `config.linkByVerifiedEmail`, `config.tokenEndpoint`/`config.jwksUri` (host fuera de `OUTBOUND_ALLOWED_HOSTS`). Crear y modificar exigen **step-up** como el resto de las fuentes, y cada alta y cambio queda en la auditoría (`admin.identity-sources.create|update`).
+
+También se puede declarar en el seed (`federationSources`, ver [12.9](12-operacion.md)).
 
 ### 6.1 Reglas de aprovisionamiento JIT
 
