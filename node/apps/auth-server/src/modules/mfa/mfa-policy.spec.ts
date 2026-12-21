@@ -7,7 +7,15 @@ import {
   requestedAcrLevel,
   satisfiesAcr,
 } from "./acr";
-import { parseTenantPolicy, resolvePolicy, validateMfaPolicyDocument } from "./mfa-policy";
+import {
+  clientRequiresMfa,
+  parseClientMfa,
+  parseTenantPolicy,
+  resolvePolicy,
+  tenantMfaReasons,
+  validateClientMfa,
+  validateMfaPolicyDocument,
+} from "./mfa-policy";
 
 describe("política MFA por tenant y rol", () => {
   it("sin política usa el modo por defecto y todos los factores", () => {
@@ -46,6 +54,85 @@ describe("política MFA por tenant y rol", () => {
     expect(
       validateMfaPolicyDocument({ mode: "x", roles: { a: { allowedFactors: ["fax"] } } }),
     ).toHaveLength(2);
+  });
+});
+
+describe("política MFA por cliente OAuth", () => {
+  const tenant = parseTenantPolicy({ mfa: { mode: "optional", roles: {} } });
+
+  it("sin política de cliente no cambia nada (ausente no aporta)", () => {
+    expect(resolvePolicy(tenant, "optional", [], undefined)).toEqual(
+      resolvePolicy(tenant, "optional", []),
+    );
+    expect(parseClientMfa(null)).toBeUndefined();
+    expect(parseClientMfa({})).toBeUndefined();
+    expect(parseClientMfa({ mode: "siempre", allowedFactors: [] })).toBeUndefined();
+  });
+
+  it("un cliente `required` sube un tenant `optional`", () => {
+    const client = parseClientMfa({ mode: "required" });
+    expect(clientRequiresMfa(client)).toBe(true);
+    expect(resolvePolicy(tenant, "optional", [], client).mode).toBe("required");
+  });
+
+  it("un cliente `optional` NO baja un tenant o un rol `required`", () => {
+    const strict = parseTenantPolicy({
+      mfa: { mode: "optional", roles: { admin: { mode: "required" } } },
+    });
+    const client = parseClientMfa({ mode: "optional" });
+    expect(resolvePolicy(strict, "optional", ["admin"], client).mode).toBe("required");
+    expect(
+      resolvePolicy(parseTenantPolicy({ mfa: { mode: "required" } }), "off", [], client).mode,
+    ).toBe("required");
+  });
+
+  it("un cliente `off` en la base se ignora: no puede bajar nada", () => {
+    expect(parseClientMfa({ mode: "off" })).toBeUndefined();
+  });
+
+  it("los factores son la intersección entre tenant, roles y cliente", () => {
+    const policy = parseTenantPolicy({
+      mfa: {
+        allowedFactors: ["totp", "email", "webauthn"],
+        roles: { a: { allowedFactors: ["totp", "webauthn"] } },
+      },
+    });
+    const client = parseClientMfa({ allowedFactors: ["webauthn", "sms"] });
+    expect(resolvePolicy(policy, "optional", ["a"], client).allowedFactors).toEqual(["webauthn"]);
+    expect(resolvePolicy(policy, "optional", [], client).allowedFactors).toEqual(["webauthn"]);
+  });
+
+  it("valida con razones cerradas (sin valores)", () => {
+    expect(validateClientMfa({ mode: "required", allowedFactors: ["totp"] })).toEqual([]);
+    expect(validateClientMfa({ mode: "off" })).toEqual(["mfa.mode"]);
+    expect(validateClientMfa({ allowedFactors: [] })).toEqual(["mfa.allowedFactors"]);
+    expect(validateClientMfa({ allowedFactors: ["totp", "totp"] })).toEqual(["mfa.allowedFactors"]);
+    expect(validateClientMfa({ extra: 1 })).toEqual(["mfa.unknownKey"]);
+    expect(validateClientMfa("x")).toEqual(["mfa"]);
+    expect(validateClientMfa(null)).toEqual(["mfa"]);
+  });
+
+  it("razones cerradas para el documento de tenant, sin nombres de rol", () => {
+    expect(tenantMfaReasons({ mode: "required", roles: { admin: { mode: "required" } } })).toEqual(
+      [],
+    );
+    const reasons = tenantMfaReasons({
+      mode: "x",
+      loginAlerts: "si",
+      nope: 1,
+      roles: { secretRole: { mode: "y", allowedFactors: ["fax"] } },
+    });
+    expect(reasons.sort()).toEqual(
+      [
+        "mfa.loginAlerts",
+        "mfa.mode",
+        "mfa.roles.allowedFactors",
+        "mfa.roles.mode",
+        "mfa.unknownKey",
+      ].sort(),
+    );
+    expect(JSON.stringify(reasons)).not.toContain("secretRole");
+    expect(tenantMfaReasons(3)).toEqual(["mfa"]);
   });
 });
 

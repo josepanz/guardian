@@ -35,6 +35,7 @@ import { WebauthnChallengeService } from "../mfa/webauthn-challenge.service";
 import { NotificationPort } from "../notifications/notification.port";
 import { SessionService } from "../session/session.service";
 import { TenantService } from "../tenants/tenant.service";
+import { WebhookEventsService } from "../webhooks/webhook-events.service";
 import { AccountNoticesService } from "./account-notices.service";
 import { PasswordPolicyService } from "./password-policy.service";
 import { normalizeDisplayName } from "./display-name";
@@ -112,6 +113,7 @@ export class SelfServiceService {
     private readonly notifications: NotificationPort,
     private readonly audit: AuditService,
     private readonly notices: AccountNoticesService,
+    private readonly events: WebhookEventsService,
   ) {}
 
   private async actor(p: SelfPrincipal): Promise<Actor> {
@@ -309,6 +311,13 @@ export class SelfServiceService {
       throw new ConflictException();
     }
     await this.prisma.mfaFactor.deleteMany({ where: { id: factor.id, userId: a.user.id } });
+    // Sin transacción en este punto: el evento se escribe justo después, best effort.
+    await this.events.emitSafe({
+      tenantId: a.tenant.id,
+      type: "user.mfa_removed",
+      subject: a.user.publicId,
+      data: { id: a.user.publicId, factor: factor.type },
+    });
     if (usableOthers.length === 0) {
       // Sin factores no hay nada que recuperar: los códigos restantes ya no sirven.
       await this.prisma.recoveryCode.deleteMany({ where: { userId: a.user.id } });
@@ -406,13 +415,18 @@ export class SelfServiceService {
       a.user.email.split("@")[0] ?? "",
     ]);
     if (!verdict.ok) throw new PolicyViolationException("PASSWORD_POLICY", verdict.reasons);
-    await this.prisma.userCredential.update({
-      where: { userId: a.user.id },
-      data: {
-        passwordHash: await hashPassword(next),
-        passwordChangedAt: this.clock.nowDate(),
-        mustChange: false,
-      },
+    const passwordHash = await hashPassword(next);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.userCredential.update({
+        where: { userId: a.user.id },
+        data: { passwordHash, passwordChangedAt: this.clock.nowDate(), mustChange: false },
+      });
+      await this.events.emit(tx, {
+        tenantId: a.tenant.id,
+        type: "user.password_changed",
+        subject: a.user.publicId,
+        data: { id: a.user.publicId, via: "self_service" },
+      });
     });
     await this.sessions.revokeOthersForUser(a.user.id, p.sessionId);
     await this.notifications.send({

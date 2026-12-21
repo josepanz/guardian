@@ -65,3 +65,6 @@ release:images:
     - docker buildx build --platform linux/amd64,linux/arm64 -f deploy/docker/auth-server.Dockerfile --target runtime
       --build-arg VERSION=$VERSION --build-arg REVISION=$CI_COMMIT_SHA
       -t $CI_REGISTRY_IMAGE/auth-server:$VERSION --push .
+    - docker buildx build --platform linux/amd64,linux/arm64 -f deploy/docker/standalone.Dockerfile --target runtime
+      --build-arg VERSION=$VERSION --build-arg REVISION=$CI_COMMIT_SHA
+      -t $CI_REGISTRY_IMAGE/standalone:$VERSION --push .

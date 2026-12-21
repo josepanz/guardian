@@ -7,10 +7,26 @@ on:
     branches:
       [master, qa, develop, "feature/**", "bugfix/**", "chore/**", "hotfix/**", "release/**"]
     paths:
-      ["node/**", "spec/**", "scripts/**", "**/*.md", ".github/workflows/ci-node.yml", ".nvmrc"]
+      [
+        "node/**",
+        "spec/**",
+        "scripts/**",
+        "docs/examples/**",
+        "**/*.md",
+        ".github/workflows/ci-node.yml",
+        ".nvmrc",
+      ]
   pull_request:
     paths:
-      ["node/**", "spec/**", "scripts/**", "**/*.md", ".github/workflows/ci-node.yml", ".nvmrc"]
+      [
+        "node/**",
+        "spec/**",
+        "scripts/**",
+        "docs/examples/**",
+        "**/*.md",
+        ".github/workflows/ci-node.yml",
+        ".nvmrc",
+      ]
   schedule:
     # Lunes 09:00 UTC: aviso de releases de seguridad de Node.
     - cron: "0 9 * * 1"

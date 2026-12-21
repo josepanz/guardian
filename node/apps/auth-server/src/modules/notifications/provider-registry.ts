@@ -97,7 +97,8 @@ export function buildProviderChains(
   };
 
   return {
-    sms: resolve("sms", n.smsChain),
+    // `NOTIFY_SMS_PROVIDERS=none`: apagado a propósito, ni console en desarrollo ni error en producción.
+    sms: n.smsDisabled ? [] : resolve("sms", n.smsChain),
     email: resolve("email", n.emailChain),
     warnings,
   };

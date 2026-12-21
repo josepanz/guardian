@@ -3,12 +3,24 @@
 // declaración explícita: permiso, scope, acr, `authenticated` o `@Public`).
 import { checkStepUp } from "./acr.js";
 import { AccessError, AuthorizationError, StepUpRequiredError } from "./errors.js";
-import { allPermissionsGranted, scopeCovers } from "./permissions.js";
+import {
+  allPermissionsGranted,
+  allResourcePermissionsGranted,
+  scopeCovers,
+} from "./permissions.js";
 import type { GuardianPipeline, GuardianRequest, Principal } from "./pipeline.js";
 
 export interface Requirement {
   /** La identidad debe tener TODOS estos permisos `recurso:acción`. */
   readonly permissions?: readonly string[];
+  /**
+   * Permisos de RECURSO (catálogo de la API del integrador): TODOS deben estar en el claim
+   * `permissions`, con la gramática ampliada (`orders:items:read`). Si se indica `audience`, el token
+   * también debe haberse emitido para ese recurso.
+   */
+  readonly resourcePermissions?: readonly string[];
+  /** `aud` que el token debe incluir (el recurso al que se llama). */
+  readonly audience?: string;
   readonly scopes?: readonly string[];
   /** `all` (default) o `any` para `scopes`. */
   readonly scopeMatch?: "all" | "any";
@@ -42,6 +54,7 @@ export const allOf = (...nodes: readonly PolicyNode[]): AllOf => ({ kind: "allOf
 export function isEmptyLeaf(n: Leaf): boolean {
   return (
     (n.permissions?.length ?? 0) === 0 &&
+    (n.resourcePermissions?.length ?? 0) === 0 &&
     (n.scopes?.length ?? 0) === 0 &&
     n.acr === undefined &&
     n.maxAge === undefined &&
@@ -49,10 +62,25 @@ export function isEmptyLeaf(n: Leaf): boolean {
   );
 }
 
+/** `aud` del token (cadena o lista); vacío si la credencial no lo lleva (API key, GRS). */
+function audienceOf(principal: Principal): readonly string[] {
+  const aud = principal.claims.aud;
+  if (typeof aud === "string") return [aud];
+  return Array.isArray(aud) ? aud.filter((a): a is string => typeof a === "string") : [];
+}
+
 /** Aplica una hoja a una identidad ya autenticada. */
 export function authorize(principal: Principal, need: Requirement, nowSeconds: number): void {
   if (need.permissions !== undefined && need.permissions.length > 0) {
     if (!allPermissionsGranted(principal.permissions, need.permissions)) {
+      throw new AuthorizationError("PERMISSION_DENIED");
+    }
+  }
+  if (need.audience !== undefined && !audienceOf(principal).includes(need.audience)) {
+    throw new AuthorizationError("AUDIENCE_MISMATCH");
+  }
+  if (need.resourcePermissions !== undefined && need.resourcePermissions.length > 0) {
+    if (!allResourcePermissionsGranted(principal.permissions, need.resourcePermissions)) {
       throw new AuthorizationError("PERMISSION_DENIED");
     }
   }

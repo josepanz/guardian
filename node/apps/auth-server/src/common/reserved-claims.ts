@@ -10,6 +10,8 @@ export const RESERVED_CLAIMS: ReadonlySet<string> = new Set([
   "nbf",
   "jti",
   "scope",
+  // Permisos del recurso pedido (oleada 18b): los calcula el servidor desde el catálogo.
+  "permissions",
   "cnf",
   "tenant",
   // el resto de los claims propios del token (TOKENS §1) y del protocolo

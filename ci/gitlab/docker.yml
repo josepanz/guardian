@@ -12,6 +12,7 @@ deploy:static-checks:
     - chmod +x /usr/local/bin/hadolint
     - hadolint --failure-threshold error deploy/docker/*.Dockerfile
     - docker compose --profile full config -q
+    - docker compose --profile standalone config -q
     - for env in dev qa prod; do kubectl kustomize deploy/k8s/overlays/$env >/dev/null; done
     # componente opcional de seed, sobre el overlay prod
     - |
@@ -42,13 +43,14 @@ docker:other-images:
   extends: .docker-build
   parallel:
     matrix:
-      - IMAGE: [auth-server-migrate, login-ui, admin-console]
+      - IMAGE: [auth-server-migrate, login-ui, admin-console, standalone]
   script:
     - |
       case "$IMAGE" in
         auth-server-migrate) file=auth-server; target="--target migrate" ;;
         login-ui) file=login-ui; target="" ;;
         admin-console) file=admin-console; target="" ;;
+        standalone) file=standalone; target="" ;;
       esac
       docker build -f deploy/docker/$file.Dockerfile $target --build-arg REVISION=$CI_COMMIT_SHA \
         -t $CI_REGISTRY_IMAGE/$IMAGE:$CI_COMMIT_SHORT_SHA .

@@ -136,6 +136,13 @@ export type {
   VerifyRemoteVerifierRequestOptions,
   VerifyRemoteVerifierResponseOptions,
 } from "./remote-verifier.js";
+export { MemoryWebhookEventStore, verifyWebhook } from "./webhook.js";
+export type {
+  VerifiedWebhook,
+  VerifyWebhookOptions,
+  WebhookEvent,
+  WebhookEventStore,
+} from "./webhook.js";
 export { MemoryNonceStore, RedisNonceStore } from "./nonce-store.js";
 export type { NonceStore, RedisLike } from "./nonce-store.js";
 export {

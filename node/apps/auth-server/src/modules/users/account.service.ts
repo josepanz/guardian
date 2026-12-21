@@ -20,6 +20,7 @@ import { asConfig, cfgBool, cfgObject } from "../identity/source-config";
 import { NotificationPort } from "../notifications/notification.port";
 import { SessionService } from "../session/session.service";
 import { TenantService } from "../tenants/tenant.service";
+import { WebhookEventsService } from "../webhooks/webhook-events.service";
 import { PasswordPolicyService } from "./password-policy.service";
 import { UserTokenService } from "./user-token.service";
 
@@ -42,6 +43,7 @@ export class AccountService {
     private readonly sessions: SessionService,
     private readonly audit: AuditService,
     private readonly emailFlows: EmailRuleFlowsService,
+    private readonly events: WebhookEventsService,
   ) {}
 
   private async tenantOr404(slug: string): Promise<Tenant> {
@@ -124,6 +126,19 @@ export class AccountService {
         });
         await tx.userCredential.create({ data: { userId: created.id, passwordHash } });
         await tx.tenantMembership.create({ data: { tenantId: tenant.id, userId: created.id } });
+        await this.events.emit(tx, {
+          tenantId: tenant.id,
+          type: "user.created",
+          subject: created.publicId,
+          data: {
+            id: created.publicId,
+            email: created.email,
+            displayName: created.displayName,
+            status: created.status,
+            emailVerified: created.emailVerified,
+            origin: "self_registration",
+          },
+        });
         return created;
       });
     } catch (e) {
@@ -150,9 +165,18 @@ export class AccountService {
       where: { id: consumed.userId, tenantId: tenant.id, deletedAt: null },
     });
     if (user === null) throw new BadRequestException();
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { emailVerified: true, ...(user.status === "pending" ? { status: "active" } : {}) },
+    const status = user.status === "pending" ? "active" : user.status;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: { emailVerified: true, ...(user.status === "pending" ? { status: "active" } : {}) },
+      });
+      await this.events.emit(tx, {
+        tenantId: tenant.id,
+        type: "user.email_verified",
+        subject: user.publicId,
+        data: { id: user.publicId, status },
+      });
     });
     await this.auditUser(tenant, user, "verify-email");
   }
@@ -208,6 +232,20 @@ export class AccountService {
         where: { id: user.id },
         data: { failedLoginCount: 0, lockedUntil: null },
       });
+      await this.events.emit(tx, {
+        tenantId: tenant.id,
+        type: "user.password_changed",
+        subject: user.publicId,
+        data: { id: user.publicId, via: "reset" },
+      });
+      if (user.lockedUntil !== null && user.lockedUntil.getTime() > now.getTime()) {
+        await this.events.emit(tx, {
+          tenantId: tenant.id,
+          type: "user.unlocked",
+          subject: user.publicId,
+          data: { id: user.publicId, reason: "password_reset" },
+        });
+      }
     });
     await this.sessions.revokeAllForUser(user.id);
     await this.notifications.send({

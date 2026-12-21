@@ -44,7 +44,20 @@ describe("fuente internal: registro, verificación y reset (e2e, sin base)", () 
     if (tenantRow === undefined) throw new Error("sin tenant");
     tenantRow.settings = { registration: { enabled: true } };
     outbox = t.app.get(ConsoleNotificationAdapter).outbox;
+    // Un endpoint suscripto a la familia `user.*`: el registro, la verificación y el reset emiten eventos.
+    await t.prisma.webhookEndpoint.create({
+      data: {
+        tenantId: tenantRow.id,
+        endpointId: "wh_account",
+        name: "Cuenta",
+        url: "https://hooks.example.com/in",
+        events: ["user.*"],
+      },
+    });
   });
+
+  const eventsOf = (userPublicId: string): string[] =>
+    t.prisma.webhookEvent.rows.filter((e) => e.subject === userPublicId).map((e) => String(e.type));
   afterAll(async () => {
     await t.app.close();
   });
@@ -85,6 +98,13 @@ describe("fuente internal: registro, verificación y reset (e2e, sin base)", () 
         emailVerified: true,
       });
       expect(await login()).toBe(200);
+      // registro y verificación quedaron en el outbox, con el correo solo en `user.created`
+      expect(eventsOf(String(user?.publicId))).toEqual(["user.created", "user.email_verified"]);
+      expect(t.prisma.webhookEvent.rows[0]?.payload).toMatchObject({
+        email,
+        origin: "self_registration",
+        status: "pending",
+      });
       // el token es de un solo uso
       await post("/v1/tenants/demo/verify-email", { token }).expect(400);
     });
@@ -193,6 +213,10 @@ describe("fuente internal: registro, verificación y reset (e2e, sin base)", () 
         .set("Authorization", `Bearer ${String(tokens.access_token)}`)
         .expect(401);
       expect(outbox.some((m) => m.template === "password-changed" && m.to === EMAIL)).toBe(true);
+      expect(eventsOf(world.user.publicId)).toContain("user.password_changed");
+      expect(
+        t.prisma.webhookEvent.rows.find((e) => e.type === "user.password_changed")?.payload,
+      ).toEqual({ id: world.user.publicId, via: "reset" });
 
       // un solo uso: el mismo token no vuelve a servir
       await post("/v1/tenants/demo/password-reset/confirm", {

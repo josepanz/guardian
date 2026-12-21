@@ -24,9 +24,20 @@ import {
   type SigningKeyOnce,
   type WebhookView,
 } from "../../modules/admin/admin-webhooks.service";
+import {
+  AdminWebhookDeliveriesService,
+  type CatalogView,
+  type DeliveryDetail,
+  type DeliveryView,
+} from "../../modules/admin/admin-webhook-deliveries.service";
 import { ACR_MFA } from "../../modules/mfa/acr";
 import { IncludeDeletedQuery } from "./admin-dto";
-import { CreateWebhookDto, UpdateWebhookDto, WebhookStatusDto } from "./admin-gaps-dto";
+import {
+  CreateWebhookDto,
+  UpdateWebhookDto,
+  WebhookDeliveriesQuery,
+  WebhookStatusDto,
+} from "./admin-gaps-dto";
 
 const STEP_UP = { acr: ACR_MFA, maxAge: 900 } as const;
 
@@ -35,6 +46,7 @@ export class AdminWebhooksController {
   constructor(
     private readonly webhooks: AdminWebhooksService,
     private readonly visibility: AdminVisibilityService,
+    private readonly deliveries: AdminWebhookDeliveriesService,
   ) {}
 
   @Get()
@@ -44,6 +56,13 @@ export class AdminWebhooksController {
     @Query() q: IncludeDeletedQuery,
   ): Promise<Page<WebhookView>> {
     return this.webhooks.list(admin.tenantId, await this.visibility.options(admin, q));
+  }
+
+  /** Catálogo cerrado de eventos suscribibles (la consola lo usa para el selector). */
+  @Get("events")
+  @RequirePermissions("webhooks:read")
+  catalog(): CatalogView {
+    return this.deliveries.catalog();
   }
 
   @Post()
@@ -122,5 +141,50 @@ export class AdminWebhooksController {
   ): Promise<WebhookView & { signingKey: SigningKeyOnce }> {
     const { webhook, signingKey } = await this.webhooks.restore(admin, webhookId);
     return { ...webhook, signingKey };
+  }
+
+  // ------------------------------------------------------------------ entregas (oleada 18c)
+
+  @Get(":webhookId/deliveries")
+  @RequirePermissions("webhooks:read")
+  listDeliveries(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("webhookId") webhookId: string,
+    @Query() q: WebhookDeliveriesQuery,
+  ): Promise<Page<DeliveryView>> {
+    return this.deliveries.list(admin.tenantId, webhookId, q);
+  }
+
+  @Get(":webhookId/deliveries/:deliveryId")
+  @RequirePermissions("webhooks:read")
+  getDelivery(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("webhookId") webhookId: string,
+    @Param("deliveryId") deliveryId: string,
+  ): Promise<DeliveryDetail> {
+    return this.deliveries.get(admin.tenantId, admin.tenantPublicId, webhookId, deliveryId);
+  }
+
+  /** Reentrega: una entrega nueva del mismo evento (mismo `id`). */
+  @Post(":webhookId/deliveries/:deliveryId/redeliver")
+  @HttpCode(202)
+  @RequirePermissions("webhooks:update")
+  redeliver(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("webhookId") webhookId: string,
+    @Param("deliveryId") deliveryId: string,
+  ): Promise<DeliveryView> {
+    return this.deliveries.redeliver(admin, webhookId, deliveryId);
+  }
+
+  /** Envía un evento de prueba (`webhook.test`) a este endpoint. */
+  @Post(":webhookId/test")
+  @HttpCode(202)
+  @RequirePermissions("webhooks:update")
+  sendTest(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("webhookId") webhookId: string,
+  ): Promise<DeliveryView> {
+    return this.deliveries.sendTest(admin, webhookId);
   }
 }

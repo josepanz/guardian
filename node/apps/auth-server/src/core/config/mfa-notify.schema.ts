@@ -7,6 +7,9 @@ import { LOCALES, type Locale } from "./locales";
 
 type Env = Readonly<Record<string, unknown>>;
 
+/** Valor explícito que apaga un canal a propósito (solo SMS; el email no se puede apagar). */
+export const NOTIFY_CHANNEL_OFF = "none";
+
 export const NOTIFY_PROVIDER_NAMES = {
   sms: ["twilio", "infobip", "aws-sns", "console"],
   email: ["smtp", "ses", "sendgrid", "console"],
@@ -62,9 +65,20 @@ function chain(
   allowed: readonly string[],
   name: string,
   problems: string[],
+  canBeOff: boolean,
 ): readonly string[] | undefined {
   if (raw === undefined) return undefined;
   const list = csv(raw);
+  if (list.includes(NOTIFY_CHANNEL_OFF)) {
+    if (!canBeOff) {
+      problems.push(
+        `${name}: none no se admite (el email sirve a la verificación y al restablecimiento de contraseña)`,
+      );
+    } else if (list.length > 1) {
+      problems.push(`${name}: none no se combina con otros proveedores`);
+    }
+    return [];
+  }
   if (!list.every((p) => allowed.includes(p))) {
     problems.push(`${name}: proveedores válidos ${allowed.join(", ")}`);
   }
@@ -133,13 +147,16 @@ export function buildNotificationsConfig(
       NOTIFY_PROVIDER_NAMES.sms,
       "NOTIFY_SMS_PROVIDERS",
       problems,
+      true,
     ),
     emailChain: chain(
       str("NOTIFY_EMAIL_PROVIDERS"),
       NOTIFY_PROVIDER_NAMES.email,
       "NOTIFY_EMAIL_PROVIDERS",
       problems,
+      false,
     ),
+    smsDisabled: csv(str("NOTIFY_SMS_PROVIDERS") ?? "").includes(NOTIFY_CHANNEL_OFF),
     defaultPhonePrefix: str("NOTIFY_DEFAULT_PHONE_PREFIX"),
     defaultLocale: env.NOTIFY_DEFAULT_LOCALE as Locale,
     emailFrom: from,

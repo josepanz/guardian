@@ -585,6 +585,8 @@ export interface OAuthClient {
   readonly tokenEndpointAuthMethod: string;
   /** Perfil de firma de tokens propio; `null` hereda el del tenant. */
   readonly tokenProfile: string | null;
+  /** Política MFA propia del cliente; `null` = no aporta (rigen tenant y roles). */
+  readonly mfa: { readonly mode: string | null; readonly allowedFactors: readonly string[] } | null;
   readonly secrets: readonly OAuthSecret[];
   readonly jwks: readonly OAuthJwk[];
 }
@@ -602,6 +604,15 @@ export const oauthClient: Parser<OAuthClient> = obj<OAuthClient>({
   audiences: withDefault(strings, []),
   tokenEndpointAuthMethod: str,
   tokenProfile: withDefault(strOrNull, null),
+  mfa: withDefault<OAuthClient["mfa"]>((v) => {
+    const r = record(v);
+    return r === undefined
+      ? undefined
+      : {
+          mode: str(r.mode) ?? null,
+          allowedFactors: strings(r.allowedFactors) ?? [],
+        };
+  }, null),
   secrets: withDefault(arrayOf(oauthSecret), []),
   jwks: withDefault(arrayOf(oauthJwk), []),
 });
@@ -658,6 +669,62 @@ export const webhook: Parser<Webhook> = obj<Webhook>({
   lastStatus: withDefault(numOrNull, null),
   lastDeliveryAt: withDefault(strOrNull, null),
 });
+
+/** Catálogo cerrado de eventos suscribibles (`GET .../webhooks/events`). */
+export interface WebhookCatalog {
+  readonly events: readonly string[];
+  readonly wildcards: readonly string[];
+}
+export const webhookCatalog: Parser<WebhookCatalog> = (v) => {
+  const r = record(v);
+  const list = r?.events;
+  const wild = strings(r?.wildcards);
+  if (!Array.isArray(list) || wild === undefined) return undefined;
+  const events = list.flatMap((e) => {
+    const t = str(record(e)?.type);
+    return t === undefined ? [] : [t];
+  });
+  return { events, wildcards: wild };
+};
+
+/** Una entrega de un evento a un webhook (historial). */
+export interface WebhookDelivery {
+  readonly id: string;
+  readonly eventId: string;
+  readonly type: string;
+  readonly status: string;
+  readonly attempts: number;
+  readonly nextAttemptAt: string | null;
+  readonly lastAttemptAt: string | null;
+  readonly lastStatus: number | null;
+  readonly lastError: string | null;
+  readonly manual: boolean;
+  readonly createdAt: string;
+}
+export const webhookDelivery: Parser<WebhookDelivery> = obj<WebhookDelivery>({
+  id: str,
+  eventId: str,
+  type: str,
+  status: str,
+  attempts: withDefault(num, 0),
+  nextAttemptAt: withDefault(strOrNull, null),
+  lastAttemptAt: withDefault(strOrNull, null),
+  lastStatus: withDefault(numOrNull, null),
+  lastError: withDefault(strOrNull, null),
+  manual: withDefault(bool, false),
+  createdAt: str,
+});
+
+/** Detalle: la entrega y el cuerpo del evento (texto, sin firma ni cabeceras). */
+export interface WebhookDeliveryDetail {
+  readonly delivery: WebhookDelivery;
+  readonly payload: Readonly<Record<string, unknown>> | null;
+}
+export const webhookDeliveryDetail: Parser<WebhookDeliveryDetail> = (v) => {
+  const delivery = webhookDelivery(v);
+  if (delivery === undefined) return undefined;
+  return { delivery, payload: record(record(v)?.payload) ?? null };
+};
 
 /** Clave de firma que el servidor devuelve UNA vez (alta, rotación o restore de un webhook). */
 export interface SigningKeyOnce {
@@ -735,4 +802,58 @@ export const mapRule: Parser<MapRule> = obj<MapRule>({
   enabled: bool,
   status: withDefault(str, "active"),
   deletedAt: withDefault(strOrNull, null),
+});
+
+// Recursos (APIs) del integrador y su catálogo de permisos (oleada 18b).
+export interface ResourcePermission {
+  readonly id: string;
+  readonly key: string;
+  /** Descripción por idioma (`es`, `en`, `pt`); cualquiera puede faltar. */
+  readonly description: Readonly<Record<string, string>> | null;
+}
+const resourcePermission: Parser<ResourcePermission> = obj<ResourcePermission>({
+  id: str,
+  key: str,
+  description: (v) => {
+    const r = record(v);
+    if (r === undefined) return null;
+    const out: Record<string, string> = {};
+    for (const [lang, text] of Object.entries(r)) {
+      if (typeof text === "string") out[lang] = text;
+    }
+    return out;
+  },
+});
+
+export interface Resource {
+  readonly id: string;
+  readonly identifier: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly status: string;
+  readonly deletedAt: string | null;
+  readonly permissionsCount: number;
+  /** Solo en el detalle. */
+  readonly permissions: readonly ResourcePermission[];
+}
+export const resource: Parser<Resource> = obj<Resource>({
+  id: str,
+  identifier: str,
+  name: str,
+  description: withDefault(strOrNull, null),
+  status: str,
+  deletedAt: withDefault(strOrNull, null),
+  permissionsCount: withDefault(num, 0),
+  permissions: withDefault(arrayOf(resourcePermission), []),
+});
+
+export interface RoleGrant {
+  readonly roleId: string;
+  readonly roleName: string;
+  readonly permissions: readonly string[];
+}
+export const roleGrant: Parser<RoleGrant> = obj<RoleGrant>({
+  roleId: str,
+  roleName: str,
+  permissions: strings,
 });

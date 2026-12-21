@@ -1,0 +1,140 @@
+# CI de los ejemplos "sin librerías de guardian" (docs/examples/no-libs): cada lenguaje se compila o se analiza con
+# su toolchain oficial, y donde hay pruebas (Node, Go, Python) se corren. La sincronía guía <-> ejemplos la verifica
+# node/docs-examples (test no-libs-sync, dentro de ci-node). Las acciones van fijadas por SHA de commit.
+name: docs-snippets
+
+on:
+  push:
+    branches:
+      [master, qa, develop, "feature/**", "bugfix/**", "chore/**", "hotfix/**", "release/**"]
+    paths: ["docs/**", ".github/workflows/docs-snippets.yml"]
+  pull_request:
+    paths: ["docs/**", ".github/workflows/docs-snippets.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: docs-snippets-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  node:
+    name: node (jose)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: docs/examples/no-libs/node
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.24.0"
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm test
+
+  go:
+    name: go (golang-jwt + keyfunc)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: docs/examples/no-libs/go
+    env:
+      # go.sum se genera en la primera corrida (no hay Go en la maquina que escribio el ejemplo).
+      GOFLAGS: -mod=mod
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.25.x"
+          cache: false
+      - run: go vet ./... && go build ./...
+      - run: go test ./...
+
+  python:
+    name: python (PyJWT)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: docs/examples/no-libs/python
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - run: python -m compileall -q .
+      - run: python -c "import guardian_verifier, jwt; print(jwt.__version__)"
+      - run: python -m unittest -v
+
+  java:
+    name: java 17 (Nimbus)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: docs/examples/no-libs/java
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: mvn -q -B compile
+
+  dotnet:
+    name: .NET 8 (JwtBearer)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: docs/examples/no-libs/dotnet
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "8.0.x"
+      - run: dotnet build --nologo -c Release
+
+  dart:
+    name: dart (jose + shelf)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: docs/examples/no-libs/dart
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
+        with:
+          sdk: stable
+      - run: dart pub get
+      - run: dart analyze --fatal-infos

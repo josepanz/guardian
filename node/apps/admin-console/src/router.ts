@@ -14,6 +14,7 @@ export type RouteName =
   | "trusted-issuers"
   | "webhooks"
   | "email-rules"
+  | "resources"
   | "consumers"
   | "sources"
   | "captcha"
@@ -103,6 +104,13 @@ export const ROUTES: readonly RouteDef[] = [
     titleKey: "route.email-rules",
     screenId: "admin-email-rules",
     permission: "email-rules:read",
+  },
+  {
+    name: "resources",
+    path: "/resources",
+    titleKey: "route.resources",
+    screenId: "admin-resources",
+    permission: "resources:read",
   },
   {
     name: "consumers",

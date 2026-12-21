@@ -19,6 +19,7 @@ import {
   PLATFORM_PERMISSIONS,
 } from "../modules/authz/permission-catalog";
 import { bffClientSeeds } from "./seed-clients";
+import { applyResources, type ResourceSeedReport } from "./seed-resources";
 import {
   applyCaptchaSites,
   type CaptchaAuditEvent,
@@ -40,6 +41,8 @@ export interface SeedReport {
   readonly clientsCreated: number;
   /** Solo si el seed declara `captchaSites`. */
   readonly captchaSites?: CaptchaSeedReport;
+  /** Solo si el seed declara `resources`. */
+  readonly resources?: ResourceSeedReport;
 }
 
 /** Dependencias de los sitios de captcha (solo se construyen si el seed declara sitios). */
@@ -177,7 +180,18 @@ export async function runSeed(
       let clientsCreated = 0;
       for (const c of bffClientSeeds(env)) {
         const exists = await tx.client.findFirst({ where: { clientId: c.clientId } });
-        if (exists !== null) continue;
+        const mfa = plan.clientMfa[c.clientId];
+        const mfaJson =
+          mfa === undefined
+            ? undefined
+            : (JSON.parse(JSON.stringify(mfa)) as Prisma.InputJsonObject);
+        if (exists !== null) {
+          // Lo declarado en el seed.json se aplica también a un cliente existente (idempotente).
+          if (mfaJson !== undefined) {
+            await tx.client.update({ where: { id: exists.id }, data: { mfa: mfaJson } });
+          }
+          continue;
+        }
         await tx.client.create({
           data: {
             tenantId: tenant.row.id,
@@ -192,6 +206,7 @@ export async function runSeed(
             scopes: [...c.scopes],
             audiences: [...c.audiences],
             tokenEndpointAuthMethod: "none",
+            ...(mfaJson === undefined ? {} : { mfa: mfaJson }),
           },
         });
         clientsCreated += 1;
@@ -208,6 +223,10 @@ export async function runSeed(
         captchaSites = applied.report;
         events = applied.events;
       }
+      const resources =
+        plan.resources.length > 0
+          ? await applyResources(tx, tenant.row.id, plan.resources)
+          : undefined;
       return {
         tenant: tenant.outcome,
         identitySource: source.outcome,
@@ -216,6 +235,7 @@ export async function runSeed(
         permissionsGranted: role.granted,
         clientsCreated,
         ...(captchaSites === undefined ? {} : { captchaSites }),
+        ...(resources === undefined ? {} : { resources }),
       };
     },
   );

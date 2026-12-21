@@ -7,6 +7,7 @@ import { FakeClock } from "../../../test/support/harness";
 import { makeLoginPolicy } from "../../../test/support/policy";
 import { testConfig } from "../../../test/support/test-env";
 import { InternalIdentitySource } from "./internal-identity.source";
+import { WebhookEventsService } from "../webhooks/webhook-events.service";
 
 vi.mock("@josepanz/guardian-core", async () => {
   const actual = await vi.importActual<typeof CoreModule>("@josepanz/guardian-core");
@@ -30,6 +31,7 @@ describe("InternalIdentitySource: rehash y vencimiento", () => {
       prisma.asPrisma(),
       clock,
       makeLoginPolicy(prisma, config, clock).policy,
+      new WebhookEventsService(prisma.asPrisma(), clock),
     );
     const credential = prisma.userCredential.rows[0];
     return { prisma, clock, source, tenantId: String(tenant.id), original, credential };

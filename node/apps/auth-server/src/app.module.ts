@@ -18,6 +18,8 @@ import { MaintenanceModule } from "./modules/maintenance/maintenance.module";
 import { MasterKeysModule } from "./modules/master-keys/master-keys.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
 import { PlatformSettingsModule } from "./modules/platform-settings/platform-settings.module";
+import { WebhookOutboxModule } from "./modules/webhooks/webhook-outbox.module";
+import { WebhooksModule } from "./modules/webhooks/webhooks.module";
 
 @Module({
   imports: [
@@ -38,6 +40,8 @@ import { PlatformSettingsModule } from "./modules/platform-settings/platform-set
     NotificationsModule,
     MasterKeysModule,
     MaintenanceModule,
+    WebhookOutboxModule,
+    WebhooksModule,
     DataAuditModule,
     AuthzModule,
     ApiModule,

@@ -3,6 +3,7 @@
 // claves públicas de `private_key_jwt` se agregan y retiran (con gracia opcional). Borrado lógico con
 // restore (vuelve suspendido y sin credenciales). Crear, cambiar y rotar exige step-up. Los clientes de un
 // API Client no aparecen: se administran en "Clients".
+import { ResourceAllowlist, RESOURCE_ALLOW_FIELD } from "./ResourceAllowlist";
 import { useState, type SyntheticEvent } from "react";
 import { checked, lines, text, words } from "../api/forms";
 import { oauthClient, type OAuthClient } from "../api/models";
@@ -25,6 +26,7 @@ import {
 import { useI18n } from "../i18n/I18nProvider";
 import type { Translate } from "../i18n";
 import { useAction } from "../hooks/useAction";
+import { MfaFactorChecks, MFA_FACTORS, mfaModeOptions } from "./mfa-fields";
 import { useList } from "../hooks/useList";
 import { useSession } from "../state/session";
 import { AUTH_METHODS, DEFAULT_GRANT, GRANTS, SECRET_METHODS } from "./oauth-grants";
@@ -35,6 +37,69 @@ const tokenProfiles = (t: Translate): readonly { value: string; label: string }[
   { value: "hybrid", label: "hybrid (ES256 + ML-DSA-65)" },
   { value: "pq", label: "pq (ML-DSA-65)" },
 ];
+
+/** `mfa` del cuerpo de alta: solo si se eligió un modo (sin elegir = el cliente no aporta política). */
+function mfaBody(data: FormData): { mfa?: Record<string, unknown> } {
+  const mode = text(data, "mfaMode");
+  if (mode === "") return {};
+  const factors = checked(data, "mfaFactors").filter((f) => MFA_FACTORS.includes(f));
+  return { mfa: { mode, ...(factors.length > 0 ? { allowedFactors: factors } : {}) } };
+}
+
+function mfaSummary(t: Translate, mfa: OAuthClient["mfa"]): string {
+  if (mfa === null) return t("oauthClients.mfa.none");
+  const mode = mfa.mode === "required" ? "oauthClients.mfa.required" : "oauthClients.mfa.optional";
+  return mfa.allowedFactors.length === 0
+    ? t(mode)
+    : `${t(mode)} (${mfa.allowedFactors.join(", ")})`;
+}
+
+/** Política MFA del cliente seleccionado: opcional por defecto, obligatoria solo si se marca. */
+function ClientMfa(props: {
+  readonly client: OAuthClient;
+  readonly path: string;
+  readonly onChange: (c: OAuthClient) => void;
+}) {
+  const { api } = useSession();
+  const { t } = useI18n();
+  const { client } = props;
+  const action = useAction();
+
+  async function save(event: SyntheticEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const body = text(data, "mfaMode") === "" ? { mfa: null } : mfaBody(data);
+    await action.run(async () => {
+      const res = await api.patch(props.path, body);
+      const next = oauthClient(res.body);
+      if (next !== undefined) props.onChange(next);
+    }, t("oauthClients.mfa.saved"));
+  }
+
+  return (
+    <Section title={t("oauthClients.mfaOf", { name: client.name })}>
+      <ActionStatus action={action} />
+      <form
+        onSubmit={(e) => {
+          void save(e);
+        }}
+        noValidate
+      >
+        <Select
+          label={t("oauthClients.mfa.label")}
+          name="mfaMode"
+          help={t("help.mfa.policy")}
+          defaultValue={client.mfa?.mode ?? ""}
+          options={mfaModeOptions(t)}
+        />
+        <MfaFactorChecks selected={client.mfa?.allowedFactors ?? []} />
+        <button className="gd-button" type="submit" disabled={action.busy}>
+          {t("oauthClients.mfa.save")}
+        </button>
+      </form>
+    </Section>
+  );
+}
 
 interface Once {
   readonly title: string;
@@ -84,11 +149,14 @@ export function OAuthClientsPage() {
         postLogoutRedirectUris: lines(data, "postLogout"),
         allowedOrigins: lines(data, "origins"),
         scopes: words(data, "scopes"),
-        audiences: lines(data, "audiences"),
+        audiences: [
+          ...new Set([...lines(data, "audiences"), ...checked(data, RESOURCE_ALLOW_FIELD)]),
+        ],
         requireConsent: data.get("consent") === "on",
         dpopRequired: data.get("dpop") === "on",
         cookieSession: data.get("cookie") === "on",
         ...(text(data, "profile") === "" ? {} : { tokenProfile: text(data, "profile") }),
+        ...mfaBody(data),
         ...(publicJwk === undefined ? {} : { publicJwk }),
       });
       const secret = str(record(res.body)?.secret);
@@ -136,6 +204,7 @@ export function OAuthClientsPage() {
               header: t("oauthClients.col.profile"),
               cell: (c) => c.tokenProfile ?? t("oauthClients.profile.tenant"),
             },
+            { header: t("oauthClients.col.mfa"), cell: (c) => mfaSummary(t, c.mfa) },
             {
               header: "Grants",
               cell: (c) => c.grantTypes.map((g) => g.split(":").at(-1)).join(", "),
@@ -201,6 +270,17 @@ export function OAuthClientsPage() {
           ]}
         />
       </Section>
+      {selected !== undefined && can("clients:update") && (
+        <ClientMfa
+          key={`mfa-${selected.id}`}
+          client={selected}
+          path={base(selected.id)}
+          onChange={(c) => {
+            setSelected(c);
+            reload();
+          }}
+        />
+      )}
       {selected !== undefined && (
         <Credentials
           key={selected.id}
@@ -257,6 +337,7 @@ export function OAuthClientsPage() {
             <Area label={t("oauthClients.origins")} name="origins" />
             <Field label={t("oauthClients.scopes")} name="scopes" />
             <Area label={t("oauthClients.audiences")} name="audiences" />
+            <ResourceAllowlist />
             <Area label={t("oauthClients.jwk")} name="jwk" hint={t("oauthClients.jwkHint")} />
             <Check label={t("oauthClients.consent")} name="consent" />
             <Check label={t("oauthClients.dpop")} name="dpop" />
@@ -268,6 +349,14 @@ export function OAuthClientsPage() {
               options={tokenProfiles(t)}
             />
             <p className="gd-hint">{t("oauthClients.profileHint")}</p>
+            <Select
+              label={t("oauthClients.mfa.label")}
+              name="mfaMode"
+              help={t("help.mfa.policy")}
+              defaultValue=""
+              options={mfaModeOptions(t)}
+            />
+            <MfaFactorChecks />
             <button className="gd-button" type="submit" disabled={action.busy}>
               {t("oauthClients.createButton")}
             </button>

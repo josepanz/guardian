@@ -341,7 +341,7 @@ sequenceDiagram
 
 ## 5.9 MFA
 
-La política es por tenant y por rol (`modo` `off`, `optional` o `required`; el más estricto gana; factores permitidos `totp`, `email`, `sms`, `webauthn`). Tras el primer factor correcto, la interacción queda `pending` con el usuario pendiente; **recién al verificar el segundo factor se crea la sesión**, con `amr` y `acr` reales.
+La política es por tenant, por rol y por **cliente OAuth** (el `client_id` de la autorización; `modo` `off`, `optional` o `required`, el cliente solo `optional` o `required`; el más estricto gana; factores permitidos `totp`, `email`, `sms`, `webauthn`, la intersección de los niveles). **Es opcional por defecto**: se vuelve obligatoria solo si se configura (ver [3.14.1](03-configuracion.md)). Tras el primer factor correcto, la interacción queda `pending` con el usuario pendiente; **recién al verificar el segundo factor se crea la sesión**, con `amr` y `acr` reales.
 
 ```mermaid
 flowchart TD
@@ -354,6 +354,27 @@ flowchart TD
   V --> F
   N --> F
 ```
+
+```mermaid
+sequenceDiagram
+  participant App as Cliente (client_id)
+  participant AS as auth-server
+  participant U as Usuario
+  App->>AS: GET /oauth2/authorize con client_id
+  AS->>U: login con contraseña
+  AS->>AS: modo = el más estricto entre tenant, roles y cliente
+  alt modo required y sin factor
+    AS->>U: step = enroll (solo factores permitidos por los tres niveles)
+  else usuario con factor enrolado
+    AS->>U: next = mfa
+  else modo optional y sin factor
+    AS->>App: código con acr 1
+  end
+  U->>AS: segundo factor correcto
+  AS->>App: código y tokens con amr mfa y acr 2
+```
+
+Si la sesión SSO existente no tiene segundo factor y el cliente es `required`, `/authorize` abre el step-up (`/stepup`) en vez de reutilizarla.
 
 Todas las rutas son `POST /v1/interactions/:id/mfa/...` y exigen `X-CSRF-Token` y `Origin`. `GET /v1/interactions/:id/mfa` devuelve el estado: factores usables, si debe enrolar, si hay códigos de recuperación y si es step-up. Los fallos son siempre `401` genérico, sin distinguir código inválido de vencido; tras 5 fallos (`MFA_MAX_ATTEMPTS`) la interacción se cierra y hay que empezar de nuevo.
 
@@ -772,7 +793,29 @@ La especificación normativa (formatos, códigos de error, contexto de ML-DSA y 
 
 ---
 
-## 5.19 Enlaces útiles
+## 5.19 Permisos por recurso en el token
+
+Cuando la app tiene una API propia, los permisos de esa API los define el integrador (no guardian): se registra la API como **recurso** con su catálogo, se asignan a roles y el access token pedido para ese recurso lleva `aud` y `permissions`. Catálogo y asignación: [04b, sección 22](04b-api-administracion.md#22-recursos-apis-y-permisos-de-aplicación-por-tenant-oleada-18b). Contrato del token: [04a](04a-api-publica.md#recursos-y-el-claim-permissions). Ejemplo completo: [11.10](11-casos.md#1110-app-de-servicios-con-api-backoffice-y-móvil).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant App as App movil o backoffice
+  participant AS as auth-server
+  participant API as API https://api.example.com
+  App->>AS: authorize y token con resource=https://api.example.com
+  AS->>AS: Cliente permite ese resource? Si no invalid_target
+  AS->>AS: Roles vigentes del usuario y catalogo de ESE recurso
+  AS-->>App: access token con aud del recurso y permissions interseccion
+  App->>API: Authorization Bearer access token
+  API->>API: Verifica firma con JWKS e iss y aud propio
+  API->>API: Exige el permiso de la ruta en permissions
+  API-->>App: 200 o 403 si falta el permiso
+```
+
+Reglas que conviene recordar: los permisos salen **solo del recurso pedido** (nunca de otro), un `scope` que nombra permisos del catálogo los acota, un recurso deshabilitado o borrado emite el token sin `permissions`, y un cambio de roles se nota en el siguiente access token (a lo sumo 15 minutos; el `refresh_token` también recalcula). Para pedir más de una API, pedí un token por `resource`.
+
+## 5.20 Enlaces útiles
 
 - Especificaciones normativas y vectores: [`spec/`](../../spec/README.md).
 - Modelo de seguridad y de amenazas: [SECURITY-MODEL](../SECURITY-MODEL.md) y [THREAT-MODEL](../THREAT-MODEL.md).

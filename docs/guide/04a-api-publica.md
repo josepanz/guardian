@@ -269,20 +269,20 @@ Los flujos completos (secuencias) están en [05-flujos.md](05-flujos.md). Acá, 
 
 Inicia authorization code con **PKCE S256 obligatorio**. Siempre responde `302`; los errores del cliente o del `redirect_uri` (cliente desconocido, `redirect_uri` no registrado) salen como **400 JSON y nunca redirigen**; el resto de los errores redirigen al `redirect_uri` ya validado con `?error=…&state=…&iss=…`.
 
-| Parámetro                                 | Obligatorio   | Detalle                                                                       |
-| ----------------------------------------- | ------------- | ----------------------------------------------------------------------------- |
-| `client_id`                               | Sí            | Cliente activo. El tenant se deduce del cliente                               |
-| `redirect_uri`                            | Según cliente | Debe estar registrado; si el cliente tiene uno solo, puede omitirse           |
-| `response_type`                           | Sí            | Solo `code` (otros: `unsupported_response_type`)                              |
-| `code_challenge`, `code_challenge_method` | Sí            | `S256` únicamente                                                             |
-| `scope`                                   | No            | Subconjunto de los scopes del cliente; si falta, los del cliente              |
-| `state`, `nonce`                          | No            | `state` se devuelve; `nonce` se liga al id_token                              |
-| `prompt`                                  | No            | `none`, `login`, `consent`, `select_account` (`none` no se combina con otros) |
-| `max_age`                                 | No            | Entero; exige autenticación más reciente                                      |
-| `acr_values`                              | No            | `urn:guardian:acr:1`, `:2` o `:3`                                             |
-| `resource` / `audience`                   | No            | Audiencia del access token                                                    |
-| `dpop_jkt`                                | No            | Thumbprint DPoP de 43 caracteres base64url                                    |
-| `request_uri`                             | No            | Referencia obtenida en `/oauth2/par`                                          |
+| Parámetro                                 | Obligatorio   | Detalle                                                                           |
+| ----------------------------------------- | ------------- | --------------------------------------------------------------------------------- |
+| `client_id`                               | Sí            | Cliente activo. El tenant se deduce del cliente                                   |
+| `redirect_uri`                            | Según cliente | Debe estar registrado; si el cliente tiene uno solo, puede omitirse               |
+| `response_type`                           | Sí            | Solo `code` (otros: `unsupported_response_type`)                                  |
+| `code_challenge`, `code_challenge_method` | Sí            | `S256` únicamente                                                                 |
+| `scope`                                   | No            | Subconjunto de los scopes del cliente; si falta, los del cliente                  |
+| `state`, `nonce`                          | No            | `state` se devuelve; `nonce` se liga al id_token                                  |
+| `prompt`                                  | No            | `none`, `login`, `consent`, `select_account` (`none` no se combina con otros)     |
+| `max_age`                                 | No            | Entero; exige autenticación más reciente                                          |
+| `acr_values`                              | No            | `urn:guardian:acr:1`, `:2` o `:3`                                                 |
+| `resource` / `audience`                   | No            | Audiencia del access token (RFC 8707); un recurso registrado agrega `permissions` |
+| `dpop_jkt`                                | No            | Thumbprint DPoP de 43 caracteres base64url                                        |
+| `request_uri`                             | No            | Referencia obtenida en `/oauth2/par`                                              |
 
 ```bash
 curl -si "https://auth.example.com/oauth2/authorize?response_type=code&client_id=spa-demo&redirect_uri=https%3A%2F%2Fapp.example.com%2Fcb&scope=openid%20profile&state=xyz&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"
@@ -365,6 +365,29 @@ curl -s https://auth.example.com/oauth2/token -u "svc-gateway:gcs1_EXAMPLE_NOT_A
 ```
 
 Errores: `invalid_request` (falta `grant_type` u otro obligatorio, 400), `unsupported_grant_type` (400), `invalid_client` (401), `unauthorized_client` (400), `invalid_grant` (400), `invalid_scope` (400), `invalid_target` (400), `invalid_dpop_proof` (400), y solo con `device_code`: `authorization_pending`, `slow_down`, `expired_token` y `access_denied` (400), 429.
+
+#### Recursos y el claim `permissions`
+
+Un tenant puede registrar sus APIs como **recursos** con su catálogo de permisos ([04b, sección 22](04b-api-administracion.md#22-recursos-apis-y-permisos-de-aplicación-por-tenant-oleada-18b)). Cuando el access token se emite para un recurso registrado, lleva ese recurso en `aud` y, además, el claim `permissions` (arreglo de cadenas, ordenado, sin repetidos):
+
+```json
+{
+  "iss": "https://auth.example.com",
+  "sub": "usr_EXAMPLE",
+  "aud": ["https://api.example.com"],
+  "client_id": "mobile-app",
+  "scope": "orders:read orders:write",
+  "permissions": ["orders:read", "orders:write"]
+}
+```
+
+- **Qué recurso.** El del parámetro `resource` (RFC 8707) o `audience`, que debe estar en las `audiences` del cliente (la allowlist: si no, `invalid_target`, 400). Sin parámetro se usan las audiencias del cliente: si tiene **un solo** recurso registrado, es ese; si tiene **varios**, no se emite `permissions` (pedí un `resource` por token; nunca se mezclan permisos de dos APIs).
+- **Qué permisos (usuario).** La intersección entre los permisos de los **roles vigentes** del usuario (no vencidos, activos, no borrados) y el catálogo **vivo** de ESE recurso. Si el `scope` pedido nombra permisos del catálogo, el claim se acota a esos: un cliente puede pedir menos de lo que el usuario tiene, nunca más. Como todo `scope` pedido debe estar en los `scopes` del cliente, declará ahí los permisos que la app puede pedir.
+- **Qué permisos (M2M).** En `client_credentials` no hay usuario: `permissions` son los scopes pedidos que están en el catálogo del recurso.
+- **Sin recurso registrado**, recurso `disabled` o borrado, o de otro tenant: el token sale como siempre y sin `permissions`.
+- **Tope.** Un recurso tiene como máximo 200 permisos, así que `permissions` nunca pasa de 200 entradas. El claim es **reservado**: ningún atributo mapeado (`map`) puede forjarlo.
+- **Frescura.** Se recalcula en cada emisión, también en `refresh_token`: un cambio de roles se nota en el siguiente access token (a lo sumo 15 minutos).
+- La API valida `aud` y `permissions` con las librerías ([9](09-librerias-node.md#permisos-de-recurso-requireresourcepermissions) y [8](08-librerias-java.md)) o sin ellas ([11.10](11-casos.md#1110-app-de-servicios-con-api-backoffice-y-móvil)).
 
 #### Perfil de firma de los tokens
 
@@ -457,7 +480,7 @@ curl -s https://auth.example.com/oauth2/introspect -u "svc-api:gcs1_EXAMPLE_NOT_
 }
 ```
 
-Si el token está ligado a DPoP agrega `cnf: {"jkt": "..."}` y `token_type: "DPoP"`; en token exchange, `act`.
+Si el token está ligado a DPoP agrega `cnf: {"jkt": "..."}` y `token_type: "DPoP"`; en token exchange, `act`; si el access token lleva el claim `permissions` (recurso registrado, ver más abajo), la introspección lo devuelve tal cual.
 
 ### POST /oauth2/revoke
 
