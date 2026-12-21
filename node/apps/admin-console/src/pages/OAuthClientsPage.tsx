@@ -29,6 +29,7 @@ import { useAction } from "../hooks/useAction";
 import { MfaFactorChecks, MFA_FACTORS, mfaModeOptions } from "./mfa-fields";
 import { useList } from "../hooks/useList";
 import { ClientAccessForm } from "./ClientAccessForm";
+import { ClientPermissionsView } from "./ClientPermissionsView";
 import { ClientRedirectFields } from "./ClientRedirectFields";
 import type { ApplicationKind } from "./redirect-rules";
 import { useSession } from "../state/session";
@@ -449,6 +450,15 @@ export function OAuthClientsPage() {
           }}
         />
       )}
+      {selected?.deletedAt === null &&
+        selected.grantTypes.includes("client_credentials") &&
+        can("clients:read") && (
+          <ClientPermissionsView
+            key={`perms-${selected.id}`}
+            client={selected}
+            path={base(selected.id)}
+          />
+        )}
       {selected?.applicationType === "native" &&
         selected.trustedFirstParty &&
         can("clients:update") && (

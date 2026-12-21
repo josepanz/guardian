@@ -985,3 +985,18 @@ export const clientGrant: Parser<ClientGrant> = obj<ClientGrant>({
   clientName: str,
   permissions: strings,
 });
+
+/** Permisos de recursos asignados a un cliente, agrupados por recurso (20f; solo lectura). */
+export interface ClientResourcePermissions {
+  readonly resourceId: string;
+  readonly identifier: string;
+  readonly name: string;
+  readonly permissions: readonly string[];
+}
+export const clientResourcePermissions: Parser<ClientResourcePermissions> =
+  obj<ClientResourcePermissions>({
+    resourceId: str,
+    identifier: str,
+    name: str,
+    permissions: strings,
+  });

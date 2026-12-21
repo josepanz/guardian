@@ -121,3 +121,59 @@ describe("acceso de un cliente existente", () => {
     });
   });
 });
+
+describe("permisos asignados de un cliente M2M (20f)", () => {
+  const m2m = client({
+    type: "confidential",
+    grantTypes: ["client_credentials"],
+    tokenEndpointAuthMethod: "client_secret_basic",
+  });
+  it("lista por recurso lo que llevan sus tokens (solo lectura)", async () => {
+    const user = userEvent.setup();
+    const h = (c: Call) =>
+      c.path === `${T}/clients/c-1/resource-permissions`
+        ? {
+            status: 200,
+            body: [
+              {
+                resourceId: "r1",
+                identifier: "https://api.example.com",
+                name: "API principal",
+                permissions: ["orders:read", "orders:write"],
+              },
+            ],
+          }
+        : handler(m2m)(c);
+    mount("/oauth-clients", h, { permissions: perms });
+    await user.click(await screen.findByRole("button", { name: "Credenciales de Servicio" }));
+    const title = await screen.findByText("Permisos asignados a Servicio");
+    const section = title.closest("section");
+    if (section === null) throw new Error("sin sección");
+    const q = within(section);
+    expect(await q.findByText("orders:read")).toBeInTheDocument();
+    expect(q.getByText("orders:write")).toBeInTheDocument();
+    expect(q.getByText("API principal")).toBeInTheDocument();
+  });
+
+  it("sin asignaciones lo dice, y un cliente sin client_credentials no muestra la sección", async () => {
+    const user = userEvent.setup();
+    const h = (c: Call) =>
+      c.path === `${T}/clients/c-1/resource-permissions`
+        ? { status: 200, body: [] }
+        : handler(m2m)(c);
+    mount("/oauth-clients", h, { permissions: perms });
+    await user.click(await screen.findByRole("button", { name: "Credenciales de Servicio" }));
+    expect(
+      await screen.findByText("Este cliente no tiene permisos de recursos asignados."),
+    ).toBeInTheDocument();
+  });
+
+  it("un cliente web sin client_credentials no pide ni muestra permisos", async () => {
+    const user = userEvent.setup();
+    const { calls } = mount("/oauth-clients", handler(client()), { permissions: perms });
+    await user.click(await screen.findByRole("button", { name: "Credenciales de Servicio" }));
+    await screen.findByText("Acceso de Servicio: recursos y confianza");
+    expect(screen.queryByText("Permisos asignados a Servicio")).toBeNull();
+    expect(calls.some((c) => c.path.endsWith("/resource-permissions"))).toBe(false);
+  });
+});

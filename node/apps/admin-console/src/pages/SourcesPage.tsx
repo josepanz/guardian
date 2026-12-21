@@ -22,6 +22,7 @@ import {
   IncludeDeletedToggle,
   LifecycleActions,
   Section,
+  SecretOnce,
   Select,
   stateLabel,
 } from "../components/ui";
@@ -29,6 +30,8 @@ import { useI18n } from "../i18n/I18nProvider";
 import type { MessageKey, Translate } from "../i18n";
 import { useAction } from "../hooks/useAction";
 import { MapRulesPanel } from "./MapRulesPanel";
+import { SourceGenericFields } from "./SourceGenericFields";
+import { genericEditedConfig, genericSchemaOf } from "./source-generic-model";
 import { useList } from "../hooks/useList";
 import { useSession } from "../state/session";
 
@@ -209,8 +212,13 @@ export function SourcesPage() {
   const [mapping, setMapping] = useState<IdentitySource | undefined>(undefined);
   const editingPreset =
     editing === undefined ? undefined : presets.find((p) => p.id === providerOf(editing));
+  const editingGeneric =
+    editing === undefined || editingPreset !== undefined
+      ? undefined
+      : genericSchemaOf(editing.kind);
   const create = useAction();
   const edit = useAction();
+  const [rotated, setRotated] = useState<string | undefined>(undefined);
 
   async function submitCreate(event: SyntheticEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -276,16 +284,30 @@ export function SourcesPage() {
     const policy = data.get("policy");
     const provider = providerOf(current);
     const preset = presets.find((p) => p.id === provider);
-    const edited = preset === undefined ? undefined : editedConfig(preset, current.config, data);
+    const generic = preset === undefined ? genericSchemaOf(current.kind) : undefined;
+    const edited =
+      preset !== undefined
+        ? { ...editedConfig(preset, current.config, data), rotateSecret: false }
+        : generic === undefined
+          ? undefined
+          : genericEditedConfig(generic, current.config, data);
     const ok = await edit.run(async () => {
-      await api.patch(tenantPath(tenantId, `/identity-sources/${encodeURIComponent(current.id)}`), {
-        enabled: data.get("enabled") === "on",
-        ...(current.kind === "oidc_federation" && typeof policy === "string"
-          ? { federatedMfaPolicy: policy }
-          : {}),
-        ...(edited === undefined ? {} : { config: edited.config }),
-        ...(edited?.secret === undefined ? {} : { secret: edited.secret }),
-      });
+      const res = await api.patch(
+        tenantPath(tenantId, `/identity-sources/${encodeURIComponent(current.id)}`),
+        {
+          enabled: data.get("enabled") === "on",
+          ...(current.kind === "oidc_federation" && typeof policy === "string"
+            ? { federatedMfaPolicy: policy }
+            : {}),
+          ...(edited === undefined ? {} : { config: edited.config }),
+          ...(edited?.secret === undefined ? {} : { secret: edited.secret }),
+          ...(edited?.rotateSecret === true ? { rotateSecret: true } : {}),
+        },
+      );
+      const body = res.body;
+      const key =
+        typeof body === "object" && body !== null ? (body as { secret?: unknown }).secret : null;
+      if (edited?.rotateSecret === true && typeof key === "string") setRotated(key);
     }, t("sources.updated"));
     if (ok) {
       setEditing(undefined);
@@ -296,6 +318,15 @@ export function SourcesPage() {
   return (
     <>
       <ActionStatus action={edit} />
+      {rotated !== undefined && (
+        <SecretOnce
+          title={t("sources.g.rotated")}
+          secrets={[{ label: t("sources.g.edit.title"), value: rotated }]}
+          onDismiss={() => {
+            setRotated(undefined);
+          }}
+        />
+      )}
       <Section title={t("sources.title")}>
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
@@ -407,6 +438,14 @@ export function SourcesPage() {
             {editingPreset !== undefined && (
               <PresetFields
                 preset={editingPreset}
+                t={t}
+                current={editing.config}
+                hasSecret={editing.hasSecret}
+              />
+            )}
+            {editingPreset === undefined && editingGeneric !== undefined && (
+              <SourceGenericFields
+                schema={editingGeneric}
                 t={t}
                 current={editing.config}
                 hasSecret={editing.hasSecret}
