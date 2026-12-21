@@ -3,8 +3,20 @@
 // memoria y se adjunta solo a cada POST; si el servidor responde 403 se renueva una vez y se
 // reintenta. Nunca se guardan tokens ni se lee `localStorage`: la UI no ve códigos de
 // autorización, secretos ni access tokens (el final del flujo es una navegación del navegador).
+/** Documento legal vigente (términos o privacidad): enlaces https y/o texto corto por idioma. */
+export interface LegalDocument {
+  readonly id: string;
+  readonly type: "terms" | "privacy";
+  readonly version: number;
+  /** Bloqueante: hay que aceptarlo para continuar. */
+  readonly required: boolean;
+  readonly content: Readonly<
+    Partial<Record<"es" | "en" | "pt", { readonly url?: string; readonly text?: string }>>
+  >;
+}
+
 export interface InteractionView {
-  readonly step: "login" | "mfa" | "enroll" | "consent";
+  readonly step: "login" | "mfa" | "enroll" | "terms" | "consent";
   /** La interacción reautentica una sesión existente con un segundo factor (RFC 9470). */
   readonly stepUp: boolean;
   readonly tenant: { readonly slug: string; readonly name: string };
@@ -26,6 +38,8 @@ export interface InteractionView {
 export type NextStep =
   | { readonly next: "mfa" }
   | { readonly next: "consent" }
+  /** Aceptación de términos pendiente (documentos legales bloqueantes del tenant). */
+  | { readonly next: "terms" }
   /** Aviso no bloqueante posterior al login (contraseña por vencer, nombre faltante). */
   | { readonly next: "notice" }
   | { readonly next: "resume"; readonly resumeUrl: string }
@@ -109,7 +123,13 @@ function parseView(v: unknown): InteractionView | undefined {
   if (!isRecord(v) || !isRecord(v.tenant) || !isRecord(v.client)) return undefined;
   const { step, csrfToken, scopes } = v;
   const { slug, name } = v.tenant;
-  if (step !== "login" && step !== "mfa" && step !== "enroll" && step !== "consent") {
+  if (
+    step !== "login" &&
+    step !== "mfa" &&
+    step !== "enroll" &&
+    step !== "terms" &&
+    step !== "consent"
+  ) {
     return undefined;
   }
   if (typeof csrfToken !== "string" || !strings(scopes)) return undefined;
@@ -181,6 +201,7 @@ function parseNext(v: unknown): NextStep | undefined {
   if (!isRecord(v)) return undefined;
   if (v.next === "mfa") return { next: "mfa" };
   if (v.next === "consent") return { next: "consent" };
+  if (v.next === "terms") return { next: "terms" };
   if (v.next === "notice") return { next: "notice" };
   if (v.next === "resume" && typeof v.resumeUrl === "string") {
     return { next: "resume", resumeUrl: v.resumeUrl };
@@ -189,6 +210,35 @@ function parseNext(v: unknown): NextStep | undefined {
     return { next: "redirect", redirectUrl: v.redirectUrl };
   }
   return undefined;
+}
+
+const LEGAL_LANGS = ["es", "en", "pt"] as const;
+
+/** Valida la lista de documentos legales del servidor (lo que no cumple la forma se descarta). */
+export function parseLegalDocuments(v: unknown): readonly LegalDocument[] {
+  if (!Array.isArray(v)) return [];
+  return (v as unknown[]).flatMap((d): LegalDocument[] => {
+    if (
+      !isRecord(d) ||
+      typeof d.id !== "string" ||
+      (d.type !== "terms" && d.type !== "privacy") ||
+      typeof d.version !== "number" ||
+      !isRecord(d.content)
+    ) {
+      return [];
+    }
+    const content: Partial<Record<(typeof LEGAL_LANGS)[number], { url?: string; text?: string }>> =
+      {};
+    for (const lang of LEGAL_LANGS) {
+      const entry = d.content[lang];
+      if (!isRecord(entry)) continue;
+      const item: { url?: string; text?: string } = {};
+      if (typeof entry.url === "string") item.url = entry.url;
+      if (typeof entry.text === "string") item.text = entry.text;
+      if (item.url !== undefined || item.text !== undefined) content[lang] = item;
+    }
+    return [{ id: d.id, type: d.type, version: d.version, required: d.required === true, content }];
+  });
 }
 
 function parseBranding(v: unknown): Branding | undefined {
@@ -295,7 +345,7 @@ export class GuardianApi {
 
   async #post(
     id: string,
-    step: "login" | "consent" | "federate",
+    step: "login" | "consent" | "federate" | "terms" | "terms/decline",
     payload: unknown,
     extra: Readonly<Record<string, string>> = {},
   ): Promise<NextStep> {
@@ -445,6 +495,37 @@ export class GuardianApi {
     return this.#post(id, "consent", { approve });
   }
 
+  /** Documentos pendientes de aceptar; 404 si la interacción no está autenticada (nada se revela antes). */
+  async getTerms(id: string): Promise<readonly LegalDocument[]> {
+    const { body } = await this.#request(`/v1/interactions/${encodeURIComponent(id)}/terms`, {
+      headers: { Accept: "application/json" },
+    });
+    if (!isRecord(body)) throw new ApiError(502);
+    return parseLegalDocuments(body.documents);
+  }
+
+  /** Acepta los documentos marcados (ids públicos); el servidor exige que cubran todo lo pendiente. */
+  acceptTerms(id: string, accepted: readonly string[]): Promise<NextStep> {
+    return this.#post(id, "terms", { accepted });
+  }
+
+  /** Rechaza los términos: el servidor cancela con `access_denied` y devuelve el redirect al cliente. */
+  declineTerms(id: string): Promise<NextStep> {
+    return this.#post(id, "terms/decline", {});
+  }
+
+  /** Documentos legales que muestra el alta; si no se pueden leer, el alta sigue (el servidor decide). */
+  async getLegal(tenant: string): Promise<readonly LegalDocument[]> {
+    try {
+      const { body } = await this.#request(`/v1/tenants/${encodeURIComponent(tenant)}/legal`, {
+        headers: { Accept: "application/json" },
+      });
+      return isRecord(body) ? parseLegalDocuments(body.documents) : [];
+    } catch {
+      return [];
+    }
+  }
+
   /**
    * Device grant (RFC 8628): la persona ingresó el `user_code`; devuelve el `interaction_id` de la
    * interacción de login y consentimiento. 404 = código inválido, vencido o ya usado; 429 = demasiados
@@ -520,6 +601,7 @@ export class GuardianApi {
     password: string,
     displayName?: string,
     captchaToken?: string,
+    acceptedDocuments?: readonly string[],
   ): Promise<void> {
     return this.#form(
       tenant,
@@ -528,6 +610,9 @@ export class GuardianApi {
         email,
         password,
         ...(displayName === undefined || displayName === "" ? {} : { displayName }),
+        ...(acceptedDocuments === undefined || acceptedDocuments.length === 0
+          ? {}
+          : { acceptedDocuments }),
       },
       captchaToken,
     );

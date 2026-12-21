@@ -39,8 +39,8 @@ export function LoginScreen(props: {
       .getInteraction(interactionId)
       .then((v) => {
         if (cancelled) return;
-        if (v.step === "consent") {
-          navigate(`/consent?interaction_id=${encodeURIComponent(interactionId)}`);
+        if (v.step === "consent" || v.step === "terms") {
+          navigate(`/${v.step}?interaction_id=${encodeURIComponent(interactionId)}`);
           return;
         }
         if (v.step === "mfa" || v.step === "enroll") {
@@ -74,7 +74,12 @@ export function LoginScreen(props: {
     setError(undefined);
     try {
       const next = await api.login(interactionId, emailValue.trim(), passwordValue, captcha.token);
-      if (next.next === "consent" || next.next === "mfa" || next.next === "notice") {
+      if (
+        next.next === "consent" ||
+        next.next === "terms" ||
+        next.next === "mfa" ||
+        next.next === "notice"
+      ) {
         navigate(`/${next.next}?interaction_id=${encodeURIComponent(interactionId)}`);
         return;
       }
@@ -117,7 +122,12 @@ export function LoginScreen(props: {
         return;
       }
       const next = await api.passkeyVerify(interactionId, response);
-      if (next.next === "consent" || next.next === "mfa" || next.next === "notice") {
+      if (
+        next.next === "consent" ||
+        next.next === "terms" ||
+        next.next === "mfa" ||
+        next.next === "notice"
+      ) {
         navigate(`/${next.next}?interaction_id=${encodeURIComponent(interactionId)}`);
         return;
       }

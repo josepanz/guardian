@@ -3,7 +3,7 @@
 // renovación transparente) y valida con type guards todo lo que vuelve; el cuerpo de un error
 // nunca se muestra. Un 401 con `insufficient_user_authentication` (RFC 9470) se traduce a
 // `StepUpRequiredError`, con el `acr` y el `max_age` que hay que pedir al reautenticar.
-import type { FactorType } from "./client";
+import { parseLegalDocuments, type FactorType, type LegalDocument } from "./client";
 
 export interface StepUpChallenge {
   readonly acr?: string;
@@ -58,6 +58,20 @@ export interface Me {
     readonly recoveryRemaining: number;
     readonly passkeyLogin: boolean;
   };
+}
+
+/** Versión aceptada de un documento legal y si sigue siendo la vigente. */
+export interface AcceptedLegal {
+  readonly documentId: string;
+  readonly type: "terms" | "privacy";
+  readonly version: number;
+  readonly acceptedAt: string;
+  readonly current: boolean;
+}
+
+export interface MyLegal {
+  readonly accepted: readonly AcceptedLegal[];
+  readonly pending: readonly LegalDocument[];
 }
 
 export interface AccountSession {
@@ -196,6 +210,30 @@ export class AccountApi {
     const me = parseMe(await this.#call("/v1/me"));
     if (me === undefined) throw new AccountError(502);
     return me;
+  }
+
+  /** Versiones de términos que la persona aceptó y cuándo, y lo que le falta aceptar. */
+  async legal(): Promise<MyLegal> {
+    const b = await this.#call("/v1/me/legal");
+    if (!isRecord(b) || !Array.isArray(b.accepted)) throw new AccountError(502);
+    const accepted = (b.accepted as unknown[]).flatMap((a): AcceptedLegal[] =>
+      isRecord(a) &&
+      typeof a.documentId === "string" &&
+      (a.type === "terms" || a.type === "privacy") &&
+      typeof a.version === "number" &&
+      typeof a.acceptedAt === "string"
+        ? [
+            {
+              documentId: a.documentId,
+              type: a.type,
+              version: a.version,
+              acceptedAt: a.acceptedAt,
+              current: a.current === true,
+            },
+          ]
+        : [],
+    );
+    return { accepted, pending: parseLegalDocuments(b.pending) };
   }
 
   /** Edita el nombre para mostrar (el email no se edita). 400 = nombre inválido. */
