@@ -12,10 +12,17 @@ import { useSession } from "../state/session";
 
 export const RESOURCE_ALLOW_FIELD = "resourceAudiences";
 
-export function ResourceAllowlist() {
+/**
+ * Recursos activos del tenant. `ready` es `true` cuando ya se sabe la lista (o no hay permiso para
+ * leerla: entonces queda vacía y las audiencias se escriben a mano).
+ */
+export function useActiveResources(): {
+  readonly items: readonly Resource[];
+  readonly ready: boolean;
+} {
   const { api, can, tenantId } = useSession();
-  const { t } = useI18n();
   const [items, setItems] = useState<readonly Resource[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const allowed = can("resources:read");
   useEffect(() => {
     if (!allowed) return;
@@ -27,24 +34,42 @@ export function ResourceAllowlist() {
       })
       .catch(() => {
         if (!cancelled) setItems([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoaded(true);
       });
     return () => {
       cancelled = true;
     };
   }, [api, allowed, tenantId]);
-  if (items.length === 0) return null;
+  return { items, ready: !allowed || loaded };
+}
+
+/** Casillas con los recursos; `selected` = audiencias ya concedidas (edición de un cliente existente). */
+export function ResourceChecks(props: {
+  readonly items: readonly Resource[];
+  readonly selected?: readonly string[];
+}) {
+  const { t } = useI18n();
+  if (props.items.length === 0) return null;
   return (
     <fieldset className="gd-fieldset">
       <legend>{t("oauthClients.resourcesAllow")}</legend>
       <p className="gd-hint">{t("oauthClients.resourcesAllowHint")}</p>
-      {items.map((r) => (
+      {props.items.map((r) => (
         <Check
           key={r.id}
           label={`${r.name} (${r.identifier})`}
           name={RESOURCE_ALLOW_FIELD}
           value={r.identifier}
+          defaultChecked={props.selected?.includes(r.identifier) ?? false}
         />
       ))}
     </fieldset>
   );
+}
+
+export function ResourceAllowlist() {
+  const { items } = useActiveResources();
+  return <ResourceChecks items={items} />;
 }

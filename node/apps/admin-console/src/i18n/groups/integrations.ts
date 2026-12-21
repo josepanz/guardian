@@ -66,6 +66,10 @@ const es = {
   "oauthClients.origins": "Orígenes permitidos para CORS (uno por línea)",
   "oauthClients.scopes": "Scopes (separados por espacio)",
   "oauthClients.audiences": "Audiencias (una por línea)",
+  "oauthClients.access.title": "Acceso de {name}: recursos y confianza",
+  "oauthClients.access.extra": "Audiencias sin recurso registrado (una por línea)",
+  "oauthClients.access.save": "Guardar acceso",
+  "oauthClients.access.saved": "Acceso del cliente guardado.",
   "oauthClients.jwk": "Clave pública inicial (JWK, solo private_key_jwt)",
   "oauthClients.jwkHint":
     "Opcional: la parte privada se rechaza. También se puede agregar después.",
@@ -267,6 +271,9 @@ const es = {
   "sources.f.linkByVerifiedEmail.help":
     "Apagado por defecto. Encendido, un usuario local activo con el mismo email verificado se vincula al ingresar con este proveedor; cada vínculo queda auditado.",
   "sources.f.listHint": "Separados por coma.",
+  "sources.f.secretKeep":
+    "Dejalo vacío para conservar el secreto guardado; si escribís uno nuevo, lo reemplaza (nunca se muestra el actual).",
+  "sources.f.secretMissing": "Esta fuente no tiene secreto guardado: cargalo acá.",
   // Notificaciones
   "providers.pending": "Quedó pendiente de aprobación (maker-checker).",
   "providers.created": "Proveedor creado.",
@@ -393,6 +400,10 @@ export const integrations: Pack<typeof es> = {
     "oauthClients.origins": "Allowed CORS origins (one per line)",
     "oauthClients.scopes": "Scopes (space-separated)",
     "oauthClients.audiences": "Audiences (one per line)",
+    "oauthClients.access.title": "Access of {name}: resources and trust",
+    "oauthClients.access.extra": "Audiences without a registered resource (one per line)",
+    "oauthClients.access.save": "Save access",
+    "oauthClients.access.saved": "Client access saved.",
     "oauthClients.jwk": "Initial public key (JWK, private_key_jwt only)",
     "oauthClients.jwkHint": "Optional: the private part is rejected. It can also be added later.",
     "oauthClients.consent": "Require consent",
@@ -591,6 +602,9 @@ export const integrations: Pack<typeof es> = {
     "sources.f.linkByVerifiedEmail.help":
       "Off by default. When on, an active local user with the same verified email is linked on sign-in with this provider; every link is audited.",
     "sources.f.listHint": "Comma separated.",
+    "sources.f.secretKeep":
+      "Leave empty to keep the stored secret; a new value replaces it (the current one is never shown).",
+    "sources.f.secretMissing": "This source has no stored secret: set it here.",
     "providers.pending": "It is pending approval (maker-checker).",
     "providers.created": "Provider created.",
     "providers.updated": "Provider updated.",
@@ -715,6 +729,10 @@ export const integrations: Pack<typeof es> = {
     "oauthClients.origins": "Origens permitidas para CORS (uma por linha)",
     "oauthClients.scopes": "Scopes (separados por espaço)",
     "oauthClients.audiences": "Audiências (uma por linha)",
+    "oauthClients.access.title": "Acesso de {name}: recursos e confiança",
+    "oauthClients.access.extra": "Audiências sem recurso registrado (uma por linha)",
+    "oauthClients.access.save": "Salvar acesso",
+    "oauthClients.access.saved": "Acesso do cliente salvo.",
     "oauthClients.jwk": "Chave pública inicial (JWK, somente private_key_jwt)",
     "oauthClients.jwkHint":
       "Opcional: a parte privada é rejeitada. Também é possível adicionar depois.",
@@ -914,6 +932,9 @@ export const integrations: Pack<typeof es> = {
     "sources.f.linkByVerifiedEmail.help":
       "Desligado por padrão. Ligado, um usuário local ativo com o mesmo e-mail verificado é vinculado ao entrar com este provedor; cada vínculo é auditado.",
     "sources.f.listHint": "Separados por vírgula.",
+    "sources.f.secretKeep":
+      "Deixe vazio para manter o segredo salvo; um valor novo o substitui (o atual nunca é exibido).",
+    "sources.f.secretMissing": "Esta fonte não tem segredo salvo: informe-o aqui.",
     "providers.pending": "Ficou pendente de aprovação (maker-checker).",
     "providers.created": "Provedor criado.",
     "providers.updated": "Provedor atualizado.",

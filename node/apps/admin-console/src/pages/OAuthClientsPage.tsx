@@ -28,6 +28,7 @@ import type { Translate } from "../i18n";
 import { useAction } from "../hooks/useAction";
 import { MfaFactorChecks, MFA_FACTORS, mfaModeOptions } from "./mfa-fields";
 import { useList } from "../hooks/useList";
+import { ClientAccessForm } from "./ClientAccessForm";
 import { ClientRedirectFields } from "./ClientRedirectFields";
 import type { ApplicationKind } from "./redirect-rules";
 import { useSession } from "../state/session";
@@ -429,6 +430,17 @@ export function OAuthClientsPage() {
       {selected !== undefined && can("clients:update") && (
         <ClientMfa
           key={`mfa-${selected.id}`}
+          client={selected}
+          path={base(selected.id)}
+          onChange={(c) => {
+            setSelected(c);
+            reload();
+          }}
+        />
+      )}
+      {selected?.deletedAt === null && can("clients:update") && (
+        <ClientAccessForm
+          key={`access-${selected.id}`}
           client={selected}
           path={base(selected.id)}
           onChange={(c) => {

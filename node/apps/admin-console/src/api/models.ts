@@ -497,6 +497,8 @@ export interface IdentitySource {
   readonly federatedMfaPolicy: "trust_idp_amr" | "require_local_mfa";
   readonly status: string;
   readonly deletedAt: string | null;
+  /** Configuración no secreta (el secreto nunca se devuelve: solo `hasSecret`). */
+  readonly config: Json;
 }
 export const identitySource: Parser<IdentitySource> = obj<IdentitySource>({
   id: str,
@@ -509,6 +511,7 @@ export const identitySource: Parser<IdentitySource> = obj<IdentitySource>({
     v === "trust_idp_amr" || v === "require_local_mfa" ? v : "require_local_mfa",
   status: withDefault(str, "active"),
   deletedAt: withDefault(strOrNull, null),
+  config: (v) => record(v) ?? {},
 });
 
 export interface SourcePreset {
@@ -968,5 +971,17 @@ export interface RoleGrant {
 export const roleGrant: Parser<RoleGrant> = obj<RoleGrant>({
   roleId: str,
   roleName: str,
+  permissions: strings,
+});
+
+/** Permisos de un recurso asignados a un cliente M2M (20e). */
+export interface ClientGrant {
+  readonly clientId: string;
+  readonly clientName: string;
+  readonly permissions: readonly string[];
+}
+export const clientGrant: Parser<ClientGrant> = obj<ClientGrant>({
+  clientId: str,
+  clientName: str,
   permissions: strings,
 });
