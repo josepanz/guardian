@@ -11,8 +11,8 @@ un PaaS con plan gratuito o barato (~512 MB, un puerto, sin volumen). Guía comp
 | `fly.toml.example` | Fly.io (copiar a `fly.toml`)                                                     |
 | este README        | Railway y Koyeb: sin archivo, se configuran en el panel con las mismas variables |
 
-Nada de acá es real: `OWNER` es el propietario de la imagen en ghcr, los dominios son `example.com` y los valores
-secretos se cargan en el panel de cada plataforma, nunca en el repositorio.
+Nada de acá es real: la imagen es `ghcr.io/josepanz/guardian-standalone` (el tag de `render.yaml` y `fly.toml.example`
+lo actualiza solo cada release estable), los dominios son `example.com` y los valores secretos se cargan en el panel de cada plataforma, nunca en el repositorio.
 
 ## Variables mínimas (todas las plataformas)
 
@@ -25,12 +25,13 @@ secretos se cargan en el panel de cada plataforma, nunca en el repositorio.
 | `GUARDIAN_ROOT_V1` + `MASTER_KEY_ALLOW_ENV_IN_PRODUCTION` | `openssl rand -hex 32` y `true`                                      |
 | `MIGRATE_ON_START`                                        | `true`                                                               |
 | `SEED_ON_START` + `GUARDIAN_SEED_*`                       | primer arranque: `true`, correo y contraseña del admin, confirmación |
+| `TRUSTED_PROXIES`                                         | rango del balanceador **medido** (cap. 3.20); vacío = IP compartida  |
 
 El puerto lo inyecta la plataforma con `PORT`; el servidor lo lee solo.
 
 ## Railway
 
-1. _New Project → Deploy from Docker Image_ con `ghcr.io/OWNER/guardian-standalone:1.0.0`.
+1. _New Project → Deploy from Docker Image_ con `ghcr.io/josepanz/guardian-standalone:<versión>` (la última de las releases).
 2. En _Variables_ cargá las de la tabla. No agregues el plugin de Postgres de Railway si usás uno externo; si usás
    el de Railway, su URL interna ya es directa y `MIGRATE_DATABASE_URL` no hace falta.
 3. En _Settings → Networking_ generá el dominio, ponelo en `ISSUER_URL`, `LOGIN_UI_URL` y `ADMIN_CONSOLE_URL` y

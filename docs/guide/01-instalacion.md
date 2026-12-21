@@ -482,7 +482,7 @@ El perfil `standalone` levanta PostgreSQL y la imagen con 512 MB, sin Redis y co
 ### Paso a paso: Render + Supabase
 
 1. **Base**: en Supabase creá un proyecto. En _Connect_ copiá dos cadenas: el **pooler de transacción** (puerto 6543) para la app y una **conexión directa o pooler en modo sesión** (puerto 5432) para migrar (si Render no tiene IPv6 hacia la base, usá el pooler en modo sesión, que sí es IPv4). Agregá `sslmode=require`.
-2. **Servicio**: en Render, _New → Blueprint_ con [`deploy/paas/render.yaml`](../../deploy/paas/render.yaml) (o _Web Service → Existing image_ con `ghcr.io/OWNER/guardian-standalone:<versión>`). Cambiá `OWNER` y la versión.
+2. **Servicio**: en Render, _New → Blueprint_ con [`deploy/paas/render.yaml`](../../deploy/paas/render.yaml) (o _Web Service → Existing image_ con `ghcr.io/josepanz/guardian-standalone:<versión>`). El blueprint ya trae la imagen y la versión del release (se actualizan solas); si lo usás, solo cargá las variables `sync: false` del panel, incluida `TRUSTED_PROXIES` medida.
 3. **Variables**: `GUARDIAN_DATABASE_URL` = cadena de 6543 + `&connection_limit=5&pgbouncer=true`; `MIGRATE_DATABASE_URL` = cadena de 5432; `GUARDIAN_ROOT_V1` = `openssl rand -hex 32`; el correo y la contraseña del admin. Las tres URL del servicio quedan en `https://guardian.example.com` hasta que Render te dé el dominio real.
 4. **Dominio**: cuando Render asigne `https://<servicio>.onrender.com` (o conectes el tuyo), poné esa URL en `ISSUER_URL`, `LOGIN_UI_URL` y `ADMIN_CONSOLE_URL` y redesplegá.
 5. **Verificá**: `curl https://<tu-dominio>/health/ready` y `/.well-known/openid-configuration`; entrá a `https://<tu-dominio>/` con el admin del seed. Después poné `SEED_ON_START=false`.
