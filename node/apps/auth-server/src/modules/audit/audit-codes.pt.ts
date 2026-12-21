@@ -177,6 +177,11 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     name: "Limpeza sob demanda",
     description: "Foi solicitada a limpeza de linhas vencidas ({{total}} linhas).",
   },
+  USERS_IMPORTED: {
+    name: "Usuários importados",
+    description:
+      "Importação de usuários: {{created}} criados, {{skipped}} ignorados, {{rejected}} rejeitados (simulação: {{dryRun}}).",
+  },
   TOKEN_PROFILE_CHANGED: {
     name: "Perfil de assinatura de tokens alterado",
     description: "O perfil criptográfico de assinatura de tokens foi alterado ({{resourceId}}).",

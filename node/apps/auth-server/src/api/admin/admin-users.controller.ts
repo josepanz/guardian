@@ -24,7 +24,13 @@ import {
 } from "../../modules/admin/admin-roles.service";
 import { AdminVisibilityService } from "../../modules/admin/admin-visibility.service";
 import type { Page } from "../../modules/admin/admin-support";
+import {
+  AdminUsersImportService,
+  type ImportResult,
+} from "../../modules/admin/admin-users-import.service";
 import { AdminUsersService, type UserView } from "../../modules/admin/admin-users.service";
+import { ACR_MFA } from "../../modules/mfa/acr";
+import { StepUp } from "../../common/decorators/step-up.decorator";
 import {
   AssignRoleDto,
   CreateRoleDto,
@@ -35,6 +41,9 @@ import {
   UpdateRoleDto,
   UpdateUserDto,
 } from "./admin-dto";
+import { ImportUsersDto } from "./admin-users-import-dto";
+
+const IMPORT_STEP_UP = { acr: ACR_MFA, maxAge: 900 } as const;
 
 @Controller("v1/admin/tenants/:tenantId/users")
 export class AdminUsersController {
@@ -42,6 +51,7 @@ export class AdminUsersController {
     private readonly users: AdminUsersService,
     private readonly roles: AdminRolesService,
     private readonly visibility: AdminVisibilityService,
+    private readonly importer: AdminUsersImportService,
   ) {}
 
   @Get()
@@ -62,6 +72,21 @@ export class AdminUsersController {
   ): Promise<UserView> {
     res.status(201);
     return this.users.create(admin, dto);
+  }
+
+  /**
+   * Importación masiva (hasta 1000 filas por llamada) con hashes heredados. Alta sensible: step-up.
+   * Un usuario existente se omite (`skipped`), nunca se pisa; `dryRun` valida sin escribir.
+   */
+  @Post("import")
+  @HttpCode(200)
+  @RequirePermissions("users:import")
+  @StepUp(IMPORT_STEP_UP)
+  importUsers(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Body() dto: ImportUsersDto,
+  ): Promise<ImportResult> {
+    return this.importer.import(admin, dto.users, dto.dryRun === true);
   }
 
   @Get(":userId")

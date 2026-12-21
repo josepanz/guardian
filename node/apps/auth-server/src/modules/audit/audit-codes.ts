@@ -375,6 +375,14 @@ export const AUDIT_CODES = {
     "The acceptances CSV of legal document {{resourceId}} was exported.",
     { resourceId: "string" },
   ),
+  // --- importación masiva de usuarios (oleada 20a): solo conteos, nunca hashes ni correos
+  USERS_IMPORTED: T(
+    "Usuarios importados",
+    "Users imported",
+    "Importación de usuarios: {{created}} creados, {{skipped}} omitidos, {{rejected}} rechazados (simulación: {{dryRun}}).",
+    "Users import: {{created}} created, {{skipped}} skipped, {{rejected}} rejected (dry run: {{dryRun}}).",
+    { created: "integer", skipped: "integer", rejected: "integer", dryRun: "boolean" },
+  ),
   TOKEN_PROFILE_CHANGED: T(
     "Perfil de firma de tokens cambiado",
     "Token signing profile changed",
@@ -689,6 +697,8 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
       return "LEGAL_ACCEPTED";
     case "admin.legal.export":
       return "LEGAL_EXPORTED";
+    case "admin.users.import":
+      return "USERS_IMPORTED";
     case "admin.maker-checker.policy":
       return "MAKER_CHECKER_POLICY_CHANGED";
     case "identity.mapping.sync":
