@@ -177,6 +177,11 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     name: "Limpeza sob demanda",
     description: "Foi solicitada a limpeza de linhas vencidas ({{total}} linhas).",
   },
+  FEDERATION_BINDING_MISMATCH: {
+    name: "Binding de federação não coincide",
+    description:
+      "Um callback de federação chegou de um navegador diferente do que iniciou o fluxo (fonte {{source}}, interação {{interaction}}); foi descartado.",
+  },
   USERS_IMPORTED: {
     name: "Usuários importados",
     description:

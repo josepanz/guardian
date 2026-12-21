@@ -375,6 +375,14 @@ export const AUDIT_CODES = {
     "The acceptances CSV of legal document {{resourceId}} was exported.",
     { resourceId: "string" },
   ),
+  // --- federación (oleada 20a): el binding del navegador no coincide; sin valores de cookie ni hashes
+  FEDERATION_BINDING_MISMATCH: T(
+    "Binding de federación no coincide",
+    "Federation binding mismatch",
+    "Un callback de federación llegó desde un navegador distinto del que inició el flujo (fuente {{source}}, interacción {{interaction}}); se descartó.",
+    "A federation callback arrived from a different browser than the one that started the flow (source {{source}}, interaction {{interaction}}); it was discarded.",
+    { source: "string", interaction: "string", reason: "string" },
+  ),
   // --- importación masiva de usuarios (oleada 20a): solo conteos, nunca hashes ni correos
   USERS_IMPORTED: T(
     "Usuarios importados",
@@ -699,6 +707,8 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
       return "LEGAL_EXPORTED";
     case "admin.users.import":
       return "USERS_IMPORTED";
+    case "federation.binding-mismatch":
+      return "FEDERATION_BINDING_MISMATCH";
     case "admin.maker-checker.policy":
       return "MAKER_CHECKER_POLICY_CHANGED";
     case "identity.mapping.sync":

@@ -469,12 +469,12 @@ Requisitos de despliegue:
 
 - `GET /v1/federation/start` y `/v1/federation/callback` se sirven desde el **origen del issuer** (`ISSUER_URL`) y el navegador debe poder llegar a ambos: el inicio es una navegación de nivel superior, no un `fetch` de login-ui, justamente para que la cookie quede en el origen del callback aunque `LOGIN_UI_URL` sea otro. En la imagen `standalone` (`SERVE_UI`) todo es un solo origen.
 - Un proxy o CDN delante del auth-server no debe quitar `Set-Cookie` de `/v1/federation/start` ni `Cookie` en `/v1/federation/callback`, ni cachear esas rutas (las respuestas llevan `Cache-Control: no-store`).
-- `Secure` exige https en producción (en desarrollo, `http://localhost` lo acepta el navegador). Un navegador que bloquee las cookies `SameSite=None` hace fallar el login con Apple: el síntoma es `federation-binding-mismatch` en el log del servidor y el navegador en `/error`.
+- `Secure` exige https en producción (en desarrollo, `http://localhost` lo acepta el navegador). Un navegador que bloquee las cookies `SameSite=None` hace fallar el login con Apple: el síntoma es `federation-binding-mismatch` en el log del servidor (y un evento de auditoría `FEDERATION_BINDING_MISMATCH`) y el navegador en `/error`.
 - Las transacciones creadas antes de actualizar a esta versión no tienen binding y fallan en genérico: el usuario solo repite el login.
 
 ### Qué mirar si falla
 
-El navegador siempre ve `error=federation_failed` (o la pantalla `/error` si falló el binding al navegador). El motivo está en el log del servidor (`Federación rechazada (<código>)`): `FEDERATION_SECRET` (la `.p8` no se pudo descifrar o no es una clave P-256), `FEDERATION_AUD`/`FEDERATION_ISS`/`FEDERATION_NONCE`, `FEDERATION_HD` (cuenta fuera del dominio de Workspace permitido), `federation-binding-mismatch` (el callback llegó sin la cookie de binding o con la de otra transacción: un enlace de login CSRF, otra pestaña/navegador o un navegador que bloquea `SameSite=None`; no se canjea el código) o un error del IdP en el canje (`FEDERATION_NO_ID_TOKEN`, por ejemplo `invalid_client` si el Team ID, el Key ID o el Services ID no coinciden con los de Apple). Los eventos de auditoría relevantes son `JIT_PROVISIONED`, `JIT_DENIED` (`JIT_RULE_DENIED`, `JIT_EMAIL_CONFLICT`, `JIT_NO_EMAIL`) y `JIT_LINKED`.
+El navegador siempre ve `error=federation_failed` (o la pantalla `/error` si falló el binding al navegador). El motivo está en el log del servidor (`Federación rechazada (<código>)`): `FEDERATION_SECRET` (la `.p8` no se pudo descifrar o no es una clave P-256), `FEDERATION_AUD`/`FEDERATION_ISS`/`FEDERATION_NONCE`, `FEDERATION_HD` (cuenta fuera del dominio de Workspace permitido), `federation-binding-mismatch` (el callback llegó sin la cookie de binding o con la de otra transacción: un enlace de login CSRF, otra pestaña/navegador o un navegador que bloquea `SameSite=None`; no se canjea el código). Cada desajuste queda **auditado** como `FEDERATION_BINDING_MISMATCH` (acción `federation.binding-mismatch`, resultado `denied`, actor `anonymous`) con el `source` (id público de la fuente) y la `interaction` (id interno de la interacción), y **nunca** el valor ni el hash de la cookie ni el `state`; muchos seguidos desde un mismo origen son una señal de intento de login CSRF o un error del IdP en el canje (`FEDERATION_NO_ID_TOKEN`, por ejemplo `invalid_client` si el Team ID, el Key ID o el Services ID no coinciden con los de Apple). Los eventos de auditoría relevantes son `JIT_PROVISIONED`, `JIT_DENIED` (`JIT_RULE_DENIED`, `JIT_EMAIL_CONFLICT`, `JIT_NO_EMAIL`) y `JIT_LINKED`.
 
 ## 12.10 Documentos legales: publicar una versión y operar la aceptación
 
@@ -501,3 +501,77 @@ El navegador siempre ve `error=federation_failed` (o la pantalla `/error` si fal
 | Una app recibe `consent_required` con `prompt=none`         | Falta aceptar la versión vigente: abrir el flujo interactivo                                                                    |
 | El alta responde 422 `TERMS_REQUIRED`                       | El cliente no envía `acceptedDocuments` con los ids de `GET /v1/tenants/:slug/legal` (o publicaron una versión durante el alta) |
 | `resume` falla con `invalid_request` (`TERMS_NOT_ACCEPTED`) | Un cliente propio saltó la pantalla de términos: debe seguir el `next: "terms"` del login                                       |
+
+## 12.11 Migrar usuarios desde otro sistema
+
+Para pasar las personas de un sistema anterior a guardian **sin pedirles una contraseña nueva**, importá sus hashes tal como están: guardian los verifica en el primer ingreso y los reemplaza por Argon2id. La API es `POST /v1/admin/tenants/$T/users/import` ([4b.5.0](04b-api-administracion.md#50-importación-masiva-de-usuarios-con-hashes-heredados-oleada-20a)); la consola trae el mismo flujo en **Usuarios → Importar usuarios**.
+
+```mermaid
+sequenceDiagram
+  participant A as Administración
+  participant G as guardian
+  participant U as Persona
+  A->>G: POST users/import (dryRun: true)
+  G-->>A: { created, skipped, rejected[] } sin escribir
+  A->>G: POST users/import (dryRun: false)
+  G-->>A: usuarios creados con el hash heredado
+  U->>G: login con su contraseña de siempre
+  G->>G: verifica el hash heredado (bcrypt, PBKDF2, scrypt)
+  G->>G: lo reemplaza por Argon2id (sin renovar la edad de la contraseña)
+  G-->>U: sesión iniciada
+```
+
+### Formatos aceptados
+
+| Formato  | Ejemplo de forma                                              |
+| -------- | ------------------------------------------------------------- |
+| bcrypt   | `$2a$10$...`, `$2b$...`, `$2y$...` (costo 4 a 15)             |
+| PBKDF2   | `$pbkdf2-sha256$i=600000$<sal>$<hash>` o `$pbkdf2-sha512$...` |
+| scrypt   | `$scrypt$ln=15,r=8,p=1$<sal>$<hash>`                          |
+| Argon2id | `$argon2id$v=19$m=19456,t=2,p=1$<sal>$<hash>`                 |
+
+Todo lo demás (MD5 o SHA sin sal, phpass de WordPress, formatos propietarios) **no se acepta**: esa fila se importa sin `passwordHash` y la persona define su contraseña por **recuperación**. Los topes y el detalle de cada formato están en [4b.5.0](04b-api-administracion.md#50-importación-masiva-de-usuarios-con-hashes-heredados-oleada-20a).
+
+### Cómo exportar y convertir (genérico)
+
+1. **Exportá** de tu sistema una fila por persona con identificador, correo, nombre, si el correo está verificado y el hash **tal como está guardado**. Usá una cuenta de solo lectura y tratá el archivo como un secreto: **contiene hashes**; guardalo cifrado y borralo al terminar.
+2. **Convertí** el hash al formato de la tabla si hace falta:
+   - **bcrypt** (PHP `password_hash`, Laravel, Rails/Devise, Node `bcrypt`, Spring `BCryptPasswordEncoder`): ya sirve tal cual. Si tu sistema antepone un prefijo, **quitalo**: Spring Security con `DelegatingPasswordEncoder` guarda `{bcrypt}$2a$10$...` y se importa solo `$2a$10$...`.
+   - **PBKDF2 de Django** (`pbkdf2_sha256$<iteraciones>$<sal>$<hash base64>`): la sal de Django es texto y va en base64 en el formato PHC. Con este fragmento:
+
+     ```python
+     import base64
+
+     def django_a_phc(guardado: str) -> str:
+         algoritmo, iteraciones, sal, resumen = guardado.split("$")
+         # pbkdf2_sha256 -> sha256, pbkdf2_sha512 -> sha512
+         digest = algoritmo.split("_", 1)[1]
+         sal_b64 = base64.b64encode(sal.encode()).decode().rstrip("=")
+         return f"$pbkdf2-{digest}$i={iteraciones}${sal_b64}${resumen.rstrip('=')}"
+
+     # django_a_phc("pbkdf2_sha256$870000$Xy12AbCdEfGh$<base64>")
+     # -> "$pbkdf2-sha256$i=870000$WHkxMkFiQ2RFZkdo$<base64>"
+     ```
+
+   - **passlib** (`$pbkdf2-sha256$29000$<sal>$<hash>`, base64 adaptado con `.`): ya sirve tal cual (guardian acepta con o sin `i=` y el alfabeto con `.`).
+   - **Spring `{pbkdf2}` y `{scrypt}`, ASP.NET Identity y otros formatos binarios o hexadecimales**: no son PHC. Convertilos a PHC con un script equivalente al de Django si conocés sus parámetros (sal, iteraciones, longitud del resumen), o importá sin hash.
+3. **Armá el JSON** (`{ "users": [ { "username", "email", "name", "passwordHash", "emailVerified", "roles" } ] }`) en lotes de **hasta 1000 filas** y subilo con `dryRun: true` primero: revisá `rejected` (cada fila con su motivo) hasta que quede vacío o aceptable.
+4. **Importá de verdad** (`dryRun: false`). Volver a correr el mismo archivo es seguro: los que ya existen salen como `skipped` y no se pisan.
+
+### Qué pasa después
+
+- **Primer ingreso correcto**: la contraseña se verifica contra el hash heredado y se reescribe como Argon2id en el mismo login. A partir de ahí el hash heredado ya no existe en la base. La edad de la contraseña **no** se renueva (si usás `PASSWORD_MAX_AGE_DAYS`, cuenta desde el alta importada).
+- **Ingreso fallido**: no cambia nada y cuenta como cualquier otro fallo (bloqueo por intentos incluido).
+- **Sin `passwordHash`**: el usuario queda sin credencial y usa "Olvidé mi contraseña".
+- **Quién no entra nunca** conserva el hash heredado: si querés cerrar el período de migración, listá los usuarios con `lastLoginAt: null` y forzá la recuperación o dalos de baja.
+- **Seguridad del hash heredado**: bcrypt y PBKDF2 con pocas iteraciones son más débiles que Argon2id; guardian los acepta con topes para no habilitar un DoS (un costo desmedido se rechaza en la importación), pero no los endurece. Por eso conviene que migren pronto.
+
+### Troubleshooting
+
+| Síntoma                                                      | Causa y remedio                                                                                                              |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `rejected` con `password_hash_unsupported`                   | Formato desconocido o fuera de los topes: quitá prefijos (`{bcrypt}`), convertí a PHC o importá sin hash                     |
+| La persona importada no puede entrar con su clave de siempre | El hash exportado no era el de esa clave (o bcrypt con una clave de más de 72 bytes, que no se trunca): usar la recuperación |
+| 401 `insufficient_user_authentication`                       | La importación pide MFA reciente (step-up): reautenticá con `acr_values=mfa&max_age=900`                                     |
+| 413                                                          | El cuerpo supera `BODY_LIMIT_BYTES`: subilo (p. ej. `2097152`) o partí el archivo en lotes más chicos                        |
+| 409                                                          | Carrera con otra alta del mismo correo: no quedó nada a medias, repetí el archivo                                            |

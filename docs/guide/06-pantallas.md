@@ -306,6 +306,8 @@ Alta (`slug`, `name`), edición (nombre, estado, MFA, passkey y **perfil de firm
 
 Listado, alta, edición, activar/desactivar, asignación de roles y eliminación lógica con restauración, y **Exportar CSV** y tutorial (ver 6.2.1). Permisos: `users:create|update|delete` y `roles:assign` para asignar roles (cambios sensibles pueden entrar por maker-checker, ver Aprobaciones). Endpoints bajo `/v1/admin/tenants/:tenantId/users`.
 
+**Importar usuarios** (oleada 20a, permiso `users:import`, solo si lo tenés): sección al pie de la pantalla para subir un JSON (`[...]` o `{ "users": [...] }`, hasta 1000 filas) con la casilla **Simulación** marcada por defecto; muestra creados, omitidos y las filas rechazadas con su motivo. Pide MFA reciente. No es una pantalla nueva del catálogo de branding (mismo `screenId` `admin-users`). Guía: [12.11](12-operacion.md#1211-migrar-usuarios-desde-otro-sistema).
+
 ### Roles — `admin-roles`
 
 Roles y sus permisos `recurso:acción`, con **Duplicar**, **Exportar CSV** y tutorial (ver 6.2.1). Los roles de sistema (`system`) no se editan ni se borran desde la UI. Permisos: `roles:create|update|delete`. Endpoints bajo `/v1/admin/tenants/:tenantId/roles` y `/permissions`.

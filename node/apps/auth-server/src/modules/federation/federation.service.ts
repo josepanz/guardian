@@ -58,6 +58,7 @@ import { OpaqueTokenService } from "../oauth/opaque-token.service";
 import { OutboundService, jsonObjectOf } from "../outbound/outbound.service";
 import { publicJwksFrom } from "../tokens/jwks";
 import { buildAppleClientSecret, parseApplePrivateKey } from "./apple-client-secret";
+import { AuditService } from "../audit/audit.service";
 import { bindingCookieName, bindingMatches, serializeBindingCookie } from "./federation-binding";
 import {
   acceptedAudiences,
@@ -116,10 +117,47 @@ export class FederationService {
     private readonly resolver: ExternalUserResolver,
     private readonly secrets: SourceSecretService,
     private readonly mfa: MfaService,
+    private readonly audit: AuditService,
   ) {}
 
   redirectUri(): string {
     return `${this.config.issuer}/v1/federation/callback`;
+  }
+
+  /**
+   * Auditoría de un binding que no coincide (posible login CSRF o cookie perdida): solo ids internos
+   * de la fuente y de la interacción; NUNCA el valor de la cookie, su hash ni el `state`.
+   */
+  private async auditBindingMismatch(
+    tx: FederationTransaction,
+    interactionId: string,
+  ): Promise<void> {
+    try {
+      const [tenant, source, interaction] = await Promise.all([
+        this.prisma.tenant.findFirst({ where: { id: tx.tenantId } }),
+        this.prisma.identitySource.findFirst({ where: { id: tx.identitySourceId } }),
+        this.prisma.oAuthInteraction.findFirst({
+          where: {
+            idHash: { in: this.opaque.candidates("interaction", interactionId).map((c) => c.hash) },
+          },
+        }),
+      ]);
+      await this.audit.recordSafe({
+        scope: tenant === null ? "scope:global" : `tenant:${tenant.publicId}`,
+        tenantId: tx.tenantId,
+        actor: "anonymous",
+        action: "federation.binding-mismatch",
+        ...(source === null ? {} : { resource: `identity-source:${source.publicId}` }),
+        outcome: "denied",
+        reason: "BINDING_MISMATCH",
+        detail: {
+          ...(source === null ? {} : { source: source.publicId }),
+          ...(interaction === null ? {} : { interaction: interaction.id }),
+        },
+      });
+    } catch {
+      this.logger.error("No se pudo auditar federation-binding-mismatch");
+    }
   }
 
   private fail(interactionId: string | undefined): FederationOutcome {
@@ -291,6 +329,7 @@ export class FederationService {
         : this.opaque.candidates("federation-binding", binding).map((c) => c.hash);
     if (!bindingMatches(secret.binding, presented)) {
       this.logger.warn("federation-binding-mismatch");
+      await this.auditBindingMismatch(tx, secret.interactionId);
       return this.fail(undefined);
     }
     const back = secret.interactionId;

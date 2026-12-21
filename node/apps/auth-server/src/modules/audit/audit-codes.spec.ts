@@ -88,6 +88,8 @@ describe("catálogo cerrado de eventos (AUDIT_CODES)", () => {
       [ev("admin.captcha-sites.clear-client-data"), "CAPTCHA_CLIENT_DATA_CLEARED"],
       [ev("admin.api-clients.credential.rotate"), "CONFIG_UPDATED"],
       [ev("legal.accept"), "LEGAL_ACCEPTED"],
+      [ev("admin.users.import"), "USERS_IMPORTED"],
+      [ev("federation.binding-mismatch", "denied"), "FEDERATION_BINDING_MISMATCH"],
       [ev("admin.legal.export"), "LEGAL_EXPORTED"],
       [ev("admin.legal.create"), "CONFIG_CREATED"],
       [ev("algo.que.no.existe"), "OTHER_EVENT"],
@@ -192,5 +194,37 @@ describe("catálogo cerrado de eventos (AUDIT_CODES)", () => {
     expect(resolveLocale("PT")).toBe("pt");
     expect(resolveLocale("fr")).toBe("es");
     expect(resolveLocale(undefined)).toBe("es");
+  });
+});
+
+describe("eventos de la oleada 20a (es/en/pt)", () => {
+  it("USERS_IMPORTED: conteos y simulación en los tres idiomas, sin datos personales en el esquema", () => {
+    const d = { created: 3, skipped: 1, rejected: 2, dryRun: true };
+    expect(validateDetail("USERS_IMPORTED", d)).toBe(true);
+    expect(validateDetail("USERS_IMPORTED", { ...d, email: "ana@example.com" })).toBe(false);
+    expect(describeAuditEvent("USERS_IMPORTED", "es", d).description).toBe(
+      "Importación de usuarios: 3 creados, 1 omitidos, 2 rechazados (simulación: true).",
+    );
+    expect(describeAuditEvent("USERS_IMPORTED", "en", d).description).toContain("3 created");
+    expect(describeAuditEvent("USERS_IMPORTED", "pt", d).description).toContain("3 criados");
+  });
+
+  it("FEDERATION_BINDING_MISMATCH: solo fuente e interacción, nunca cookie ni hash", () => {
+    const d = {
+      source: "Kq9xT2mWlP0aVb7yNcRzE",
+      interaction: "0192f1c2-7b3a-7c11-8d2e-3f4a5b6c7d8e",
+    };
+    expect(validateDetail("FEDERATION_BINDING_MISMATCH", d)).toBe(true);
+    expect(Object.keys(AUDIT_CODES.FEDERATION_BINDING_MISMATCH.detail).sort()).toEqual([
+      "interaction",
+      "reason",
+      "source",
+    ]);
+    for (const locale of AUDIT_LOCALES) {
+      const text = describeAuditEvent("FEDERATION_BINDING_MISMATCH", locale, d);
+      expect(text.name.length).toBeGreaterThan(0);
+      expect(text.description).toContain(d.source);
+      expect(text.description).toContain(d.interaction);
+    }
   });
 });

@@ -76,6 +76,7 @@ export T="V1StGXR8_Z5jdHi6B-myT"                    # id público del tenant
 | DELETE    | `.../memberships/:userId`                                  | `memberships:delete`                              | 204                                                                 |
 | GET       | `.../users`                                                | `users:read`                                      | `includeDeleted`                                                    |
 | POST      | `.../users`                                                | `users:create`                                    | 201                                                                 |
+| POST      | `.../users/import`                                         | `users:import`                                    | SU, importación masiva, 200 (§5.3)                                  |
 | GET       | `.../users/:userId`                                        | `users:read`                                      |                                                                     |
 | PATCH     | `.../users/:userId`                                        | `users:update`                                    |                                                                     |
 | DELETE    | `.../users/:userId`                                        | `users:delete`                                    | 204, lógico                                                         |
@@ -272,7 +273,7 @@ El catálogo vive en `src/modules/authz/permission-catalog.ts`. Formato `recurso
 
 **`ADMIN_PERMISSIONS`**: lo recibe el rol `admin` de **todo** tenant nuevo (y del tenant demo del seed):
 
-`tenants:*`, `users:*`, `roles:*`, `clients:*`, `api-clients:*`, `client-profiles:*`, `identity-sources:*`, `captcha:*`, `audit:read`, `audit:verify`, `data-audit:read`, `notifications:read`, `sessions:*`, `consumers:*`, `sources:*`, `memberships:*`, `permissions:*`, `maker-checker:*`, `login-policy:*`, `branding:*`, `trusted-issuers:*`, `webhooks:*`, `email-rules:*`, `resources:*`.
+`tenants:*`, `users:*` (incluye `users:import`, oleada 20a), `roles:*`, `clients:*`, `api-clients:*`, `client-profiles:*`, `identity-sources:*`, `captcha:*`, `audit:read`, `audit:verify`, `data-audit:read`, `notifications:read`, `sessions:*`, `consumers:*`, `sources:*`, `memberships:*`, `permissions:*`, `maker-checker:*`, `login-policy:*`, `branding:*`, `trusted-issuers:*`, `webhooks:*`, `email-rules:*`, `resources:*`.
 
 **`PLATFORM_PERMISSIONS`**: solo el admin del tenant demo del seed; los tenants creados por API **no** los reciben (no deben ver claves ni proveedores globales):
 
@@ -355,6 +356,70 @@ curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/users" \
 ```
 
 Errores: **409** (email duplicado; desactivarse o borrarse a uno mismo), **422** `PASSWORD_POLICY` con `reasons` (largo, contraseña filtrada si `HIBP_ENABLED`, etc.), **422** `EMAIL_NOT_ALLOWED` (sin `reasons`) si el tenant aplica un ruleset de email al alta por la API de administración en modo `enforce` y el email no pasa ([21.1](#211-reglas-de-email-en-los-flujos-propios-de-guardian-por-tenant)). Crear el usuario genera credencial y membresía en una transacción. Desactivar o borrar revoca sus sesiones. `restore` lo devuelve `disabled`.
+
+### 5.0 Importación masiva de usuarios con hashes heredados (oleada 20a)
+
+`POST /v1/admin/tenants/:tenantId/users/import` crea hasta **1000** usuarios por llamada conservando el hash de contraseña del sistema de origen: las personas entran con la clave de siempre y, en el **primer ingreso correcto**, guardian lo reemplaza por Argon2id (sin renovar la edad de la contraseña). Permiso `users:import` (lo cubre `users:*` del rol `admin`), **step-up** (SU) y, como el cuerpo puede pesar más de 100 KiB, `BODY_LIMIT_BYTES` tiene que ser mayor (por ejemplo `2097152`, [capítulo 3](03-configuracion.md)). La guía de migración completa está en [12.11](12-operacion.md#1211-migrar-usuarios-desde-otro-sistema).
+
+| Campo (cada fila de `users`) | Significado                                                                                                                                                                                     |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `username`                   | Obligatorio (hasta 254). El login de guardian es por correo: si no hay `email` y `username` tiene forma de correo, se usa como correo; si no, la fila se rechaza (`email_required`).            |
+| `email`                      | Correo (`local@dominio`, hasta 254). Se normaliza a minúsculas. Manda sobre `username`.                                                                                                         |
+| `name`                       | Nombre para mostrar (máx. 100).                                                                                                                                                                 |
+| `phone`                      | Se valida (`+`, dígitos, espacios, `()-.`; hasta 32) pero **hoy no se guarda**: guardian no tiene un campo de teléfono de la persona.                                                           |
+| `passwordHash`               | Hash heredado en uno de los formatos de abajo, o Argon2id. Sin él, el usuario queda **sin credencial** y entra por recuperación de contraseña. **Nunca** se registra, se audita ni se devuelve. |
+| `emailVerified`              | `true` si el origen ya verificó el correo (default `false`).                                                                                                                                    |
+| `roles`                      | Nombres de roles del tenant (hasta 10). Solo **no privilegiados** y que el llamador pueda conceder; si no, la fila se rechaza (`role_not_found`, `role_privileged`, `role_not_allowed`).        |
+
+Y en el nivel superior: `dryRun` (boolean; `true` valida todo y devuelve el mismo resultado **sin escribir nada**).
+
+**Formatos de hash aceptados** (el resto se rechaza con `password_hash_unsupported`; fallo cerrado):
+
+| Formato  | Forma                                                                                | Topes anti-DoS                                                                             |
+| -------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| bcrypt   | `$2a$`, `$2b$` o `$2y$` + costo de dos dígitos                                       | costo 4 a 15. Una contraseña de más de 72 bytes **no verifica** (no se trunca en silencio) |
+| PBKDF2   | PHC `$pbkdf2-sha256$i=<iter>$<sal>$<hash>` o `$pbkdf2-sha512$...` (también sin `i=`) | 1000 a 2.000.000 iteraciones                                                               |
+| scrypt   | PHC `$scrypt$ln=<log2N>,r=<r>,p=<p>$<sal>$<hash>`                                    | `ln` ≤ 20, `r` ≤ 32, `p` ≤ 16 y memoria `128·N·r` ≤ 1 GiB                                  |
+| Argon2id | PHC `$argon2id$v=19$m=..,t=..,p=..$<sal>$<hash>`                                     | `m` ≤ 256 MiB, `t` ≤ 10, `p` ≤ 16                                                          |
+
+Sal y hash en base64 estándar o en el "adapted base64" de passlib (`.` en lugar de `+`), con o sin relleno.
+
+**Reglas por fila.** Un usuario que **ya existe** en el tenant (aunque esté borrado) se **omite** (`skipped`) y nunca se pisa; un correo repetido dentro del mismo archivo cuenta una sola vez y el resto como `skipped`. Si el tenant aplica un ruleset de email al alta por administración, un correo denegado se rechaza (`email_not_allowed`). Cada usuario creado emite `user.created` con `origin: "import"` ([capítulo 14](14-eventos-webhooks.md)).
+
+**Transacción por lote.** Todo lo que se crea, se crea en **una** transacción: si falla (p. ej. una carrera con otra alta del mismo correo, **409**), no queda nada a medias y se reintenta el archivo entero (los ya existentes pasarán a `skipped`).
+
+```bash
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/users/import" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "dryRun": false,
+    "users": [
+      { "username": "ana@example.com", "name": "Ana", "emailVerified": true,
+        "passwordHash": "$2b$12$C6UzMDM.H6dfI/f/IKcEeO5w1V7q8m4oLhY3z0kQnXrT9sJd2uVbS",
+        "roles": ["soporte"] },
+      { "username": "bea", "email": "bea@example.com", "phone": "+595 21 555 0100",
+        "passwordHash": "$pbkdf2-sha256$i=600000$c2FsdHNhbHRzYWx0MTIzNA$8vC6y0m0aJm4XJk2h0QyY8d3j0o2k1r0n5q7s9u1w3E" },
+      { "username": "carla@example.com" },
+      { "username": "dani@example.com", "passwordHash": "{bcrypt}$2a$10$x" },
+      { "username": "ana@example.com" }
+    ]
+  }'
+```
+
+```json
+{
+  "created": 3,
+  "skipped": 1,
+  "rejected": [{ "index": 3, "reason": "password_hash_unsupported" }],
+  "dryRun": false
+}
+```
+
+`index` es la posición (desde 0) de la fila en `users`. Los motivos son un conjunto cerrado: `email_required`, `email_invalid`, `phone_invalid`, `password_hash_unsupported`, `email_not_allowed`, `role_not_found`, `role_privileged`, `role_not_allowed`. En el ejemplo, la fila 3 trae el prefijo `{bcrypt}` de Spring Security sin quitar (ver 12.11) y la fila 4 repite un correo ya importado en la 0.
+
+Errores: **400** (más de 1000 filas, campo desconocido o de forma inválida), **401** (falta el step-up), **403** (sin `users:import`), **409** (carrera de unicidad: reintentar), **413** (cuerpo mayor que `BODY_LIMIT_BYTES`). Auditoría: un único `USERS_IMPORTED` (`admin.users.import`) con los conteos `created`, `skipped`, `rejected` y `dryRun`; **nunca** hashes ni correos. Consola: **Usuarios → Importar usuarios** (sube el JSON, "Simulación" viene marcada y muestra el resultado).
+
+**Delegar solo la importación.** `users:*` ya incluye `users:import`; para un rol que solo importe, dá de alta la clave `users:import` en el catálogo global ([4.3](#43-catálogo-de-permisos-global)) y asignásela al rol.
 
 ### 5.1 Roles
 
