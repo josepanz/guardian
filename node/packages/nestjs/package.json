@@ -1,6 +1,6 @@
 {
   "name": "@josepanz/guardian-nestjs",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Guards, decorators y módulo NestJS para guardian.",
   "license": "Apache-2.0",
   "type": "module",
