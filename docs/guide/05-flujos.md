@@ -300,23 +300,28 @@ sequenceDiagram
   participant AS as auth-server
   participant IdP as IdP externo
   LUI->>AS: POST /v1/interactions/:id/federate con sourceId
-  AS->>AS: crea FederationTransaction con state, verificador PKCE y nonce cifrados GEE-1
-  AS-->>LUI: next redirect con redirectUrl del IdP
-  LUI->>U: navega al authorization_endpoint del IdP
+  AS-->>LUI: next redirect con redirectUrl de GET /v1/federation/start
+  LUI->>U: navega a /v1/federation/start en el origen del issuer
+  U->>AS: GET /v1/federation/start con interaction_id y source
+  AS->>AS: crea FederationTransaction con state, verificador PKCE, nonce y HMAC del binding cifrados GEE-1
+  AS-->>U: Set-Cookie __Secure-gd_fed con el binding y 302 al authorization_endpoint
   U->>IdP: login en el IdP
   IdP->>U: 302 a /v1/federation/callback con code y state
-  U->>AS: GET /v1/federation/callback
+  U->>AS: GET /v1/federation/callback con la cookie de binding
+  AS->>AS: exige la cookie del binding antes de canjear el código
   AS->>IdP: canje del código con PKCE
   AS->>AS: valida id_token: JWKS, iss, aud, azp, exp, iat, nonce
   AS->>AS: JIT por reglas, política MFA federada
-  AS-->>U: Set-Cookie SSO y 302 a login-ui o a resume
+  AS-->>U: Set-Cookie SSO, borra la cookie de binding y 302 a login-ui o a resume
 ```
 
 - El `state` es de un solo uso (marca atómica `usedAt`) y vence en 600 s. Toda falla vuelve a login-ui con `error=federation_failed`; el texto del IdP nunca sale.
 - El `id_token` se valida con la JWKS del IdP (estática o `jwksUri` dentro de `OUTBOUND_ALLOWED_HOSTS`), con algoritmos `RS256`, `ES256` o `EdDSA`. El email solo habilita el JIT si viene `email_verified`, salvo que la fuente declare `trustUnverifiedEmail`.
 - **JIT (aprovisionamiento)**: si el usuario no está vinculado, el ruleset de la fuente (allow/deny por email o dominio con `equals`, `suffix`, `glob`, `regex` RE2) decide. Nunca se vincula a una cuenta existente por coincidencia de email (anti toma de cuenta); el conflicto se rechaza y se audita. El alta crea usuario y membresía en una transacción.
 - **MFA federada**: `federatedMfaPolicy` por fuente: `require_local_mfa` (por defecto) o `trust_idp_amr`; solo con confianza explícita **y** un `amr` fuerte del IdP se omite el factor local.
-- El callback no lleva CSRF ni Origin: la protección es el `state` ligado a la interacción.
+- **Binding al navegador (login CSRF, RFC 6749 §10.12).** El `state` solo no alcanza: no dice _qué navegador_ inició el flujo. Sin más, un atacante podría iniciar un login federado en su navegador, autenticarse en el IdP con su cuenta, **no** seguir el redirect final y hacer que la víctima abra `/v1/federation/callback?code=…&state=…` (o que le auto-envíe un formulario POST): la víctima quedaría con la sesión SSO de la cuenta del atacante. Por eso `GET /v1/federation/start` genera un _binding_ aleatorio de 256 bits, guarda solo su HMAC con clave dentro del secreto cifrado de la transacción y lo entrega al navegador en la cookie `__Secure-gd_fed_<id>` (`HttpOnly; Secure; SameSite=None; Path=/v1/federation/callback; Max-Age=600`, el `<id>` son 12 caracteres del hash del `state`, así que varias pestañas en paralelo no se pisan). El callback exige esa cookie y compara el HMAC en tiempo constante **antes** de canjear el código. Si falta o no coincide: error genérico (`/error` de login-ui, sin revelar la interacción), la transacción queda consumida, no se canjea el `code`, no se fija la cookie SSO y el log registra `federation-binding-mismatch` sin datos sensibles. En éxito y en fallo el callback borra la cookie (`Max-Age=0`).
+- **Inicio por navegación.** El inicio es una navegación de nivel superior al **origen del issuer** (donde también está el callback), no un `fetch` de login-ui: así la cookie se fija en el origen correcto aunque login-ui viva en otro (`LOGIN_UI_URL` distinto de `ISSUER_URL`). `POST /federate` (con CSRF) solo valida la interacción y la fuente y devuelve la URL de `start`. `start` no necesita CSRF: solo crea una transacción para una interacción pendiente cuyo `interaction_id` opaco es la credencial, y la cookie queda ligada al navegador que la recorre. Funciona igual en la imagen `standalone` (`SERVE_UI`, un solo origen) y en el despliegue de varias imágenes.
+- El callback no lleva CSRF ni Origin: la protección es el `state` de un solo uso más el binding al navegador.
 
 #### Google y Apple
 
@@ -335,13 +340,15 @@ sequenceDiagram
   participant AS as auth-server
   participant A as Apple
   LUI->>AS: POST /v1/interactions/:id/federate con sourceId de Apple
-  AS->>AS: crea la transaccion en la base con state HMAC, verificador PKCE y nonce cifrados
-  AS-->>LUI: redirectUrl a appleid.apple.com con response_mode form_post
-  LUI->>U: navega a Apple
+  AS-->>LUI: redirectUrl de GET /v1/federation/start en el origen del issuer
+  LUI->>U: navega a start
+  U->>AS: GET /v1/federation/start
+  AS->>AS: crea la transaccion en la base con state HMAC, verificador PKCE, nonce y HMAC del binding cifrados
+  AS-->>U: Set-Cookie __Secure-gd_fed con SameSite None y 302 a appleid.apple.com con response_mode form_post
   U->>A: login con el ID de Apple
   A->>U: pagina que envia un formulario POST cross-site
-  U->>AS: POST /v1/federation/callback con code, state, id_token y user solo la primera vez
-  AS->>AS: busca la transaccion por state HMAC sin cookie y la marca usada
+  U->>AS: POST /v1/federation/callback con la cookie de binding, code, state, id_token y user solo la primera vez
+  AS->>AS: busca la transaccion por state HMAC, exige el binding y la marca usada
   AS->>AS: firma el client_secret JWT ES256 con la p8 cifrada
   AS->>A: POST /auth/token con code, code_verifier y client_secret
   A-->>AS: id_token firmado por Apple
@@ -350,7 +357,7 @@ sequenceDiagram
   AS-->>U: Set-Cookie SSO y 303 a login-ui o a resume
 ```
 
-- **CSRF y cookies.** Como el POST viene de otro sitio, no puede depender de una cookie `SameSite=Lax`: la transacción vive **en la base**, ligada al `state` (HMAC con clave, un solo uso atómico, vence en 600 s), no en una cookie. Por eso no hace falta `SameSite=None`. El `state` es el anti-CSRF: un POST sin `state` válido, repetido o vencido vuelve a login-ui con `error=federation_failed` y sin cookie. El `id_token` que llega en el formulario **se ignora**: la identidad sale del canje del código con el `client_secret`, nunca de lo que trae el navegador.
+- **CSRF y cookies.** El POST llega desde otro sitio (`appleid.apple.com`), y un navegador no envía cookies `SameSite=Lax` ni `Strict` en una petición cross-site que no es un GET de navegación. Por eso la cookie de binding `__Secure-gd_fed_<id>` se emite con **`SameSite=None`** (siempre con `Secure` y `HttpOnly`, y con el `Path` acotado a `/v1/federation/callback` para que ninguna otra petición la reciba). La transacción sigue viviendo **en la base**, ligada al `state` (HMAC con clave, un solo uso atómico, vence en 600 s); la cookie solo prueba que el navegador que vuelve de Apple es el que inició el flujo (ver _Binding al navegador_ arriba). Un POST sin `state` válido, repetido, vencido, o **sin la cookie de binding**, vuelve a login-ui con error genérico y sin cookie SSO. El `id_token` que llega en el formulario **se ignora**: la identidad sale del canje del código con el `client_secret`, nunca de lo que trae el navegador.
 - **303.** El POST se responde con `303 See Other` para que el navegador siga con GET (el `GET /v1/federation/callback` de Google y de los IdP genéricos sigue respondiendo `302`).
 - **Cookie SSO.** La cookie de sesión se fija en la respuesta del POST (una navegación de nivel superior) y el siguiente salto es un GET a `resume`, que sí la envía.
 - Fallos siempre genéricos: la razón queda en el log del servidor y el texto de Apple nunca llega al navegador.

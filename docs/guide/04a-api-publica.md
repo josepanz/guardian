@@ -70,7 +70,8 @@ La columna **Auth** usa estos términos:
 | POST      | `/v1/interactions/:id/mfa/enroll/otp/confirm`                       | Interacción + CSRF                                 |
 | POST      | `/v1/interactions/:id/mfa/enroll/webauthn/options`                  | Interacción + CSRF                                 |
 | POST      | `/v1/interactions/:id/mfa/enroll/webauthn/verify`                   | Interacción + CSRF                                 |
-| GET       | `/v1/federation/callback`                                           | Pública (`state` de un solo uso)                   |
+| GET       | `/v1/federation/start`                                              | Pública (`interaction_id` opaco; fija la cookie)   |
+| GET       | `/v1/federation/callback`                                           | Pública (`state` + cookie de binding)              |
 | POST      | `/v1/tenants/:slug/register`                                        | Origin + captcha si el tenant lo exige             |
 | POST      | `/v1/tenants/:slug/verify-email`                                    | Origin                                             |
 | POST      | `/v1/tenants/:slug/password-reset/request`                          | Origin + captcha si el tenant lo exige             |
@@ -613,10 +614,24 @@ Passkey como primer factor (solo si `passkeyLogin` es `true`). `options` no llev
 Cuerpo `{ "sourceId": "src_EXAMPLE" }` (1 a 64 caracteres). Devuelve a dónde navegar:
 
 ```json
-{ "next": "redirect", "redirectUrl": "https://idp.example.org/authorize?..." }
+{
+  "next": "redirect",
+  "redirectUrl": "https://auth.example.com/v1/federation/start?interaction_id=...&source=src_EXAMPLE"
+}
 ```
 
-El IdP vuelve a `/v1/federation/callback`.
+`redirectUrl` apunta a `GET /v1/federation/start` en el **origen del issuer** (no al IdP): el cliente debe **navegar** ahí (navegación de nivel superior, no `fetch`), porque ese endpoint fija la cookie de binding del `state` en el origen del callback. Esta llamada solo valida la interacción y la fuente (404 si no corresponden). El IdP vuelve a `/v1/federation/callback`.
+
+### GET /v1/federation/start
+
+Query: `interaction_id` y `source` (el `sourceId` público). Crea la transacción de federación de una interacción pendiente, fija la cookie `__Secure-gd_fed_<id>` (`HttpOnly; Secure; SameSite=None; Path=/v1/federation/callback; Max-Age=600`) y responde `302` al `authorization_endpoint` del IdP (con `state`, `nonce` y PKCE S256). No lleva CSRF: el `interaction_id` opaco es la credencial y la cookie queda en el navegador que la recorre. `404` si la interacción no está pendiente, la fuente no existe, no es del tenant o está deshabilitada. Respuesta `Cache-Control: no-store`.
+
+```bash
+curl -si "https://auth.example.com/v1/federation/start?interaction_id=EXAMPLE&source=src_EXAMPLE"
+# HTTP/1.1 302 Found
+# Set-Cookie: __Secure-gd_fed_AbC123xYz987=EXAMPLE; Path=/v1/federation/callback; Max-Age=600; Secure; HttpOnly; SameSite=None
+# Location: https://idp.example.org/authorize?response_type=code&state=...
+```
 
 ### POST /v1/interactions/:id/consent
 
@@ -652,7 +667,7 @@ Errores: 400 (validación o código incorrecto, genérico), 403, 404, 429.
 
 ### GET /v1/federation/callback
 
-Navegación del navegador desde el IdP. Query: `code`, `state`, `error` (el resto se ignora). No lleva Origin ni CSRF: la protección es el `state` de un solo uso ligado a la interacción. **Siempre `302`** a login-ui o a `/oauth2/authorize/resume`; si el login se completó, fija la cookie SSO. Los errores del IdP nunca se reenvían.
+Navegación del navegador desde el IdP. Query: `code`, `state`, `error` (el resto se ignora). No lleva Origin ni CSRF: la protección es el `state` de un solo uso y el **binding al navegador**: el callback exige la cookie `__Secure-gd_fed_<id>` que fijó `GET /v1/federation/start` (login CSRF, RFC 6749 §10.12); sin ella, o con la de otra transacción, falla en genérico (`/error` de login-ui) sin canjear el código ni fijar la sesión, y borra la cookie (`Max-Age=0`). **Siempre `302`** a login-ui o a `/oauth2/authorize/resume`; si el login se completó, fija la cookie SSO. Los errores del IdP nunca se reenvían.
 
 ### Registro, verificación y reset: /v1/tenants/:slug/*
 

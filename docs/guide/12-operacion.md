@@ -452,6 +452,26 @@ Cuando una persona revoca el acceso desde su ID de Apple, o borra su cuenta de A
 
 `PATCH` con `secret` nuevo (la consola de Google permite dos secretos activos a la vez: cargá el nuevo, probá y deshabilitá el viejo).
 
+### Cookie de binding de la federación y `SameSite=None`
+
+El login federado (Google, Apple y OIDC genérico) fija una cookie por transacción para que solo el navegador que lo inició pueda completarlo (defensa contra _login CSRF_, RFC 6749 §10.12; ver [5.8](05-flujos.md#58-usuarios-externos-federación-oidc-ldap-y-verificador-remoto)):
+
+| Atributo   | Valor                                                                                                                                                      |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nombre     | `__Secure-gd_fed_<id>`, con `<id>` = 12 caracteres del hash del `state` (varias pestañas en paralelo, una cookie cada una)                                 |
+| Valor      | 256 bits aleatorios; en la base solo está su HMAC (dentro del secreto cifrado de la transacción)                                                           |
+| Flags      | `HttpOnly; Secure`, sin `Domain`                                                                                                                           |
+| `SameSite` | **`None`**: Apple devuelve el resultado con un `POST` cross-site (`response_mode=form_post`) y un navegador no envía cookies `Lax` ni `Strict` en ese caso |
+| `Path`     | `/v1/federation/callback`: ninguna otra petición al servidor la recibe                                                                                     |
+| `Max-Age`  | 600 s (la vida de la transacción); el callback la borra en éxito y en fallo                                                                                |
+
+Requisitos de despliegue:
+
+- `GET /v1/federation/start` y `/v1/federation/callback` se sirven desde el **origen del issuer** (`ISSUER_URL`) y el navegador debe poder llegar a ambos: el inicio es una navegación de nivel superior, no un `fetch` de login-ui, justamente para que la cookie quede en el origen del callback aunque `LOGIN_UI_URL` sea otro. En la imagen `standalone` (`SERVE_UI`) todo es un solo origen.
+- Un proxy o CDN delante del auth-server no debe quitar `Set-Cookie` de `/v1/federation/start` ni `Cookie` en `/v1/federation/callback`, ni cachear esas rutas (las respuestas llevan `Cache-Control: no-store`).
+- `Secure` exige https en producción (en desarrollo, `http://localhost` lo acepta el navegador). Un navegador que bloquee las cookies `SameSite=None` hace fallar el login con Apple: el síntoma es `federation-binding-mismatch` en el log del servidor y el navegador en `/error`.
+- Las transacciones creadas antes de actualizar a esta versión no tienen binding y fallan en genérico: el usuario solo repite el login.
+
 ### Qué mirar si falla
 
-El navegador siempre ve `error=federation_failed`. El motivo está en el log del servidor (`Federación rechazada (<código>)`): `FEDERATION_SECRET` (la `.p8` no se pudo descifrar o no es una clave P-256), `FEDERATION_AUD`/`FEDERATION_ISS`/`FEDERATION_NONCE`, `FEDERATION_HD` (cuenta fuera del dominio de Workspace permitido) o un error del IdP en el canje (`FEDERATION_NO_ID_TOKEN`, por ejemplo `invalid_client` si el Team ID, el Key ID o el Services ID no coinciden con los de Apple). Los eventos de auditoría relevantes son `JIT_PROVISIONED`, `JIT_DENIED` (`JIT_RULE_DENIED`, `JIT_EMAIL_CONFLICT`, `JIT_NO_EMAIL`) y `JIT_LINKED`.
+El navegador siempre ve `error=federation_failed` (o la pantalla `/error` si falló el binding al navegador). El motivo está en el log del servidor (`Federación rechazada (<código>)`): `FEDERATION_SECRET` (la `.p8` no se pudo descifrar o no es una clave P-256), `FEDERATION_AUD`/`FEDERATION_ISS`/`FEDERATION_NONCE`, `FEDERATION_HD` (cuenta fuera del dominio de Workspace permitido), `federation-binding-mismatch` (el callback llegó sin la cookie de binding o con la de otra transacción: un enlace de login CSRF, otra pestaña/navegador o un navegador que bloquea `SameSite=None`; no se canjea el código) o un error del IdP en el canje (`FEDERATION_NO_ID_TOKEN`, por ejemplo `invalid_client` si el Team ID, el Key ID o el Services ID no coinciden con los de Apple). Los eventos de auditoría relevantes son `JIT_PROVISIONED`, `JIT_DENIED` (`JIT_RULE_DENIED`, `JIT_EMAIL_CONFLICT`, `JIT_NO_EMAIL`) y `JIT_LINKED`.
