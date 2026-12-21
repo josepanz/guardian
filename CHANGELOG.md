@@ -1,3 +1,34 @@
+## [1.10.0](https://github.com/josepanz/guardian/compare/v1.9.0...v1.10.0) (2026-12-21)
+
+### Features
+
+* **admin-console:** edición genérica de fuentes sin plantilla y permisos del cliente (20f) ([ebf2a27](https://github.com/josepanz/guardian/commit/ebf2a2774bec009419cbcc36f56bacbf2fb15eb7))
+* **admin-console:** formulario de atestación de app del cliente nativo (20c) ([9f9afd3](https://github.com/josepanz/guardian/commit/9f9afd381ea20070e70f671ed7dc0f8d9665553b))
+* **admin-console:** importar usuarios desde JSON con simulación (es/en/pt) ([9ed16fb](https://github.com/josepanz/guardian/commit/9ed16fbf4cdafba99e390a25024ab7e4bf0cfc57))
+* **admin-console:** MFA por rol, acceso de clientes, permisos M2M y edición de fuentes (20e) ([409487c](https://github.com/josepanz/guardian/commit/409487c27918e6640608765736045d780686b57d))
+* **admin-console:** session.revoked en el selector de eventos de webhook ([12a9f54](https://github.com/josepanz/guardian/commit/12a9f54240dde075e0f3a07e20a7d211ff5397a1))
+* **auth-server:** atestación de app con Play Integrity y App Attest en el login nativo (20c) ([212dfb3](https://github.com/josepanz/guardian/commit/212dfb3b84257a930a2d2bc06c5848c8a8da15ca))
+* **auth-server:** evento de webhook session.revoked en todos los caminos de revocación ([74a82f5](https://github.com/josepanz/guardian/commit/74a82f567e9e175d4f4d31d0a5c14e9ff7ce74af))
+* **auth-server:** FEDERATION_BINDING_MISMATCH como evento de auditoría (es/en/pt) ([c5a845c](https://github.com/josepanz/guardian/commit/c5a845c22c5b2af2b905e7802a5d55fa64e46a37))
+* **auth-server:** importación masiva de usuarios con hashes heredados (POST users/import) ([f10dce8](https://github.com/josepanz/guardian/commit/f10dce8bc25aac249d0016f563e2974a44080e03))
+* **auth-server:** interacción OAuth ligada al navegador y avisos tras los términos (20d) ([f24a179](https://github.com/josepanz/guardian/commit/f24a179b7aa612d258de653e9c65509eb7449306))
+* **auth-server:** login nativo sin navegador con PKCE y id_token de Google y Apple (20b) ([94cddc1](https://github.com/josepanz/guardian/commit/94cddc13e1d79ce54366bbfc64da2898811c4cf4))
+* **auth-server:** métricas OpenTelemetry del despachador de webhooks (20f) ([f8d03de](https://github.com/josepanz/guardian/commit/f8d03de5752cb13f00813673dc7369ee2cc4df1c))
+* **auth-server:** notificaciones server-to-server de Apple (20d) ([f4d0d8f](https://github.com/josepanz/guardian/commit/f4d0d8fdb4f50ce354b32e18f33926808c1a448b))
+* **auth-server:** permisos de recursos asignados a un cliente en solo lectura (20f) ([39019ab](https://github.com/josepanz/guardian/commit/39019ab07c2464e6f2aeb14c17f746a531619ac6))
+* **auth-server:** permisos de recursos para clientes M2M y cabos de clientes (20e) ([dd86250](https://github.com/josepanz/guardian/commit/dd862503a3e63295f12df1d227b4b68216e9bd58))
+* **auth-server:** seed de clientes OAuth de ejemplo web, spa, native y m2m (20f) ([55f4241](https://github.com/josepanz/guardian/commit/55f4241c3974d33f01f9a6d5646203fe655c4323))
+* **core-java:** verificador de webhooks con firma GRS-1 y deduplicación por evento ([364409a](https://github.com/josepanz/guardian/commit/364409a829eceaafcd9768000515dc1e86e96591))
+* **core:** verificar hashes heredados (bcrypt, PBKDF2, scrypt) con rehash a Argon2id ([54f6971](https://github.com/josepanz/guardian/commit/54f6971fa2d99310892b9954c01082fa2d13f0c8))
+* **login-ui:** botón de federación con nombre si hay varias fuentes del mismo proveedor (20e) ([7ff4093](https://github.com/josepanz/guardian/commit/7ff409358a27172bc5b63152d30f361ba53518d9))
+* **login-ui:** consentimiento a mano navega a términos y avisos tras aceptarlos (20d) ([9cd7cb3](https://github.com/josepanz/guardian/commit/9cd7cb3f915319d0d20355070192482748fb7205))
+
+### Bug Fixes
+
+* **auth-server:** contador de App Attest como BIGINT (uint32) (20d) ([321d56b](https://github.com/josepanz/guardian/commit/321d56bfc8f69fefaf19f4031314f2bef66736c5))
+* **auth-server:** reglas nuevas de typescript-eslint 8.76 (optional chain y aserciones) ([d74a851](https://github.com/josepanz/guardian/commit/d74a851ffcd1f64c96a098ff12fabb99a2f474bd))
+* **auth-server:** sin fuente del emisor nunca se sincroniza el usuario (jwt-bearer y token-exchange) ([9097fcc](https://github.com/josepanz/guardian/commit/9097fcca7dbdc1a3f3db0cc898366525d5868734))
+
 ## [1.9.0](https://github.com/josepanz/guardian/compare/v1.8.0...v1.9.0) (2026-12-21)
 
 ### Features
