@@ -93,6 +93,34 @@ sequenceDiagram
   AS-->>App: access_token, refresh_token, expires_in
 ```
 
+### Binding de la interacción al navegador (oleada 20d)
+
+La interacción (`interaction_id`) no es solo una credencial opaca: queda **ligada al navegador que la inició**. Sin esto, quien lograra que una víctima completara una interacción iniciada por el atacante (login CSRF) o robara un `interaction_id` podría usarlo desde otro navegador.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as Navegador
+  participant AS as auth-server
+  participant LUI as login-ui
+  U->>AS: GET /oauth2/authorize
+  AS->>AS: crea la interacción y guarda solo el HMAC de un valor aleatorio de 256 bits
+  AS-->>U: Set-Cookie __Secure-gd_ix_ID con HttpOnly, Secure, SameSite Lax y 302 a login-ui
+  U->>LUI: GET /login?interaction_id=ID
+  LUI->>AS: fetch same-origin a /v1/interactions/ID/* (la cookie viaja sola)
+  AS->>AS: compara en tiempo constante antes de CSRF y captcha
+  alt cookie ausente o de otra interacción
+    AS-->>LUI: 404 como una interacción expirada y auditoría INTERACTION_BINDING_MISMATCH
+  end
+  U->>AS: GET /oauth2/authorize/resume
+  AS-->>U: 302 al cliente con el código y borra la cookie
+```
+
+- **Cubre todos los métodos**: contraseña, MFA, passkey, federación (`GET /v1/federation/start`), términos, avisos, consentimiento, device grant (`POST /v1/device/verify` fija la cookie de su interacción), BFF (entra por `/authorize`), SSO silencioso (la `302` a `resume` ya trae la cookie) y `resume`. `prompt=none` sin sesión no crea interacción ni cookie.
+- **Exentas:** las interacciones **nativas** (`/v1/native/login/*`, sin navegador): ya están ligadas por `client_id` + `flow_id`.
+- **Fail-closed.** Una interacción de navegador sin hash guardado también se rechaza (las que estaban en vuelo al desplegar vuelven a empezar). Detalle de la cookie y operación: [12.9](12-operacion.md#cookie-de-la-interacción-__secure-gd_ix_).
+- **login-ui no cambia:** llama con rutas relativas (`credentials: "same-origin"`), así que el navegador adjunta la cookie solo. Si sirvieras login-ui en **otro sitio** que el issuer, la cookie no viajaría: es el mismo requisito que ya tiene el CSRF de las pantallas.
+
 ### Paso a paso
 
 1. **`GET /oauth2/authorize`.** Parámetros: `response_type=code` (obligatorio), `client_id`, `redirect_uri` (coincidencia exacta con los registrados; si el cliente tiene uno solo, puede omitirse), `scope`, `state`, `nonce`, `code_challenge` y `code_challenge_method=S256` (obligatorios: `plain` se rechaza), `resource` o `audience`, `prompt` (`none`, `login`, `consent`, `select_account`; `none` no se combina), `max_age` (entero), `acr_values` (hasta 10, separados por espacio) y `dpop_jkt` (43 caracteres base64url). También acepta `request_uri` de un pedido previo por `POST /oauth2/par` (RFC 9126).
@@ -361,6 +389,40 @@ sequenceDiagram
 - **303.** El POST se responde con `303 See Other` para que el navegador siga con GET (el `GET /v1/federation/callback` de Google y de los IdP genéricos sigue respondiendo `302`).
 - **Cookie SSO.** La cookie de sesión se fija en la respuesta del POST (una navegación de nivel superior) y el siguiente salto es un GET a `resume`, que sí la envía.
 - Fallos siempre genéricos: la razón queda en el log del servidor y el texto de Apple nunca llega al navegador.
+
+#### Notificaciones server-to-server de Apple (oleada 20d)
+
+Apple avisa por `POST` cuando la persona **revoca el consentimiento** de tu app, **borra su cuenta de Apple** o cambia el relay de correo privado. Sin recibirlas, guardian seguiría considerando vigente un vínculo que la persona ya cortó.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant A as Apple
+  participant AS as auth-server
+  participant DB as Base
+  A->>AS: POST /v1/federation/apple/notifications/SOURCE con payload JWS
+  AS->>AS: verifica firma con la JWKS de la fuente, iss, aud e iat reciente
+  alt firma o claims inválidos
+    AS-->>A: 400
+  else válido
+    AS->>AS: idempotencia por jti o hash del JWS
+    alt consent-revoked o account-delete
+      AS->>DB: desvincula la identidad federada del sub
+      AS->>DB: revoca TODAS las sesiones del usuario con reason federation_revoked
+    else email-disabled o email-enabled
+      AS->>AS: solo auditoría
+    end
+    AS->>AS: auditoría FEDERATION_APPLE_NOTIFICATION
+    AS-->>A: 200 aunque el sub no exista
+  end
+```
+
+- **Verificación.** El JWS se valida con la JWKS de la fuente (`jwksUri` de Apple o `jwks` estática) y el verificador del core (solo `RS256`/`ES256`); `iss` = `https://appleid.apple.com`; `aud` ∈ `clientId` (Services ID), `audiences` o `nativeClientIds` de la fuente; `iat` dentro de las últimas 24 h (Apple reintenta) y sin futuro; `exp` si viene. `events` llega como **texto JSON**: `type` (`email-disabled`, `email-enabled`, `consent-revoked`, `account-delete`), `sub`, `email`, `is_private_email`, `event_time`.
+- **Qué hace.** `consent-revoked` y `account-delete` **desvinculan** la identidad (el usuario pierde `identitySourceId` y `externalId`: no puede volver a entrar con ese `sub` salvo un nuevo JIT o vínculo explícito) y **revocan todas sus sesiones** (el `session.revoked` sale con `reason: "federation_revoked"`, [capítulo 14](14-eventos-webhooks.md)). Se revocan **todas** las sesiones del usuario, no solo las de Apple, porque la sesión no guarda su fuente de origen: ante la duda se cierra. **El usuario local no se borra ni se desactiva** (decisión documentada): su historial, roles y datos pertenecen al tenant; quien administre decide si lo da de baja. `email-enabled`/`email-disabled` solo se auditan (guardian no modela el relay de correo).
+- **Idempotente.** El `jti` (o el hash del JWS si falta) se consume en el almacén anti-replay: un reenvío responde 200 sin volver a actuar.
+- **Respuestas.** `200 {}` con firma válida (incluso si el `sub` no existe o el tipo es desconocido: no se revela qué cuentas existen); `400` si el cuerpo o la firma no valen; `404` si la fuente no existe o no es de Apple. Límite de tasa por IP (`FORM_THROTTLE_LIMIT`).
+- **Auditoría.** `FEDERATION_APPLE_NOTIFICATION` (acción `federation.apple-notification`, es/en/pt) con la fuente, el tipo, el `publicId` del usuario afectado y si se desvinculó; **nunca** el `sub` de Apple, el correo ni el JWS.
+- Dónde cargar la URL en Apple Developer: [12.9](12-operacion.md#notificaciones-de-apple-dónde-configurar-la-url).
 
 ### LDAP
 
@@ -928,7 +990,8 @@ Reglas que conviene recordar:
 - **Device grant.** Pasa por el mismo paso; rechazar marca la autorización como `denied`.
 - **Evento.** Cada aceptación emite `consent.accepted` en el outbox ([capítulo 14](14-eventos-webhooks.md)) con datos mínimos (`id` de la persona, tipo, `documentId`, versión y `acceptedAt`).
 - **"Mi cuenta"** lista qué versiones aceptó la persona y cuándo (`GET /v1/me/legal`).
-- **Recorte.** Los avisos no bloqueantes (contraseña por vencer, nombre faltante) no se muestran en el mismo inicio de sesión en que se aceptan términos; siguen visibles en "Mi cuenta".
+- **Avisos no bloqueantes (oleada 20d).** Si el login termina con términos pendientes **y** con avisos (contraseña por vencer, nombre faltante), los avisos se difieren: el servidor marca la interacción (`notice_pending`) y `POST /v1/interactions/:id/terms` responde `next: "notice"` en lugar de seguir; login-ui muestra el aviso y "Más tarde" continúa con consentimiento o `resume`. Se entregan una sola vez y no en un step-up ni en un login nativo (como siempre).
+- **Pantalla de consentimiento abierta a mano.** Si alguien navega a `/consent` con términos pendientes, `GET /v1/interactions/:id` devuelve `step: "terms"` y login-ui navega a `/terms` en vez de mostrar los permisos (el servidor igual bloquea el código).
 
 ## 5.21 Enlaces útiles
 

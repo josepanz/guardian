@@ -20,6 +20,7 @@ import { RequirePermissions } from "../../common/decorators/require-permissions.
 import { StepUp } from "../../common/decorators/step-up.decorator";
 import {
   AdminResourcesService,
+  type ClientGrantView,
   type ResourceView,
   type RoleGrantView,
 } from "../../modules/admin/admin-resources.service";
@@ -163,5 +164,29 @@ export class AdminResourcesController {
     @Body() dto: SetRoleResourcePermissionsDto,
   ): Promise<RoleGrantView> {
     return this.resources.setRolePermissions(admin, resourceId, roleId, dto.permissions);
+  }
+
+  // ---------------------------------------------------------------- asignación a clientes M2M (20e)
+
+  @Get(":resourceId/client-grants")
+  @RequirePermissions("resources:read")
+  clientGrants(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("resourceId") resourceId: string,
+  ): Promise<readonly ClientGrantView[]> {
+    return this.resources.clientGrants(admin.tenantId, resourceId);
+  }
+
+  /** Cambia lo que llevan los tokens `client_credentials` de ese cliente: step-up como con los roles. */
+  @Put(":resourceId/clients/:clientId/permissions")
+  @RequirePermissions("resources:update")
+  @StepUp(STEP_UP)
+  setClientPermissions(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("resourceId") resourceId: string,
+    @Param("clientId") clientId: string,
+    @Body() dto: SetRoleResourcePermissionsDto,
+  ): Promise<ClientGrantView> {
+    return this.resources.setClientPermissions(admin, resourceId, clientId, dto.permissions);
   }
 }

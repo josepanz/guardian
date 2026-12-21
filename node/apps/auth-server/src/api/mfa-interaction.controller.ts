@@ -3,7 +3,7 @@
 // interacción de login: `interaction_id` opaco (404 si no existe o venció), CSRF firmado ligado al
 // id y `Origin`/`Sec-Fetch-Site` válidos, con rate limit estricto por IP. Los códigos de
 // recuperación se devuelven una sola vez, al enrolar el primer factor.
-import { Body, Controller, Get, HttpCode, Param, Post, Req, Res } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Post, Req, Res, UseGuards } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import {
   IsIn,
@@ -16,6 +16,7 @@ import {
 } from "class-validator";
 import type { Request, Response } from "express";
 import { Public } from "../common/decorators/public.decorator";
+import { InteractionBindingGuard } from "../modules/interaction/interaction-binding.guard";
 import { MfaFlowService, type MfaOutcome } from "../modules/interaction/mfa-flow.service";
 import { CsrfService } from "../modules/session/csrf.service";
 import { STRICT } from "./strict-throttle";
@@ -75,8 +76,10 @@ export class EnrollOtpDto {
 const header = (v: string | string[] | undefined): string | undefined =>
   typeof v === "string" ? v : undefined;
 
+// Binding al navegador (20d): el guard de clase corre antes que CSRF en todos los pasos de MFA.
 @Public()
 @Throttle(STRICT)
+@UseGuards(InteractionBindingGuard)
 @Controller("v1/interactions/:id/mfa")
 export class MfaInteractionController {
   constructor(

@@ -61,7 +61,7 @@ export class LogoutService {
     if (client === null || sid === undefined) return this.loggedOutUrl();
     const session = await this.sessions.findActive(sid, client.tenantId);
     if (session !== null) {
-      await this.sessions.revoke(session.id);
+      await this.sessions.revoke(session.id, "logout");
       await this.sso.revokeAllForUser(session.userId);
     }
     const target = params.get("post_logout_redirect_uri");
@@ -109,7 +109,7 @@ export class LogoutService {
     ]);
     const session = client === null ? null : await this.sessions.findActive(sid, client.tenantId);
     if (session !== null) {
-      await this.sessions.revoke(session.id);
+      await this.sessions.revoke(session.id, "logout");
       await this.sso.revokeAllForUser(session.userId);
       await this.audit.recordSafe({
         scope: `scope:global`,

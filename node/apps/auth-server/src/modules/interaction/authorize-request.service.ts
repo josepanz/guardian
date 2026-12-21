@@ -35,6 +35,11 @@ export interface AuthorizeParams {
    * un código sino que se aprueba esa autorización. `null`/ausente en un `/authorize` normal.
    */
   readonly deviceId?: string | null;
+  /**
+   * La interacción nació en la API de login nativo (`/v1/native/login`): no hay navegador, ni SSO,
+   * ni pantalla de consentimiento. Solo la fija el servidor; nunca viene de la request.
+   */
+  readonly native?: boolean;
 }
 
 const PROMPTS = new Set(["none", "login", "consent", "select_account"]);
@@ -83,6 +88,7 @@ export function readAuthorizeParams(json: unknown): AuthorizeParams {
       ? (j.acrValues as unknown[]).filter((v): v is string => typeof v === "string")
       : [],
     deviceId: strOrNull(j.deviceId),
+    native: j.native === true,
   };
 }
 

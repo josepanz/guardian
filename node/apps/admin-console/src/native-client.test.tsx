@@ -11,7 +11,7 @@ const T = "/v1/admin/tenants/t-demo";
 describe("redirectProblem (espejo del servidor)", () => {
   it.each([
     ["web", "https://app.example.com/cb", undefined],
-    ["web", "http://localhost:5173/cb", undefined],
+    ["web", "http://localhost:5173/cb", "web.scheme"], // sin saber el entorno: se asume producción
     ["web", "com.example.app:/cb", "web.scheme"],
     ["web", "https://*.example.com/cb", "malformed"],
     ["web", "https://app.example.com/cb#f", "fragment"],

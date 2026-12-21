@@ -46,11 +46,24 @@ import {
   validateClientMfa,
 } from "../mfa/mfa-policy";
 import {
+  parseAttestation,
+  validateAttestation,
+  type ClientAttestation,
+} from "../attestation/attestation-config";
+import {
   type ApplicationType,
   type ClientDraft,
   clientProblems,
   SECRET_AUTH_METHODS,
 } from "./oauth-client-rules";
+
+/** Permisos de recursos asignados a un cliente M2M, agrupados por recurso (20f; solo lectura). */
+export interface ClientResourcePermissionsView {
+  readonly resourceId: string;
+  readonly identifier: string;
+  readonly name: string;
+  readonly permissions: readonly string[];
+}
 
 export interface OAuthClientView {
   readonly id: string;
@@ -82,6 +95,8 @@ export interface OAuthClientView {
   readonly refreshIdleTtlSeconds: number;
   /** Política MFA propia del cliente (`null` = no aporta: rigen tenant y roles). */
   readonly mfa: { readonly mode?: string; readonly allowedFactors?: readonly string[] } | null;
+  /** Atestación de app del login nativo (`null` = apagada). Ver `attestation-config.ts`. */
+  readonly attestation: ClientAttestation | null;
   /** Generaciones de secreto (solo la pista de 4 caracteres, nunca el valor). */
   readonly secrets: readonly SecretView[];
   readonly jwks: readonly JwkView[];
@@ -126,6 +141,8 @@ export interface CreateOAuthClientInput {
   readonly refreshIdleTtlSeconds?: number | undefined;
   /** Política MFA del cliente: `{ mode: optional|required, allowedFactors? }`; `null` la quita. */
   readonly mfa?: Record<string, unknown> | null | undefined;
+  /** Atestación de app (solo nativos): `{ mode, android?, ios? }`; `null` la quita. */
+  readonly attestation?: Record<string, unknown> | null | undefined;
   /** `private_key_jwt`: clave pública inicial (opcional; sin ella el cliente no puede autenticarse). */
   readonly publicJwk?: unknown;
 }
@@ -178,6 +195,7 @@ const view = (
   refreshAbsoluteTtlSeconds: c.refreshAbsoluteTtlSeconds,
   refreshIdleTtlSeconds: c.refreshIdleTtlSeconds,
   mfa: parseClientMfa(c.mfa) ?? null,
+  attestation: parseAttestation(c.attestation) ?? null,
   secrets: secrets
     .map((s) => ({
       generation: s.generation,
@@ -302,6 +320,26 @@ export class AdminOAuthClientsService {
     return JSON.parse(JSON.stringify(mfa)) as Prisma.InputJsonObject;
   }
 
+  /**
+   * `attestation` del cliente: forma cerrada (422 con razones) y solo en clientes nativos de confianza
+   * (el login nativo es lo único que la usa). `undefined` = no cambia; `null` = la quita.
+   */
+  private attestationValue(
+    attestation: Record<string, unknown> | null | undefined,
+    app: { readonly applicationType?: string | undefined },
+  ): Prisma.InputJsonObject | typeof Prisma.DbNull | undefined {
+    if (attestation === undefined) return undefined;
+    if (attestation === null) return Prisma.DbNull;
+    const { problems: found, value } = validateAttestation(attestation);
+    const problems = [...found];
+    const active = attestation.mode === "shadow" || attestation.mode === "enforce";
+    if (active && app.applicationType !== "native") problems.push("attestation.notNative");
+    if (problems.length > 0 || value === undefined) {
+      throw new PolicyViolationException("OAUTH_CLIENT_INVALID", problems);
+    }
+    return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonObject;
+  }
+
   private assertValid(d: ClientDraft): void {
     const problems = clientProblems(d, {
       isProduction: this.config.isProduction,
@@ -335,8 +373,48 @@ export class AdminOAuthClientsService {
     return { items, nextCursor: page.nextCursor };
   }
 
+  /** Reglas que dependen del entorno; no revela nada más que si es producción. */
+  rules(): { production: boolean } {
+    return { production: this.config.isProduction };
+  }
+
   async get(tenantId: string, publicId: string, withDeleted = false): Promise<OAuthClientView> {
     return this.render(await this.find(tenantId, publicId, withDeleted));
+  }
+
+  /**
+   * Permisos de recursos que llevan los tokens `client_credentials` de este cliente (los asigna la
+   * pantalla del recurso). Solo lectura; excluye recursos y permisos con borrado lógico.
+   */
+  async resourcePermissions(
+    tenantId: string,
+    publicId: string,
+  ): Promise<readonly ClientResourcePermissionsView[]> {
+    const client = await this.find(tenantId, publicId);
+    const links = await this.prisma.clientResourcePermission.findMany({
+      where: { tenantId, clientId: client.id },
+      include: { resourcePermission: { include: { resource: true } } },
+    });
+    const byResource = new Map<string, { view: ClientResourcePermissionsView; keys: string[] }>();
+    for (const link of links) {
+      const perm = link.resourcePermission;
+      const resource = perm.resource;
+      if (perm.deletedAt !== null || resource.deletedAt !== null) continue;
+      const entry = byResource.get(resource.id) ?? {
+        view: {
+          resourceId: resource.publicId,
+          identifier: resource.identifier,
+          name: resource.name,
+          permissions: [],
+        },
+        keys: [],
+      };
+      entry.keys.push(perm.key);
+      byResource.set(resource.id, entry);
+    }
+    return [...byResource.values()]
+      .map(({ view, keys }) => ({ ...view, permissions: keys.sort() }))
+      .sort((a, b) => a.identifier.localeCompare(b.identifier));
   }
 
   // ------------------------------------------------------------------ alta
@@ -357,6 +435,7 @@ export class AdminOAuthClientsService {
     );
     this.assertValid(draft);
     const mfaValue = await this.mfaValue(admin.tenantId, input.mfa);
+    const attestationValue = this.attestationValue(input.attestation, draft);
     let jwk: { alg: "ES256" | "EdDSA"; publicJwk: Record<string, string> } | undefined;
     if (input.publicJwk !== undefined) {
       if (method !== "private_key_jwt")
@@ -390,6 +469,7 @@ export class AdminOAuthClientsService {
           refreshAbsoluteTtlSeconds: draft.refreshAbsoluteTtlSeconds,
           refreshIdleTtlSeconds: draft.refreshIdleTtlSeconds,
           ...(mfaValue === undefined ? {} : { mfa: mfaValue }),
+          ...(attestationValue === undefined ? {} : { attestation: attestationValue }),
         },
       });
       if (issued !== undefined) {
@@ -408,6 +488,9 @@ export class AdminOAuthClientsService {
     });
     await this.ensurePqFor(draft.tokenProfile, admin);
     await auditAdmin(this.audit, admin, "oauth-clients", "create", row.publicId);
+    if (attestationValue !== undefined) {
+      await auditAdmin(this.audit, admin, "oauth-clients", "update-attestation", row.publicId);
+    }
     if (row.trustedFirstParty) {
       await auditAdmin(
         this.audit,
@@ -431,9 +514,13 @@ export class AdminOAuthClientsService {
     input: UpdateOAuthClientInput,
   ): Promise<OAuthClientView> {
     const current = await this.find(admin.tenantId, publicId);
+    // Copias previas: el diff para auditar se calcula contra lo que había, no contra la fila editada.
+    const previousAudiences = [...current.audiences];
+    const previousTrusted = current.trustedFirstParty;
     const draft = this.draft(current, input, current);
     this.assertValid(draft);
     const mfaValue = await this.mfaValue(admin.tenantId, input.mfa);
+    const attestationValue = this.attestationValue(input.attestation, current);
     const updated = await this.prisma.client.update({
       where: { id: current.id },
       data: {
@@ -456,6 +543,7 @@ export class AdminOAuthClientsService {
         refreshAbsoluteTtlSeconds: draft.refreshAbsoluteTtlSeconds,
         refreshIdleTtlSeconds: draft.refreshIdleTtlSeconds,
         ...(mfaValue === undefined ? {} : { mfa: mfaValue }),
+        ...(attestationValue === undefined ? {} : { attestation: attestationValue }),
       },
     });
     await this.ensurePqFor(draft.tokenProfile, admin);
@@ -463,15 +551,27 @@ export class AdminOAuthClientsService {
     if (input.mfa !== undefined) {
       await auditAdmin(this.audit, admin, "oauth-clients", "update-mfa-policy", updated.publicId);
     }
-    if (
-      input.trustedFirstParty !== undefined &&
-      input.trustedFirstParty !== current.trustedFirstParty
-    ) {
+    if (input.attestation !== undefined) {
+      await auditAdmin(this.audit, admin, "oauth-clients", "update-attestation", updated.publicId);
+    }
+    if (input.trustedFirstParty !== undefined && input.trustedFirstParty !== previousTrusted) {
       await auditAdmin(
         this.audit,
         admin,
         "oauth-clients",
         "update-trusted-first-party",
+        updated.publicId,
+      );
+    }
+    if (
+      input.audiences !== undefined &&
+      [...input.audiences].sort().join("\n") !== [...previousAudiences].sort().join("\n")
+    ) {
+      await auditAdmin(
+        this.audit,
+        admin,
+        "oauth-clients",
+        "update-resource-allowlist",
         updated.publicId,
       );
     }

@@ -16,6 +16,7 @@ flowchart LR
   SPA -->|csrf| SES["/v1/session/csrf"]
   SPA -->|perfil, factores, sesiones| ME["/v1/me/*"]
   LUI["login-ui"] -->|login, MFA, passkey, consent| INT["/v1/interactions/:id/*"]
+  APP["App móvil propia"] -->|login sin navegador| NAT["/v1/native/login/*"]
   LUI -->|código del dispositivo| DVER["/v1/device/verify"]
   LUI -->|registro, reset| ACC["/v1/tenants/:slug/*"]
   LUI -->|branding, política de captcha| PUB["branding y captcha del tenant"]
@@ -58,6 +59,11 @@ La columna **Auth** usa estos términos:
 | POST      | `/v1/interactions/:id/passkey/options`                              | Interacción + CSRF                                 |
 | POST      | `/v1/interactions/:id/passkey/verify`                               | Interacción + CSRF                                 |
 | POST      | `/v1/interactions/:id/federate`                                     | Interacción + CSRF                                 |
+| POST      | `/v1/native/login/start`                                            | Pública (cliente nativo de confianza)              |
+| POST      | `/v1/native/login/:flow/password`                                   | `flow_id` + `client_id` + captcha si lo exige      |
+| POST      | `/v1/native/login/:flow/mfa`                                        | `flow_id` + `client_id`                            |
+| POST      | `/v1/native/login/:flow/terms` y `/terms/decline`                   | `flow_id` + `client_id`                            |
+| POST      | `/v1/native/login/:flow/federated`                                  | `flow_id` + `client_id` + `id_token` del IdP       |
 | POST      | `/v1/interactions/:id/consent`                                      | Interacción + CSRF                                 |
 | GET       | `/v1/interactions/:id/terms`                                        | Pública (`interaction_id`, ya autenticada)         |
 | POST      | `/v1/interactions/:id/terms`                                        | Interacción + CSRF                                 |
@@ -75,6 +81,7 @@ La columna **Auth** usa estos términos:
 | POST      | `/v1/interactions/:id/mfa/enroll/webauthn/verify`                   | Interacción + CSRF                                 |
 | GET       | `/v1/federation/start`                                              | Pública (`interaction_id` opaco; fija la cookie)   |
 | GET       | `/v1/federation/callback`                                           | Pública (`state` + cookie de binding)              |
+| POST      | `/v1/federation/apple/notifications/:source`                        | Pública (JWS firmado por Apple)                    |
 | GET       | `/v1/tenants/:slug/legal`                                           | Pública (solo con el registro habilitado)          |
 | POST      | `/v1/tenants/:slug/register`                                        | Origin + captcha si el tenant lo exige             |
 | POST      | `/v1/tenants/:slug/verify-email`                                    | Origin                                             |
@@ -304,6 +311,8 @@ El navegador sigue a login-ui, que usa `/v1/interactions/:id/*` (sección 6). Si
 
 Errores redirigidos: `invalid_request`, `unauthorized_client`, `invalid_scope`, `login_required`, `consent_required`, `unsupported_response_type`.
 
+**Cookie de la interacción (oleada 20d).** Si la respuesta crea una interacción de navegador (a login-ui, a `/consent` o a `resume` por SSO), trae `Set-Cookie: __Secure-gd_ix_<id corto>=<valor>; Path=/; Max-Age=<INTERACTION_TTL_SECONDS>; Secure; HttpOnly; SameSite=Lax`. Todos los pasos posteriores (`/v1/interactions/:id/*`, `GET /v1/federation/start`, `GET /oauth2/authorize/resume`) exigen esa cookie; sin ella, `404` igual que una interacción vencida. Ver [5.3](05-flujos.md#binding-de-la-interacción-al-navegador-oleada-20d).
+
 ### GET /oauth2/authorize/resume
 
 Cierra una interacción ya completada y redirige al `redirect_uri` con el código. Lo invoca el navegador con la `resumeUrl` que devuelve la interacción. Query: `interaction_id` (obligatorio). Responde `302`; con un id inexistente o vencido, 400 `invalid_request`/404.
@@ -389,7 +398,7 @@ Un tenant puede registrar sus APIs como **recursos** con su catálogo de permiso
 
 - **Qué recurso.** El del parámetro `resource` (RFC 8707) o `audience`, que debe estar en las `audiences` del cliente (la allowlist: si no, `invalid_target`, 400). Sin parámetro se usan las audiencias del cliente: si tiene **un solo** recurso registrado, es ese; si tiene **varios**, no se emite `permissions` (pedí un `resource` por token; nunca se mezclan permisos de dos APIs).
 - **Qué permisos (usuario).** La intersección entre los permisos de los **roles vigentes** del usuario (no vencidos, activos, no borrados) y el catálogo **vivo** de ESE recurso. Si el `scope` pedido nombra permisos del catálogo, el claim se acota a esos: un cliente puede pedir menos de lo que el usuario tiene, nunca más. Como todo `scope` pedido debe estar en los `scopes` del cliente, declará ahí los permisos que la app puede pedir.
-- **Qué permisos (M2M).** En `client_credentials` no hay usuario: `permissions` son los scopes pedidos que están en el catálogo del recurso.
+- **Qué permisos (M2M, 20e).** En `client_credentials` no hay usuario: `permissions` son los **asignados al cliente** (`PUT .../resources/:id/clients/:clientId/permissions`, [04b](04b-api-administracion.md#22-recursos-apis-y-permisos-de-aplicación-por-tenant-oleada-18b)) que están en el catálogo vivo de ESE recurso, y solo si el recurso está en las `audiences` del cliente. Sin asignación el claim sale vacío: **tener el scope ya no basta** (antes se leían los scopes como permisos; si tenías clientes así, asignales los permisos). El `scope` pedido solo acota. **No hay permisos directos a usuarios**: un usuario recibe lo de su rol.
 - **Sin recurso registrado**, recurso `disabled` o borrado, o de otro tenant: el token sale como siempre y sin `permissions`.
 - **Tope.** Un recurso tiene como máximo 200 permisos, así que `permissions` nunca pasa de 200 entradas. El claim es **reservado**: ningún atributo mapeado (`map`) puede forjarlo.
 - **Frescura.** Se recalcula en cada emisión, también en `refresh_token`: un cambio de roles se nota en el siguiente access token (a lo sumo 15 minutos).
@@ -708,9 +717,219 @@ curl -s https://auth.example.com/v1/interactions/INTERACTION_ID/mfa/verify \
 
 Errores: 400 (validación o código incorrecto, genérico), 403, 404, 429.
 
+### POST /v1/federation/apple/notifications/:source
+
+Notificaciones server-to-server de «Sign in with Apple» (oleada 20d). `:source` es el id público de la fuente `apple`. Cuerpo: `{"payload": "<JWS>"}` (hasta 8 KiB). Pública: la autenticidad la da la firma de Apple (JWKS de la fuente), el `iss`, la `aud` (Services ID, `audiences` o `nativeClientIds`) y un `iat` de las últimas 24 h. Es idempotente (`jti` o hash del JWS). Acciones y garantías en [5.8](05-flujos.md#notificaciones-server-to-server-de-apple-oleada-20d); la URL que se carga en Apple Developer, en [12.9](12-operacion.md#notificaciones-de-apple-dónde-configurar-la-url).
+
+| Código | Cuándo                                                                                     |
+| ------ | ------------------------------------------------------------------------------------------ |
+| 200    | Firma válida (también `sub` inexistente o tipo desconocido); respuesta `{}`                |
+| 400    | Cuerpo sin `payload` válido, firma inválida, `iss`/`aud` equivocados, `iat` viejo o futuro |
+| 404    | La fuente no existe, está deshabilitada o no es de Apple                                   |
+| 429    | Límite por IP superado                                                                     |
+
+```bash
+curl -si -X POST https://auth.example.com/v1/federation/apple/notifications/src_EXAMPLE \
+  -H 'Content-Type: application/json' \
+  -d '{"payload":"eyJhbGciOiJFUzI1NiIsImtpZCI6IkVYQU1QTEUifQ.eyJpc3MiOiJodHRwczovL2FwcGxlaWQuYXBwbGUuY29tIn0.EXAMPLE"}'
+# HTTP/1.1 200 OK
+# {}
+```
+
+Contenido de `events` (texto JSON dentro del JWS): `{"type":"consent-revoked","sub":"001234.abcdef.5678","event_time":1767225600000}`.
+
 ### GET /v1/federation/callback
 
 Navegación del navegador desde el IdP. Query: `code`, `state`, `error` (el resto se ignora). No lleva Origin ni CSRF: la protección es el `state` de un solo uso y el **binding al navegador**: el callback exige la cookie `__Secure-gd_fed_<id>` que fijó `GET /v1/federation/start` (login CSRF, RFC 6749 §10.12); sin ella, o con la de otra transacción, falla en genérico (`/error` de login-ui) sin canjear el código ni fijar la sesión, y borra la cookie (`Max-Age=0`). **Siempre `302`** a login-ui o a `/oauth2/authorize/resume`; si el login se completó, fija la cookie SSO. Los errores del IdP nunca se reenvían.
+
+### Login nativo sin navegador: /v1/native/login/*
+
+API JSON para que una **app móvil propia** inicie sesión sin abrir el navegador. **No es ROPC**: no existe `grant_type=password` (`POST /oauth2/token` lo rechaza con `unsupported_grant_type`). Toda la secuencia termina en un **authorization code atado a PKCE** que la app canjea en `POST /oauth2/token` con el grant `authorization_code` de siempre; por eso valen igual refresh con rotación, DPoP, claims, MFA por cliente, términos y auditoría. Es la misma interacción que `/oauth2/authorize` (misma validación de `redirect_uri`, scope, `acr_values` y PKCE) con otro transporte.
+
+**Cuándo usarla.** Solo para apps **propias y de confianza** (cliente `applicationType: native` **y** `trustedFirstParty: true`, sin `requireConsent`). Para todo lo demás, el flujo estándar con el navegador del sistema (RFC 8252, AppAuth) sigue siendo la opción por defecto: ver [10.9.5](./10-modos-de-integracion.md#1095-login-nativo-sin-navegador-solo-apps-propias). Cualquier otro cliente recibe `403 unauthorized_client` (auditado como `native.login.start`); un cliente inexistente o inactivo recibe lo mismo, para no enumerar clientes.
+
+```mermaid
+sequenceDiagram
+    participant App as App móvil
+    participant AS as auth-server
+    participant IdP as SDK de Google o Apple
+    App->>App: genera code_verifier y code_challenge S256
+    App->>AS: POST /v1/native/login/start
+    AS-->>App: flow_id, captcha, federation y federation_nonce
+    alt contraseña
+        App->>AS: POST /v1/native/login/FLOW/password
+    else Google o Apple
+        App->>IdP: iniciar sesión con federation_nonce
+        IdP-->>App: id_token
+        App->>AS: POST /v1/native/login/FLOW/federated
+    end
+    opt segundo factor
+        AS-->>App: next mfa con los factores
+        App->>AS: POST /v1/native/login/FLOW/mfa
+    end
+    opt términos pendientes
+        AS-->>App: next terms con los documentos
+        App->>AS: POST /v1/native/login/FLOW/terms
+    end
+    AS-->>App: next done con code y state
+    App->>AS: POST /oauth2/token con code y code_verifier
+    AS-->>App: access, refresh e id token
+```
+
+**Seguridad.** El `flow_id` es el id opaco de la interacción (256 bits CSPRNG; en la base solo su HMAC), vale lo que `OAUTH_INTERACTION_TTL_SECONDS` y **solo con el `client_id` que lo creó**: todo paso lleva `client_id`, y un flujo inexistente, vencido, de otro cliente o de navegador es `404` indistinguible. **No hay cookies** (no se fija SSO ni se lee ninguna), así que CSRF no aplica —no hay sesión ambiente que otro sitio pueda usar— y CORS tampoco (son llamadas de una app, no de una página). Rate limit estricto por IP (`FORM_THROTTLE_LIMIT`); además, **5 intentos fallidos** en un paso (contraseña, id_token o segundo factor) cierran el flujo y hay que empezar de nuevo. La contraseña pasa por el mismo camino que la pantalla de login: captcha con su escalada, bloqueo por IP, política de login, rehash y auditoría (con `origin: "native"` en el detalle de `LOGIN_*` y `MFA_*`). Los errores son genéricos: contraseña mala y cuenta inexistente dan la misma respuesta.
+
+**Errores.** Cuerpo `{ "error", "error_description" }` con texto fijo (nunca texto del IdP):
+
+| `error`                   | HTTP      | Cuándo                                                                                                                                                                        |
+| ------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_request`         | 400       | Falta un campo, PKCE ausente o `plain`, `redirect_uri` no registrada, `prompt=consent`, campos desconocidos. Con flujo inexistente, 404.                                      |
+| `unauthorized_client`     | 403       | El cliente no es nativo de confianza, está inactivo, no existe, exige consentimiento o el tenant está inactivo.                                                               |
+| `login_required`          | 400       | `prompt=none` (no hay sesión de navegador que reutilizar).                                                                                                                    |
+| `invalid_grant`           | 401       | Contraseña, código MFA o `id_token` inválidos (mismo mensaje en todos los casos).                                                                                             |
+| `captcha_required`        | 403       | El tenant exige captcha en `login` y falta el token, o es inválido o ya se usó.                                                                                               |
+| `mfa_enrollment_required` | 403       | La cuenta debe **registrar** un factor (QR, passkey): se hace con el flujo de navegador.                                                                                      |
+| `access_denied`           | 403       | Rechazó los términos.                                                                                                                                                         |
+| `attestation_failed`      | 403       | El cliente está en `enforce` y la prueba de la app falta o no verifica (el motivo detallado solo queda en la auditoría).                                                      |
+| `temporarily_unavailable` | 429 o 503 | 429: rate limit o bloqueo por IP (con `Retry-After`). 503: la atestación Android no se pudo verificar (Google caído o sin cuenta de servicio) y el cliente está en `enforce`. |
+
+#### POST /v1/native/login/start
+
+```bash
+curl -sS https://auth.example.com/v1/native/login/start \
+  -H "Content-Type: application/json" \
+  -d '{"client_id":"cl_EXAMPLE","redirect_uri":"com.example.app:/oauth2redirect",
+       "scope":"openid profile email","code_challenge":"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+       "code_challenge_method":"S256","state":"st-1","nonce":"n-1"}'
+```
+
+Cuerpo: `client_id` y `redirect_uri` (exacta, o loopback con puerto variable), `code_challenge` (43 a 128) y `code_challenge_method` (**solo `S256`**) son obligatorios; `scope`, `state`, `nonce`, `acr_values` y `prompt` (`login`; `none` da `login_required`; `consent` y `select_account` no existen sin pantallas) son opcionales; `ui_locales` se acepta y se ignora.
+
+```json
+{
+  "flow_id": "kP3x...EXAMPLE",
+  "expires_in": 600,
+  "next": "password",
+  "captcha": { "header": "X-Captcha-Token", "actions": { "login": { "site_key": "sk_EXAMPLE" } } },
+  "federation": [
+    {
+      "source": "src_EXAMPLE",
+      "kind": "google",
+      "name": "Google",
+      "native_client_ids": ["1234-ios.apps.example.com"]
+    }
+  ],
+  "attestation": { "required": true, "challenge": "q1Zr...EXAMPLE" },
+  "federation_nonce": "Zm9v...EXAMPLE"
+}
+```
+
+`attestation` indica si hace falta probar la integridad de la app y con qué desafío (ver [Atestación de app](#atestación-de-app-play-integrity-y-app-attest)); con el cliente en `off` es `{ "required": false }` y sin desafío. `next` es siempre `password` (un paso "identify" previo revelaría si la cuenta existe). `captcha.actions` está vacío si el tenant no exige captcha; si lo exige, la app obtiene el token con el widget o el API de captcha de [la sección 10](#10-captcha) y lo manda en `X-Captcha-Token` (un solo uso). `federation` lista solo las fuentes de Google, Apple u OIDC con `nativeClientIds`; `federation_nonce` es el nonce de **este flujo** que la app pasa al SDK del IdP.
+
+#### POST /v1/native/login/:flow/password
+
+```bash
+curl -sS https://auth.example.com/v1/native/login/FLOW_ID/password \
+  -H "Content-Type: application/json" -H "X-Captcha-Token: gct1.EXAMPLE" \
+  -d '{"client_id":"cl_EXAMPLE","username":"ana@example.com","password":"correct horse battery staple"}'
+```
+
+`username` es el correo (1 a 254); `password`, 1 a 128 caracteres (`MAX_PASSWORD_LENGTH`). Respuestas `200` (el campo `next` dice qué sigue):
+
+```json
+{ "next": "done", "code": "AbC...EXAMPLE", "state": "st-1", "iss": "https://auth.example.com" }
+{ "next": "mfa", "mfa": { "factors": [{ "id": "f_EXAMPLE", "type": "totp", "label": null, "destination": null }], "recovery": true } }
+{ "next": "terms", "documents": [{ "id": "doc_EXAMPLE", "type": "terms", "version": 3, "required": true, "effectiveFrom": "2027-01-01T00:00:00.000Z", "content": { "es": { "url": "https://example.com/terminos" } } }] }
+```
+
+#### POST /v1/native/login/:flow/mfa
+
+`{ "client_id", "action": "verify", "method": "totp"|"otp"|"recovery", "code", "factor_id"? }` comprueba el código y responde como `password` (`done` o `terms`). `{ "client_id", "action": "send_otp", "factor_id" }` envía el código por email o SMS con el envío existente y responde `{ "sent": true }`. **WebAuthn no se ofrece** en el flujo nativo (necesita el origen de una página web; los factores `webauthn` no aparecen en `factors`) y **no se puede enrolar** un factor: con `mustEnroll` la respuesta es `403 mfa_enrollment_required` y la app debe usar el flujo de navegador. Un código inválido es `401 invalid_grant`; 5 fallos cierran el flujo.
+
+#### POST /v1/native/login/:flow/terms y /terms/decline
+
+`{ "client_id", "accept": [{ "id": "doc_EXAMPLE", "version": 3 }] }` debe cubrir **todos** los documentos pendientes con su versión vigente (si cambió mientras la app lo mostraba, `400`: se vuelve a pedir). Responde `done`. `/terms/decline` (`{ "client_id" }`) cancela el flujo con `403 access_denied`.
+
+#### POST /v1/native/login/:flow/federated
+
+La app obtiene el `id_token` con el SDK nativo de Google o Apple y lo entrega. Al SDK le pasa el nonce del flujo: con **Google**, `federation_nonce` tal cual (el IdP lo copia literal al `id_token`); con **Apple**, el **SHA-256 en hexadecimal** de `federation_nonce` (Apple copia al `id_token` lo que recibe, y guardian compara contra ese hash). Un nonce que no corresponde al flujo se rechaza:
+
+```bash
+curl -sS https://auth.example.com/v1/native/login/FLOW_ID/federated \
+  -H "Content-Type: application/json" \
+  -d '{"client_id":"cl_EXAMPLE","source":"src_EXAMPLE","id_token":"eyJ...EXAMPLE",
+       "user":{"name":{"firstName":"Ada","lastName":"Lovelace"}}}'
+```
+
+`user` es solo de Apple y solo del primer login (no verificado: completa un nombre vacío). `nonce` es opcional; si viene, debe ser el `federation_nonce` del flujo. El servidor verifica **firma** (JWKS del emisor de la fuente, nunca `none` ni simétricos), **`iss`** (el de la fuente; Google también `accounts.google.com`), **`aud` ∈ `nativeClientIds`** de la fuente (los client IDs de iOS y Android; el client web no sirve), `exp`/`iat`/`nbf` con el skew configurado, **`nonce`** (Google: literal; Apple: SHA-256 hexadecimal del `federation_nonce`) y `hd` si la fuente restringe dominios de Workspace. El `id_token` se acepta **una sola vez** (su hash entra al almacén anti-replay hasta su `exp`). Después corre la **misma lógica que el callback web** (`FederationService.loginWithClaims`): JIT con las reglas de la fuente, vínculo por email verificado si `linkByVerifiedEmail`, MFA local según la política y auditoría. Respuesta como `password`.
+
+La lista `nativeClientIds` se carga en la config de la fuente con la API de administración existente (4b, fuentes de identidad) o en la consola (Fuentes → campo _Client IDs de las apps móviles propias_); sin ella la fuente no acepta `id_token`s nativos:
+
+```bash
+curl -sS -X PATCH "$AS/v1/admin/tenants/$T/identity-sources/$SRC" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"config":{"clientId":"WEB_CLIENT.apps.example.com","nativeClientIds":["1234-ios.apps.example.com","5678-android.apps.example.com"]}}'
+```
+
+#### Atestación de app: Play Integrity y App Attest
+
+Capa opcional **por cliente nativo** que comprueba que las credenciales las manda la **app oficial, sin modificar, en un dispositivo reconocido**: Play Integrity en Android y App Attest en iOS. Se configura con `attestation` en el cliente OAuth ([4b](04b-api-administracion.md), consola: _Clientes OAuth → Credenciales → Atestación de app_). Modos, como en el captcha:
+
+| Modo      | Efecto                                                                                                                                                                                |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `off`     | Valor por defecto. No se anuncia ni se exige nada y no se audita.                                                                                                                     |
+| `shadow`  | Se verifica y se **audita** el resultado (`APP_ATTESTATION_VERIFIED` o `APP_ATTESTATION_FAILED`), pero el login **sigue**. Úsalo primero para medir cuántas apps legítimas fallarían. |
+| `enforce` | Prueba ausente o inválida: `403 { "error": "attestation_failed" }` genérico. Si Google no responde: `503 temporarily_unavailable` (fail-closed).                                      |
+
+```mermaid
+sequenceDiagram
+    participant App as App móvil
+    participant AS as auth-server
+    participant OS as Play Integrity o App Attest
+    participant G as API de Google
+    App->>AS: POST start
+    AS-->>App: flow_id y attestation con el desafío del flujo
+    App->>OS: pedir prueba con el desafío como nonce
+    OS-->>App: integrity_token o attestation y assertion
+    App->>AS: POST password o federated con la prueba
+    alt Android
+        AS->>G: decodeIntegrityToken con la cuenta de servicio
+        G-->>AS: veredicto
+    else iOS
+        AS->>AS: verificar cadena x5c, nonce y contador localmente
+    end
+    AS-->>App: next o 403 attestation_failed
+```
+
+**Desafío.** `start` devuelve `attestation.challenge`: un HMAC del `flow_id` con la master key (sin estado, vale solo para ese flujo y sobrevive a una rotación de master key). La app lo usa como `nonce` de Play Integrity o como `clientData` de App Attest. La **prueba es de un solo uso**: el token de Play Integrity se consume (anti-replay) y una aserción de App Attest exige un contador estrictamente creciente. Como el desafío es del flujo, un reintento de contraseña dentro del mismo flujo puede reusar el desafío pero **no** la misma prueba.
+
+**Dónde va la prueba.** En el paso de credenciales (`/password` o `/federated`), como campo `attestation` del cuerpo o como cabecera `Guardian-App-Attestation` (JSON, o JSON en base64url):
+
+```json
+{ "platform": "android", "integrity_token": "eyJ...EXAMPLE" }
+{ "platform": "ios", "key_id": "base64-de-la-clave", "attestation_object": "base64..." }
+{ "platform": "ios", "key_id": "base64-de-la-clave", "assertion": "base64..." }
+```
+
+En iOS se manda **exactamente una** de `attestation_object` (la primera vez que se usa una clave) o `assertion` (las siguientes); `client_data_hash` es opcional y, si viene, debe ser el SHA-256 del desafío (el servidor lo calcula él mismo).
+
+**Android (Play Integrity).** El servidor entrega el token a `POST https://playintegrity.googleapis.com/v1/{packageName}:decodeIntegrityToken` con una **cuenta de servicio** de Google (variable `PLAY_INTEGRITY_SERVICE_ACCOUNT_FILE` o `_JSON`, [3](03-configuracion.md); el token de acceso OAuth2 se firma RS256 y se cachea hasta que vence) y valida el veredicto: `requestPackageName` igual al `packageName` del cliente, `nonce` igual al desafío, marca de tiempo de **5 minutos** como máximo, `appRecognitionVerdict = PLAY_RECOGNIZED` si `requirePlayRecognized`, huella del certificado de firma dentro de `certSha256` y `deviceRecognitionVerdict` con el nivel pedido (`basic` < `device` < `strong`). Las llamadas a Google salen por el cliente saliente con allowlist: agregá `oauth2.googleapis.com` y `playintegrity.googleapis.com` a `OUTBOUND_ALLOWED_HOSTS`.
+
+**iOS (App Attest).** Todo se verifica **localmente**, sin servicios de Apple en línea. _Attestation_: formato `apple-appattest`; la cadena `x5c` llega a la raíz **Apple App Attestation Root CA** (embebida en el servidor, con su huella verificada por un test); el `nonce` de la extensión `1.2.840.113635.100.8.2` del certificado hoja es `SHA256(authData ‖ SHA256(desafío))`; `SHA256(clave pública)` es el `credentialId` y el `key_id`; `rpIdHash` es `SHA256("<teamId>.<bundleId>")`; contador 0; `aaguid` de producción o de desarrollo según el `environment` del cliente. La clave **pública**, su `key_id` y el contador se guardan en la tabla `app_attest_key` por cliente. _Assertion_: firma ECDSA sobre `SHA256(authenticatorData ‖ SHA256(desafío))`, `rpIdHash` y contador **mayor** que el guardado (la actualización es atómica: de dos aserciones con el mismo contador gana una). Una clave ya registrada no se registra de nuevo (`IOS_KEY_EXISTS`): tras mandar la attestation una vez, la app usa aserciones.
+
+**Auditoría.** Cada verificación en `shadow` y `enforce` deja `APP_ATTESTATION_VERIFIED` o `APP_ATTESTATION_FAILED` con `clientId`, `mode`, `origin: native` y un **código de motivo** (nunca el token ni la clave): `ATTEST_MISSING`, `ATTEST_MALFORMED`, `ANDROID_PACKAGE`, `ANDROID_NONCE`, `ANDROID_STALE`, `ANDROID_NOT_RECOGNIZED`, `ANDROID_CERT`, `ANDROID_DEVICE_INTEGRITY`, `ANDROID_TOKEN`, `ANDROID_REPLAY`, `ANDROID_NO_SERVICE_ACCOUNT`, `OUTBOUND_*`, `ATTEST_NONCE`, `ATTEST_RPID`, `ATTEST_COUNTER`, `ATTEST_AAGUID`, `ATTEST_KEY_MISMATCH`, `ATTEST_KEY_ID`, `CHAIN_*`, `IOS_KEY_EXISTS`, `IOS_KEY_UNKNOWN`, `ASSERT_SIGNATURE`, `ASSERT_COUNTER`. Un intento rechazado en `enforce` cuenta como intento fallido del flujo (5 cierran el flujo y limitan las llamadas a Google por flujo); un 503 no cuenta.
+
+> **Límites honestos.** La atestación **sube el costo** de un atacante que usa un cliente falso, un emulador o una app reempaquetada, pero **no lo hace imposible**: un dispositivo comprometido con un verdicto válido, un servicio de "farm" de dispositivos reales o una app legítima manejada por un script siguen pasando. Es una señal más junto a la contraseña, el captcha y el MFA, no un reemplazo. Play Integrity necesita una **cuenta de servicio** de Google configurada y tiene **cuota** diaria en el proyecto de Google Cloud; si se agota, en `enforce` el login nativo Android responde 503. App Attest no existe en todos los dispositivos ni en simuladores (la app debe tener un camino alternativo si `DCAppAttestService.isSupported` es falso, y en `enforce` ese dispositivo no podrá entrar). Empezá en `shadow`, mirá la auditoría y recién después pasá a `enforce`.
+
+#### Canje del code
+
+```bash
+curl -sS https://auth.example.com/oauth2/token \
+  -d grant_type=authorization_code -d client_id=cl_EXAMPLE \
+  -d code=AbC...EXAMPLE -d redirect_uri=com.example.app:/oauth2redirect \
+  -d code_verifier=VERIFIER_DE_LA_APP
+```
+
+El descubrimiento (`/.well-known/openid-configuration`) **no** publica este endpoint: no es parte de ningún estándar y el repo no define extensiones propias en la metadata; la app lo conoce por configuración.
 
 ### Registro, verificación y reset: /v1/tenants/:slug/*
 

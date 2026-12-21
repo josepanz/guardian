@@ -19,6 +19,7 @@ export const es = {
   "login.federation.continue": "Continuar con {name}",
   "login.federation.google": "Continuar con Google",
   "login.federation.apple": "Continuar con Apple",
+  "login.federation.providerNamed": "Continuar con {provider} ({name})",
   "login.error.federation": "No pudimos completar el ingreso con ese proveedor. Intentá de nuevo.",
   "register.title": "Crear una cuenta",
   "register.name": "Nombre (opcional)",

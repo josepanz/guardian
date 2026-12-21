@@ -273,7 +273,7 @@ export class AccountService {
         });
       }
     });
-    await this.sessions.revokeAllForUser(user.id);
+    await this.sessions.revokeAllForUser(user.id, "password_changed");
     await this.notifications.send({
       channel: "email",
       to: user.email,

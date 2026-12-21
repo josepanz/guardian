@@ -93,6 +93,48 @@ describe("pantalla de términos", () => {
     expect(document.querySelector('[data-gd-screen="terms"]')).not.toBeNull();
   });
 
+  it("ConsentScreen abierta a mano con términos pendientes navega a /terms (no muestra permisos)", async () => {
+    setup({ pathname: "/consent", search: `?interaction_id=${ID}` }, server([TERMS]));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Aceptación de términos" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Permitir" })).toBeNull();
+    expect(window.location.pathname).toBe("/terms");
+  });
+
+  it("aceptar términos con avisos pendientes muestra el aviso antes de continuar", async () => {
+    const user = userEvent.setup();
+    const handler: Handler = (c) => {
+      if (c.path.endsWith("/terms") && c.method === "POST") {
+        return { status: 200, body: { next: "notice" } };
+      }
+      if (c.path.endsWith("/notices")) {
+        return {
+          status: 200,
+          body: {
+            passwordExpiresAt: "2027-01-12T12:00:00.000Z",
+            passwordDaysRemaining: 10,
+            passwordExpiryWarning: true,
+            missingName: false,
+            continue: { next: "resume", resumeUrl: RESUME },
+          },
+        };
+      }
+      return server([TERMS])(c);
+    };
+    const { go } = setup({ pathname: "/terms", search: `?interaction_id=${ID}` }, handler);
+    await user.click(await screen.findByRole("checkbox", { name: /Acepto: Términos de servicio/ }));
+    await user.click(screen.getByRole("button", { name: "Aceptar y continuar" }));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Antes de continuar" }),
+    ).toBeInTheDocument();
+    expect(go).not.toHaveBeenCalled(); // todavía no sigue al cliente: primero el aviso
+    await user.click(await screen.findByRole("button", { name: "Más tarde" }));
+    await waitFor(() => {
+      expect(go).toHaveBeenCalledWith(`/oauth2/authorize/resume?interaction_id=${ID}`);
+    });
+  });
+
   it("una casilla por documento obligatorio: no se puede continuar hasta marcarlas todas", async () => {
     const user = userEvent.setup();
     const { go, calls } = setup(

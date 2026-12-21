@@ -7,6 +7,10 @@
     <RootNamespace>NoLibs</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Las pruebas viven en tests/ con su propio proyecto: no entran en la compilación de la app. -->
+    <Compile Remove="tests/**" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="8.0.34" />
   </ItemGroup>
 </Project>

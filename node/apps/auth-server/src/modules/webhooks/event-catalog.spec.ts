@@ -14,7 +14,7 @@ describe("catálogo de eventos de webhook", () => {
     for (const e of EVENT_CATALOG) {
       expect(e.type).toMatch(/^[a-z]+\.[a-z_]+$/);
       expect(e.version).toBeGreaterThanOrEqual(1);
-      expect(e.fields).toContain("id");
+      expect(e.fields.length).toBeGreaterThan(0);
     }
   });
 

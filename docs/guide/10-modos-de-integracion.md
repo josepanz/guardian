@@ -922,7 +922,7 @@ Recomendaciones de operación:
 
 ## 10.8 Validar tokens sin las librerías de guardian
 
-Los access tokens de guardian son JWT firmados que se verifican con OIDC estándar: **no necesitás ninguna librería de guardian** en tu backend, sea Node, Java, Go, Python, .NET o Dart. Alcanza con un verificador JWT del lenguaje y con respetar la lista de comprobaciones de abajo. Cada lenguaje tiene un mini proyecto compilable en [`docs/examples/no-libs/`](../examples/no-libs/README.md) (con versiones exactas) que la CI compila en cada cambio; los fragmentos de esta sección están copiados literalmente de esos archivos y un test falla si se desincronizan.
+Los access tokens de guardian son JWT firmados que se verifican con OIDC estándar: **no necesitás ninguna librería de guardian** en tu backend, sea Node, Java (con o sin Spring), Go, Python, .NET, Dart o PHP. Alcanza con un verificador JWT del lenguaje y con respetar la lista de comprobaciones de abajo. Cada lenguaje tiene un mini proyecto compilable en [`docs/examples/no-libs/`](../examples/no-libs/README.md) (con versiones exactas) que la CI compila en cada cambio; los fragmentos de esta sección están copiados literalmente de esos archivos y un test falla si se desincronizan.
 
 ```mermaid
 sequenceDiagram
@@ -1166,16 +1166,81 @@ Backend Dart con `shelf` y el paquete `jose` de pub: [`docs/examples/no-libs/dar
 
 **Google y Apple en la app.** Con `flutter_appauth` el usuario toca "Continuar con Google" o "Continuar con Apple" **en login-ui** (que se abre en el navegador del sistema) y vuelve a la app por el redirect registrado: ver el caso completo en [11.12](11-casos.md#1112-entrar-con-google-o-con-apple-web-y-móvil). El botón **nativo** (`sign_in_with_apple`, `google_sign_in`) que obtiene un `id_token` local **no se puede canjear hoy** por tokens de guardian: `jwt-bearer` y `token-exchange` exigen un cliente confidencial y una JWKS del emisor registrada a mano, y una app móvil es un cliente público. Es el alcance de la oleada 20 (login nativo); hasta entonces usá el flujo del navegador.
 
-### 10.8.9 Webhooks y otros lenguajes
+### 10.8.9 PHP (solo `openssl`, sin librerías)
 
-- **Verificar webhooks (GRS-1)** sin librería: el receptor Node con `node:crypto` está en [14.9](./14-eventos-webhooks.md#149-receptor-en-node-sin-librerías-solo-nodecrypto); no se duplica acá.
-- **PHP**: no se incluye un proyecto. `firebase/php-jwt` con `JWK::parseKeySet` y `JWT::decode` con un `Key` por `kid` sigue las mismas diez reglas: lista de `alg` cerrada, `iss`, `aud`, `typ` y rechazo de `cnf`, que hay que comprobar a mano sobre el resultado.
+Proyecto: [`docs/examples/no-libs/php`](../examples/no-libs/php) (PHP 8.2 o más, extensión `openssl`; sin Composer ni `firebase/php-jwt`). Arma la clave pública de la JWKS a mano (`SubjectPublicKeyInfo` en DER, para RSA de 2048 bits o más y EC P-256), pasa la firma `R || S` de ES256 a DER para `openssl_verify`, ata el `alg` del token al tipo de la clave (un RS256 contra una clave EC se rechaza) y trae su propia caché de JWKS con refresco limitado ante un `kid` desconocido. Una clave AKP (ML-DSA, perfiles `pq`/`hybrid`) se ignora: `openssl` no la soporta ([10.8.2](#1082-algoritmos-y-perfiles-de-firma)). Si preferís una librería, `firebase/php-jwt` con `JWK::parseKeySet` sigue las mismas reglas, pero `aud`, `typ` y `cnf` quedan de tu lado.
 
-### 10.8.10 Introspección (RFC 7662) como alternativa
+```php
+// archivo: docs/examples/no-libs/php/src/Jwks.php
+        [$keyAlg, $pem] = $this->cache->get($kid);
+        if ($keyAlg !== $alg) {
+            throw new AuthException(401); // el alg del token debe coincidir con el tipo de la clave
+        }
+        $signature = b64urlDecode($parts[2]);
+        if ($alg === 'ES256') {
+            if (strlen($signature) !== 64) {
+                throw new AuthException(401);
+            }
+            $signature = ecdsaRawToDer($signature);
+        }
+        $ok = openssl_verify($parts[0] . '.' . $parts[1], $signature, $pem, OPENSSL_ALGO_SHA256);
+        if ($ok !== 1) {
+            throw new AuthException(401);
+        }
+        $claims = self::json(b64urlDecode($parts[1]));
+        $now = ($this->now)();
+        $aud = $claims['aud'] ?? null;
+        $audiences = is_array($aud) ? $aud : [$aud];
+        $exp = $claims['exp'] ?? null;
+        $nbf = $claims['nbf'] ?? null;
+        if (($claims['iss'] ?? null) !== $this->issuer
+            || !in_array($this->audience, $audiences, true)
+            || !is_int($exp) && !is_float($exp)
+            || $exp + self::LEEWAY < $now
+            || ((is_int($nbf) || is_float($nbf)) && $nbf - self::LEEWAY > $now)
+            || !is_string($claims['sub'] ?? null)
+            || array_key_exists('cnf', $claims)
+        ) {
+            throw new AuthException(401);
+        }
+        return $claims;
+```
+
+Además trae el **receptor de webhooks** ([14](./14-eventos-webhooks.md)) en [`Webhook.php`](../examples/no-libs/php/src/Webhook.php) (`hash_hmac` y `hash_equals`, comparación en tiempo constante) y un servidor de prueba (`php -S 127.0.0.1:4200 -t public`). La CI (job `php` de `docs-snippets`) corre `php -l` y [`tests/run.php`](../examples/no-libs/php/tests/run.php), que genera claves ES256 y RS256 con `openssl` y verifica una entrega de webhook firmada por el código Node de guardian.
+
+### 10.8.10 Spring Boot 3 (resource server)
+
+Proyecto: [`docs/examples/spring-resource-server`](../examples/spring-resource-server) (Spring Boot 3.4.1, Java 17, `spring-boot-starter-oauth2-resource-server`). El `issuer` (`https://auth.example.com`) da el discovery y la JWKS (descarga perezosa y con caché); el decoder fija `alg` en `ES256`/`RS256` y `typ` en `at+jwt`, y a los validadores por defecto (`iss`, `exp`, `nbf`) suma uno propio para `aud`. El claim `permissions` pasa a authorities `PERM_<permiso>` y `@PreAuthorize("@permissions.has(authentication, 'orders:read')")` entiende el comodín `orders:*`. Si usás las librerías de guardian, el starter `guardian-spring-boot3-starter` hace esto con `GuardianAuthz` ([8](08-librerias-java.md)); esta receta es para quien prefiere Spring Security puro.
+
+```java
+// archivo: docs/examples/spring-resource-server/src/main/java/example/resourceserver/SecurityConfig.java
+    NimbusJwtDecoder decoder = NimbusJwtDecoder.withIssuerLocation(issuer)
+        .jwsAlgorithms(algs -> {
+          algs.clear();
+          algs.add(SignatureAlgorithm.ES256);
+          algs.add(SignatureAlgorithm.RS256);
+        })
+        .jwtProcessorCustomizer(
+            processor -> processor.setJWSTypeVerifier(new DefaultJOSEObjectTypeVerifier<>(new JOSEObjectType("at+jwt"))))
+        .build();
+    OAuth2TokenValidator<Jwt> validator =
+        new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefaultWithIssuer(issuer), new AudienceValidator(audience));
+    decoder.setJwtValidator(validator);
+    return decoder;
+```
+
+La CI (job `spring-resource-server`) compila y corre sus pruebas con el `JwtDecoder` mockeado (401 sin token o con token inválido, 200 con el permiso, comodín, 403 sin el permiso o sin el claim, y el validador de `aud`).
+
+### 10.8.11 Webhooks y otros lenguajes
+
+- **Verificar webhooks (GRS-1)** sin librería: Node con `node:crypto` en [14.9](./14-eventos-webhooks.md#149-receptor-en-node-sin-librerías-solo-nodecrypto) y PHP en [10.8.9](#1089-php-solo-openssl-sin-librerías); con las librerías de guardian, `verifyWebhook` en Node ([9](09-librerias-node.md)) y `WebhookVerifier` en Java ([14.10](./14-eventos-webhooks.md#1410-receptor-en-java-con-webhookverifier)).
+- **Otros lenguajes** (Ruby, Rust, Elixir...): las diez reglas de [10.8.1](#1081-qué-validar-checklist) no cambian; usá el verificador JWT del lenguaje y comprobá a mano lo que no traiga (`aud`, `typ`, `cnf`).
+
+### 10.8.12 Introspección (RFC 7662) como alternativa
 
 Los access tokens son JWT que se validan localmente: no cuestan una llamada por request. Si necesitás **revocación inmediata** (un token revocado o de una sesión cerrada deja de valer antes de su `exp`, que es de 15 minutos como máximo), o si tu lenguaje no tiene un buen verificador JWT, tu backend puede preguntarle al servidor: `POST /oauth2/introspect` con las credenciales de un **cliente confidencial** (`introspection_endpoint` del discovery; ver [04a](./04a-api-publica.md#post-oauth2introspect)). Responde `{"active": true, "sub", "aud", "scope", "exp", ...}` (y `permissions` si el token lo lleva) o `{"active": false}`; comprobá igual `aud` y `iss` en la respuesta. Cuesta una ida y vuelta por request (cacheá el resultado unos segundos) y acopla tu disponibilidad a la del auth-server; la respuesta no incluye `acr`, así que para el step-up seguís leyendo el JWT. Se pueden combinar: validación local siempre y introspección solo para rutas críticas.
 
-### 10.8.11 Errores comunes
+### 10.8.13 Errores comunes
 
 - Aceptar el `alg` que trae el token, o dejar `none`/`HS256` habilitados: la lista de `alg` va en el verificador, no se lee del token.
 - No comprobar `aud`: cualquier token válido de guardian (pedido para otra API) pasa. Es el error más caro.
@@ -1297,7 +1362,7 @@ Para un Universal Link, el dominio asociado (`applinks:app.example.com`) en _Sig
 
 ### 10.9.3 La app: login, refresh, API, step-up y logout
 
-Dependencias con versiones exactas en `pubspec.yaml`: `flutter_appauth: 13.3.0`, `flutter_secure_storage: 11.2.0` y `http: 1.7.0`. El ejemplo completo está en [`flutter_login.dart.txt`](../examples/no-libs/dart/lib/flutter_login.dart.txt) (no se compila en la CI porque exige el SDK de Flutter) y la lógica pura, sin Flutter, en [`step_up.dart`](../examples/no-libs/dart/lib/step_up.dart), que sí se analiza y se prueba en la CI (`dart analyze --fatal-infos` y `dart test`).
+Dependencias con versiones exactas en `pubspec.yaml`: `flutter_appauth: 13.3.0`, `flutter_secure_storage: 11.2.0` y `http: 1.7.0`. El ejemplo completo está en [`flutter_login.dart.txt`](../examples/no-libs/dart/lib/flutter_login.dart.txt) (la CI lo analiza con `flutter analyze` en un proyecto mínimo generado, Flutter 3.44.8) y la lógica pura, sin Flutter, en [`step_up.dart`](../examples/no-libs/dart/lib/step_up.dart), que sí se analiza y se prueba en la CI (`dart analyze --fatal-infos` y `dart test`).
 
 **Login.** `authorizeAndExchangeCode` abre el navegador del sistema (nunca un `WebView`), hace PKCE solo y usa el discovery del `issuer`. El parámetro `resource` fija la audiencia del access token y, con ella, los `permissions` de esa API ([18b](./04b-api-administracion.md)); `prompt` y `acr_values` permiten forzar login o MFA:
 
@@ -1319,7 +1384,7 @@ Dependencias con versiones exactas en `pubspec.yaml`: `flutter_appauth: 13.3.0`,
     );
 ```
 
-Todo lo que haga falta antes de emitir el código ocurre en el navegador y la app no hace nada: **MFA**, **aceptación de términos** ([11.13](./11-casos.md)), consentimiento y el login con Google o Apple ([11.12](./11-casos.md#1112-entrar-con-google-o-con-apple-web-y-móvil)), que son botones de la pantalla de guardian. El botón nativo con `id_token` local no existe todavía (oleada 20).
+Todo lo que haga falta antes de emitir el código ocurre en el navegador y la app no hace nada: **MFA**, **aceptación de términos** ([11.13](./11-casos.md)), consentimiento y el login con Google o Apple ([11.12](./11-casos.md#1112-entrar-con-google-o-con-apple-web-y-móvil)), que son botones de la pantalla de guardian. El botón nativo con `id_token` local existe como variante **sin navegador**, solo para apps propias de confianza: ver [10.9.5](#1095-login-nativo-sin-navegador-solo-apps-propias).
 
 **Guardado.** Access, refresh e id token van en `flutter_secure_storage`. Nunca en `SharedPreferences`, en un archivo ni en el log.
 
@@ -1379,3 +1444,157 @@ StepUpChallenge? parseStepUp(String? wwwAuthenticate) {
 - **Dos renovaciones en paralelo** (varias pantallas a la vez): mismo efecto; serializalas como hace `AuthService.refresh`.
 - **`WebView` en vez del navegador del sistema**: Google lo bloquea y el login no comparte sesión con el navegador (RFC 8252 §8.12).
 - **Cliente `confidential` para una app**: un nativo es siempre `public`; un secreto dentro del binario no es secreto.
+
+### 10.9.5 Login nativo sin navegador (solo apps propias)
+
+**Cuándo elegir cada uno.** El camino por defecto es el de [10.9.3](#1093-la-app-login-refresh-api-step-up-y-logout): `flutter_appauth` y el navegador del sistema (RFC 8252). Comparte sesión con el navegador, no maneja nunca la contraseña dentro de la app, y todo lo nuevo que agregue guardian (pantallas de MFA, términos, passkeys, enrolamiento de factores) funciona sin tocar la app. El login nativo de esta sección reemplaza las pantallas del servidor por pantallas **tuyas** que hablan JSON con [`/v1/native/login/*`](./04a-api-publica.md#login-nativo-sin-navegador-v1nativelogin): conviene solo si la app es **propia y de confianza** y necesitás una experiencia 100 % nativa (sin salto al navegador) o el botón nativo de Google o Apple.
+
+| Criterio                             | AppAuth + navegador (por defecto)    | Login nativo sin navegador                                     |
+| ------------------------------------ | ------------------------------------ | -------------------------------------------------------------- |
+| La app ve la contraseña              | No                                   | Sí (la escribe la persona en tu pantalla)                      |
+| Apps de terceros o que no controlás  | Sí                                   | **No**: solo `native` + `trustedFirstParty` (si no, 403)       |
+| Enrolar un factor MFA (QR, passkey)  | Sí, en las pantallas de guardian     | No: `403 mfa_enrollment_required`, se hace en el navegador     |
+| WebAuthn como segundo factor         | Sí                                   | No (necesita el origen de una página web)                      |
+| SSO con otras apps en el dispositivo | Sí (cookie del navegador)            | No (no hay sesión de navegador)                                |
+| Botón nativo de Google o Apple       | Solo por la pantalla web de guardian | Sí, con `id_token`                                             |
+| Mantenimiento de la UI               | Ninguno                              | Tuyo: cada paso nuevo del servidor hay que dibujarlo en la app |
+
+**Por qué no es ROPC.** El grant `password` (RFC 6749 §4.3) hace que la app mande credenciales directo al endpoint de tokens y se lleve tokens: se saltea MFA, términos, captcha y el consentimiento, y OAuth 2.1 lo eliminó. Acá **no se agrega ese grant**: los endpoints nativos nunca emiten tokens; solo avanzan una interacción de `/authorize` y, al final, entregan un **authorization code atado a PKCE** (`code_challenge` S256 obligatorio, `redirect_uri` registrada) que la app canjea en `/oauth2/token` con su `code_verifier`. Así se reutilizan refresh con rotación, DPoP, claims, auditoría, MFA por cliente y términos; un code robado no sirve sin el verifier.
+
+**Alta del cliente.** Nativo y de confianza, sin consentimiento obligatorio (la persona usa tu propia app):
+
+```bash
+curl -sS -X POST "$AS/v1/admin/tenants/$T/clients" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"App móvil","type":"public","applicationType":"native","trustedFirstParty":true,
+       "requireConsent":false,"grantTypes":["authorization_code","refresh_token"],
+       "redirectUris":["com.example.app:/oauth2redirect"],
+       "scopes":["openid","profile","email"],"audiences":["https://api.example.com"]}'
+```
+
+Para el botón de Google o Apple, cargá en la fuente de federación los `nativeClientIds` (client IDs de iOS y Android, o el bundle id) como se explica en [4a](./04a-api-publica.md#post-v1nativeloginflowfederated).
+
+**El servicio de la app.** Solo texto de referencia (no se compila ni se prueba en la CI); `crypto` y `http` son los paquetes oficiales. La contraseña vive en memoria lo que dura la llamada y nunca se guarda ni se loguea:
+
+```dart
+import 'dart:convert';
+import 'dart:math';
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+
+/// Resultado de un paso del flujo nativo: o hay que mostrar otra pantalla, o hay un code.
+sealed class NativeStep {}
+class NeedMfa extends NativeStep { final List<Map<String, dynamic>> factors; NeedMfa(this.factors); }
+class NeedTerms extends NativeStep { final List<Map<String, dynamic>> documents; NeedTerms(this.documents); }
+class Done extends NativeStep { final String code; Done(this.code); }
+
+class NativeLoginException implements Exception {
+  final int status;
+  final String error; // invalid_grant, captcha_required, mfa_enrollment_required...
+  final int? retryAfterSeconds;
+  NativeLoginException(this.status, this.error, [this.retryAfterSeconds]);
+}
+
+class NativeAuthService {
+  NativeAuthService(this._client);
+  final http.Client _client;
+  static const _base = 'https://auth.example.com';
+  static const _clientId = 'cl_EXAMPLE';
+  static const _redirect = 'com.example.app:/oauth2redirect';
+
+  late String _verifier;
+  late String _flowId;
+  String? federationNonce;
+
+  static String _random(int bytes) {
+    final r = Random.secure();
+    return base64Url.encode(List<int>.generate(bytes, (_) => r.nextInt(256))).replaceAll('=', '');
+  }
+
+  Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body, {Map<String, String>? headers}) async {
+    final res = await _client.post(
+      Uri.parse('$_base$path'),
+      headers: {'Content-Type': 'application/json', ...?headers},
+      body: jsonEncode({'client_id': _clientId, ...body}),
+    );
+    final json = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode != 200) {
+      throw NativeLoginException(res.statusCode, json['error'] as String? ?? 'server_error',
+          int.tryParse(res.headers['retry-after'] ?? ''));
+    }
+    return json;
+  }
+
+  NativeStep _step(Map<String, dynamic> j) => switch (j['next']) {
+        'mfa' => NeedMfa(List<Map<String, dynamic>>.from((j['mfa'] as Map)['factors'] as List)),
+        'terms' => NeedTerms(List<Map<String, dynamic>>.from(j['documents'] as List)),
+        _ => Done(j['code'] as String),
+      };
+
+  /// 1. Arranca el flujo con PKCE. Devuelve el captcha y las fuentes federadas que ofrece el servidor.
+  Future<Map<String, dynamic>> start() async {
+    _verifier = _random(32);
+    final challenge = base64Url.encode(sha256.convert(utf8.encode(_verifier)).bytes).replaceAll('=', '');
+    final j = await _post('/v1/native/login/start', {
+      'redirect_uri': _redirect,
+      'scope': 'openid profile email offline_access',
+      'code_challenge': challenge,
+      'code_challenge_method': 'S256',
+      'state': _random(16),
+    });
+    _flowId = j['flow_id'] as String;
+    federationNonce = j['federation_nonce'] as String?;
+    return j;
+  }
+
+  /// 2a. Contraseña (con el token de captcha si `start` dijo que el tenant lo exige).
+  Future<NativeStep> password(String email, String password, {String? captchaToken}) async =>
+      _step(await _post('/v1/native/login/$_flowId/password', {'username': email, 'password': password},
+          headers: {if (captchaToken != null) 'X-Captcha-Token': captchaToken}));
+
+  /// 2b. Google: el SDK recibe `federationNonce` tal cual. Apple: el SHA-256 hexadecimal.
+  Future<NativeStep> federated(String sourceId, String idToken, {Map<String, dynamic>? appleUser}) async =>
+      _step(await _post('/v1/native/login/$_flowId/federated',
+          {'source': sourceId, 'id_token': idToken, if (appleUser != null) 'user': appleUser}));
+
+  String appleNonce() => sha256.convert(utf8.encode(federationNonce!)).toString();
+
+  /// 3. Segundo factor: totp, otp (email o SMS, antes `sendOtp`) o recovery.
+  Future<NativeStep> verifyMfa(String method, String code, {String? factorId}) async => _step(await _post(
+      '/v1/native/login/$_flowId/mfa',
+      {'action': 'verify', 'method': method, 'code': code, if (factorId != null) 'factor_id': factorId}));
+
+  Future<void> sendOtp(String factorId) async =>
+      _post('/v1/native/login/$_flowId/mfa', {'action': 'send_otp', 'factor_id': factorId});
+
+  /// 4. Términos: se aceptan los documentos que mostró la app, con su versión.
+  Future<NativeStep> acceptTerms(List<Map<String, dynamic>> documents) async => _step(await _post(
+      '/v1/native/login/$_flowId/terms',
+      {'accept': [for (final d in documents) {'id': d['id'], 'version': d['version']}]}));
+
+  /// 5. Canje del code: es el endpoint normal. Guardá los tokens en flutter_secure_storage.
+  Future<Map<String, dynamic>> redeem(String code) async {
+    final res = await _client.post(Uri.parse('$_base/oauth2/token'), body: {
+      'grant_type': 'authorization_code',
+      'client_id': _clientId,
+      'code': code,
+      'redirect_uri': _redirect,
+      'code_verifier': _verifier,
+    });
+    if (res.statusCode != 200) throw NativeLoginException(res.statusCode, 'invalid_grant');
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+}
+```
+
+La pantalla decide por el tipo de `NativeStep` (`switch`): `NeedMfa` abre la pantalla de código, `NeedTerms` la de aceptación y `Done` llama a `redeem`. Los errores se muestran siempre con el mismo texto (`invalid_grant` = "credenciales incorrectas"); `captcha_required` abre el widget de captcha y reintenta; `mfa_enrollment_required` manda a la persona al flujo de navegador de 10.9.3; con `429` esperá `retryAfterSeconds`. Tras un `redeem` correcto, el refresh y el logout son exactamente los de [10.9.3](#1093-la-app-login-refresh-api-step-up-y-logout).
+
+**Atestación de la app (opcional).** Si el cliente tiene la [atestación](./04a-api-publica.md#atestación-de-app-play-integrity-y-app-attest) en `shadow` o `enforce`, `start` devuelve `attestation.challenge` y la app manda la prueba junto con la contraseña o el `id_token`. Solo texto, sin código de plataforma: en **Android** se usa la API de Play Integrity (`IntegrityManager`, expuesta en Flutter por un plugin de la comunidad o por un canal de plataforma propio): se crea el proveedor con el número de proyecto de Google Cloud y se pide el token con `requestHash`/`nonce` igual al `challenge` (base64url); el resultado es el `integrity_token` que va en `{ "platform": "android", "integrity_token": ... }`. En **iOS** se usa `DCAppAttestService` (de nuevo con un plugin o un canal de plataforma): la primera vez `generateKey()` y `attestKey(keyId, clientDataHash)` con `clientDataHash = SHA-256(challenge en UTF-8)`, y se manda `{ "platform": "ios", "key_id", "attestation_object" }`; las siguientes veces `generateAssertion(keyId, clientDataHash)` y se manda `{ "platform": "ios", "key_id", "assertion" }`. Guardá el `keyId` en el almacenamiento seguro y generá una clave nueva si el servidor responde `attestation_failed` por clave desconocida. Pedí la prueba **después** de que `start` responda (el desafío es del flujo) y volvé a pedirla en cada reintento de contraseña. Recordá los límites: sube el costo del ataque pero no lo hace imposible, y Play Integrity y App Attest pueden no estar disponibles en emuladores o dispositivos sin servicios de Google.
+
+**Errores comunes.**
+
+- **Reusar el `flow_id` tras un error `404`**: el flujo se cerró (5 intentos fallidos, vencimiento o ya terminó). Llamá a `start` de nuevo con un `code_verifier` nuevo.
+- **Pasar el `federation_nonce` de otro flujo al SDK** (o reusar un `id_token`): `401 invalid_grant`. Cada `start` trae un nonce nuevo y cada `id_token` se acepta una vez.
+- **Apple con el nonce literal**: el `id_token` trae lo que recibió el SDK; con Apple hay que pasarle el SHA-256 hexadecimal (`appleNonce()`).
+- **Usar el client ID web como `aud`**: el servidor solo acepta los `nativeClientIds` de la fuente.
+- **Guardar la contraseña "para reintentar"**: no la guardes; pedila de nuevo.

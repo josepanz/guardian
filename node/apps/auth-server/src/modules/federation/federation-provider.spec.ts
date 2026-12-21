@@ -125,6 +125,18 @@ describe("federation-provider", () => {
       ]);
     });
 
+    it("nativeClientIds (login nativo): lista de client IDs de las apps, en Google, Apple y OIDC genérico", () => {
+      const ids = ["1234-ios.apps.example.com", "com.example.app"];
+      expect(providerConfigProblems({ ...google, nativeClientIds: ids }, true)).toEqual([]);
+      expect(providerConfigProblems({ ...apple, nativeClientIds: ids }, true)).toEqual([]);
+      expect(providerConfigProblems({ nativeClientIds: ids }, false)).toEqual([]);
+      for (const bad of ["ios", ["con espacio"], [1], Array.from({ length: 21 }, () => "a.b")]) {
+        expect(providerConfigProblems({ ...google, nativeClientIds: bad }, true)).toEqual([
+          "config.nativeClientIds",
+        ]);
+      }
+    });
+
     it("valida las listas y el flag de vinculación; hd es de Google y audiences de Apple", () => {
       expect(
         providerConfigProblems({ ...google, allowedHostedDomains: ["no es host"] }, true),

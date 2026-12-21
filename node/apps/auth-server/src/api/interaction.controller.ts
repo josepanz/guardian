@@ -19,6 +19,7 @@ import type { Request, Response } from "express";
 import { Public } from "../common/decorators/public.decorator";
 import { CaptchaGuard, RequireCaptcha } from "../modules/captcha/captcha.guard";
 import { FederationService } from "../modules/federation/federation.service";
+import { InteractionBindingGuard } from "../modules/interaction/interaction-binding.guard";
 import { InteractionService } from "../modules/interaction/interaction.service";
 import { PasskeyLoginService } from "../modules/interaction/passkey-login.service";
 import { InteractionCsrfGuard } from "../modules/session/csrf.guards";
@@ -64,7 +65,9 @@ export class AcceptTermsDto {
 
 const ID_MAX = 128;
 
+// Binding al navegador (20d): el guard de clase corre antes que CSRF y captcha en TODOS los pasos.
 @Public()
+@UseGuards(InteractionBindingGuard)
 @Controller("v1/interactions")
 export class InteractionController {
   constructor(

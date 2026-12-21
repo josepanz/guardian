@@ -19,6 +19,7 @@ import { RequirePermissions } from "../../common/decorators/require-permissions.
 import { StepUp } from "../../common/decorators/step-up.decorator";
 import {
   AdminOAuthClientsService,
+  type ClientResourcePermissionsView,
   type IssuedClientSecret,
   type OAuthClientView,
 } from "../../modules/admin/admin-oauth-clients.service";
@@ -67,6 +68,17 @@ export class AdminOAuthClientsController {
     return secret === undefined ? client : { ...client, secret: secret.secret };
   }
 
+  /**
+   * Reglas de validación que dependen del entorno, para que la consola use la MISMA que el servidor
+   * (espejo de `oauth-client-rules`): hoy solo si es producción (en producción un cliente web no
+   * acepta `http` a loopback). Va antes de `:clientId` para no ser tomada como un id.
+   */
+  @Get("rules")
+  @RequirePermissions("clients:read")
+  rules(): { production: boolean } {
+    return this.clients.rules();
+  }
+
   @Get(":clientId")
   @RequirePermissions("clients:read")
   get(
@@ -74,6 +86,16 @@ export class AdminOAuthClientsController {
     @Param("clientId") clientId: string,
   ): Promise<OAuthClientView> {
     return this.clients.get(admin.tenantId, clientId);
+  }
+
+  /** Permisos de recursos asignados al cliente (solo lectura; se editan desde el recurso). */
+  @Get(":clientId/resource-permissions")
+  @RequirePermissions("clients:read")
+  resourcePermissions(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("clientId") clientId: string,
+  ): Promise<readonly ClientResourcePermissionsView[]> {
+    return this.clients.resourcePermissions(admin.tenantId, clientId);
   }
 
   @Patch(":clientId")

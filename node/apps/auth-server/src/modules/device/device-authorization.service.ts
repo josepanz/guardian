@@ -38,6 +38,11 @@ export interface DeviceVerifyResult {
   readonly interactionId: string;
 }
 
+/** Resultado interno de `verify`: el público más la cookie de binding de la interacción creada. */
+export interface DeviceVerifyOutcome extends DeviceVerifyResult {
+  readonly setCookie?: string;
+}
+
 const MAX_CODE_COLLISIONS = 5;
 
 @Injectable()
@@ -118,7 +123,7 @@ export class DeviceAuthorizationService {
    * La persona ingresó el `user_code`. Inexistente, vencido, ya ingresado o con el cliente o el tenant
    * inactivos es el mismo 404 (anti-enumeración); cada fallo suma al bloqueo por IP.
    */
-  async verify(rawUserCode: string, ip: string | undefined): Promise<DeviceVerifyResult> {
+  async verify(rawUserCode: string, ip: string | undefined): Promise<DeviceVerifyOutcome> {
     const ipKey = ip === undefined ? undefined : `device:${ip}`;
     const wait = await this.ipGuard.retryAfterSeconds(ipKey);
     if (wait > 0) throw new RateLimitedException(wait);
@@ -147,7 +152,11 @@ export class DeviceAuthorizationService {
       await this.ipGuard.registerFailure(ipKey);
       throw new NotFoundException();
     }
-    return { interactionId: await this.interactions.beginDevice(client, row) };
+    const created = await this.interactions.beginDevice(client, row);
+    return {
+      interactionId: created.id,
+      ...(created.setCookie === undefined ? {} : { setCookie: created.setCookie }),
+    };
   }
 
   private async claimable(rawUserCode: string) {

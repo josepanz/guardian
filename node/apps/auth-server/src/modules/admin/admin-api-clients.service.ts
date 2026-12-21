@@ -549,10 +549,7 @@ export class AdminApiClientsService {
   ): void {
     // Un vencimiento que no se está cambiando no se vuelve a juzgar contra "en el pasado".
     const effective =
-      unchangedExpiry !== undefined &&
-      settings.expiresAt !== null &&
-      unchangedExpiry !== null &&
-      settings.expiresAt.getTime() === unchangedExpiry.getTime()
+      settings.expiresAt !== null && unchangedExpiry?.getTime() === settings.expiresAt.getTime()
         ? { ...settings, expiresAt: new Date(now.getTime() + 1) }
         : settings;
     const problems = settingsViolations(profile, effective, now);

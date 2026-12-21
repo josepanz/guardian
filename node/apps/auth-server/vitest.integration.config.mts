@@ -28,7 +28,8 @@ export default defineConfig({
       "test/e2e/route-permissions.e2e-spec.ts",
       "test/integration/**/*.int-spec.ts",
     ],
-    setupFiles: ["./test/support/silence-logs.ts"],
+    // browser-jar: simula la cookie de binding de la interacción (20d) que un navegador reenviaría.
+    setupFiles: ["./test/support/silence-logs.ts", "./test/support/browser-jar.ts"],
     fileParallelism: false,
     maxWorkers: 1,
     testTimeout: 60_000,

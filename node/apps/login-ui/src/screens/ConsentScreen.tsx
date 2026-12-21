@@ -1,6 +1,8 @@
 // Pantalla de consentimiento. Muestra quién pide acceso (cliente y tenant) y los permisos en
 // lenguaje claro (scopes conocidos traducidos; los desconocidos se listan tal cual, sin HTML).
 // "Permitir" sigue al `resume` del servidor; "Denegar" lleva al redirect de error registrado.
+// Si la pantalla se abre a mano con términos pendientes (el servidor igual bloquea el código), el estado
+// de la interacción dice `step: "terms"` y la UI navega a /terms en lugar de mostrar el consentimiento.
 import { useEffect, useState } from "react";
 import { ApiError, type GuardianApi, type InteractionView } from "../api/client";
 import { useBranding } from "../branding/BrandingProvider";
@@ -19,9 +21,10 @@ const KNOWN_SCOPES: Readonly<Record<string, MessageKey>> = {
 export function ConsentScreen(props: {
   readonly api: GuardianApi;
   readonly interactionId: string;
+  readonly navigate: (path: string) => void;
   readonly go: (url: string) => void;
 }) {
-  const { api, interactionId, go } = props;
+  const { api, interactionId, navigate, go } = props;
   const { t } = useI18n();
   const { setTenant } = useBranding();
   const [view, setView] = useState<InteractionView | undefined>(undefined);
@@ -35,6 +38,10 @@ export function ConsentScreen(props: {
       .getInteraction(interactionId)
       .then((v) => {
         if (cancelled) return;
+        if (v.step === "terms") {
+          navigate(`/terms?interaction_id=${encodeURIComponent(interactionId)}`);
+          return;
+        }
         setView(v);
         setTenant(v.tenant.slug);
       })
@@ -44,7 +51,7 @@ export function ConsentScreen(props: {
     return () => {
       cancelled = true;
     };
-  }, [api, interactionId, setTenant]);
+  }, [api, interactionId, navigate, setTenant]);
 
   async function decide(approve: boolean): Promise<void> {
     setBusy(true);

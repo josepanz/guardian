@@ -177,6 +177,40 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     name: "Limpeza sob demanda",
     description: "Foi solicitada a limpeza de linhas vencidas ({{total}} linhas).",
   },
+  FEDERATION_BINDING_MISMATCH: {
+    name: "Binding de federação não coincide",
+    description:
+      "Um callback de federação chegou de um navegador diferente do que iniciou o fluxo (fonte {{source}}, interação {{interaction}}); foi descartado.",
+  },
+  FEDERATION_APPLE_NOTIFICATION: {
+    name: "Notificação da Apple recebida",
+    description:
+      "A Apple notificou «{{reason}}» para a fonte {{source}} (usuário {{user}}; identidade desvinculada: {{unlinked}}).",
+  },
+  INTERACTION_BINDING_MISMATCH: {
+    name: "Interação de outro navegador",
+    description:
+      "Uma etapa da interação {{interaction}} (cliente {{clientId}}) foi rejeitada: não veio do navegador que a iniciou.",
+  },
+  APP_ATTESTATION_VERIFIED: {
+    name: "Atestação do app verificada",
+    description: "O app do cliente {{clientId}} passou na atestação ({{reason}}, modo {{mode}}).",
+  },
+  APP_ATTESTATION_FAILED: {
+    name: "Atestação do app falhou",
+    description:
+      "A atestação do app do cliente {{clientId}} falhou ou não foi enviada ({{reason}}, modo {{mode}}).",
+  },
+  CLIENT_ATTESTATION_CHANGED: {
+    name: "Atestação de app do cliente alterada",
+    description:
+      "A configuração de atestação de app de um cliente nativo foi alterada ({{resourceId}}).",
+  },
+  USERS_IMPORTED: {
+    name: "Usuários importados",
+    description:
+      "Importação de usuários: {{created}} criados, {{skipped}} ignorados, {{rejected}} rejeitados (simulação: {{dryRun}}).",
+  },
   TOKEN_PROFILE_CHANGED: {
     name: "Perfil de assinatura de tokens alterado",
     description: "O perfil criptográfico de assinatura de tokens foi alterado ({{resourceId}}).",
@@ -185,6 +219,11 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     name: "Cliente nativo de confiança alterado",
     description:
       "A marca de cliente próprio de confiança de um app nativo foi alterada ({{resourceId}}).",
+  },
+  CLIENT_RESOURCE_ALLOWLIST_CHANGED: {
+    name: "Allowlist de recursos do cliente alterada",
+    description:
+      "A lista de recursos (audiências) que um cliente OAuth pode solicitar foi alterada ({{resourceId}}).",
   },
   MFA_POLICY_CHANGED: {
     name: "Política MFA alterada",

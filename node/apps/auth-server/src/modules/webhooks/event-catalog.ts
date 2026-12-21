@@ -43,6 +43,8 @@ export const EVENT_CATALOG: readonly EventDefinition[] = [
   ev("user.roles_changed", ["id", "change", "roleId", "roleName"]),
   // Aceptación de un documento legal (oleada 19d): ids públicos, tipo, versión y fecha; sin datos personales.
   ev("consent.accepted", ["id", "documentType", "documentId", "version", "acceptedAt"]),
+  // Sesión revocada (oleada 20a): ids públicos, motivo cerrado y fecha; sin IP, user-agent ni tokens.
+  ev("session.revoked", ["sessionId", "userId", "clientId", "reason", "at"]),
 ];
 
 export const TEST_EVENT_TYPE = "webhook.test";

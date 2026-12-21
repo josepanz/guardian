@@ -131,6 +131,10 @@ const schema = Joi.object<Record<string, unknown>>({
     .max(86_400)
     .default(300),
   OUTBOUND_ALLOWED_HOSTS: Joi.string().allow("").default(""),
+  // Atestación de app (oleada 20c): cuenta de servicio de Google para decodificar tokens de Play
+  // Integrity. Archivo (preferido) o JSON en la variable; sin ninguna, Android no se puede verificar.
+  PLAY_INTEGRITY_SERVICE_ACCOUNT_FILE: Joi.string().max(1024).optional(),
+  PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON: Joi.string().max(16_384).optional(),
   OUTBOUND_TIMEOUT_MS: Joi.number().integer().min(500).max(30_000).default(5000),
   OUTBOUND_MAX_RESPONSE_BYTES: Joi.number().integer().min(1024).max(5_242_880).default(262_144),
   OUTBOUND_BREAKER_FAILURES: Joi.number().integer().min(1).max(100).default(5),
@@ -362,6 +366,14 @@ export function parseEnv(input: RawEnv): AppConfig {
   if (!outboundHosts.every((h) => /^[a-z0-9.-]+(:[0-9]{1,5})?$/.test(h))) {
     problems.push("OUTBOUND_ALLOWED_HOSTS: se espera host o host:puerto, sin esquema ni path");
   }
+  if (
+    str("PLAY_INTEGRITY_SERVICE_ACCOUNT_FILE") !== undefined &&
+    str("PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON") !== undefined
+  ) {
+    problems.push(
+      "PLAY_INTEGRITY_SERVICE_ACCOUNT_FILE y PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON: usar solo uno",
+    );
+  }
   const hibpApiUrl = (env.HIBP_API_URL as string).replace(/\/+$/, "");
   if (isProduction && !hibpApiUrl.startsWith("https:")) {
     problems.push("HIBP_API_URL debe ser https en producción");
@@ -468,6 +480,10 @@ export function parseEnv(input: RawEnv): AppConfig {
       retentionDays: env.GUARDIAN_DATA_AUDIT_RETENTION_DAYS as number,
       anchorEnabled: env.GUARDIAN_DATA_AUDIT_ANCHOR_ENABLED as boolean,
       anchorIntervalSeconds: env.GUARDIAN_DATA_AUDIT_ANCHOR_INTERVAL_SECONDS as number,
+    },
+    attestation: {
+      playServiceAccountFile: str("PLAY_INTEGRITY_SERVICE_ACCOUNT_FILE"),
+      playServiceAccountJson: str("PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON"),
     },
     outbound: {
       allowedHosts: outboundHosts,

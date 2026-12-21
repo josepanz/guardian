@@ -65,6 +65,8 @@ import { HealthController } from "./health.controller";
 import { DeviceController } from "./device.controller";
 import { InteractionController } from "./interaction.controller";
 import { MfaInteractionController } from "./mfa-interaction.controller";
+import { NativeLoginController } from "./native-login.controller";
+import { NativeLoginModule } from "../modules/native-login/native-login.module";
 import { JwksController } from "./jwks.controller";
 import { OAuthController } from "./oauth.controller";
 import { SessionController } from "./session.controller";
@@ -87,6 +89,7 @@ import { UserinfoController } from "./userinfo.controller";
     AuthzModule,
     DataAuditModule,
     EmailRulesModule,
+    NativeLoginModule,
   ],
   controllers: [
     DiscoveryController,
@@ -97,6 +100,7 @@ import { UserinfoController } from "./userinfo.controller";
     InteractionController,
     DeviceController,
     MfaInteractionController,
+    NativeLoginController,
     TenantBrandingController,
     PlatformBrandingController,
     AdminTenantBrandingController,

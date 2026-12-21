@@ -137,6 +137,13 @@ export interface AppConfig {
     readonly anchorEnabled: boolean;
     readonly anchorIntervalSeconds: number;
   };
+  /** Atestación de app del login nativo (oleada 20c). */
+  readonly attestation: {
+    /** Ruta de la cuenta de servicio de Google (JSON) para Play Integrity. */
+    readonly playServiceAccountFile: string | undefined;
+    /** Alternativa: el JSON en una variable de entorno. */
+    readonly playServiceAccountJson: string | undefined;
+  };
   /** Salida a la red hacia IdP, LDAP y verificadores remotos (anti-SSRF). */
   readonly outbound: {
     /** `host` o `host:puerto` permitidos; vacío = ninguna salida (fallo cerrado). */

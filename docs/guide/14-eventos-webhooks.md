@@ -79,25 +79,59 @@ El cuerpo es JSON (`Content-Type: application/json`) con este sobre; **ningún c
 
 **Catálogo cerrado (versión 1).** El alta y la edición del webhook rechazan (**422** `WEBHOOK_INVALID`, razones `events`, `events.unknown`, `events.duplicate`) todo lo que no esté aquí. El comodín `user.*` suscribe toda la familia, incluidos los tipos que se agreguen más adelante. `GET /v1/admin/tenants/:t/webhooks/events` devuelve este catálogo (lo usa la pantalla).
 
-| Evento                  | Cuándo se emite                                                                                                                                                                  | `data`                                                                                       | Datos personales       |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------- |
-| `user.created`          | Alta por administración (`origin: "admin"`), autoregistro (`"self_registration"`) o JIT (`"jit"`)                                                                                | `id`, `email`, `displayName`, `status`, `emailVerified`, `origin`                            | `email`, `displayName` |
-| `user.updated`          | Un administrador cambia `displayName` o `status`                                                                                                                                 | `id`, `changes` (lista: `displayName`, `status`), `status`                                   | no                     |
-| `user.deleted`          | Borrado lógico por administración                                                                                                                                                | `id`                                                                                         | no                     |
-| `user.restored`         | Restauración (vuelve `disabled`)                                                                                                                                                 | `id`, `status`                                                                               | no                     |
-| `user.locked`           | El login supera `LOGIN_MAX_FAILED_ATTEMPTS` y la cuenta se bloquea (una vez por bloqueo)                                                                                         | `id`, `lockedUntil` (ISO 8601)                                                               | no                     |
-| `user.unlocked`         | Se quita un bloqueo vigente: hoy, al confirmar un reset de contraseña (`reason: "password_reset"`)                                                                               | `id`, `reason`                                                                               | no                     |
-| `user.email_verified`   | La persona confirma su correo (activa la cuenta pendiente)                                                                                                                       | `id`, `status`                                                                               | no                     |
-| `user.password_changed` | Reset por enlace (`via: "reset"`) o cambio desde "Mi cuenta" (`via: "self_service"`)                                                                                             | `id`, `via`                                                                                  | no                     |
-| `user.mfa_enrolled`     | Se activa un factor MFA (`factor`: `totp`, `email`, `sms` o `webauthn`)                                                                                                          | `id`, `factor`                                                                               | no                     |
-| `user.mfa_removed`      | La persona elimina un factor desde "Mi cuenta"                                                                                                                                   | `id`, `factor`                                                                               | no                     |
-| `user.roles_changed`    | Se asigna o quita un rol (`change`: `assigned`, `unassigned`) o se quitan todos al sacarla del tenant (`all_removed`); también por JIT                                           | `id`, `change`, `roleId`, `roleName` (`null` con `all_removed`)                              | no                     |
-| `consent.accepted`      | La persona acepta la versión vigente de un documento legal obligatorio: en el login (`terms`) o al crear la cuenta (una fila y un evento por documento, en la misma transacción) | `id`, `documentType` (`terms` o `privacy`), `documentId`, `version`, `acceptedAt` (ISO 8601) | no                     |
-| `webhook.test`          | Lo envía el botón "Enviar prueba" (solo a ese endpoint, sin importar su suscripción)                                                                                             | `message`                                                                                    | no                     |
+| Evento                  | Cuándo se emite                                                                                                                                                                  | `data`                                                                                         | Datos personales       |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------- |
+| `user.created`          | Alta por administración (`origin: "admin"`), importación masiva (`"import"`), autoregistro (`"self_registration"`) o JIT (`"jit"`)                                               | `id`, `email`, `displayName`, `status`, `emailVerified`, `origin`                              | `email`, `displayName` |
+| `user.updated`          | Un administrador cambia `displayName` o `status`                                                                                                                                 | `id`, `changes` (lista: `displayName`, `status`), `status`                                     | no                     |
+| `user.deleted`          | Borrado lógico por administración                                                                                                                                                | `id`                                                                                           | no                     |
+| `user.restored`         | Restauración (vuelve `disabled`)                                                                                                                                                 | `id`, `status`                                                                                 | no                     |
+| `user.locked`           | El login supera `LOGIN_MAX_FAILED_ATTEMPTS` y la cuenta se bloquea (una vez por bloqueo)                                                                                         | `id`, `lockedUntil` (ISO 8601)                                                                 | no                     |
+| `user.unlocked`         | Se quita un bloqueo vigente: hoy, al confirmar un reset de contraseña (`reason: "password_reset"`)                                                                               | `id`, `reason`                                                                                 | no                     |
+| `user.email_verified`   | La persona confirma su correo (activa la cuenta pendiente)                                                                                                                       | `id`, `status`                                                                                 | no                     |
+| `user.password_changed` | Reset por enlace (`via: "reset"`) o cambio desde "Mi cuenta" (`via: "self_service"`)                                                                                             | `id`, `via`                                                                                    | no                     |
+| `user.mfa_enrolled`     | Se activa un factor MFA (`factor`: `totp`, `email`, `sms` o `webauthn`)                                                                                                          | `id`, `factor`                                                                                 | no                     |
+| `user.mfa_removed`      | La persona elimina un factor desde "Mi cuenta"                                                                                                                                   | `id`, `factor`                                                                                 | no                     |
+| `user.roles_changed`    | Se asigna o quita un rol (`change`: `assigned`, `unassigned`) o se quitan todos al sacarla del tenant (`all_removed`); también por JIT                                           | `id`, `change`, `roleId`, `roleName` (`null` con `all_removed`)                                | no                     |
+| `consent.accepted`      | La persona acepta la versión vigente de un documento legal obligatorio: en el login (`terms`) o al crear la cuenta (una fila y un evento por documento, en la misma transacción) | `id`, `documentType` (`terms` o `privacy`), `documentId`, `version`, `acceptedAt` (ISO 8601)   | no                     |
+| `session.revoked`       | Se revoca una sesión, por **cualquier** camino (tabla de motivos abajo), en la misma transacción que la revocación                                                               | `sessionId`, `userId`, `clientId` (solo si la sesión tiene cliente), `reason`, `at` (ISO 8601) | no                     |
+| `webhook.test`          | Lo envía el botón "Enviar prueba" (solo a ese endpoint, sin importar su suscripción)                                                                                             | `message`                                                                                      | no                     |
 
 `consent.accepted` (oleada 19d) lleva `id` = el `publicId` de la persona (y es el `subject` del evento), `documentId` = el id público del documento legal (el mismo de la API de administración, [4b.23](04b-api-administracion.md#23-documentos-legales-y-aceptación-de-términos-por-tenant-oleada-19d)) y la versión aceptada: **sin correo ni nombre** (para eso consultás la API de administración con el permiso `legal:users`). No tiene comodín de familia: se suscribe por su nombre exacto. Es el evento para sincronizar el consentimiento legal con un CRM o un archivo de cumplimiento.
 
-Lo que **no** se emite hoy, a propósito: `session.revoked` (no hay una operación de sesión con tenant que lo origine de forma uniforme). Se agrega al catálogo cuando exista, como tipo nuevo (no rompe a nadie).
+`session.revoked` (oleada 20a) avisa a tu sistema de que una sesión dejó de valer: es el evento para cerrar la sesión propia de tu aplicación o alertar de un cierre inesperado. Lleva `sessionId` (el `sid` público de los tokens), `userId` (el `publicId` de la persona, también el `subject` del evento), `clientId` (el `client_id` del protocolo, si la sesión nació en un cliente) y `reason`. **No hay `id` ni datos personales**, y nunca IP, user-agent ni tokens. Se emite **una vez por sesión** realmente revocada: revocar otra vez una sesión que ya estaba revocada no genera un evento nuevo. No hay comodín de familia: se suscribe por su nombre exacto.
+
+| `reason`             | Camino que revocó la sesión                                                                                                                                 |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `user`               | La persona, desde "Mi cuenta": cierra una sesión o "cerrar las demás" (`DELETE /v1/me/sessions/:id`, `revoke-others`)                                       |
+| `admin`              | Un administrador desactiva o borra al usuario (se revocan todas sus sesiones)                                                                               |
+| `logout`             | Cierre de sesión: RP-initiated (`GET /oauth2/logout`), logout BFF o de la interacción de login                                                              |
+| `reuse_detected`     | Reuso de un código de autorización ya canjeado o de un refresh token ya rotado (se revoca la sesión entera)                                                 |
+| `password_changed`   | Cambio de contraseña desde "Mi cuenta" (revoca las otras) o reset por enlace (revoca todas)                                                                 |
+| `token_revoked`      | El cliente revoca un refresh token por RFC 7009 (`POST /oauth2/revoke`): cae la sesión ligada                                                               |
+| `consent_denied`     | La persona deniega el consentimiento o los términos en la pantalla de consentimiento                                                                        |
+| `federation_revoked` | Apple avisó (notificación server-to-server) que la persona revocó el consentimiento o borró su cuenta: se desvincula la identidad y caen todas sus sesiones |
+
+Ejemplo del cuerpo recibido:
+
+```json
+{
+  "id": "0b6f6a35-6d41-4cf4-9c52-0e3f8b6e2a11",
+  "type": "session.revoked",
+  "version": 1,
+  "occurredAt": "2027-01-05T14:03:22.114Z",
+  "sequence": 412,
+  "tenant": "t-demo",
+  "data": {
+    "sessionId": "Zk3pQe8rWl1uVn5xTb0yA",
+    "userId": "Hq7yXc2VnT0aPbLm9RkWe",
+    "clientId": "app-web",
+    "reason": "reuse_detected",
+    "at": "2027-01-05T14:03:22.114Z"
+  }
+}
+```
+
+Alcance: el evento cubre las sesiones OAuth (las del `sid` de los tokens). Las cookies de sesión de navegador del login (SSO) se revocan junto con ellas en el logout y en el cambio de contraseña, pero no generan un evento aparte. La expiración natural de una sesión tampoco es una revocación y no emite nada.
 
 ## 14.4 Cabeceras y firma
 
@@ -315,20 +349,22 @@ createServer((req, res) => {
 }).listen(3000);
 ```
 
-## 14.10 Receptor en Java con el verificador existente
+## 14.10 Receptor en Java con `WebhookVerifier`
 
-En Java usá `Grs1Verifier` (core, Java 8) con `Grs1Key.hmac`; la deduplicación y el análisis del JSON son tuyos (por ejemplo, con Jackson y un `INSERT` con `UNIQUE(event_id)`). Ejemplo con un servlet:
+En Java usá `WebhookVerifier` (`io.github.josepanz.guardian.core.webhook`, core, Java 8): hace lo mismo que `verifyWebhook` de Node y en el mismo orden (firma GRS-1 y reloj, cabeceras `Guardian-Event-*` **firmadas** y coherentes con el cuerpo, forma del sobre, deduplicación por `id`). La comparación de la firma es en tiempo constante y una firma inválida **no** consume el nonce. Sus pruebas usan una entrega firmada por el código Node (`signRequest`), así que lo que firma guardian es lo que verifica la librería. Para producción pasale un `NonceStore` y un `WebhookEventStore` compartidos entre réplicas (Redis `SET NX` o una tabla con `UNIQUE(event_id)`); `MemoryNonceStore` y `MemoryWebhookEventStore` son por proceso.
 
 ```java
 import io.github.josepanz.guardian.core.GuardianException;
 import io.github.josepanz.guardian.core.grs.Grs1Key;
-import io.github.josepanz.guardian.core.grs.Grs1Request;
-import io.github.josepanz.guardian.core.grs.Grs1Verifier;
 import io.github.josepanz.guardian.core.grs.MemoryNonceStore;
+import io.github.josepanz.guardian.core.webhook.MemoryWebhookEventStore;
+import io.github.josepanz.guardian.core.webhook.VerifiedWebhook;
+import io.github.josepanz.guardian.core.webhook.WebhookVerifier;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
@@ -338,43 +374,66 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
 public class GuardianWebhookServlet extends HttpServlet {
-  private static final String KID = System.getenv("GUARDIAN_WEBHOOK_KID");
-  private final Grs1Verifier verifier;
+  private final WebhookVerifier verifier;
 
   public GuardianWebhookServlet() {
     byte[] key = Base64.getUrlDecoder().decode(System.getenv("GUARDIAN_WEBHOOK_KEY"));
     Map<String, Grs1Key> keys = new HashMap<String, Grs1Key>();
-    keys.put(KID, Grs1Key.hmac(key));
-    // Producción: un NonceStore compartido (Redis SET NX); MemoryNonceStore es por proceso.
-    this.verifier = new Grs1Verifier(keys, 300, new MemoryNonceStore());
+    keys.put(System.getenv("GUARDIAN_WEBHOOK_KID"), Grs1Key.hmac(key)); // al rotar, registrá las dos
+    this.verifier =
+        new WebhookVerifier(
+            keys,
+            300,
+            new MemoryNonceStore(), // producción: un NonceStore compartido
+            new MemoryWebhookEventStore(), // producción: un WebhookEventStore compartido
+            WebhookVerifier.DEFAULT_DEDUPE_TTL_SECONDS);
   }
 
   @Override
   protected void doPost(HttpServletRequest req, HttpServletResponse res) throws IOException {
-    byte[] body = req.getInputStream().readAllBytes();
+    byte[] body = readAll(req.getInputStream()); // bytes CRUDOS: la firma cubre su hash
     List<String[]> headers = new ArrayList<String[]>();
     for (Enumeration<String> names = req.getHeaderNames(); names.hasMoreElements(); ) {
       String name = names.nextElement();
-      headers.add(new String[] {name.toLowerCase(), req.getHeader(name)});
+      headers.add(new String[] {name, req.getHeader(name)});
     }
+    VerifiedWebhook event;
     try {
-      verifier.verify(
-          new Grs1Request("POST", req.getRequestURI(), headers, body),
-          req.getHeader("Authorization"),
-          System.currentTimeMillis() / 1000L);
+      event =
+          verifier.verify(
+              "POST", req.getRequestURI(), headers, body, System.currentTimeMillis() / 1000L);
     } catch (GuardianException e) {
-      res.setStatus("STORE_UNAVAILABLE".equals(e.getCode()) ? 503 : 401);
+      String code = e.getCode();
+      res.setStatus(
+          "STORE_UNAVAILABLE".equals(code)
+              ? 503
+              : code.startsWith("WEBHOOK_BAD") || "WEBHOOK_EVENT_MISMATCH".equals(code) ? 400 : 401);
       return;
     }
-    // 1) comprobar que Guardian-Event-Id y Guardian-Event-Type vienen FIRMADOS (en el campo headers
-    //    del Authorization) y que coinciden con el JSON; 2) INSERT en una tabla con UNIQUE(event_id):
-    //    si ya existe, responder 204 igual; 3) procesar el evento.
-    res.setStatus(204);
+    if (!event.duplicate()) {
+      try {
+        // procesar event.type(), event.data()...
+      } catch (RuntimeException e) {
+        event.release(); // que el reintento del emisor vuelva a entrar
+        res.setStatus(500);
+        return;
+      }
+    }
+    res.setStatus(204); // un duplicado también responde 2xx
+  }
+
+  private static byte[] readAll(InputStream in) throws IOException {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    byte[] buffer = new byte[4096];
+    for (int n = in.read(buffer); n >= 0; n = in.read(buffer)) {
+      out.write(buffer, 0, n);
+    }
+    return out.toByteArray();
   }
 }
 ```
 
-`readAllBytes` requiere Java 9 o más; con Java 8 leé el cuerpo con un bucle sobre el `InputStream`. El verificador comprueba firma, reloj y nonce; **vos** debés exigir que las cabeceras `guardian-event-*` figuren en la lista `headers=` de la firma (parseá el `Authorization` con `Grs1Verifier.parseAuthorization`, que expone `headerNames()`) y comparar el `id` del cuerpo con la cabecera, igual que hace `verifyWebhook` en Node.
+Los códigos de `GuardianException.getCode()` son los de GRS-1 (`MISSING_AUTHORIZATION`, `UNKNOWN_KID`, `TS_OUT_OF_SKEW`, `INVALID_SIGNATURE`, `REPLAYED_NONCE`...) más `WEBHOOK_HEADERS_NOT_SIGNED`, `WEBHOOK_BAD_BODY`, `WEBHOOK_EVENT_MISMATCH` y `STORE_UNAVAILABLE`: **401** a los de firma, **400** a los del cuerpo, **503** ante el store. `VerifiedWebhook` expone `id()`, `type()`, `version()`, `occurredAt()`, `sequence()`, `tenant()`, `data()` (mapa inmutable), `attempt()`, `duplicate()` y `release()`. Si no querés la librería, el receptor sin dependencias en [14.9](#149-receptor-en-node-sin-librerías-solo-nodecrypto) (Node) y en [PHP](10-modos-de-integracion.md#1089-php-solo-openssl-sin-librerías) usa el mismo texto canónico.
 
 ## 14.11 Rotar la clave del webhook sin perder eventos
 
@@ -382,7 +441,7 @@ public class GuardianWebhookServlet extends HttpServlet {
 
 ## 14.12 Operación y seguridad
 
-- **Qué mirar**: entregas `failed` (dead-letter) y la antigüedad de la entrega `pending` más vieja; consultas y umbrales en [12.2](12-operacion.md). El estado HTTP y la fecha de la última entrega de cada endpoint se ven en la lista de webhooks.
+- **Qué mirar**: entregas `failed` (dead-letter) y la antigüedad de la entrega `pending` más vieja; consultas y umbrales en [12.2](12-operacion.md). Las mismas señales salen como métricas OpenTelemetry (`guardian.webhook.deliveries`, `guardian.webhook.attempts`, `guardian.webhook.attempt.duration`, `guardian.webhook.pending`, `guardian.webhook.oldest_pending_age`; tabla y alertas en [12](12-operacion.md)), sin endpoint ni URL en las etiquetas. El estado HTTP y la fecha de la última entrega de cada endpoint se ven en la lista de webhooks.
 - **Réplicas**: cada entrega se reclama con un lease (compare-and-set sobre estado, intentos, próximo intento y `locked_until`): dos réplicas no entregan lo mismo a la vez. Un proceso caído suelta el lease al vencer (60 s) y otra réplica retoma; por eso la entrega es "al menos una vez".
 - **Despacho dedicado**: `WEBHOOKS_DISPATCH_ENABLED=false` en los pods de API y `true` en uno o más pods dedicados. Los eventos se escriben igual desde todos.
 - **Retención**: `WEBHOOKS_RETENTION_DAYS` (30). La purga borra entregas más viejas (sea cual sea su estado) y luego los eventos sin entregas.

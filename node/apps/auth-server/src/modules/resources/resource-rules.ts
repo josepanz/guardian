@@ -49,7 +49,10 @@ export function normalizeDescription(value: unknown): PermissionDescription | nu
 export interface TokenPermissionInput {
   /** Claves vivas del catálogo del recurso. */
   readonly catalog: readonly string[];
-  /** Claves asignadas a los roles del usuario (`undefined` = M2M: rigen solo los scopes). */
+  /**
+   * Claves asignadas: a los roles del usuario o, en M2M, al cliente (20e). `undefined` = sin asignación
+   * conocida: rigen solo los scopes pedidos (compatibilidad de la función pura; el servicio ya no lo usa).
+   */
   readonly granted: readonly string[] | undefined;
   /** `scope` del token. */
   readonly scope: string;
