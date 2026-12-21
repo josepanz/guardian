@@ -1,3 +1,21 @@
+## [1.9.0](https://github.com/josepanz/guardian/compare/v1.8.0...v1.9.0) (2026-12-21)
+
+### Features
+
+* **admin-console:** pantalla de documentos legales con versiones, personas y CSV (19d) ([0bb57b0](https://github.com/josepanz/guardian/commit/0bb57b001aacb2cffd3979adb423c66194730e63))
+* **admin-console:** plantillas de Google y Apple en fuentes de identidad (19c) ([ac0708b](https://github.com/josepanz/guardian/commit/ac0708b759e2366d35eb93b109f66c40bfa4b815))
+* **admin-console:** tipo de aplicación nativa y validación en vivo de redirects (19b) ([174b5d5](https://github.com/josepanz/guardian/commit/174b5d5a616c29376735a24ace96d65a98bf58c7))
+* **auth-server:** aceptación de términos en el login y evento consent.accepted (19d) ([2f14f7d](https://github.com/josepanz/guardian/commit/2f14f7d8f85bf11fbf2b0d86c255ebf236f309aa))
+* **auth-server:** clientes nativos con redirect de esquema propio y loopback (RFC 8252, 19b) ([8a34b7d](https://github.com/josepanz/guardian/commit/8a34b7dab52fc935f499ec312093f0b3cd34dc33))
+* **auth-server:** login con Google y Apple sobre la federación OIDC (19c) ([62e7015](https://github.com/josepanz/guardian/commit/62e70155026951b9300e8d181ccbd175692f7672))
+* **login-ui:** botones Continuar con Google y con Apple (19c) ([f2086cc](https://github.com/josepanz/guardian/commit/f2086ccad4120d620a4e0eefe40b49f988f52249))
+* **login-ui:** la denegación del consentimiento vuelve al esquema propio de una app nativa (19b) ([655651c](https://github.com/josepanz/guardian/commit/655651cc51945c11e921040dbf668f9f45d630ab))
+* **login-ui:** pantalla de aceptación de términos, casillas en el alta y Mi cuenta (19d) ([8bf87bc](https://github.com/josepanz/guardian/commit/8bf87bc0304fee8614f06e8da8f0f5ab8e3ee288))
+
+### Bug Fixes
+
+* **auth-server:** ligar el state de federación al navegador contra login CSRF ([0b6d420](https://github.com/josepanz/guardian/commit/0b6d4202ab695bccd0080627658d1cd7de101476))
+
 ## [1.8.0](https://github.com/josepanz/guardian/compare/v1.7.0...v1.8.0) (2026-12-21)
 
 ### Features
