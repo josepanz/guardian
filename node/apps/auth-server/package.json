@@ -56,7 +56,7 @@
   },
   "devDependencies": {
     "@josepanz/guardian-express": "workspace:*",
-    "@nestjs/testing": "^11.2.12",
+    "@nestjs/testing": "^12.7.3",
     "@swc/core": "^1.16.30",
     "@types/express": "^5.0.6",
     "@types/ldapjs": "^3.0.6",
