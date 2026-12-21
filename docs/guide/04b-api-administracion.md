@@ -1269,7 +1269,7 @@ Crear y cambiar exige **step-up**. Un emisor suspendido o borrado deja de acepta
 `WebhookView`: `{ id, name, url, events, status, deletedAt, maxRetries, backoffBaseMs, backoffMaxMs, secretGeneration, lastStatus, lastDeliveryAt, createdAt }`; `status` es `active`, `paused`, `disabled` o `deleted`. El contrato de lo que se entrega (cuerpo, firma, reintentos, idempotencia, orden y receptores de ejemplo) está en el [capítulo 14](14-eventos-webhooks.md).
 
 - **URL**: `https`, sin query, y el host debe estar en `OUTBOUND_ALLOWED_HOSTS` (anti-SSRF: la entrega nunca sale a un host no permitido). **Reintentos**: `maxRetries` 0 a 10, `backoffBaseMs` 100 a 60000, `backoffMaxMs` hasta 300000.
-- **Eventos (catálogo cerrado, 18c)**: de 1 a 50 entradas del catálogo (`GET .../webhooks/events`: `user.created`, `user.updated`, `user.deleted`, `user.restored`, `user.locked`, `user.unlocked`, `user.email_verified`, `user.password_changed`, `user.mfa_enrolled`, `user.mfa_removed`, `user.roles_changed`) o el comodín `user.*`. Cualquier otro valor da **422** (ver abajo). **Compatibilidad**: los webhooks creados antes de la 18c pudieron guardar texto libre; ese valor no se migra ni se borra, simplemente **no coincide con ningún evento** y se ignora al despachar. Editar un webhook **sin** mandar `events` no vuelve a validarlos (no te bloquea el resto de la edición); mandarlos sí exige que sean todos del catálogo.
+- **Eventos (catálogo cerrado, 18c)**: de 1 a 50 entradas del catálogo (`GET .../webhooks/events`: `user.created`, `user.updated`, `user.deleted`, `user.restored`, `user.locked`, `user.unlocked`, `user.email_verified`, `user.password_changed`, `user.mfa_enrolled`, `user.mfa_removed`, `user.roles_changed`, `consent.accepted`) o el comodín `user.*`. Cualquier otro valor da **422** (ver abajo). **Compatibilidad**: los webhooks creados antes de la 18c pudieron guardar texto libre; ese valor no se migra ni se borra, simplemente **no coincide con ningún evento** y se ignora al despachar. Editar un webhook **sin** mandar `events` no vuelve a validarlos (no te bloquea el resto de la edición); mandarlos sí exige que sean todos del catálogo.
 - **Clave de firma (GRS-1)**: se **deriva** de la master key (`webhookSigningKey`), no se guarda. El `POST` (201) responde `signingKey: { kid, key, generation }` UNA vez; ninguna lectura la devuelve. El receptor verifica con esa clave y `verifyWebhook` (o `verifyRequest`).
 - **Rotar** (`POST .../rotate-secret`, **step-up**): sube `secretGeneration` (atómico, 409 al que pierde la carrera) y las entregas siguientes se firman con la clave nueva (`endpointId.g<n>`); no hay gracia del lado emisor, así que el receptor debe aceptar las dos claves mientras migra.
 - **Restaurar** deja el webhook `disabled` y **rota la clave** (devuelve la nueva una vez): la anterior pudo haberse expuesto.
@@ -1446,7 +1446,51 @@ curl -sS -X PATCH "$ISSUER/v1/admin/tenants/$T/clients/$CLIENT" -H "Authorizatio
 
 **Dónde está el límite (recortes).** (1) Si `aud` nombra más de un recurso registrado (un cliente con varias audiencias que no pide `resource`), no se emite `permissions`: pedí un `resource` por token. (2) No hay permisos directos de usuario sobre recursos: se asignan por rol (el patrón de permisos directos de administración tiene ABAC y maker-checker que acá no aplican). (3) M2M (`client_credentials`) no tiene asignación propia: `permissions` son los **scopes del cliente** que están en el catálogo del recurso (el cliente ya los tiene acotados a lo registrado). (4) Un cambio de roles o de asignaciones se nota en el siguiente access token: los ya emitidos viven a lo sumo 15 minutos.
 
-## 23. Discrepancias respecto del plan
+## 23. Documentos legales y aceptación de términos (por tenant, oleada 19d)
+
+Términos de servicio y política de privacidad **versionados** por tenant. Una versión publicada es **inmutable** (es la evidencia de lo que cada persona aceptó): cambiar algo es publicar otra. Tipos (catálogo cerrado): `terms` y `privacy`. Cada versión lleva: `content` (`{ es?, en?, pt? }`, cada idioma con `url` https y/o `text` de hasta 2000 caracteres, al menos uno), `required` (`true` por defecto: **bloquea el login** hasta aceptarla; `false`: solo informativa) y `effectiveFrom` (vigencia). La **versión vigente** de cada tipo es la más alta, viva, cuya vigencia ya empezó: publicar una con fecha futura la deja `scheduled` y sigue rigiendo la anterior hasta esa fecha. Cómo se exige en el login: [5.20](05-flujos.md#520-aceptación-de-términos-en-el-login) y [04a](04a-api-publica.md#get-v1interactionsidterms).
+
+Permisos: `legal:read` (listar y ver conteos), `legal:create` (publicar), `legal:delete` (borrar y restaurar), `legal:users` (ver **quién** aceptó) y `legal:export` (CSV). La migración los reparte como `legal:*` a los roles `admin` de sistema que ya existen y el catálogo de permisos lo da a los tenants nuevos. Para un rol de cumplimiento que solo vea conteos, asigná únicamente `legal:read`.
+
+| Método y ruta (`/v1/admin/tenants/:tenantId/legal/documents`) | Permiso        | Notas                                                                                                                      |
+| ------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `GET /`                                                       | `legal:read`   | Paginado; `acceptedCount` por versión (**solo el conteo**, sin identidades). `includeDeleted` exige `audit:read`           |
+| `POST /`                                                      | `legal:create` | **Step-up** (MFA 15 m). `{ type, required?, effectiveFrom?, content }`. El número de versión lo asigna el servidor         |
+| `GET /:id`                                                    | `legal:read`   | Detalle (también de una versión borrada). `state`: `current`, `scheduled`, `superseded` o `deleted`                        |
+| `DELETE /:id`                                                 | `legal:delete` | Borrado lógico, **step-up**. La vigencia vuelve a la versión anterior viva; las aceptaciones se conservan                  |
+| `POST /:id/restore`                                           | `legal:delete` | Restaura una versión borrada                                                                                               |
+| `GET /:id/acceptances`                                        | `legal:users`  | Paginado: `{ userId, email, acceptedAt, via }` (`via`: `login` o `register`)                                               |
+| `GET /:id/acceptances/export`                                 | `legal:export` | CSV (`text/csv`, UTF-8, fórmulas neutralizadas); **auditado** (`LEGAL_EXPORTED`). Tope 50 000 filas (`X-Export-Truncated`) |
+
+**Reglas.**
+
+- El número de versión es el máximo histórico del tipo + 1 y **no se reutiliza** aunque se borre una versión.
+- `effectiveFrom` por defecto es ahora; no puede ser anterior a la vigencia de la última versión viva del mismo tipo ni más de 366 días a futuro (la vigencia solo avanza).
+- Errores: **422** `LEGAL_INVALID` con `reasons` cerradas (`type`, `content`, `content.empty`, `content.lang`, `content.url`, `content.text`, `effectiveFrom`), sin eco de valores; 400 por campo o tipo desconocido; 404 uniforme para un id ajeno (anti-BOLA); 409 si dos publicaciones del mismo tipo chocan.
+- Auditoría: `admin.legal.<verbo>` se clasifica como `CONFIG_CREATED`, `CONFIG_DELETED` o `CONFIG_RESTORED`; el CSV es `LEGAL_EXPORTED` y cada aceptación `LEGAL_ACCEPTED` (es/en/pt). Las dos tablas nuevas están en la base con trigger: `legal_document` con las columnas y el trigger estándar de auditoría de datos, y `legal_acceptance` **solo se inserta** (un trigger rechaza el `UPDATE`).
+
+```bash
+# 1) Publicar la versión 1 de los términos (obligatoria, vigente desde ahora; pide MFA reciente)
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/legal/documents" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"type":"terms","content":{"es":{"url":"https://example.com/terminos","text":"Resumen corto."},"en":{"url":"https://example.com/terms"}}}'
+# 201 {"id":"ld_...","type":"terms","version":1,"required":true,"state":"current","acceptedCount":0,...}
+
+# 2) Una versión nueva programada para dentro de dos semanas (hasta entonces rige la 1)
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/legal/documents" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"type":"terms","effectiveFrom":"2027-02-01T00:00:00Z","content":{"es":{"url":"https://example.com/terminos-v2"}}}'
+# 201 {...,"version":2,"state":"scheduled",...}
+
+# 3) Cuántas personas aceptaron cada versión (solo conteos)
+curl -sS "$ISSUER/v1/admin/tenants/$T/legal/documents" -H "Authorization: Bearer $TOKEN"
+
+# 4) Quién aceptó la versión 1, y el CSV (permisos legal:users y legal:export)
+curl -sS "$ISSUER/v1/admin/tenants/$T/legal/documents/$DOC/acceptances" -H "Authorization: Bearer $TOKEN"
+curl -sS "$ISSUER/v1/admin/tenants/$T/legal/documents/$DOC/acceptances/export" -H "Authorization: Bearer $TOKEN" -o terms-v1.csv
+```
+
+**Dónde está el límite (recortes).** (1) La aceptación guarda **solo** quién, qué versión, cuándo y por qué vía: **no** guarda IP ni User-Agent (mínimo dato personal; no existe un patrón de IP con HMAC fuera del captcha y atarlo a su llavero crearía una dependencia que no corresponde). (2) La aceptación se borra en cascada si se borra físicamente al usuario; el borrado lógico la conserva (es evidencia). (3) No hay "revocar aceptación" ni aceptación por API de administración en nombre de otra persona. (4) El texto corto es plano: no hay HTML ni markdown. (5) El evento es `consent.accepted` ([capítulo 14](14-eventos-webhooks.md)); la fuente de verdad es la tabla.
+
+## 24. Discrepancias respecto del plan
 
 - El device authorization grant (RFC 8628) se habilita por cliente con el grant `urn:ietf:params:oauth:grant-type:device_code` en `grantTypes`; no tiene permisos propios (lo administra `clients:*`).
 - El catálogo de permisos incluye `sessions:*` sin rutas que lo exijan.

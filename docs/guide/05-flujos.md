@@ -888,7 +888,49 @@ sequenceDiagram
 
 Reglas que conviene recordar: los permisos salen **solo del recurso pedido** (nunca de otro), un `scope` que nombra permisos del catálogo los acota, un recurso deshabilitado o borrado emite el token sin `permissions`, y un cambio de roles se nota en el siguiente access token (a lo sumo 15 minutos; el `refresh_token` también recalcula). Para pedir más de una API, pedí un token por `resource`.
 
-## 5.20 Enlaces útiles
+## 5.20 Aceptación de términos en el login
+
+Si el tenant publicó un documento legal **obligatorio** (términos o privacidad, [4b.23](04b-api-administracion.md#23-documentos-legales-y-aceptación-de-términos-por-tenant-oleada-19d)), nadie obtiene un código de autorización sin haber aceptado su **versión vigente**. El paso va justo después de autenticar y antes de los avisos y del consentimiento OAuth, y corre por el mismo punto de cierre de login para **todas** las fuentes: contraseña, segundo factor, passkey, federación (Google, Apple, OIDC genérico) y JIT. Antes de autenticar no se muestra nada (la pantalla pide la interacción ya autenticada y, si no, responde 404).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as Persona
+  participant UI as login-ui
+  participant AS as auth-server
+  participant App as App cliente
+  U->>UI: Ingresa con cualquier fuente
+  UI->>AS: POST login o federacion o passkey
+  AS->>AS: Calcula documentos obligatorios vigentes sin aceptar
+  AS-->>UI: next terms
+  UI->>AS: GET terms con la interaccion autenticada
+  AS-->>UI: Documentos pendientes con enlaces https y texto corto
+  alt Acepta todas las casillas
+    UI->>AS: POST terms con los ids aceptados
+    AS->>AS: Inserta la aceptacion y el evento consent.accepted en la misma transaccion
+    AS-->>UI: next consent o resume
+    UI->>AS: GET resume
+    AS->>AS: Reverifica que no falte nada y emite el codigo
+    AS-->>App: Redirect con code
+  else Rechaza
+    UI->>AS: POST terms decline
+    AS-->>UI: redirect al cliente con error access_denied
+    UI->>App: Navega al redirect_uri con el error
+  end
+```
+
+Reglas que conviene recordar:
+
+- **Vigente** = la versión viva más alta de cada tipo cuya vigencia ya empezó. Una versión nueva obligatoria obliga a **reaceptar** a todos en su próximo inicio de sesión; una informativa o programada a futuro no bloquea.
+- **SSO y `prompt=none`.** Con una sesión SSO y términos pendientes, un login normal salta directo a la pantalla de términos; `prompt=none` responde `consent_required` al `redirect_uri` (error OIDC estándar). **Nunca hay aceptación implícita**, tampoco para clientes nativos o de confianza.
+- **Fail-closed.** `GET /oauth2/authorize/resume` vuelve a calcular lo pendiente: si alguien se saltea la pantalla, no hay código (`TERMS_NOT_ACCEPTED`).
+- **Alta autoservicio.** El registro muestra las casillas de los documentos vigentes (`GET /v1/tenants/:slug/legal`) y exige `acceptedDocuments` (422 `TERMS_REQUIRED` si faltan); la aceptación se inserta en la misma transacción que la cuenta y su `user.created`. La exigencia no depende de que la cuenta exista (anti-enumeración).
+- **Device grant.** Pasa por el mismo paso; rechazar marca la autorización como `denied`.
+- **Evento.** Cada aceptación emite `consent.accepted` en el outbox ([capítulo 14](14-eventos-webhooks.md)) con datos mínimos (`id` de la persona, tipo, `documentId`, versión y `acceptedAt`).
+- **"Mi cuenta"** lista qué versiones aceptó la persona y cuándo (`GET /v1/me/legal`).
+- **Recorte.** Los avisos no bloqueantes (contraseña por vencer, nombre faltante) no se muestran en el mismo inicio de sesión en que se aceptan términos; siguen visibles en "Mi cuenta".
+
+## 5.21 Enlaces útiles
 
 - Especificaciones normativas y vectores: [`spec/`](../../spec/README.md).
 - Modelo de seguridad y de amenazas: [SECURITY-MODEL](../SECURITY-MODEL.md) y [THREAT-MODEL](../THREAT-MODEL.md).

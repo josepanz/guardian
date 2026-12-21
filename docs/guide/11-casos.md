@@ -2,21 +2,22 @@
 
 Casos paso a paso, de cero a una prueba que falla o pasa. Cada uno indica qué instalar, qué configurar en guardian, el código y cómo comprobar el resultado. Los fragmentos TypeScript son autocontenidos y salen de [`examples/`](../../examples/) o se compilan junto con la guía.
 
-| Caso                                                                                                             | Qué resuelve                                                                                    |
-| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| [11.1 SPA React con BFF](#111-spa-react-con-bff)                                                                 | Login de una SPA sin tokens en JavaScript                                                       |
-| [11.2 API NestJS protegida](#112-api-nestjs-protegida)                                                           | Usuarios, clientes máquina y step-up en una API NestJS                                          |
-| [11.3 API Express](#113-api-express)                                                                             | Lo mismo con Express                                                                            |
-| [11.4 M2M Node a Node](#114-m2m-node-a-node-client_credentials-y-grs-1)                                          | Un servicio llama a otro con `client_credentials` o con requests firmadas                       |
-| [11.5 Federación con un IdP externo](#115-federación-con-un-idp-externo)                                         | Login con tu IdP OIDC                                                                           |
-| [11.6 Captcha propio en un formulario](#116-captcha-propio-en-un-formulario)                                     | Widget más `siteverify`                                                                         |
-| [11.7 Perfil post-cuántico híbrido](#117-perfil-post-cuántico-híbrido)                                           | Firma y cifrado híbridos con el core                                                            |
-| [11.8 Validar el email en el alta de usuarios](#118-validar-el-email-en-el-alta-de-usuarios-de-mi-sistema)       | Un ruleset de email (allowlist/denylist) que decide quién puede registrarse                     |
-| [11.9 Proteger el alta pública con reglas propias](#119-proteger-el-alta-pública-de-guardian-con-reglas-propias) | El auto-registro y el alta por la API de administración aplican un ruleset (sin alias)          |
-| [11.10 App de servicios con API, backoffice y móvil](#1110-app-de-servicios-con-api-backoffice-y-móvil)          | Permisos propios de la API por recurso, en roles y en el token (con y sin librerías)            |
-| [11.11 App móvil nativa con esquema propio](#1111-app-móvil-nativa-con-esquema-propio-o-app-links)               | Cliente nativo (RFC 8252): esquema propio o App Links, PKCE y consentimiento                    |
-| [11.12 Entrar con Google o con Apple](#1112-entrar-con-google-o-con-apple-web-y-móvil)                           | Botones de marca, preset de Google y de Apple (form_post), vínculo por email y límites en móvil |
-| Microservicio Spring Boot que consume y expone M2M                                                               | En Java: [`08-librerias-java.md#m2m-java`](./08-librerias-java.md#m2m-java)                     |
+| Caso                                                                                                                               | Qué resuelve                                                                                    |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| [11.1 SPA React con BFF](#111-spa-react-con-bff)                                                                                   | Login de una SPA sin tokens en JavaScript                                                       |
+| [11.2 API NestJS protegida](#112-api-nestjs-protegida)                                                                             | Usuarios, clientes máquina y step-up en una API NestJS                                          |
+| [11.3 API Express](#113-api-express)                                                                                               | Lo mismo con Express                                                                            |
+| [11.4 M2M Node a Node](#114-m2m-node-a-node-client_credentials-y-grs-1)                                                            | Un servicio llama a otro con `client_credentials` o con requests firmadas                       |
+| [11.5 Federación con un IdP externo](#115-federación-con-un-idp-externo)                                                           | Login con tu IdP OIDC                                                                           |
+| [11.6 Captcha propio en un formulario](#116-captcha-propio-en-un-formulario)                                                       | Widget más `siteverify`                                                                         |
+| [11.7 Perfil post-cuántico híbrido](#117-perfil-post-cuántico-híbrido)                                                             | Firma y cifrado híbridos con el core                                                            |
+| [11.8 Validar el email en el alta de usuarios](#118-validar-el-email-en-el-alta-de-usuarios-de-mi-sistema)                         | Un ruleset de email (allowlist/denylist) que decide quién puede registrarse                     |
+| [11.9 Proteger el alta pública con reglas propias](#119-proteger-el-alta-pública-de-guardian-con-reglas-propias)                   | El auto-registro y el alta por la API de administración aplican un ruleset (sin alias)          |
+| [11.10 App de servicios con API, backoffice y móvil](#1110-app-de-servicios-con-api-backoffice-y-móvil)                            | Permisos propios de la API por recurso, en roles y en el token (con y sin librerías)            |
+| [11.11 App móvil nativa con esquema propio](#1111-app-móvil-nativa-con-esquema-propio-o-app-links)                                 | Cliente nativo (RFC 8252): esquema propio o App Links, PKCE y consentimiento                    |
+| [11.12 Entrar con Google o con Apple](#1112-entrar-con-google-o-con-apple-web-y-móvil)                                             | Botones de marca, preset de Google y de Apple (form_post), vínculo por email y límites en móvil |
+| [11.13 Exigir la aceptación de términos y política de privacidad](#1113-exigir-la-aceptación-de-términos-y-política-de-privacidad) | Documento versionado, aceptación en el login y en el alta, reaceptación y evento al CRM         |
+| Microservicio Spring Boot que consume y expone M2M                                                                                 | En Java: [`08-librerias-java.md#m2m-java`](./08-librerias-java.md#m2m-java)                     |
 
 Convenciones de los ejemplos: `$AS` es el origen del auth-server (`https://auth.example.com`), `$T` el id público del tenant, `$ADMIN_TOKEN` un access token de administrador (audiencia `<ISSUER_URL>/v1/admin`) y la audiencia de tu API es `https://api.example.com`. Los endpoints de administración están en [API de administración](./04b-api-administracion.md) y los flujos en [Flujos](./05-flujos.md). Para elegir el modo de integración que corresponde, mirá [Modos de integración](./10-modos-de-integracion.md).
 
@@ -1296,3 +1297,43 @@ Sin regla que lo permita, el JIT rechaza (`jit.defaultEffect` puede cambiarlo, e
 
 - **Funciona:** la app Flutter o nativa abre `/oauth2/authorize` en el navegador del sistema (como en 11.11) y en login-ui el usuario toca "Continuar con Google/Apple"; el resultado vuelve a la app por el redirect de esquema propio con el `code` de guardian. Es el camino recomendado: no requiere nada extra en la app.
 - **No funciona todavía: el botón nativo de Apple o de Google dentro de la app** (el SDK devuelve un `id_token` local y la app quiere canjearlo por tokens de guardian sin abrir el navegador). `jwt-bearer` y `token-exchange` existen, pero solo admiten **clientes confidenciales**, validan contra la JWKS **registrada a mano** del emisor de confianza (guardian no la descarga, y Apple y Google la rotan) y no comprueban un `nonce` de la app; una app móvil pública no puede guardar un secreto de cliente. Registrar Apple o Google como `trusted_issuer` para ese caso **no es seguro con lo que hay hoy**, así que no se documenta como receta. Queda como recorte para la **oleada 20 (login nativo)**, que traerá el intercambio de `id_token` nativo para clientes públicos con JWKS remota por la allowlist y `nonce`.
+
+## 11.13 Exigir la aceptación de términos y política de privacidad
+
+**Objetivo:** que nadie use tu app sin haber aceptado la versión vigente de tus términos y de tu política de privacidad, tener la evidencia de quién aceptó qué versión y cuándo, y enterarte en tu CRM cuando ocurre. Funciona igual para el login con contraseña, el SSO, Google y Apple y el alta autoservicio ([5.20](./05-flujos.md#520-aceptación-de-términos-en-el-login)).
+
+### Paso 1. Publicar la versión 1
+
+Con un administrador que tenga `legal:create` y MFA reciente (la consola: **Documentos legales → Publicar una versión nueva**):
+
+```bash
+curl -sS -X POST "$AS/v1/admin/tenants/$T/legal/documents" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"type":"terms","content":{"es":{"url":"https://example.com/terminos"},"en":{"url":"https://example.com/terms"}}}'
+curl -sS -X POST "$AS/v1/admin/tenants/$T/legal/documents" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"type":"privacy","content":{"es":{"url":"https://example.com/privacidad","text":"Guardamos lo mínimo."}}}'
+```
+
+Desde ese momento, el próximo inicio de sesión de cada persona pasa por la pantalla de términos (también el SSO: quien ya tenía sesión la ve al volver a pedir un código). Para tenants nuevos o entornos de prueba podés declararlos en el `seed.json` (`legalDocuments`, solo crea la versión 1 de un tipo que nunca tuvo documento).
+
+### Paso 2. Probar el login
+
+1. Iniciá sesión: aparece **Aceptación de términos** con una casilla por documento y los enlaces (https, pestaña nueva). "Aceptar y continuar" sigue al consentimiento o a tu app.
+2. "Rechazar" te devuelve a tu app con `error=access_denied` (la app debe mostrar un mensaje, igual que ante un consentimiento denegado).
+3. Con `prompt=none` (renovación silenciosa), mientras falte aceptar la app recibe `error=consent_required`: abrí el flujo interactivo para que la persona acepte.
+4. En el alta (`/register?tenant=...`) las casillas son obligatorias; sin ellas el botón no se habilita y la API responde 422 `TERMS_REQUIRED`.
+
+### Paso 3. Cambiar los términos
+
+Publicá otra versión (el número lo asigna el servidor; la 1 queda como evidencia). Con `effectiveFrom` programás cuándo rige; hasta entonces sigue la anterior. Si es obligatoria, **todas** las personas la ven en su próximo inicio de sesión. Si el cambio es menor y no querés frenar a nadie, publicala con `"required": false` (informativa).
+
+### Paso 4. Evidencia y CRM
+
+- **Conteos:** `GET .../legal/documents` (`acceptedCount` por versión). **Quién aceptó:** `GET .../legal/documents/$DOC/acceptances` (`legal:users`) y el CSV `.../acceptances/export` (`legal:export`, auditado).
+- **Webhook:** un endpoint suscripto a `consent.accepted` ([14](./14-eventos-webhooks.md)) recibe `{ id, documentType, documentId, version, acceptedAt }` por cada aceptación, firmado y con reintentos, para guardarlo en tu CRM.
+- **"Mi cuenta"** muestra a cada persona lo que aceptó.
+
+### Qué no hace
+
+No guarda IP ni User-Agent, no agrega claims al token y no permite aceptar en nombre de otra persona. Detalle en [4b.23](./04b-api-administracion.md#23-documentos-legales-y-aceptación-de-términos-por-tenant-oleada-19d).

@@ -475,3 +475,29 @@ Requisitos de despliegue:
 ### Qué mirar si falla
 
 El navegador siempre ve `error=federation_failed` (o la pantalla `/error` si falló el binding al navegador). El motivo está en el log del servidor (`Federación rechazada (<código>)`): `FEDERATION_SECRET` (la `.p8` no se pudo descifrar o no es una clave P-256), `FEDERATION_AUD`/`FEDERATION_ISS`/`FEDERATION_NONCE`, `FEDERATION_HD` (cuenta fuera del dominio de Workspace permitido), `federation-binding-mismatch` (el callback llegó sin la cookie de binding o con la de otra transacción: un enlace de login CSRF, otra pestaña/navegador o un navegador que bloquea `SameSite=None`; no se canjea el código) o un error del IdP en el canje (`FEDERATION_NO_ID_TOKEN`, por ejemplo `invalid_client` si el Team ID, el Key ID o el Services ID no coinciden con los de Apple). Los eventos de auditoría relevantes son `JIT_PROVISIONED`, `JIT_DENIED` (`JIT_RULE_DENIED`, `JIT_EMAIL_CONFLICT`, `JIT_NO_EMAIL`) y `JIT_LINKED`.
+
+## 12.10 Documentos legales: publicar una versión y operar la aceptación
+
+**Publicar una versión nueva** (términos o privacidad) cambia lo que el login exige a todo el tenant, por eso pide MFA reciente (`acr` 2, 15 min) y queda auditado. Antes de publicar una versión **obligatoria**:
+
+1. Dejá los textos finales publicados en una URL `https` estable (la versión guarda el enlace, no el contenido de la página: si el sitio cambia, cambia lo que ve quien aceptó; versioná también la página o publicá el texto corto en `content.<idioma>.text`).
+2. Decidí la vigencia. Sin `effectiveFrom`, rige **ya** y la próxima vez que cada persona pida un código verá la pantalla. Para un aviso previo, programá una fecha (`effectiveFrom`, hasta 366 días): hasta entonces sigue la versión anterior.
+3. Publicá (consola: **Documentos legales**, o `POST /v1/admin/tenants/$T/legal/documents`, [4b.23](04b-api-administracion.md#23-documentos-legales-y-aceptación-de-términos-por-tenant-oleada-19d)). El número de versión lo asigna el servidor.
+4. Verificá con un usuario de prueba: login → pantalla de términos → aceptar. El conteo de la versión sube en el listado.
+
+**Qué pasa con las sesiones abiertas.** Los access y refresh tokens ya emitidos siguen valiendo hasta su vencimiento: la exigencia se aplica al **pedir un código nuevo** (login, SSO, renovación interactiva). `prompt=none` de una app con sesión SSO recibe `consent_required` hasta que la persona acepte en un flujo interactivo: las apps con renovación silenciosa deben saber abrirlo.
+
+**Equivocaste una versión.** No se edita: borrala (`DELETE`, con MFA) para que deje de contar (la vigencia vuelve a la anterior viva) y publicá la correcta. Las aceptaciones de la borrada se conservan. Restaurarla es `POST .../restore`.
+
+**Para pausar la exigencia** sin borrar nada, publicá una versión nueva con `required: false` (informativa): no bloquea a nadie y la anterior queda como historial.
+
+**Datos y retención.** `legal_acceptance` guarda `user_id`, documento, versión, vía y `accepted_at`: sin IP ni User-Agent. Es evidencia, así que la purga periódica **no** la toca; se elimina en cascada solo si se borra físicamente al usuario (hoy guardian solo hace borrado lógico de usuarios). Un trigger impide modificarla. La auditoría de datos cubre `legal_document` (columnas y trigger estándar) y el evento `LEGAL_ACCEPTED` queda en la cadena de auditoría. Ver el estado en el CSV (`legal:export`, auditado) o en el webhook `consent.accepted` ([capítulo 14](14-eventos-webhooks.md)).
+
+**Troubleshooting.**
+
+| Síntoma                                                     | Causa y remedio                                                                                                                 |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Nadie ve la pantalla de términos                            | No hay versión **obligatoria vigente**: revisá `state` (`scheduled`/`superseded`/`deleted`) y `required` en el listado          |
+| Una app recibe `consent_required` con `prompt=none`         | Falta aceptar la versión vigente: abrir el flujo interactivo                                                                    |
+| El alta responde 422 `TERMS_REQUIRED`                       | El cliente no envía `acceptedDocuments` con los ids de `GET /v1/tenants/:slug/legal` (o publicaron una versión durante el alta) |
+| `resume` falla con `invalid_request` (`TERMS_NOT_ACCEPTED`) | Un cliente propio saltó la pantalla de términos: debe seguir el `next: "terms"` del login                                       |

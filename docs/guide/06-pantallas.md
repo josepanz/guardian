@@ -40,6 +40,7 @@ Es una SPA React servida por nginx. El estado vive en la URL: el `interaction_id
 | `/mfa`                    | Segundo factor           | `mfa`                                             |
 | `/mfa/enroll`             | Alta de un factor        | `mfa`                                             |
 | `/stepup`                 | Reautenticación          | `mfa` (mismo componente que `/mfa`, con `stepUp`) |
+| `/terms`                  | Aceptación de términos   | `terms`                                           |
 | `/consent`                | Consentimiento           | `consent`                                         |
 | `/account`                | Mi cuenta                | `account`                                         |
 | `/logout`                 | Cierre de sesión         | `logout`                                          |
@@ -96,9 +97,9 @@ sequenceDiagram
 
 ### Registro (`/register?tenant=<slug>`) — `login`
 
-- **Qué hace:** alta de usuario con correo, contraseña (con indicaciones de política, `PasswordFields`) y nombre opcional. Al terminar informa que se envió un correo de verificación. El slug del tenant viaja en `?tenant=` (`^[a-z0-9][a-z0-9-]{0,63}$`).
+- **Qué hace:** alta de usuario con correo, contraseña (con indicaciones de política, `PasswordFields`) y nombre opcional. Si el tenant tiene documentos legales vigentes, debajo del formulario aparecen sus enlaces y una **casilla por documento obligatorio** (el botón queda deshabilitado hasta marcarlas todas; `GET /v1/tenants/:slug/legal`). Al terminar informa que se envió un correo de verificación. El slug del tenant viaja en `?tenant=` (`^[a-z0-9][a-z0-9-]{0,63}$`).
 - **Permisos:** públicos; el servidor responde siempre 202 (no revela si el correo ya existe).
-- **Endpoints:** `POST /v1/tenants/:slug/register` (con cabecera de captcha si la política lo exige).
+- **Endpoints:** `GET /v1/tenants/:slug/legal` y `POST /v1/tenants/:slug/register` (con `acceptedDocuments` y cabecera de captcha si la política lo exige).
 - **Personalizable:** igual que el login (comparte `screenId`).
 
 ### Verificación de correo (`/verify-email?tenant=&token=`) — `login`
@@ -173,6 +174,18 @@ sequenceDiagram
 - **Endpoints:** `GET /v1/interactions/:id/notices` (404 si la interacción no está autenticada: nada se revela antes de autenticar). Ver [5.3](05-flujos.md#53-authorization-code--pkce) y [4a](04a-api-publica.md).
 - **Personalizable:** comparte el `screenId` `login` (sin pantalla nueva en el catálogo de theming) y usa clases ya estables (`gd-notice`, `gd-actions`, `gd-button`, `gd-hint`).
 
+### Aceptación de términos (`/terms`) — `terms`
+
+- **Qué hace:** paso **bloqueante** tras autenticar y antes del consentimiento, solo si el tenant tiene un documento legal obligatorio vigente que la persona todavía no aceptó (nueva versión incluida). Lista cada documento con su nombre y versión, el **texto corto** en el idioma activo (con respaldo a otro disponible; siempre como texto, nunca HTML), el enlace al documento (solo `https`, en pestaña nueva con `rel="noopener noreferrer"`) y una **casilla por documento obligatorio**. "Aceptar y continuar" queda deshabilitado hasta marcarlas todas y sigue el `next` del servidor; "Rechazar" cancela la interacción y vuelve al cliente con el error OAuth `access_denied`. Si no queda nada por aceptar (por ejemplo, al recargar), continúa solo.
+- **Endpoints:** `GET /v1/interactions/:id/terms` (404 si la interacción no está autenticada: nada se revela antes), `POST /v1/interactions/:id/terms {accepted}` y `POST /v1/interactions/:id/terms/decline`. Flujo completo en [5.20](05-flujos.md#520-aceptación-de-términos-en-el-login).
+- **Personalizable:** `screenId` `terms` (nuevo en el catálogo versión 6) y clases estables `gd-legal`, `gd-legal-item`, `gd-legal-name`, `gd-legal-text`, `gd-check`, `gd-actions`, `gd-button`, `gd-hint`.
+
+```css
+[data-gd-screen="terms"] .gd-legal-name {
+  font-size: 1.05rem;
+}
+```
+
 ### Consentimiento (`/consent`) — `consent`
 
 - **Qué hace:** muestra el nombre del cliente y los scopes solicitados (`gd-scopes`) y permite aprobar o denegar.
@@ -205,8 +218,9 @@ sequenceDiagram
 - **Qué hace:** sobre la sesión BFF (cookie, con CSRF), muestra el perfil (`gd-profile`), los factores (alta y baja), los códigos de recuperación restantes y su regeneración, las sesiones activas (revocar una u "todas las demás") y el cambio de contraseña. Las operaciones sensibles pueden responder `401` con `insufficient_user_authentication`; la pantalla ofrece reautenticar.
 - **Avisos de cuenta:** arriba aparece, si corresponde, la región "Avisos de tu cuenta" con **banners `role="status"`**: la contraseña vence en N días (con enlace a "Cambiar contraseña"; solo si el servidor marca `passwordExpiryWarning`) y el nombre faltante (con enlace a completarlo).
 - **Nombre editable:** el perfil permite editar el **nombre para mostrar** (`PATCH /v1/me`, 1 a 100 caracteres; letras, números, espacios y `. , ' _ -`; error de validación enlazado al campo). **El email no se edita.** En cuentas aprovisionadas por JIT el IdP aporta el nombre solo al crear la cuenta, así que lo editado se conserva en los logins siguientes (ver [4a](04a-api-publica.md#patch-v1me-editar-el-nombre)).
+- **Términos aceptados:** si el tenant usa documentos legales, una sección lista qué versión aceptó la persona y cuándo (`gd-legal`), marca las que ya tienen una versión más nueva y avisa lo pendiente (`GET /v1/me/legal`). Es solo lectura: la aceptación se hace en el login.
 - **Permisos:** requiere sesión; opera siempre sobre el propio usuario (los endpoints `/v1/me/...` no aceptan un id ajeno).
-- **Endpoints:** `GET /v1/me`, `POST /v1/me/factors/totp|otp|webauthn/...`, `DELETE /v1/me/factors/:id`, `POST /v1/me/recovery-codes`, `GET /v1/me/sessions`, `DELETE /v1/me/sessions/:id`, `POST /v1/me/sessions/revoke-others`, `POST /v1/me/password`, `PATCH /v1/me`.
+- **Endpoints:** `GET /v1/me`, `POST /v1/me/factors/totp|otp|webauthn/...`, `DELETE /v1/me/factors/:id`, `POST /v1/me/recovery-codes`, `GET /v1/me/sessions`, `DELETE /v1/me/sessions/:id`, `POST /v1/me/sessions/revoke-others`, `POST /v1/me/password`, `PATCH /v1/me`, `GET /v1/me/legal`.
 
 ### Cierre de sesión (`/logout`) — `logout`
 
@@ -237,6 +251,7 @@ Hay un tenant operativo seleccionable (los endpoints `/v1/admin/tenants/:tenantI
 | `/webhooks`        | Webhooks              | `admin-webhooks`        | `webhooks:read`               |
 | `/email-rules`     | Reglas de email       | `admin-email-rules`     | `email-rules:read`            |
 | `/resources`       | Recursos (APIs)       | `admin-resources`       | `resources:read`              |
+| `/legal`           | Documentos legales    | `admin-legal`           | `legal:read`                  |
 | `/consumers`       | Consumers             | `admin-consumers`       | `consumers:read`              |
 | `/sources`         | Identidades           | `admin-sources`         | `identity-sources:read`       |
 | `/captcha`         | Captcha               | `admin-captcha`         | `captcha:read`                |
@@ -316,6 +331,10 @@ Por cada webhook: **Enviar prueba** (evento `webhook.test`, solo con el endpoint
 ### Recursos (APIs) — `admin-resources`
 
 Las APIs del integrador y sus permisos (oleada 18b). **Listado**: identificador (el `aud` del token), nombre, cantidad de permisos y estado; _Incluir eliminados_ (con `audit:read`), **Exportar CSV**, activar/inactivar, borrar (con confirmación) y restaurar (vuelve deshabilitado y sin asignaciones). **Nuevo recurso** pide identificador (URI absoluta o id sin espacios; no se cambia después), nombre, descripción y el catálogo inicial, uno por línea: `orders:read` o `orders:read | Ver pedidos | View orders | Ver pedidos` (descripciones es, en, pt opcionales). **Administrar** abre el detalle: la tabla del **catálogo** (clave y descripción en el idioma de la consola, borrar un permiso con confirmación y step-up), un formulario para **agregar permisos** y la **asignación a roles**: se elige un rol y se marcan los permisos de este recurso que recibe (_Guardar asignación_ reemplaza lo que el rol tenía de este recurso; exige MFA reciente). Con InfoTip en identificador, claves y asignación, y un tutorial (_Ver tutorial_). En **Clientes OAuth**, el alta muestra los recursos registrados activos como casillas (_Recursos a los que puede pedir token_): lo marcado se suma a las audiencias del cliente (la allowlist: un `resource` fuera de ella es `invalid_target`). Permisos: `resources:read|create|update|delete`. Endpoints bajo `/v1/admin/tenants/:tenantId/resources` ([4b, sección 22](04b-api-administracion.md#22-recursos-apis-y-permisos-de-aplicación-por-tenant-oleada-18b)); textos en es/en/pt.
+
+### Documentos legales — `admin-legal`
+
+Términos de servicio y política de privacidad del tenant (oleada 19d), versionados. **Listado**: tipo, versión, si es obligatoria, vigencia, estado (vigente, programada, reemplazada o borrada), cantidad de aceptaciones (solo el conteo) y acciones según permiso: _Incluir eliminados_ (con `audit:read`), borrar con confirmación y restaurar (`legal:delete`), **Ver quién aceptó** (`legal:users`: tabla de personas con fecha y vía) y **Exportar CSV** de una versión (`legal:export`, descarga el CSV del servidor y queda auditado). **Publicar una versión nueva** (`legal:create`, pide MFA reciente): documento, obligatoria o informativa, vigencia opcional y, por idioma (es/en/pt), enlace https y/o texto corto; cada campo no obvio lleva su botón de ayuda (InfoTip) y la pantalla tiene su tutorial. Una versión publicada no se edita: cambiar algo es publicar otra. API: [4b.23](04b-api-administracion.md#23-documentos-legales-y-aceptación-de-términos-por-tenant-oleada-19d).
 
 ### Reglas de email — `admin-email-rules`
 
