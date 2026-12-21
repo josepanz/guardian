@@ -10,7 +10,10 @@
 //    fuente declare `trustUnverifiedEmail`;
 //  - MFA: la fuente declara `federatedMfaPolicy` (`trust_idp_amr` | `require_local_mfa`, default el
 //    segundo); solo con confianza explícita Y `amr` fuerte del IdP se omite el factor local;
-//  - toda falla vuelve a login-ui con un error genérico; el texto del IdP nunca sale.
+//  - toda falla vuelve a login-ui con un error genérico; el texto del IdP nunca sale;
+//  - variantes de proveedor (`config.provider`, oleada 19c): Google (`hd` de Workspace) y Apple
+//    (`client_secret` JWT ES256, callback `form_post` con `user` no verificado, `audiences`,
+//    `email_verified` como texto); ver `federation-provider.ts` y `apple-client-secret.ts`.
 import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import type { IdentitySource as IdentitySourceRow, User } from "@prisma/client";
 import {
@@ -47,6 +50,14 @@ import { ExternalUserResolver } from "../jit/external-user-resolver.service";
 import { OpaqueTokenService } from "../oauth/opaque-token.service";
 import { OutboundService, jsonObjectOf } from "../outbound/outbound.service";
 import { publicJwksFrom } from "../tokens/jwks";
+import { buildAppleClientSecret, parseApplePrivateKey } from "./apple-client-secret";
+import {
+  acceptedAudiences,
+  appleDisplayName,
+  claimIsTrue,
+  hostedDomainAllowed,
+  providerOf,
+} from "./federation-provider";
 
 const CONTEXT = "federation_transaction.secret_ciphertext";
 const TX_TTL_SECONDS = 600;
@@ -151,7 +162,18 @@ export class FederationService {
     url.searchParams.set("response_type", "code");
     url.searchParams.set("client_id", clientId);
     url.searchParams.set("redirect_uri", this.redirectUri());
-    url.searchParams.set("scope", cfgString(cfg, "scope") ?? "openid email profile");
+    const provider = providerOf(cfg);
+    const scope =
+      cfgString(cfg, "scope") ?? (provider === "apple" ? "name email" : "openid email profile");
+    url.searchParams.set("scope", scope);
+    // Apple exige `form_post` cuando se piden `name` o `email`: el callback llega por POST.
+    if (provider === "apple" && /(^|\s)(name|email)(\s|$)/.test(scope)) {
+      url.searchParams.set("response_mode", "form_post");
+    }
+    const hosted = cfgStrings(cfg, "allowedHostedDomains");
+    if (provider === "google" && hosted.length === 1 && hosted[0] !== undefined) {
+      url.searchParams.set("hd", hosted[0]); // solo una pista de la pantalla de Google: se exige el claim `hd`
+    }
     url.searchParams.set("state", state);
     url.searchParams.set("nonce", nonce);
     url.searchParams.set("code_challenge", pkceS256Challenge(verifier));
@@ -164,6 +186,8 @@ export class FederationService {
     code?: string;
     state?: string;
     error?: string;
+    /** Solo Apple (`form_post`, primera autorización): JSON con el nombre, NO verificado. */
+    user?: string;
   }): Promise<FederationOutcome> {
     const { code, state } = query;
     if (state === undefined || state === "") return this.fail(undefined);
@@ -207,14 +231,22 @@ export class FederationService {
       const payload = await this.exchange(source, code, secret);
       const cfg = asConfig(source.config);
       const email = payload[cfgString(cfg, "emailClaim") ?? "email"];
-      const name = payload[cfgString(cfg, "nameClaim") ?? "name"];
-      const verified =
-        payload.email_verified === true || cfgBool(cfg, "trustUnverifiedEmail") === true;
+      const claimName = payload[cfgString(cfg, "nameClaim") ?? "name"];
+      // El nombre de Apple (`user`) no está verificado: solo rellena si el id_token no trae uno.
+      const name =
+        typeof claimName === "string" && claimName !== ""
+          ? claimName
+          : providerOf(cfg) === "apple"
+            ? appleDisplayName(query.user)
+            : undefined;
+      const idpVerified = claimIsTrue(payload.email_verified);
+      const verified = idpVerified || cfgBool(cfg, "trustUnverifiedEmail") === true;
       const user = await this.resolver.resolve(source, {
         subject: String(payload.sub),
         email: verified && typeof email === "string" ? email : undefined,
         emailVerified: verified,
-        displayName: typeof name === "string" ? name : undefined,
+        emailVerifiedByIdp: idpVerified,
+        displayName: name,
         attributes: payload,
       });
       if (user === null) return this.fail(back);
@@ -286,8 +318,14 @@ export class FederationService {
       client_id: clientId,
       code_verifier: secret.verifier,
     });
-    const clientSecret = this.secrets.open(source);
-    if (source.secretCiphertext !== null && clientSecret === undefined) {
+    const clientSecret =
+      providerOf(cfg) === "apple"
+        ? this.appleClientSecret(source, cfg, clientId)
+        : this.secrets.open(source);
+    if (
+      (source.secretCiphertext !== null || providerOf(cfg) === "apple") &&
+      clientSecret === undefined
+    ) {
       throw new GuardianError("FEDERATION_SECRET");
     }
     const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded" };
@@ -311,13 +349,34 @@ export class FederationService {
     const { payload } = verifyJwtWithJwks(idToken, await this.jwksFor(source, cfg), {
       algorithms: algorithms.length > 0 ? algorithms : DEFAULT_ALGS,
     });
-    this.checkClaims(payload, { issuer, clientId, nonce: secret.nonce });
+    this.checkClaims(payload, { issuer, audiences: acceptedAudiences(cfg), nonce: secret.nonce });
+    if (!hostedDomainAllowed(cfg, payload)) throw new GuardianError("FEDERATION_HD");
     return payload;
+  }
+
+  /** JWT ES256 firmado con la `.p8` cifrada de la fuente; `undefined` si falta o no es una clave P-256. */
+  private appleClientSecret(
+    source: IdentitySourceRow,
+    cfg: ConfigObject,
+    clientId: string,
+  ): string | undefined {
+    const pem = this.secrets.open(source);
+    const teamId = cfgString(cfg, "teamId");
+    const keyId = cfgString(cfg, "keyId");
+    const key = pem === undefined ? undefined : parseApplePrivateKey(pem);
+    if (key === undefined || teamId === undefined || keyId === undefined) return undefined;
+    return buildAppleClientSecret({
+      teamId,
+      keyId,
+      clientId,
+      key,
+      nowSeconds: this.clock.nowSeconds(),
+    });
   }
 
   private checkClaims(
     payload: Readonly<Record<string, unknown>>,
-    want: { issuer: string; clientId: string; nonce: string },
+    want: { issuer: string; audiences: readonly string[]; nonce: string },
   ): void {
     const now = this.clock.nowSeconds();
     const skew = this.config.signing.clockSkewSeconds;
@@ -327,8 +386,12 @@ export class FederationService {
     );
     const { exp, iat, nbf } = payload;
     if (payload.iss !== want.issuer) throw new GuardianError("FEDERATION_ISS");
-    if (!audiences.includes(want.clientId)) throw new GuardianError("FEDERATION_AUD");
-    if (audiences.length > 1 && payload.azp !== want.clientId)
+    if (!audiences.some((a) => want.audiences.includes(a)))
+      throw new GuardianError("FEDERATION_AUD");
+    if (
+      audiences.length > 1 &&
+      (typeof payload.azp !== "string" || !want.audiences.includes(payload.azp))
+    )
       throw new GuardianError("FEDERATION_AZP");
     if (typeof exp !== "number" || now >= exp + skew) throw new GuardianError("FEDERATION_EXP");
     if (typeof iat !== "number" || iat > now + skew) throw new GuardianError("FEDERATION_IAT");

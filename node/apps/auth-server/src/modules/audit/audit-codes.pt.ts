@@ -35,6 +35,11 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     name: "Usuário provisionado",
     description: "Um usuário foi criado a partir de uma fonte de identidade externa.",
   },
+  JIT_LINKED: {
+    name: "Conta vinculada por e-mail",
+    description:
+      "Uma conta local foi vinculada a uma fonte de identidade externa por e-mail verificado ({{reason}}).",
+  },
   JIT_DENIED: {
     name: "Provisionamento negado",
     description: "A criação de um usuário externo foi negada ({{reason}}).",

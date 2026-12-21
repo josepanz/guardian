@@ -94,6 +94,13 @@ export const AUDIT_CODES = {
     "A user was created from an external identity source.",
     { resource: "string", resourceId: "string", reason: "string" },
   ),
+  JIT_LINKED: T(
+    "Cuenta vinculada por email",
+    "Account linked by email",
+    "Una cuenta local se vinculó a una fuente de identidad externa por email verificado ({{reason}}).",
+    "A local account was linked to an external identity source by verified email ({{reason}}).",
+    { resource: "string", resourceId: "string", reason: "string" },
+  ),
   JIT_DENIED: T(
     "Aprovisionamiento denegado",
     "Provisioning denied",
@@ -588,6 +595,8 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
       return ok(e) ? "LOGIN_PASSKEY_SUCCEEDED" : "LOGIN_PASSKEY_FAILED";
     case "logout":
       return "LOGOUT";
+    case "jit.link":
+      return "JIT_LINKED";
     case "jit":
       return ok(e) ? "JIT_PROVISIONED" : "JIT_DENIED";
     case "token.issue":

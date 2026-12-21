@@ -18,6 +18,8 @@ import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
+import { providerOf, type FederationProvider } from "../federation/federation-provider";
+import { asConfig } from "../identity/source-config";
 import { AuthenticationService } from "../identity/authentication.service";
 import { ACR_MFA, acrFromAmr, acrLevel, requestedAcrLevel } from "../mfa/acr";
 import { clientRequiresMfa, parseClientMfa } from "../mfa/mfa-policy";
@@ -59,7 +61,12 @@ export interface InteractionView {
   /** La interacción autoriza un dispositivo (RFC 8628): la pantalla lo aclara al consentir. */
   readonly device: boolean;
   /** Fuentes de federación habilitadas (botones "continuar con..."). */
-  readonly federation: readonly { readonly id: string; readonly name: string }[];
+  readonly federation: readonly {
+    readonly id: string;
+    readonly name: string;
+    /** Solo en Google y Apple: la pantalla muestra su botón de marca. */
+    readonly provider?: FederationProvider;
+  }[];
   /** El tenant permite entrar sin contraseña con una passkey (solo en el paso `login`). */
   readonly passkeyLogin: boolean;
 }
@@ -268,7 +275,14 @@ export class InteractionService {
       tenant: { slug: i.tenant.slug, name: i.tenant.name },
       client: { name: i.client.name },
       scopes: parseScopes(i.params.scope),
-      federation: sources.map((src) => ({ id: src.publicId, name: src.name })),
+      federation: sources.map((src) => {
+        const provider = providerOf(asConfig(src.config));
+        return {
+          id: src.publicId,
+          name: src.name,
+          ...(provider === undefined ? {} : { provider }),
+        };
+      }),
       passkeyLogin: step === "login" && parseAuthSettings(i.tenant.settings).passkeyLogin,
     };
   }

@@ -25,6 +25,7 @@ import {
   type SourceView,
 } from "../../modules/admin/admin-sources.service";
 import type { Page } from "../../modules/admin/admin-support";
+import type { FederationPreset } from "../../modules/federation/federation-provider";
 import { AdminVisibilityService } from "../../modules/admin/admin-visibility.service";
 import {
   MakerCheckerService,
@@ -59,6 +60,13 @@ export class AdminSourcesController {
     @Query() q: IncludeDeletedQuery,
   ): Promise<Page<SourceView>> {
     return this.sources.list(admin.tenantId, await this.visibility.options(admin, q));
+  }
+
+  /** Plantillas de proveedor (Google, Apple) con sus campos y los hosts de salida que hay que permitir. */
+  @Get("presets")
+  @RequirePermissions("identity-sources:read")
+  presets(): { readonly items: readonly FederationPreset[] } {
+    return { items: this.sources.presets() };
   }
 
   @Post()
