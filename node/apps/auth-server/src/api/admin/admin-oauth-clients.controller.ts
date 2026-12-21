@@ -19,6 +19,7 @@ import { RequirePermissions } from "../../common/decorators/require-permissions.
 import { StepUp } from "../../common/decorators/step-up.decorator";
 import {
   AdminOAuthClientsService,
+  type ClientResourcePermissionsView,
   type IssuedClientSecret,
   type OAuthClientView,
 } from "../../modules/admin/admin-oauth-clients.service";
@@ -85,6 +86,16 @@ export class AdminOAuthClientsController {
     @Param("clientId") clientId: string,
   ): Promise<OAuthClientView> {
     return this.clients.get(admin.tenantId, clientId);
+  }
+
+  /** Permisos de recursos asignados al cliente (solo lectura; se editan desde el recurso). */
+  @Get(":clientId/resource-permissions")
+  @RequirePermissions("clients:read")
+  resourcePermissions(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("clientId") clientId: string,
+  ): Promise<readonly ClientResourcePermissionsView[]> {
+    return this.clients.resourcePermissions(admin.tenantId, clientId);
   }
 
   @Patch(":clientId")

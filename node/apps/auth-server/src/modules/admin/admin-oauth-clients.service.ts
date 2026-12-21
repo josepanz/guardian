@@ -57,6 +57,14 @@ import {
   SECRET_AUTH_METHODS,
 } from "./oauth-client-rules";
 
+/** Permisos de recursos asignados a un cliente M2M, agrupados por recurso (20f; solo lectura). */
+export interface ClientResourcePermissionsView {
+  readonly resourceId: string;
+  readonly identifier: string;
+  readonly name: string;
+  readonly permissions: readonly string[];
+}
+
 export interface OAuthClientView {
   readonly id: string;
   readonly clientId: string;
@@ -372,6 +380,41 @@ export class AdminOAuthClientsService {
 
   async get(tenantId: string, publicId: string, withDeleted = false): Promise<OAuthClientView> {
     return this.render(await this.find(tenantId, publicId, withDeleted));
+  }
+
+  /**
+   * Permisos de recursos que llevan los tokens `client_credentials` de este cliente (los asigna la
+   * pantalla del recurso). Solo lectura; excluye recursos y permisos con borrado lógico.
+   */
+  async resourcePermissions(
+    tenantId: string,
+    publicId: string,
+  ): Promise<readonly ClientResourcePermissionsView[]> {
+    const client = await this.find(tenantId, publicId);
+    const links = await this.prisma.clientResourcePermission.findMany({
+      where: { tenantId, clientId: client.id },
+      include: { resourcePermission: { include: { resource: true } } },
+    });
+    const byResource = new Map<string, { view: ClientResourcePermissionsView; keys: string[] }>();
+    for (const link of links) {
+      const perm = link.resourcePermission;
+      const resource = perm.resource;
+      if (perm.deletedAt !== null || resource.deletedAt !== null) continue;
+      const entry = byResource.get(resource.id) ?? {
+        view: {
+          resourceId: resource.publicId,
+          identifier: resource.identifier,
+          name: resource.name,
+          permissions: [],
+        },
+        keys: [],
+      };
+      entry.keys.push(perm.key);
+      byResource.set(resource.id, entry);
+    }
+    return [...byResource.values()]
+      .map(({ view, keys }) => ({ ...view, permissions: keys.sort() }))
+      .sort((a, b) => a.identifier.localeCompare(b.identifier));
   }
 
   // ------------------------------------------------------------------ alta
