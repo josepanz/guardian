@@ -612,9 +612,54 @@ export interface OAuthClient {
   readonly tokenProfile: string | null;
   /** Política MFA propia del cliente; `null` = no aporta (rigen tenant y roles). */
   readonly mfa: { readonly mode: string | null; readonly allowedFactors: readonly string[] } | null;
+  /** Atestación de app del login nativo (20c); `null` = apagada. */
+  readonly attestation: ClientAttestationView | null;
   readonly secrets: readonly OAuthSecret[];
   readonly jwks: readonly OAuthJwk[];
 }
+export interface ClientAttestationView {
+  readonly mode: string;
+  readonly android: {
+    readonly packageName: string;
+    readonly certSha256: readonly string[];
+    readonly requireDeviceIntegrity: string;
+    readonly requirePlayRecognized: boolean;
+  } | null;
+  readonly ios: {
+    readonly teamId: string;
+    readonly bundleId: string;
+    readonly environment: string;
+  } | null;
+}
+
+function clientAttestation(v: unknown): ClientAttestationView | undefined {
+  const r = record(v);
+  const mode = str(r?.mode);
+  if (r === undefined || mode === undefined) return undefined;
+  const a = record(r.android);
+  const i = record(r.ios);
+  return {
+    mode,
+    android:
+      a === undefined
+        ? null
+        : {
+            packageName: str(a.packageName) ?? "",
+            certSha256: strings(a.certSha256) ?? [],
+            requireDeviceIntegrity: str(a.requireDeviceIntegrity) ?? "device",
+            requirePlayRecognized: a.requirePlayRecognized !== false,
+          },
+    ios:
+      i === undefined
+        ? null
+        : {
+            teamId: str(i.teamId) ?? "",
+            bundleId: str(i.bundleId) ?? "",
+            environment: str(i.environment) ?? "production",
+          },
+  };
+}
+
 export const oauthClient: Parser<OAuthClient> = obj<OAuthClient>({
   id: str,
   clientId: str,
@@ -640,6 +685,7 @@ export const oauthClient: Parser<OAuthClient> = obj<OAuthClient>({
           allowedFactors: strings(r.allowedFactors) ?? [],
         };
   }, null),
+  attestation: withDefault<OAuthClient["attestation"]>(clientAttestation, null),
   secrets: withDefault(arrayOf(oauthSecret), []),
   jwks: withDefault(arrayOf(oauthJwk), []),
 });
