@@ -477,7 +477,7 @@ describe("MFA, step-up y notificaciones (e2e, sin base)", () => {
       const strong = await tokenFor(t, b.admin, b.tenant, { acr: ACR_MFA });
       await api(t, strong)
         .patch(path, { mfa: { mode: "siempre" } })
-        .expect(400);
+        .expect(422);
       await api(t, strong).patch(path, { mfa: policy }).expect(200);
       const row = t.prisma.tenant.rows.find((x) => x.id === b.tenant.id);
       expect(row?.settings).toEqual({ mfa: policy });

@@ -53,6 +53,7 @@ import { BrandingService } from "../tenants/branding.service";
 import { TenantService } from "../tenants/tenant.service";
 import { AccessTokenVerifierService } from "../tokens/access-token-verifier.service";
 import { DpopService } from "../tokens/dpop.service";
+import { ResourcesModule } from "../resources/resources.module";
 import { TokenIssuerService } from "../tokens/token-issuer.service";
 import { TokenProfileService } from "../tokens/token-profile.service";
 import { IntrospectionService } from "./introspection.service";
@@ -79,6 +80,7 @@ const GRANTS = [
     ClientPolicyModule,
     MfaModule,
     EmailRulesModule,
+    ResourcesModule,
   ],
   providers: [
     OpaqueTokenService,

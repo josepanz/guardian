@@ -10,6 +10,7 @@ Este capítulo explica cómo levantar guardian en cada ambiente: local con Docke
 | `migrate`       | `ghcr.io/josepanz/guardian-auth-server-migrate`                     | Ninguno | One-shot: corre `prisma migrate deploy`                                      |
 | `login-ui`      | `ghcr.io/josepanz/guardian-login-ui` (nginx)                        | 8080    | Estática, hace de proxy hacia el auth-server                                 |
 | `admin-console` | `ghcr.io/josepanz/guardian-admin-console` (nginx)                   | 8080    | Estática, proxy same-origin hacia el auth-server                             |
+| `standalone`    | `ghcr.io/josepanz/guardian-standalone` (Node, usuario `node`)       | 3000    | Opcional: todo lo anterior en una sola imagen, para free-tier                |
 | PostgreSQL      | Gestionado o contenedor                                             | 5432    | Todo lo persistente                                                          |
 | Redis           | Gestionado o contenedor                                             | 6379    | Opcional: rate limit compartido, feed de revocaciones, contadores de captcha |
 
@@ -162,7 +163,7 @@ Importante: durante el rolling conviven la versión vieja y la nueva del server,
 
 ## Migraciones
 
-Siempre en un paso aparte del arranque:
+En producción, siempre en un paso aparte del arranque (con varias réplicas, el Job). La imagen `standalone` puede migrar sola al arrancar con `MIGRATE_ON_START=true` (apagado por defecto, ver [Despliegue en un solo servicio](#despliegue-en-un-solo-servicio-free-tier)):
 
 | Dónde                   | Comando                                                                     |
 | ----------------------- | --------------------------------------------------------------------------- |
@@ -184,7 +185,7 @@ Siempre en un paso aparte del arranque:
    | `GUARDIAN_SEED_ADMIN_PASSWORD` o `GUARDIAN_SEED_ADMIN_PASSWORD_FILE` | sí                | Contraseña (12 a 128 caracteres). **Sin valor por defecto, ni en desarrollo.** Preferí el archivo montado: no aparece en `env` ni en `ps`                                                                         |
    | `GUARDIAN_SEED_TENANT_SLUG`, `GUARDIAN_SEED_TENANT_NAME`             | no                | Tenant de plataforma (`platform` y `Platform` por defecto)                                                                                                                                                        |
    | `GUARDIAN_SEED_ADMIN_NAME`                                           | no                | Nombre visible (`Admin`)                                                                                                                                                                                          |
-   | `GUARDIAN_SEED_FILE` o `--file <seed.json>`                          | no                | JSON `{ "tenant": {...}, "admin": { "email", "displayName", "passwordFile" }, "captchaSites": [...] }`; las variables tienen precedencia                                                                          |
+   | `GUARDIAN_SEED_FILE` o `--file <seed.json>`                          | no                | JSON `{ "tenant": {...}, "admin": { "email", "displayName", "passwordFile" }, "captchaSites": [...], "resources": [...] }`; las variables tienen precedencia                                                      |
    | `GUARDIAN_SEED_FILE_OPTIONAL`                                        | no                | `true`: si el archivo de `GUARDIAN_SEED_FILE` no existe, se sigue solo con las variables (el Job de k8s lo usa porque la clave `seed.json` del Secret es opcional). Un archivo presente e inválido sigue fallando |
    | `GUARDIAN_SEED_SECRETS_OUT` o `--secrets-out <archivo>`              | si hay altas      | Archivo (0600) donde van la sitekey y la secreta de los sitios de captcha **nuevos**; ver "Sitios de captcha declarativos"                                                                                        |
    | `GUARDIAN_SEED_CONFIRM` o `--confirm <slug>`                         | **en producción** | Debe ser **exactamente** el slug del tenant: evita sembrar una base equivocada                                                                                                                                    |
@@ -246,6 +247,32 @@ Siempre en un paso aparte del arranque:
 
    En compose, el servicio `seed` trae comentados el montaje del `seed.json` y del directorio de secretas; en Kubernetes el Job monta `seed.json` desde `Secret/guardian-seed` y escribe las secretas en el volumen `seed-out`. El flujo con Argo CD está en [12. Operación](12-operacion.md#gitops-con-argo-cd-seed-declarativo).
 
+   **Recursos y permisos de aplicación declarativos (`resources`, oleada 18b).** El `seed.json` puede declarar las APIs del integrador con su catálogo y la asignación a roles del tenant de plataforma (la migración de la 18b ya creó las tablas):
+
+   ```json
+   {
+     "resources": [
+       {
+         "identifier": "https://api.example.com",
+         "name": "Orders API",
+         "permissions": [
+           "orders:write",
+           {
+             "key": "orders:read",
+             "description": { "es": "Ver pedidos", "en": "View orders", "pt": "Ver pedidos" }
+           }
+         ],
+         "roles": {
+           "orders-clerk": ["orders:read"],
+           "orders-admin": ["orders:read", "orders:write"]
+         }
+       }
+     ]
+   }
+   ```
+
+   Es **idempotente y solo agrega**: un recurso, permiso o asignación existente no se toca, nada se borra y un recurso con borrado lógico **no se resucita** (se restaura por la API). Un rol nombrado que no existe se crea como rol común. Las claves son las del catálogo de recurso (`^[a-z][a-z0-9_-]{0,40}(:[a-z0-9_*-]{1,40}){0,3}$`) y `roles` solo acepta claves de ese mismo recurso; un error en cualquier entrada termina con **exit 2 sin escribir nada** (mensajes con posición y campo, nunca valores, p. ej. `seed.json resources[0].permissions: clave inválida`). La salida suma `resources: { resourcesCreated, permissionsAdded, grantsAdded }`.
+
    El seed **demo** del repo (`pnpm --filter @josepanz/guardian-auth-server db:seed`, con `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD`) sigue existiendo solo para desarrollo: crea el tenant `demo`, un cliente SPA, uno M2M y los tres perfiles de ejemplo, y no va en la imagen.
 
 4. Verificación: `GET /health/ready` en 200, `GET /.well-known/openid-configuration` con el `issuer` esperado y login en la admin-console.
@@ -281,6 +308,123 @@ Los CronJobs usan los mismos secretos que el server (`envFrom`), por eso si camb
 ## Proxies de confianza
 
 Detrás de un balanceador o ingress, el auth-server tiene que saber de quién confiar para leer la IP real del cliente en `X-Forwarded-For`. Se declara con `TRUSTED_PROXIES` (lista separada por comas de IP o CIDR, por ejemplo `10.0.0.0/8`). Sin esto, el rate limit, el bloqueo por IP y la allowlist de IPs de los clientes API ven la IP del proxy. El valor de ejemplo del ConfigMap base es `10.0.0.0/8`: ajustalo a tu red. Para la CSP y el CORS, ver `CORS_ALLOWED_ORIGINS` en [3. Configuración](03-configuracion.md).
+
+## Despliegue en un solo servicio (free-tier)
+
+Para un entorno chico (demo, staging, un producto que recién empieza) cuatro imágenes y un Ingress son demasiado. La imagen **`guardian-standalone`** corre en **un único servicio web**: un proceso, un puerto, ~512 MB de RAM, sin volumen. El `auth-server` sirve también `login-ui` y `admin-console` ya compiladas, en el **mismo origen** (el patrón BFF de siempre: cookies HttpOnly y CSRF same-site, sin proxy). PostgreSQL es externo y gestionado; Redis, opcional. Es **opt-in**: el despliegue de cuatro imágenes y Kubernetes no cambia en nada.
+
+```mermaid
+flowchart LR
+  user["Navegador"] --> paas["PaaS: TLS y dominio"]
+  app["Tu aplicación o API"] --> paas
+  paas --> svc["guardian-standalone: auth-server, login-ui y admin-console"]
+  svc --> pg[("PostgreSQL gestionado: Supabase, Neon...")]
+  svc -.->|"opcional"| redis[("Redis externo")]
+  svc -.-> mail["SMTP del proveedor"]
+```
+
+### Cómo sirve las pantallas
+
+Con `SERVE_UI=true` el servidor responde, antes que la API y solo con `GET` y `HEAD`:
+
+| Ruta                                                                                                                                                  | Qué devuelve                                                                    |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `/login`, `/consent`, `/notice`, `/error`, `/logout`, `/reset`, `/register`, `/verify-email`, `/mfa`, `/mfa/enroll`, `/stepup`, `/device`, `/account` | `index.html` de **login-ui** (la tabla de rutas de la UI)                       |
+| `/assets/*`                                                                                                                                           | Archivos con hash de Vite: `Cache-Control: public, max-age=31536000, immutable` |
+| `/theme/custom.css`, `/theme/config.json`                                                                                                             | Tema (el `config.json` lo genera el servidor con `GUARDIAN_CSP_STYLE_ORIGINS`)  |
+| `/` y cualquier otra ruta sin extensión                                                                                                               | `index.html` de **admin-console** (resuelve su propio «no encontrado»)          |
+| `/oauth2`, `/userinfo`, `/v1`, `/captcha/v1`, `/health`, `/.well-known`                                                                               | **Nunca** las toma la UI: siguen siendo la API, con su 404 JSON si no existen   |
+
+Los `index.html` van con `Cache-Control: no-cache` y `ETag`; los textos se comprimen en gzip. La postura de seguridad es la de las imágenes nginx: **CSP como cabecera**, sin `unsafe-inline` ni `unsafe-eval` (`script-src 'self'`), con las mismas listas `GUARDIAN_CSP_{FONT,STYLE,IMG}_ORIGINS`; `frame-src 'self'` en login-ui (widget del captcha) y `'none'` en admin-console; más `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, COOP `same-origin`, `Permissions-Policy` y `frame-ancestors 'none'`. La búsqueda de archivos es exacta sobre un mapa en memoria (no hay forma de salir del directorio) y las respuestas de la API conservan su `Cache-Control: no-store`.
+
+### Variables mínimas
+
+| Variable                                                                                                 | Valor                                                                                                                                                          |
+| -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                                                                                               | `production`                                                                                                                                                   |
+| `ISSUER_URL`, `LOGIN_UI_URL`, `ADMIN_CONSOLE_URL`                                                        | **La misma** URL https del servicio, sin barra final (un solo origen; si difieren, el arranque avisa)                                                          |
+| `GUARDIAN_DATABASE_URL`                                                                                  | Postgres externo con `sslmode=require` y `connection_limit=5`                                                                                                  |
+| `MIGRATE_DATABASE_URL`                                                                                   | Conexión **directa o en modo sesión**, solo si la anterior pasa por un pooler de transacción (`migrate deploy` no funciona ahí)                                |
+| `GUARDIAN_ROOT_V1`                                                                                       | `openssl rand -hex 32`. **Guardala fuera de la plataforma**: sin ella la base es inservible                                                                    |
+| `MASTER_KEY_ALLOW_ENV_IN_PRODUCTION`                                                                     | `true`: los PaaS no tienen secretos como archivo, así que se acepta la clave por variable de entorno de forma explícita (warning)                              |
+| `MIGRATE_ON_START`                                                                                       | `true` (migra con advisory lock antes de escuchar)                                                                                                             |
+| `SEED_ON_START`, `GUARDIAN_SEED_ADMIN_EMAIL`, `GUARDIAN_SEED_ADMIN_PASSWORD`, `GUARDIAN_SEED_CONFIRM`    | Primer arranque: crea el tenant `platform` y el admin; `GUARDIAN_SEED_CONFIRM` = slug del tenant. Después, `SEED_ON_START=false`                               |
+| `NOTIFY_SMS_PROVIDERS`                                                                                   | `none` si la app no usa SMS: apaga el canal a propósito y el arranque no pide proveedor (ver 3.9). Sin esto, en producción **no arranca**                      |
+| `NOTIFY_EMAIL_PROVIDERS`, `NOTIFY_EMAIL_FROM`, `SMTP_HOST` (y `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`) | Obligatorio un proveedor de email (verificación y recuperación de contraseña); el email no admite `none`. El transporte SMTP se abre al enviar, no al arrancar |
+| `TRUSTED_PROXIES`, `CORS_ALLOWED_ORIGINS`                                                                | Ver «Límites»                                                                                                                                                  |
+
+`PORT` lo inyecta la plataforma y el servidor ya lo lee (`HOST` por defecto `0.0.0.0`). Todas las variables nuevas están en [3. Configuración, sección 3.19](03-configuracion.md#319-un-solo-servicio-imagen-standalone).
+
+### Memoria (~512 MB)
+
+- La imagen fija `NODE_OPTIONS=--max-old-space-size=320`: el heap de V8 queda en 320 MB y el resto de los 512 es para el motor de Prisma, buffers y la pila. Se ajusta con la variable `NODE_OPTIONS` del servicio.
+- **Pool de Prisma chico**: `connection_limit=5` en la URL de la base (por defecto Prisma usa `CPUs x 2 + 1`). Los planes gratuitos de Postgres gestionado limitan las conexiones (a veces a decenas): una instancia no debería pasar de 5 a 10.
+- El arranque con `MIGRATE_ON_START` lanza la CLI de Prisma como proceso hijo durante unos segundos: es el pico de memoria; después se libera.
+
+### Sin Redis: qué se pierde
+
+Todo funciona sin `GUARDIAN_REDIS_URL` (los e2e corren así). Con **una sola instancia** (lo que corresponde a este despliegue) la diferencia es solo que ese estado vive en memoria y **se reinicia con cada arranque** (cold start incluido):
+
+| Función                                                                                 | Sin Redis                                                                                                                |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Rate limit general y de formularios (throttler)                                         | Contadores en memoria por instancia; se reinician al arrancar                                                            |
+| Rate limit por API Client, por sitio de captcha y contadores de la escalada por volumen | Ídem (ventanas de 60 s: el impacto de un reinicio es mínimo)                                                             |
+| Anti-replay de nonces GRS-1                                                             | Memoria por instancia: con dos instancias un nonce podría repetirse en la otra                                           |
+| Feed de revocaciones en vivo (SSE) entre réplicas                                       | No se difunde a otras instancias; los validadores que leen con `?since=` se ponen al día igual (el feed está en la base) |
+| Escalera de riesgo del captcha (fallos recientes)                                       | Cae a la tabla `captcha_failure` de la base, compartida                                                                  |
+| Caché de configuración                                                                  | Por instancia; otra réplica vería el valor viejo hasta que vence el TTL corto de la caché                                |
+
+Con dos o más instancias, agregá Redis (hay planes gratuitos en proveedores gestionados) con `GUARDIAN_REDIS_URL=rediss://...`.
+
+### Migraciones y seed al arrancar
+
+`MIGRATE_ON_START=true` corre `prisma migrate deploy` **antes de escuchar** dentro de un **advisory lock** de PostgreSQL (`pg_advisory_xact_lock` en una transacción interactiva): si dos instancias arrancan a la vez, la segunda espera a la primera y encuentra el trabajo hecho. Si migrar falla, el proceso sale con error (falla cerrado) y la plataforma lo reinicia. El proceso hijo de Prisma recibe solo la URL de la base y las variables de red (nunca las master keys). `MIGRATE_TIMEOUT_SECONDS` (300) acota la espera.
+
+`SEED_ON_START=true` corre después, dentro del mismo lock, el seed idempotente (`guardian-seed`, ver «Primer arranque»): exige `GUARDIAN_SEED_ADMIN_EMAIL` y la contraseña, y con `GUARDIAN_SEED_FILE` + `GUARDIAN_SEED_FILE_OPTIONAL=true` tolera que el archivo no exista. Es apto para el primer arranque; apagalo después.
+
+> **Producción con varias réplicas:** conviene el Job de migración aparte (imagen `migrate`). Migrar en el arranque hace que un fallo de migración tumbe todas las réplicas y alarga el arranque.
+
+### Probarlo en local
+
+```bash
+docker compose --profile standalone up -d --build --wait
+curl -fsS http://localhost:3000/.well-known/openid-configuration
+# Login:  http://localhost:3000/login      Consola:  http://localhost:3000/
+```
+
+El perfil `standalone` levanta PostgreSQL y la imagen con 512 MB, sin Redis y con `MIGRATE_ON_START=true`.
+
+### Paso a paso: Render + Supabase
+
+1. **Base**: en Supabase creá un proyecto. En _Connect_ copiá dos cadenas: el **pooler de transacción** (puerto 6543) para la app y una **conexión directa o pooler en modo sesión** (puerto 5432) para migrar (si Render no tiene IPv6 hacia la base, usá el pooler en modo sesión, que sí es IPv4). Agregá `sslmode=require`.
+2. **Servicio**: en Render, _New → Blueprint_ con [`deploy/paas/render.yaml`](../../deploy/paas/render.yaml) (o _Web Service → Existing image_ con `ghcr.io/OWNER/guardian-standalone:<versión>`). Cambiá `OWNER` y la versión.
+3. **Variables**: `GUARDIAN_DATABASE_URL` = cadena de 6543 + `&connection_limit=5&pgbouncer=true`; `MIGRATE_DATABASE_URL` = cadena de 5432; `GUARDIAN_ROOT_V1` = `openssl rand -hex 32`; el correo y la contraseña del admin. Las tres URL del servicio quedan en `https://guardian.example.com` hasta que Render te dé el dominio real.
+4. **Dominio**: cuando Render asigne `https://<servicio>.onrender.com` (o conectes el tuyo), poné esa URL en `ISSUER_URL`, `LOGIN_UI_URL` y `ADMIN_CONSOLE_URL` y redesplegá.
+5. **Verificá**: `curl https://<tu-dominio>/health/ready` y `/.well-known/openid-configuration`; entrá a `https://<tu-dominio>/` con el admin del seed. Después poné `SEED_ON_START=false`.
+
+### Paso a paso: Fly.io + Neon
+
+1. **Base**: en Neon creá un proyecto y copiá la cadena (`sslmode=require`). Neon ofrece host directo y host `-pooler` (pgbouncer): la app puede usar el pooler con `&pgbouncer=true`, y `MIGRATE_DATABASE_URL` el directo.
+2. **App**: copiá [`deploy/paas/fly.toml.example`](../../deploy/paas/fly.toml.example) a `fly.toml`, cambiá `app`, la imagen y los dominios, y corré `fly launch --no-deploy --copy-config`.
+3. **Secretos**: `fly secrets set GUARDIAN_DATABASE_URL=... MIGRATE_DATABASE_URL=... GUARDIAN_ROOT_V1="$(openssl rand -hex 32)" GUARDIAN_SEED_ADMIN_EMAIL=... GUARDIAN_SEED_ADMIN_PASSWORD=...`.
+4. `fly deploy`. La máquina es de 512 MB, `auto_stop_machines` la apaga sin tráfico (cold start). Railway y Koyeb: ver [`deploy/paas/README.md`](../../deploy/paas/README.md).
+
+### Límites
+
+- **Cold start**: los planes gratuitos suelen dormir el servicio sin tráfico; la primera request tarda decenas de segundos (arranque de Node, migración idempotente y conexión a la base). Los tokens y las sesiones viven en la base, así que no se pierden. Para integraciones con tiempos de espera cortos, mantené el servicio despierto con un chequeo externo a `/health/live` o usá un plan sin suspensión.
+- **Una sola instancia y sin Redis**: ver la tabla de arriba. No escales a varias réplicas sin Redis.
+- **`TRUSTED_PROXIES`**: la plataforma pone su proxy delante. Sin `TRUSTED_PROXIES` el servidor ve la IP del proxy y los límites y bloqueos por IP (login y captcha) comparten un único cupo para todos los usuarios. Fijalo con el rango de proxies que documente tu plataforma; si no podés, subí `LOGIN_IP_MAX_FAILED_ATTEMPTS` y `THROTTLE_LIMIT` para que ese cupo compartido no bloquee a todos (el bloqueo por cuenta sigue vigente). No pongas `0.0.0.0/0`: permitiría falsificar `X-Forwarded-For`.
+- **Master key por variable de entorno**: es el compromiso de los PaaS sin secretos como archivo. Guardá una copia en un gestor de secretos y planeá pasar a `MASTER_KEY_PROVIDER=db` con KEK por archivo cuando el entorno lo permita ([Bootstrap de la master key](#bootstrap-de-la-master-key)).
+- **Correo**: sin un proveedor configurado (`NOTIFY_EMAIL_PROVIDERS`) no salen los correos de verificación ni de recuperación; muchos PaaS gratuitos bloquean el puerto 25 saliente, usá un SMTP/API por 587 o HTTPS.
+- **Tema**: sin volúmenes, el `custom.css` de la imagen es el vacío por defecto; para personalizar usá el branding por API (capítulo 7) o construí una imagen derivada.
+
+### Pasar después al despliegue de cuatro imágenes o Kubernetes
+
+No hay migración de datos: **la base y la master key son las mismas**. Las imágenes `auth-server`, `login-ui` y `admin-console` hablan con el mismo esquema (la imagen standalone ejecuta el mismo `migrate deploy` y el mismo código del servidor).
+
+1. Apuntá `GUARDIAN_DATABASE_URL` y `GUARDIAN_ROOT_V<n>` del nuevo despliegue a la misma base y la misma clave.
+2. Corré el Job `migrate` (o dejá que ya esté al día) y desplegá `auth-server` + `login-ui` + `admin-console` según [Kubernetes](#kubernetes). Si las URL públicas cambian (por ejemplo `auth.example.com`, `login.example.com`), actualizá `ISSUER_URL`, `LOGIN_UI_URL` y `ADMIN_CONSOLE_URL`, y volvé a correr el seed para que los clientes BFF de las UIs registren los nuevos orígenes (es idempotente). **Cambiar `ISSUER_URL` invalida los tokens ya emitidos** (el `iss` cambia): si querés evitarlo, mantené el mismo dominio para el issuer.
+3. Agregá Redis (`GUARDIAN_REDIS_URL`) antes de pasar a más de una réplica y apagá `SERVE_UI`, `MIGRATE_ON_START` y `SEED_ON_START` (en las imágenes separadas ya vienen apagadas).
 
 ## Checklist de producción
 

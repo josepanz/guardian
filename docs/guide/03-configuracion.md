@@ -140,47 +140,56 @@ Estos valores son el **default**; se pueden sobrescribir por API (ver 3.14). Los
 
 ## 3.8 MFA y WebAuthn
 
-| Variable               | Default                    | Rango / valores               | Efecto                                                                     |
-| ---------------------- | -------------------------- | ----------------------------- | -------------------------------------------------------------------------- |
-| `MFA_DEFAULT_MODE`     | `optional`                 | `required`, `optional`, `off` | Política MFA por defecto; el tenant y sus roles la afinan por API (3.14).  |
-| `MFA_ISSUER_NAME`      | `guardian`                 | hasta 64                      | Nombre del emisor que ve el usuario en su app TOTP.                        |
-| `WEBAUTHN_RP_ID`       | hostname de `LOGIN_UI_URL` | dominio, hasta 253            | Relying Party ID de passkeys. Cambiarlo invalida las passkeys registradas. |
-| `WEBAUTHN_RP_NAME`     | `guardian`                 | hasta 64                      | Nombre visible de la RP.                                                   |
-| `WEBAUTHN_ORIGINS`     | origen de `LOGIN_UI_URL`   | lista de orígenes, hasta 2048 | Orígenes aceptados en las ceremonias WebAuthn.                             |
-| `OTP_COOLDOWN_SECONDS` | `60`                       | 5 a 3600                      | Espera mínima entre reenvíos de OTP por SMS o email.                       |
+| Variable               | Default                    | Rango / valores               | Efecto                                                                                                                                           |
+| ---------------------- | -------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `MFA_DEFAULT_MODE`     | `optional`                 | `required`, `optional`, `off` | Política MFA por defecto (**opcional**: obligatoria solo si se configura); el tenant, sus roles y cada cliente OAuth la afinan por API (3.14.1). |
+| `MFA_ISSUER_NAME`      | `guardian`                 | hasta 64                      | Nombre del emisor que ve el usuario en su app TOTP.                                                                                              |
+| `WEBAUTHN_RP_ID`       | hostname de `LOGIN_UI_URL` | dominio, hasta 253            | Relying Party ID de passkeys. Cambiarlo invalida las passkeys registradas.                                                                       |
+| `WEBAUTHN_RP_NAME`     | `guardian`                 | hasta 64                      | Nombre visible de la RP.                                                                                                                         |
+| `WEBAUTHN_ORIGINS`     | origen de `LOGIN_UI_URL`   | lista de orígenes, hasta 2048 | Orígenes aceptados en las ceremonias WebAuthn.                                                                                                   |
+| `OTP_COOLDOWN_SECONDS` | `60`                       | 5 a 3600                      | Espera mínima entre reenvíos de OTP por SMS o email.                                                                                             |
 
 ## 3.9 Notificaciones (default de entorno)
 
 Si en la base hay proveedores activos del canal, ganan sobre estas variables (ver 3.14). Un proveedor solo se arma si tiene su configuración mínima. **`NOTIFY_EMAIL_FROM` es obligatoria** si hay `SMTP_HOST`, `SES_REGION` o `SENDGRID_API_KEY`.
 
-| Variable                       | Default     | Rango / valores                                    | Efecto                                                                                 |
-| ------------------------------ | ----------- | -------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `NOTIFY_SMS_PROVIDERS`         | sin definir | lista de `twilio`, `infobip`, `aws-sns`, `console` | Cadena de failover de SMS, en orden. Un nombre desconocido falla el arranque.          |
-| `NOTIFY_EMAIL_PROVIDERS`       | sin definir | lista de `smtp`, `ses`, `sendgrid`, `console`      | Cadena de failover de email, en orden.                                                 |
-| `NOTIFY_DEFAULT_PHONE_PREFIX`  | sin definir | `+` y 1 a 4 dígitos (`^\+[1-9][0-9]{0,3}$`)        | Prefijo que se antepone a teléfonos sin código de país. Sin valor no se asume ninguno. |
-| `NOTIFY_DEFAULT_LOCALE`        | `es`        | `es`, `en`, `pt`                                   | Idioma por defecto de plantillas.                                                      |
-| `NOTIFY_EMAIL_FROM`            | sin definir | hasta 254                                          | Remitente de los emails.                                                               |
-| `NOTIFY_PROVIDER_TIMEOUT_MS`   | `5000`      | 500 a 30000                                        | Timeout por intento a un proveedor.                                                    |
-| `NOTIFY_BREAKER_ERROR_PERCENT` | `50`        | 1 a 100                                            | Circuit breaker: porcentaje de error que abre el circuito.                             |
-| `NOTIFY_BREAKER_VOLUME`        | `5`         | 1 a 1000                                           | Circuit breaker: mínimo de requests antes de evaluar.                                  |
-| `NOTIFY_BREAKER_RESET_MS`      | `30000`     | 100 a 3600000                                      | Circuit breaker: espera antes de reintentar un proveedor abierto.                      |
-| `TWILIO_ACCOUNT_SID`           | sin definir | hasta 64                                           | Twilio (requiere las tres: SID, token y `TWILIO_FROM`).                                |
-| `TWILIO_AUTH_TOKEN`            | sin definir | hasta 128                                          | Secreto de Twilio.                                                                     |
-| `TWILIO_FROM`                  | sin definir | hasta 32                                           | Remitente de Twilio.                                                                   |
-| `INFOBIP_BASE_URL`             | sin definir | URL válida                                         | Infobip (requiere base URL y API key).                                                 |
-| `INFOBIP_API_KEY`              | sin definir | hasta 256                                          | Secreto de Infobip.                                                                    |
-| `INFOBIP_FROM`                 | sin definir | hasta 32                                           | Remitente de Infobip.                                                                  |
-| `AWS_SNS_REGION`               | sin definir | hasta 32                                           | Región de AWS SNS (credenciales por la cadena estándar del SDK).                       |
-| `AWS_SNS_SENDER_ID`            | sin definir | hasta 11                                           | Sender ID alfanumérico de SNS.                                                         |
-| `SMTP_HOST`                    | sin definir | hasta 253                                          | Servidor SMTP.                                                                         |
-| `SMTP_PORT`                    | `587`       | puerto válido                                      | Puerto SMTP.                                                                           |
-| `SMTP_SECURE`                  | `false`     | boolean                                            | TLS implícito (típico en el puerto 465).                                               |
-| `SMTP_USER`                    | sin definir | hasta 254                                          | Usuario SMTP.                                                                          |
-| `SMTP_PASSWORD`                | sin definir | hasta 256                                          | Secreto SMTP.                                                                          |
-| `SES_REGION`                   | sin definir | hasta 32                                           | Región de Amazon SES (credenciales por la cadena estándar del SDK).                    |
-| `SENDGRID_API_KEY`             | sin definir | hasta 256                                          | Secreto de SendGrid.                                                                   |
+| Variable                       | Default     | Rango / valores                                              | Efecto                                                                                                                                                |
+| ------------------------------ | ----------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NOTIFY_SMS_PROVIDERS`         | sin definir | lista de `twilio`, `infobip`, `aws-sns`, `console`, o `none` | Cadena de failover de SMS, en orden. Un nombre desconocido falla el arranque. **`none`** apaga el canal (ver abajo); no se combina con otros nombres. |
+| `NOTIFY_EMAIL_PROVIDERS`       | sin definir | lista de `smtp`, `ses`, `sendgrid`, `console`                | Cadena de failover de email, en orden. **`none` no se admite** (falla el arranque).                                                                   |
+| `NOTIFY_DEFAULT_PHONE_PREFIX`  | sin definir | `+` y 1 a 4 dígitos (`^\+[1-9][0-9]{0,3}$`)                  | Prefijo que se antepone a teléfonos sin código de país. Sin valor no se asume ninguno.                                                                |
+| `NOTIFY_DEFAULT_LOCALE`        | `es`        | `es`, `en`, `pt`                                             | Idioma por defecto de plantillas.                                                                                                                     |
+| `NOTIFY_EMAIL_FROM`            | sin definir | hasta 254                                                    | Remitente de los emails.                                                                                                                              |
+| `NOTIFY_PROVIDER_TIMEOUT_MS`   | `5000`      | 500 a 30000                                                  | Timeout por intento a un proveedor.                                                                                                                   |
+| `NOTIFY_BREAKER_ERROR_PERCENT` | `50`        | 1 a 100                                                      | Circuit breaker: porcentaje de error que abre el circuito.                                                                                            |
+| `NOTIFY_BREAKER_VOLUME`        | `5`         | 1 a 1000                                                     | Circuit breaker: mínimo de requests antes de evaluar.                                                                                                 |
+| `NOTIFY_BREAKER_RESET_MS`      | `30000`     | 100 a 3600000                                                | Circuit breaker: espera antes de reintentar un proveedor abierto.                                                                                     |
+| `TWILIO_ACCOUNT_SID`           | sin definir | hasta 64                                                     | Twilio (requiere las tres: SID, token y `TWILIO_FROM`).                                                                                               |
+| `TWILIO_AUTH_TOKEN`            | sin definir | hasta 128                                                    | Secreto de Twilio.                                                                                                                                    |
+| `TWILIO_FROM`                  | sin definir | hasta 32                                                     | Remitente de Twilio.                                                                                                                                  |
+| `INFOBIP_BASE_URL`             | sin definir | URL válida                                                   | Infobip (requiere base URL y API key).                                                                                                                |
+| `INFOBIP_API_KEY`              | sin definir | hasta 256                                                    | Secreto de Infobip.                                                                                                                                   |
+| `INFOBIP_FROM`                 | sin definir | hasta 32                                                     | Remitente de Infobip.                                                                                                                                 |
+| `AWS_SNS_REGION`               | sin definir | hasta 32                                                     | Región de AWS SNS (credenciales por la cadena estándar del SDK).                                                                                      |
+| `AWS_SNS_SENDER_ID`            | sin definir | hasta 11                                                     | Sender ID alfanumérico de SNS.                                                                                                                        |
+| `SMTP_HOST`                    | sin definir | hasta 253                                                    | Servidor SMTP.                                                                                                                                        |
+| `SMTP_PORT`                    | `587`       | puerto válido                                                | Puerto SMTP.                                                                                                                                          |
+| `SMTP_SECURE`                  | `false`     | boolean                                                      | TLS implícito (típico en el puerto 465).                                                                                                              |
+| `SMTP_USER`                    | sin definir | hasta 254                                                    | Usuario SMTP.                                                                                                                                         |
+| `SMTP_PASSWORD`                | sin definir | hasta 256                                                    | Secreto SMTP.                                                                                                                                         |
+| `SES_REGION`                   | sin definir | hasta 32                                                     | Región de Amazon SES (credenciales por la cadena estándar del SDK).                                                                                   |
+| `SENDGRID_API_KEY`             | sin definir | hasta 256                                                    | Secreto de SendGrid.                                                                                                                                  |
 
 En producción, sin ningún proveedor real configurado (ni en base ni en entorno) el canal falla cerrado; `console` es solo para desarrollo.
+
+### Apagar el SMS a propósito: `NOTIFY_SMS_PROVIDERS=none`
+
+Un despliegue chico (free-tier, una app que no usa SMS) no necesita un proveedor de SMS. Con `NOTIFY_SMS_PROVIDERS=none` el canal queda **apagado a propósito**: el arranque en producción no exige proveedor de SMS (se registra una sola vez `canal sms apagado (NOTIFY_SMS_PROVIDERS=none)`) y el factor `sms` deja de existir para todos:
+
+- **Fallo cerrado y sin filtrar configuración.** El factor `sms` se quita de los factores efectivos (`allowedFactors`) de cualquier usuario, tenant, rol o cliente: no se ofrece en el login ni en «Mi cuenta», no se puede enrolar ni verificar y no se envía ningún OTP por SMS. Es el mismo camino que un factor que la política no admite, con la misma respuesta genérica. Si una política solo permite `sms`, no queda ningún factor: con `mode: required` el usuario queda en «enrolar» sin factor disponible (se corrige la política o se configura un proveedor).
+- **`none` gana sobre la base.** Si en `admin-notification-providers` hay proveedores de SMS activos, **se ignoran** (el arranque lo avisa con un warning). Para volver a usar SMS hay que quitar `none` de la variable y reiniciar: así un apagado explícito no se reactiva por una fila de la base.
+- **No se combina:** `none,twilio` falla el arranque con un error claro.
+- **El email no se puede apagar** (`NOTIFY_EMAIL_PROVIDERS=none` falla el arranque): sirve a la verificación de correo y al restablecimiento de contraseña. En producción sigue siendo obligatorio al menos un proveedor de email, por entorno o en la base.
 
 ## 3.10 Captcha
 
@@ -228,6 +237,19 @@ La oleada 16b **no agrega variables de entorno**: lo nuevo es por sitio (panel o
 | `OUTBOUND_BREAKER_FAILURES`         | `5`      | 1 a 100                                  | Fallos seguidos que abren el circuit breaker de un destino.                                                |
 | `OUTBOUND_BREAKER_COOLDOWN_SECONDS` | `30`     | 1 a 3600                                 | Espera antes de reintentar un destino abierto.                                                             |
 
+### 3.12.1 Eventos de negocio por webhook (despachador y retención)
+
+El despachador del outbox corre en cada réplica del auth-server (el lease evita la doble entrega entre réplicas, ver [4b §19](04b-api-administracion.md)). Se apaga por proceso con `WEBHOOKS_DISPATCH_ENABLED=false` (warning al arrancar): úsalo para dejar el despacho en pods dedicados. Los eventos se siguen **escribiendo** igual; solo cambia quién los entrega.
+
+| Variable                        | Default | Rango / valores | Efecto                                                                                                               |
+| ------------------------------- | ------- | --------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `WEBHOOKS_DISPATCH_ENABLED`     | `true`  | boolean         | Despachador del outbox en este proceso.                                                                              |
+| `WEBHOOKS_DISPATCH_INTERVAL_MS` | `5000`  | 500 a 3600000   | Cada cuánto busca entregas vencidas. Es la resolución del backoff: un reintento a 500 ms sale en el ciclo siguiente. |
+| `WEBHOOKS_DISPATCH_BATCH`       | `25`    | 1 a 500         | Entregas que toma por ciclo (un intento de cada una).                                                                |
+| `WEBHOOKS_RETENTION_DAYS`       | `30`    | 1 a 3650        | Retención de entregas y eventos (la purga borra lo más viejo, sea cual sea su estado).                               |
+
+La política de reintentos (`maxRetries`, `backoffBaseMs`, `backoffMaxMs`) es **por endpoint** y se edita con el webhook; el host del receptor debe estar en `OUTBOUND_ALLOWED_HOSTS`.
+
 ## 3.13 Branding y telemetría
 
 | Variable                         | Default                | Rango / valores                               | Efecto                                                                                                                                                                                                      |
@@ -242,22 +264,62 @@ La oleada 16b **no agrega variables de entorno**: lo nuevo es por sitio (panel o
 
 Estas áreas viven en la base. Todas exigen un permiso explícito, quedan auditadas (`data_audit_log` y `audit_event`) y están en la admin-console. El detalle de request y respuesta está en [04b-api-administracion.md](04b-api-administracion.md).
 
-| Qué                              | Endpoints                                                                                                                                                      | Permiso                                              | Precedencia / nota                                                                                                                         |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Política de login de la cuenta   | `GET/PUT /v1/admin/tenants/:tenantId/login-policy`                                                                                                             | `login-policy:read`, `login-policy:update`           | Base (por tenant) → `LOGIN_MAX_FAILED_ATTEMPTS`, `LOGIN_LOCKOUT_SECONDS`, `LOGIN_LOCKOUT_MAX_SECONDS`.                                     |
-| Política de login por IP         | `GET/PUT /v1/admin/platform/login-policy`                                                                                                                      | `platform-settings:read`, `platform-settings:update` | Base (clave `login.ip-policy`) → `LOGIN_IP_*`. `LOGIN_IP_WINDOW_SECONDS` solo por entorno.                                                 |
-| Proveedores de notificación      | CRUD en `/v1/admin/notification-providers`, `PATCH …/:providerId/status`, `POST …/:providerId/test`; vista `GET /v1/admin/tenants/:tenantId/notifications`     | ver 04b                                              | Activos de la base por prioridad → cadena `NOTIFY_*_PROVIDERS` y credenciales de entorno. Secretos solo de escritura (`secretConfigured`). |
-| Branding de tenant               | `GET/PUT /v1/admin/tenants/:tenantId/branding`; lectura pública `GET /v1/tenants/:slug/branding`                                                               | `branding:read`, `branding:update`                   | Tokens, `screens.<screenId>` y textos. Fuentes limitadas por `GUARDIAN_BRANDING_FONT_ORIGINS`. Ver [07-theming.md](07-theming.md).         |
-| Branding de plataforma           | `GET/PUT /v1/admin/platform/branding`; lectura pública `GET /v1/platform/branding`                                                                             | `platform-settings:read`, `platform-settings:update` | Lo usa la admin-console.                                                                                                                   |
-| Política MFA y login con passkey | `PATCH /v1/admin/tenants/:tenantId` con `mfa` y `passkeyLogin`                                                                                                 | actualización de tenants                             | `mfa` por tenant y por rol → `MFA_DEFAULT_MODE`. `passkeyLogin` apagado por defecto.                                                       |
-| Maker-checker                    | Listado, aprobación y rechazo de solicitudes; política por tenant `GET/PUT /v1/admin/tenants/:tenantId/maker-checker/policy`                                   | `maker-checker:read`, `maker-checker:configure`      | La política del tenant (`enabled` y qué acciones) manda; si no hay, `MAKER_CHECKER_ENABLED`. Las de master key son siempre obligatorias.   |
-| Sitios de captcha                | `/v1/admin/tenants/:tenantId/captcha-sites` (alta, `PATCH`, `rotate-secret`, `rotate-sitekey`, `metrics`, `restore`, `DELETE`)                                 | ver 04b                                              | Tipo de desafío, escalera de riesgo, hostnames y proxies de confianza son por sitio; los tiempos globales son `CAPTCHA_*`.                 |
-| Master keys                      | `GET/POST /v1/admin/master-keys`, `POST …/verify`, `POST …/:version/retire`                                                                                    | ver 04b; maker-checker y step-up                     | Solo el provider `db` rota por API; con `env`/`file` las ROOT se gestionan fuera.                                                          |
-| Entidades de configuración       | tenants, usuarios, roles, permisos, clientes OAuth (`/clients`), perfiles, fuentes de identidad y sus reglas `map`, consumers, emisores de confianza, webhooks | por recurso                                          | Borrado lógico, `PATCH status` y `restore`; `?includeDeleted=true` con permiso de auditoría.                                               |
+| Qué                              | Endpoints                                                                                                                                                      | Permiso                                                                      | Precedencia / nota                                                                                                                                                                                                    |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Política de login de la cuenta   | `GET/PUT /v1/admin/tenants/:tenantId/login-policy`                                                                                                             | `login-policy:read`, `login-policy:update`                                   | Base (por tenant) → `LOGIN_MAX_FAILED_ATTEMPTS`, `LOGIN_LOCKOUT_SECONDS`, `LOGIN_LOCKOUT_MAX_SECONDS`.                                                                                                                |
+| Política de login por IP         | `GET/PUT /v1/admin/platform/login-policy`                                                                                                                      | `platform-settings:read`, `platform-settings:update`                         | Base (clave `login.ip-policy`) → `LOGIN_IP_*`. `LOGIN_IP_WINDOW_SECONDS` solo por entorno.                                                                                                                            |
+| Proveedores de notificación      | CRUD en `/v1/admin/notification-providers`, `PATCH …/:providerId/status`, `POST …/:providerId/test`; vista `GET /v1/admin/tenants/:tenantId/notifications`     | ver 04b                                                                      | Activos de la base por prioridad → cadena `NOTIFY_*_PROVIDERS` y credenciales de entorno. Secretos solo de escritura (`secretConfigured`).                                                                            |
+| Branding de tenant               | `GET/PUT /v1/admin/tenants/:tenantId/branding`; lectura pública `GET /v1/tenants/:slug/branding`                                                               | `branding:read`, `branding:update`                                           | Tokens, `screens.<screenId>` y textos. Fuentes limitadas por `GUARDIAN_BRANDING_FONT_ORIGINS`. Ver [07-theming.md](07-theming.md).                                                                                    |
+| Branding de plataforma           | `GET/PUT /v1/admin/platform/branding`; lectura pública `GET /v1/platform/branding`                                                                             | `platform-settings:read`, `platform-settings:update`                         | Lo usa la admin-console.                                                                                                                                                                                              |
+| Política MFA y login con passkey | `PATCH /v1/admin/tenants/:tenantId` con `mfa` y `passkeyLogin`                                                                                                 | actualización de tenants                                                     | `mfa` por tenant y por rol → `MFA_DEFAULT_MODE`; por cliente OAuth en su propio `mfa` (3.14.1). `passkeyLogin` apagado por defecto.                                                                                   |
+| Maker-checker                    | Listado, aprobación y rechazo de solicitudes; política por tenant `GET/PUT /v1/admin/tenants/:tenantId/maker-checker/policy`                                   | `maker-checker:read`, `maker-checker:configure`                              | La política del tenant (`enabled` y qué acciones) manda; si no hay, `MAKER_CHECKER_ENABLED`. Las de master key son siempre obligatorias.                                                                              |
+| Sitios de captcha                | `/v1/admin/tenants/:tenantId/captcha-sites` (alta, `PATCH`, `rotate-secret`, `rotate-sitekey`, `metrics`, `restore`, `DELETE`)                                 | ver 04b                                                                      | Tipo de desafío, escalera de riesgo, hostnames y proxies de confianza son por sitio; los tiempos globales son `CAPTCHA_*`.                                                                                            |
+| Master keys                      | `GET/POST /v1/admin/master-keys`, `POST …/verify`, `POST …/:version/retire`                                                                                    | ver 04b; maker-checker y step-up                                             | Solo el provider `db` rota por API; con `env`/`file` las ROOT se gestionan fuera.                                                                                                                                     |
+| Recursos (APIs) y sus permisos   | `/v1/admin/tenants/:tenantId/resources` (alta, `PATCH`, catálogo, `grants`, `PUT .../roles/:roleId/permissions`, `restore`, `DELETE`)                          | `resources:read`, `resources:create`, `resources:update`, `resources:delete` | Por tenant: el catálogo de permisos de **tu** API y su asignación a roles. Sin variables de entorno. Detalle en [04b §22](04b-api-administracion.md#22-recursos-apis-y-permisos-de-aplicación-por-tenant-oleada-18b). |
+| Entidades de configuración       | tenants, usuarios, roles, permisos, clientes OAuth (`/clients`), perfiles, fuentes de identidad y sus reglas `map`, consumers, emisores de confianza, webhooks | por recurso                                                                  | Borrado lógico, `PATCH status` y `restore`; `?includeDeleted=true` con permiso de auditoría.                                                                                                                          |
 
 Lo que **solo** se configura por entorno: URL de base y Redis, issuer y URL de UI, provider y material de master key, algoritmo y rotación de firma, TTL de grants, throttling general, límites y allowlist de salida, retención y anclaje de auditoría de datos, telemetría y todo el bloque de captcha global.
 
 La oleada 17 **tampoco agrega variables de entorno**: la escalada por volumen del captcha (`escalation`: ventana, tramo, bits, umbral del gateway, `blockAt` y cupo de failover) es por sitio, por panel, `PATCH` o `seed.json`; ver [4b §8.3](04b-api-administracion.md). Usa el mismo Redis que el resto de los contadores (`GUARDIAN_REDIS_URL`); sin Redis cuenta por pod. Los sitios sin `escalation` toman los defaults (activa, ventana 600 s, cada 10 pasos, gateway desde 20, sin bloqueo).
+
+La oleada 18b (recursos y permisos de aplicación) tampoco agrega variables de entorno: el catálogo de permisos por recurso, su asignación a roles y la allowlist de recursos de cada cliente (`audiences`) se administran por panel, API o `seed.json` (`resources`). El tope es de 200 permisos por recurso, así que el claim `permissions` del token nunca pasa de 200 entradas (y el tamaño del token sigue acotado por `ACCESS_TOKEN_MAX_TTL_SECONDS` y los perfiles de firma).
+
+### 3.14.1 Política MFA en tres niveles
+
+**MFA es opcional por defecto** (`MFA_DEFAULT_MODE=optional`): quien no tiene un factor enrolado entra con uno solo, y quien lo tiene lo usa. **Solo es obligatorio si lo configurás**, en cualquiera de tres niveles:
+
+| Nivel         | Dónde                                                                         | Campos                                                                                         |
+| ------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Tenant        | `PATCH /v1/admin/tenants/:tenantId`, campo `mfa`                              | `mode` (`off`, `optional`, `required`), `allowedFactors`, `recoveryCountsAsMfa`, `loginAlerts` |
+| Rol           | Mismo documento, `mfa.roles.<rol>`                                            | `mode`, `allowedFactors`                                                                       |
+| Cliente OAuth | `POST` y `PATCH /v1/admin/tenants/:tenantId/clients[/:clientId]`, campo `mfa` | `mode` (`optional` o `required`), `allowedFactors`                                             |
+
+Resolución para un usuario que entra por un cliente: el **modo más estricto** entre el tenant, sus roles y el cliente (`required` > `optional` > `off`) y los **factores permitidos** son la **intersección** (tenant, unión de los roles del usuario, cliente). Lo ausente no aporta nada: ni un cliente ni un rol sin `mfa` bajan lo que exige otro nivel, y un cliente solo puede declarar `optional` o `required` (`off` no existe a ese nivel). Quien tiene un factor enrolado siempre es desafiado; con `required` y sin factor, el login **fuerza el enrolamiento** (solo con factores permitidos) y el token sale con `amr` `mfa` y `acr` `urn:guardian:acr:2`. Una sesión SSO sin segundo factor no sirve para un cliente `required`: se abre el step-up.
+
+Ejemplo: una app móvil que **no** exige MFA y un backoffice que **sí**, en un tenant opcional donde solo el rol `admin` exige MFA:
+
+```bash
+# Tenant: opcional para todos; el rol admin siempre con MFA y solo TOTP o passkey
+curl -sS -X PATCH "$ISSUER/v1/admin/tenants/$T" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"mfa":{"mode":"optional","allowedFactors":["totp","webauthn","email"],
+              "roles":{"admin":{"mode":"required","allowedFactors":["totp","webauthn"]}}}}'
+
+# App móvil: sin política propia (no aporta; rigen tenant y roles)
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/clients" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"App móvil","type":"public","grantTypes":["authorization_code","refresh_token"],
+       "redirectUris":["https://app.example.com/callback"],"scopes":["openid"]}'
+
+# Backoffice: MFA obligatorio SOLO en este cliente, con TOTP o passkey
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/clients" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"Backoffice","type":"public","grantTypes":["authorization_code","refresh_token"],
+       "redirectUris":["https://backoffice.example.com/callback"],"scopes":["openid"],
+       "mfa":{"mode":"required","allowedFactors":["totp","webauthn"]}}'
+
+# Quitar la política del cliente
+curl -sS -X PATCH "$ISSUER/v1/admin/tenants/$T/clients/$C" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"mfa":null}'
+```
+
+Todos los cambios exigen step-up y quedan auditados como `MFA_POLICY_CHANGED` (es/en/pt). Un documento inválido responde **422** con razones cerradas, sin eco de valores. Si los factores del cliente no comparten ninguno con los del tenant, el alta responde 422 `mfa.allowedFactors.disjoint` (con `required` nadie podría enrolar). En el seed (`guardian-seed`), la clave `clientMfa` del `seed.json` aplica la misma forma a los clientes `guardian-console` y `guardian-account`: `"clientMfa": { "guardian-console": { "mode": "required" } }`.
 
 ## 3.15 Imágenes login-ui y admin-console
 
@@ -348,3 +410,29 @@ GUARDIAN_CSP_IMG_ORIGINS=https://cdn.example.com
 - Un proveedor real de SMS o email (no `console`).
 - `HIBP_API_URL` en https si `HIBP_ENABLED=true`.
 - `OTEL_EXPORTER_OTLP_ENDPOINT` si `OTEL_ENABLED=true`.
+- Si desplegás la imagen `standalone`: `MIGRATE_ON_START` y `SEED_ON_START` solo donde corresponda (el seed, apagado tras el primer arranque), y `TRUSTED_PROXIES` del PaaS (3.19).
+
+## 3.19 Un solo servicio (imagen `standalone`)
+
+Variables de la imagen `guardian-standalone` (ver [1. Instalación](01-instalacion.md#despliegue-en-un-solo-servicio-free-tier)). **Todas están apagadas por defecto**: sin ellas el auth-server se comporta como en el despliegue de varias imágenes. La imagen ya trae `SERVE_UI=true`, `UI_STATIC_DIR=/app/ui`, `NODE_OPTIONS=--max-old-space-size=320` y las rutas de la CLI de Prisma.
+
+| Variable                     | Default                  | Rango / valores                                      | Efecto                                                                                                                                                                                                                                           |
+| ---------------------------- | ------------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `SERVE_UI`                   | `false`                  | boolean                                              | Sirve login-ui y admin-console desde el auth-server, en el mismo origen. Si falta `<UI_STATIC_DIR>/login/index.html` o `admin/index.html`, el arranque falla. Avisa si `LOGIN_UI_URL` o `ADMIN_CONSOLE_URL` no tienen el origen de `ISSUER_URL`. |
+| `UI_STATIC_DIR`              | `/app/ui`                | ruta                                                 | Directorio con `login/` y `admin/` (el `dist` de cada Vite). Se lee una vez al arrancar (máx. 64 MiB).                                                                                                                                           |
+| `GUARDIAN_CSP_FONT_ORIGINS`  | vacío                    | `https://host[:puerto]` separados por espacio o coma | Mismas variables y reglas que las imágenes nginx (3.15): se suman a `font-src`. Hasta 20, sin comodines ni rutas; un valor inválido hace fallar el arranque.                                                                                     |
+| `GUARDIAN_CSP_STYLE_ORIGINS` | vacío                    | ídem                                                 | Se suman a `style-src` y se publican en `/theme/config.json`.                                                                                                                                                                                    |
+| `GUARDIAN_CSP_IMG_ORIGINS`   | vacío                    | ídem                                                 | Se suman a `img-src` (`'self' data:` más estos).                                                                                                                                                                                                 |
+| `MIGRATE_ON_START`           | `false`                  | boolean                                              | Corre `prisma migrate deploy` antes de escuchar, bajo un advisory lock de PostgreSQL. Con varias réplicas en producción conviene el Job aparte. Falla cerrado.                                                                                   |
+| `MIGRATE_DATABASE_URL`       | vacío (usa la de la app) | URL `postgres://`                                    | Conexión directa o en modo sesión para migrar y para el lock; obligatoria en la práctica si `GUARDIAN_DATABASE_URL` pasa por un pooler de transacción.                                                                                           |
+| `MIGRATE_TIMEOUT_SECONDS`    | `300`                    | 30 a 1800                                            | Tiempo máximo de las tareas de arranque (migrar y sembrar) y de la espera del lock.                                                                                                                                                              |
+| `MIGRATE_PRISMA_CLI`         | autodetecta              | ruta a `prisma/build/index.js`                       | CLI de Prisma que se ejecuta como proceso hijo (la imagen standalone la fija). Sin CLI y con `MIGRATE_ON_START=true`, el arranque falla.                                                                                                         |
+| `MIGRATE_SCHEMA_PATH`        | `./prisma/schema.prisma` | ruta                                                 | Esquema (junto a su carpeta `migrations/`).                                                                                                                                                                                                      |
+| `SEED_ON_START`              | `false`                  | boolean                                              | Corre el seed idempotente (`guardian-seed`) tras migrar, en el mismo lock. Usa `GUARDIAN_SEED_*` y, en producción, `GUARDIAN_SEED_CONFIRM`; `GUARDIAN_SEED_FILE_OPTIONAL=true` tolera un archivo ausente. Apagarlo tras el primer arranque.      |
+
+Notas:
+
+- El puerto sale de `PORT` (que inyectan los PaaS); `HOST` por defecto `0.0.0.0`.
+- Pool de Prisma: se limita en la URL de la base, `?connection_limit=5` (por defecto `CPUs x 2 + 1`); con un pooler de transacción agregá `&pgbouncer=true`. Detalle en [2. Base de datos](02-base-de-datos.md).
+- La CLI de migración se ejecuta con un entorno mínimo (URL de la base, `PATH`, proxies y `PRISMA_*`): nunca recibe las master keys. El seed hereda el entorno porque necesita la master key.
+- Redis sigue siendo opcional (`GUARDIAN_REDIS_URL`); ver la tabla de qué se pierde sin Redis en el capítulo 1.

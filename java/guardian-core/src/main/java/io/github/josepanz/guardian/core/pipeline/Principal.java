@@ -139,6 +139,17 @@ public final class Principal {
     return Permissions.covers(permissions, required);
   }
 
+  /**
+   * Cubre un permiso del catálogo de un recurso (gramática ampliada, comodín final por prefijo). La
+   * audiencia del token ya la validó el verificador Bearer (obligatoria con JWKS).
+   *
+   * @param required permiso requerido, p. ej. {@code orders:items:read}
+   * @return {@code true} si algún permiso concedido lo cubre
+   */
+  public boolean hasResourcePermission(String required) {
+    return Permissions.resourceCovers(permissions, required);
+  }
+
   @Override
   public String toString() {
     return "Principal[" + credentialType + ", sub=" + subject + ", client=" + clientId + "]";

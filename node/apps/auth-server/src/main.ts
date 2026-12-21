@@ -5,13 +5,16 @@ import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module";
 import { configureApp } from "./bootstrap/configure-app";
+import { runStartupTasks } from "./bootstrap/startup-tasks";
 import { JsonLogger } from "./common/logging/json-logger";
-import { collectStartupWarnings, ConfigError, loadAppConfig } from "./core/config";
+import { collectStartupWarnings, ConfigError, loadAppConfig, readProcessEnv } from "./core/config";
 import { startTelemetry } from "./core/telemetry/tracing";
 
 async function bootstrap(): Promise<void> {
   const config = loadAppConfig();
   const logger = new JsonLogger(config.logLevel);
+  // Opt-in (MIGRATE_ON_START / SEED_ON_START): migra y siembra bajo advisory lock antes de crear la app.
+  await runStartupTasks(config, logger, readProcessEnv());
   const telemetry = await startTelemetry(config);
   // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- Nest tipa sus opciones como clase de datos sin métodos y no la exporta; el body parser se registra en configureApp
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {

@@ -59,6 +59,11 @@ export interface Guardian {
   /** Basta con estar autenticado (con cualquier credencial registrada, o las indicadas). */
   authenticated(accept?: NonEmpty<string>): RequestHandler;
   requirePermissions(...permissions: NonEmpty<string>): RequestHandler;
+  /**
+   * Permisos del catálogo de un RECURSO (API del integrador): el token debe haberse emitido para
+   * `audience` (`aud`) y llevar TODOS los permisos (`orders:items:read`, comodín final `orders:*`).
+   */
+  requireResourcePermissions(audience: string, ...permissions: NonEmpty<string>): RequestHandler;
   requireScopes(...scopes: NonEmpty<string>): RequestHandler;
   requireAnyScope(...scopes: NonEmpty<string>): RequestHandler;
   /** Step-up RFC 9470: `acr` mínimo y/o autenticación reciente. */
@@ -118,6 +123,8 @@ function build(
     authenticated: (accept) =>
       protect(leaf({ authenticated: true, ...(accept === undefined ? {} : { accept }) })),
     requirePermissions: (...permissions) => protect(leaf({ permissions })),
+    requireResourcePermissions: (audience, ...permissions) =>
+      protect(leaf({ audience, resourcePermissions: permissions })),
     requireScopes: (...scopes) => protect(leaf({ scopes })),
     requireAnyScope: (...scopes) => protect(leaf({ scopes, scopeMatch: "any" })),
     requireAcr: (acr, maxAge) =>

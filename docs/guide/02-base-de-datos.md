@@ -6,7 +6,7 @@ guardian usa PostgreSQL con Prisma. Este capítulo cubre cómo ubicarlo respecto
 
 Las migraciones (carpeta `node/apps/auth-server/prisma/migrations`) crean, dentro del esquema configurado:
 
-- 51 tablas con nombres en `snake_case` singular (`tenant`, `user`, `client`, `session`, `role`, `permission`, `api_client`, `signing_key`, `audit_event`, `data_audit_log`, `master_key_version`, `notification_provider`, `platform_setting`, `webhook_endpoint`...), más la tabla `_prisma_migrations` de Prisma.
+- 51 tablas con nombres en `snake_case` singular (`tenant`, `user`, `client`, `session`, `role`, `permission`, `api_client`, `signing_key`, `audit_event`, `data_audit_log`, `master_key_version`, `notification_provider`, `platform_setting`, `webhook_endpoint`, `webhook_event`, `webhook_delivery`...), más la tabla `_prisma_migrations` de Prisma.
 - 24 tipos `ENUM` (`tenant_status`, `user_status`, `client_type`, `mfa_type`, `signing_alg`, `key_state`, `config_status`, etcétera).
 - Funciones PL/pgSQL: `audit_event_append_only`, `fn_guardian_data_audit`, `fn_guardian_data_audit_log_guard`, `fn_guardian_data_audit_record_id`, `fn_guardian_data_audit_redact`, `fn_guardian_data_audit_row_hash` y `fn_guardian_data_audit_sync`.
 - Triggers: `audit_event_no_update_delete`, `audit_event_no_truncate`, `data_audit_log_no_update_delete` y `data_audit_log_no_truncate` (ambas bitácoras son append-only), y un trigger `guardian_data_audit` por cada tabla de configuración con la columna `change_signature`.

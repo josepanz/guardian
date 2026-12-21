@@ -456,6 +456,30 @@ class CredentialPipelineTest {
   }
 
   @Test
+  void permisosDeRecursoUsanLaGramaticaAmpliadaYElComodinPorPrefijo() {
+    assertThat(Permissions.resourceMatches("orders:items:read", "orders:items:read")).isTrue();
+    assertThat(Permissions.resourceMatches("orders:*", "orders:items:read")).isTrue();
+    assertThat(Permissions.resourceMatches("orders:items:*", "orders:read")).isFalse();
+    assertThat(Permissions.resourceMatches("orders:*", "ordersx:read")).isFalse();
+    assertThat(Permissions.resourceMatches("orders:read", "orders:*")).isFalse();
+    assertThat(Permissions.resourceMatches("orders:*:read", "orders:a:read")).isFalse();
+    assertThat(Permissions.resourceMatches("Orders:read", "Orders:read")).isFalse();
+    assertThat(Permissions.resourceMatches("a:b:c:d:e", "a:b:c:d:e")).isFalse();
+    Principal p =
+        new Principal(
+            "bearer",
+            "u",
+            null,
+            null,
+            java.util.Collections.<String>emptySet(),
+            new java.util.LinkedHashSet<String>(java.util.Arrays.asList("orders:*", "a_b:x")),
+            null,
+            null);
+    assertThat(p.hasResourcePermission("orders:items:read")).isTrue();
+    assertThat(p.hasResourcePermission("billing:read")).isFalse();
+  }
+
+  @Test
   void elPrincipalNoExponeSecretosEnToString() {
     Credential c =
         new Credential(

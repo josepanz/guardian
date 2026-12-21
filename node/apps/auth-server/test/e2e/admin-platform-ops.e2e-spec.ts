@@ -64,7 +64,7 @@ describe("operaciones de administración restantes (e2e, sin base)", () => {
     const hook = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
       name: "Eventos",
       url: HOOK,
-      events: ["client.updated", "user.created"],
+      events: ["user.updated", "user.created"],
       ...over,
     });
 
@@ -128,7 +128,7 @@ describe("operaciones de administración restantes (e2e, sin base)", () => {
       await signer.deliverToEndpoint(
         row as unknown as Parameters<WebhookSignerService["deliverToEndpoint"]>[0],
         a.tenant.publicId,
-        "client.updated",
+        "user.updated",
         {},
       );
       expect(spy.mock.calls[0]?.[0].endpointId).toBe(webhookSigningId(String(row?.endpointId), 2));

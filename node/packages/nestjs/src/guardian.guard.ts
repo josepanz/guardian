@@ -36,6 +36,7 @@ import {
   MODE_KEY,
   PERMISSIONS_KEY,
   POLICY_KEY,
+  RESOURCE_PERMISSIONS_KEY,
   SCOPES_KEY,
   setPrincipal,
 } from "./decorators.js";
@@ -98,8 +99,14 @@ export class GuardianGuard implements CanActivate {
       PERMISSIONS_KEY,
       targets,
     );
+    const resource = r.getAllAndOverride<
+      { audience: string; permissions: readonly string[] } | undefined
+    >(RESOURCE_PERMISSIONS_KEY, targets);
     return leaf({
       ...(accept === undefined ? {} : { accept }),
+      ...(resource === undefined
+        ? {}
+        : { audience: resource.audience, resourcePermissions: resource.permissions }),
       ...(permissions === undefined ? {} : { permissions }),
       ...(scopes === undefined ? {} : { scopes: scopes.scopes, scopeMatch: scopes.match }),
       ...(acr === undefined ? {} : { acr: acr.acr }),

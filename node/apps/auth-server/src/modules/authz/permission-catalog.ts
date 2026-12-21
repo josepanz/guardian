@@ -25,6 +25,7 @@ export const ADMIN_PERMISSIONS: readonly string[] = [
   "trusted-issuers:*",
   "webhooks:*",
   "email-rules:*",
+  "resources:*",
 ];
 
 export const ADMIN_ROLE_NAME = "admin";

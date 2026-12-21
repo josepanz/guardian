@@ -10,6 +10,7 @@ import { grsRawBodyMiddleware, rawBodySaver } from "@josepanz/guardian-core";
 import { createCorsMiddleware } from "../common/http/cors.middleware";
 import { requestContextMiddleware } from "../common/http/request-context.middleware";
 import type { AppConfig } from "../core/config";
+import { createStaticUiMiddleware } from "./static-ui";
 
 /** Clave de `app.set` con el límite de los formularios públicos (lo lee `@Throttle`). */
 export const FORM_LIMIT_SETTING = "guardian:form-throttle-limit";
@@ -53,6 +54,8 @@ export function configureApp(app: NestExpressApplication, config: AppConfig): vo
     res.setHeader("Cache-Control", "no-store");
     next();
   });
+  // Modo un solo servicio (opt-in): las UIs compiladas, en el mismo origen y con su propia CSP.
+  if (config.ui.enabled) app.use(createStaticUiMiddleware(config.ui));
   // GRS-1 firma el hash del cuerpo EXACTO: JSON y urlencoded lo conservan con `rawBodySaver` (verify
   // del parser) y cualquier otro content-type (multipart, binario...) lo captura este middleware,
   // que va ANTES de los parsers y solo actúa en requests firmadas con GRS-1.

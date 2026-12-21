@@ -29,9 +29,9 @@ import {
   pageLimit,
   toPage,
 } from "./admin-support";
+import { eventProblems } from "../webhooks/event-catalog";
 import { isValidRedirectUri } from "./oauth-client-rules";
 
-const EVENT = /^[a-z][a-z0-9-]*\.[a-z][a-z0-9.-]{0,62}$/;
 const MAX_EVENTS = 50;
 
 export interface WebhookView {
@@ -114,6 +114,8 @@ export class AdminWebhooksService {
       CreateWebhookInput,
       "url" | "events" | "maxRetries" | "backoffBaseMs" | "backoffMaxMs" | "name"
     >,
+    /** Falso al editar sin tocar `events`: lo ya guardado (texto libre de antes) no bloquea el resto. */
+    checkEvents = true,
   ): string[] {
     const out: string[] = [];
     if (i.name.trim() === "" || i.name.length > 120) out.push("name");
@@ -128,14 +130,8 @@ export class AdminWebhooksService {
       }
     }
     if (!urlOk) out.push("url");
-    if (
-      i.events.length === 0 ||
-      i.events.length > MAX_EVENTS ||
-      new Set(i.events).size !== i.events.length ||
-      !i.events.every((e) => EVENT.test(e))
-    ) {
-      out.push("events");
-    }
+    // Catálogo cerrado (18c): tipos conocidos y comodines de familia (`user.*`).
+    if (checkEvents) out.push(...eventProblems(i.events, MAX_EVENTS));
     const base = i.backoffBaseMs ?? 500;
     const max = i.backoffMaxMs ?? 30_000;
     if ((i.maxRetries ?? 5) > 10) out.push("maxRetries");
@@ -214,7 +210,7 @@ export class AdminWebhooksService {
       backoffBaseMs: input.backoffBaseMs ?? current.backoffBaseMs,
       backoffMaxMs: input.backoffMaxMs ?? current.backoffMaxMs,
     };
-    const problems = this.problems(merged);
+    const problems = this.problems(merged, input.events !== undefined);
     if (problems.length > 0) throw new PolicyViolationException("WEBHOOK_INVALID", problems);
     const row = await this.prisma.webhookEndpoint.update({
       where: { id: current.id },

@@ -1,6 +1,7 @@
 // Fuentes de proveedores: base y entorno. En producción un canal sin ninguna fuente impide el
 // arranque (fallo cerrado, igual que antes); con proveedores en base el arranque sigue; y si la
 // base los desactiva después, no se envía por `console` (se devuelve `false`).
+import { Logger } from "@nestjs/common";
 import { KeyRingService } from "../../core/crypto/key-ring.service";
 import { RedisService } from "../../core/redis/redis.service";
 import { FakePrisma } from "../../../test/support/fake-prisma";
@@ -116,5 +117,58 @@ describe("NotificationService: proveedores de base y de entorno", () => {
     expect(status?.providers.map((p) => p.name)).toEqual(["console"]);
     s.svc.onModuleDestroy();
     s.db.onModuleDestroy();
+  });
+
+  describe("NOTIFY_SMS_PROVIDERS=none (canal apagado a propósito)", () => {
+    const SMTP_ENV = {
+      NOTIFY_EMAIL_PROVIDERS: "smtp",
+      SMTP_HOST: "127.0.0.1",
+      NOTIFY_EMAIL_FROM: "guardian@example.com",
+    };
+
+    it("en producción arranca sin proveedor de sms (solo el email es obligatorio)", async () => {
+      const s = await setup({ ...PROD, ...SMTP_ENV, NOTIFY_SMS_PROVIDERS: "none" });
+      await expect(s.svc.onApplicationBootstrap()).resolves.toBeUndefined();
+      expect(s.svc.isChannelEnabled("sms")).toBe(false);
+      expect(s.svc.isChannelEnabled("email")).toBe(true);
+      s.svc.onModuleDestroy();
+      s.db.onModuleDestroy();
+    });
+
+    it("el email sigue siendo obligatorio en producción", async () => {
+      const s = await setup({ ...PROD, NOTIFY_SMS_PROVIDERS: "none" });
+      await expect(s.svc.onApplicationBootstrap()).rejects.toThrow(NotificationConfigError);
+      s.svc.onModuleDestroy();
+      s.db.onModuleDestroy();
+    });
+
+    it("none gana sobre la base: avisa, no entrega por sms ni siquiera con filas activas", async () => {
+      const s = await setup({ ...PROD, ...SMTP_ENV, NOTIFY_SMS_PROVIDERS: "none" });
+      await s.addSms("p1");
+      const warn = vi.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
+      await s.svc.onApplicationBootstrap();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("se IGNORAN"));
+      warn.mockRestore();
+      const delivered = await s.svc.deliver({
+        channel: "sms",
+        to: "+595981000000",
+        template: "otp",
+        tenantSlug: "demo",
+        vars: { code: "123456" },
+      });
+      expect(delivered).toBe(false);
+      const status = (await s.svc.providerStatus()).find((c) => c.channel === "sms");
+      expect(status?.providers).toEqual([]);
+      s.svc.onModuleDestroy();
+      s.db.onModuleDestroy();
+    });
+
+    it("en desarrollo tampoco cae a console para sms", async () => {
+      const s = await setup({ NOTIFY_SMS_PROVIDERS: "none" });
+      const status = (await s.svc.providerStatus()).find((c) => c.channel === "sms");
+      expect(status?.providers).toEqual([]);
+      s.svc.onModuleDestroy();
+      s.db.onModuleDestroy();
+    });
   });
 });

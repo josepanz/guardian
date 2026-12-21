@@ -117,6 +117,16 @@ export interface AppConfig {
     /** Cuánto se conservan los refresh tokens vencidos (detección de reuso tardío). */
     readonly refreshRetentionSeconds: number;
   };
+  /** Eventos de negocio por webhook (oleada 18c). */
+  readonly webhooks: {
+    /** Despachador del outbox en este proceso (apagable: `WEBHOOKS_DISPATCH_ENABLED=false`). */
+    readonly dispatchEnabled: boolean;
+    readonly dispatchIntervalMs: number;
+    /** Entregas por ciclo. */
+    readonly dispatchBatch: number;
+    /** Retención de eventos y entregas terminados (días). */
+    readonly retentionDays: number;
+  };
   /** Branding (oleada 14b): orígenes https desde los que se admite la hoja de estilos de la fuente. */
   readonly branding: { readonly fontOrigins: readonly string[] };
   /** Reglas `map` de las fuentes de identidad: qué nombres de claim se pueden agregar. */
@@ -171,6 +181,33 @@ export interface AppConfig {
     readonly serviceName: string;
     readonly otlpEndpoint: string | undefined;
   };
+  /** Despliegue en un solo servicio (oleada 18d): el server sirve las UIs. Apagado por defecto. */
+  readonly ui: UiConfig;
+  /** Tareas de arranque opt-in (migraciones con lock y seed). Apagadas por defecto. */
+  readonly startup: StartupConfig;
+}
+
+/** Servir login-ui y admin-console desde el propio auth-server (misma postura de seguridad que nginx). */
+export interface UiConfig {
+  readonly enabled: boolean;
+  /** Directorio con `login/` y `admin/` (cada uno, el `dist` de su Vite). */
+  readonly dir: string;
+  /** Orígenes https extra de la CSP (mismas variables que la imagen nginx). */
+  readonly fontOrigins: readonly string[];
+  readonly styleOrigins: readonly string[];
+  readonly imgOrigins: readonly string[];
+}
+
+export interface StartupConfig {
+  /** Corre `prisma migrate deploy` antes de escuchar, bajo un advisory lock de PostgreSQL. */
+  readonly migrateOnStart: boolean;
+  /** Conexión directa (sin pooler de transacciones) para migrar; por defecto, la de la app. */
+  readonly migrateDatabaseUrl: string | undefined;
+  readonly migrateTimeoutSeconds: number;
+  readonly prismaCli: string | undefined;
+  readonly schemaPath: string | undefined;
+  /** Corre el seed idempotente (`dist/cli/seed.js`) tras migrar, bajo el mismo lock. */
+  readonly seedOnStart: boolean;
 }
 
 /** Motor de captcha (oleada 9): TTL, gracia de rotación, ventana de riesgo y rate limit propio. */
@@ -213,6 +250,8 @@ export interface NotificationsConfig {
   /** Cadena explícita por canal; `undefined` = todos los proveedores configurados en orden fijo. */
   readonly smsChain: readonly string[] | undefined;
   readonly emailChain: readonly string[] | undefined;
+  /** `NOTIFY_SMS_PROVIDERS=none`: canal SMS apagado a propósito (aunque haya filas en la base). */
+  readonly smsDisabled: boolean;
   /** Prefijo `+<código>` para teléfonos sin prefijo internacional. */
   readonly defaultPhonePrefix: string | undefined;
   readonly defaultLocale: Locale;

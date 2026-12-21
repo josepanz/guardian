@@ -1,0 +1,22 @@
+{
+  "name": "guardian-no-libs-node-example",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Verificación de access tokens de guardian en Node con jose, sin librerías de guardian.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.24.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc && node --test \"dist/test/*.test.js\""
+  },
+  "dependencies": {
+    "jose": "6.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3"
+  }
+}

@@ -322,10 +322,12 @@ model Tenant {
   roles            Role[]
   captchaSites     CaptchaSite[]
   webhookEndpoints WebhookEndpoint[]
+  webhookEvents    WebhookEvent[]
   emailRulesets    EmailRuleset[]
   emailRules       EmailRule[]
   makerCheckerReqs MakerCheckerRequest[]
   trustedIssuers   TrustedIssuer[]
+  resourceServers  ResourceServer[]
 
   @@map("tenant")
 }
@@ -535,6 +537,9 @@ model Client {
   accessTokenTtlSeconds     Int              @default(600) @map("access_token_ttl_seconds")
   refreshAbsoluteTtlSeconds Int              @default(2592000) @map("refresh_absolute_ttl_seconds")
   refreshIdleTtlSeconds     Int              @default(604800) @map("refresh_idle_ttl_seconds")
+  // Política MFA propia del cliente (oleada 18a): `{ mode: optional|required, allowedFactors? }`.
+  // Nulo = no aporta (rigen tenant y roles); nunca baja lo que exigen ellos.
+  mfa                       Json?
   createdAt                 DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt                 DateTime?        @map("deleted_at") @db.Timestamptz(3)
@@ -1025,9 +1030,11 @@ model Role {
   checksum        String?
   changeSignature String?      @map("change_signature")
 
-  tenant      Tenant           @relation(fields: [tenantId], references: [id])
-  permissions RolePermission[]
-  users       UserRole[]
+  tenant         Tenant                  @relation(fields: [tenantId], references: [id])
+  permissions    RolePermission[]
+  users          UserRole[]
+  // Permisos de recursos (APIs) del integrador asignados a este rol (oleada 18b).
+  resourceGrants RoleResourcePermission[]
 
   // Único parcial (WHERE deleted_at IS NULL) solo en SQL: ver migración 20261220000100.
   @@index([tenantId])
@@ -1565,6 +1572,92 @@ model TrustedIssuer {
   @@map("trusted_issuer")
 }
 
+// ------------------------------------------------------------------ recursos (APIs) del integrador (oleada 18b)
+
+// API registrada por un tenant: su `identifier` es el `aud` del access token (RFC 8707 `resource`) y
+// su catálogo de permisos es el que viaja en el claim `permissions` cuando se pide ese recurso.
+model ResourceServer {
+  id              String       @id @default(uuid(7)) @db.Uuid
+  publicId        String       @unique @default(nanoid()) @map("public_id")
+  tenantId        String       @map("tenant_id") @db.Uuid
+  identifier      String
+  name            String
+  description     String?
+  status          ConfigStatus @default(active)
+  deletedAt       DateTime?    @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // Columnas estándar de auditoría de datos (oleada 14a): las completa el trigger.
+  createdBy       String?      @map("created_by")
+  lastChangedAt   DateTime?    @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?      @map("last_changed_by")
+  changedReason   String?      @map("changed_reason")
+  audVersion      Int          @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?      @map("change_signature")
+
+  tenant      Tenant               @relation(fields: [tenantId], references: [id])
+  permissions ResourcePermission[]
+
+  // Único parcial (tenant_id, identifier WHERE deleted_at IS NULL) solo en SQL: migración 20261230000000.
+  @@index([tenantId])
+  @@map("resource_server")
+}
+
+// Permiso del catálogo de un recurso (`orders:read`). `description` = `{ es?, en?, pt? }`.
+model ResourcePermission {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  publicId        String    @unique @default(nanoid()) @map("public_id")
+  tenantId        String    @map("tenant_id") @db.Uuid
+  resourceId      String    @map("resource_id") @db.Uuid
+  key             String
+  description     Json?
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy       String?   @map("created_by")
+  lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?   @map("last_changed_by")
+  changedReason   String?   @map("changed_reason")
+  audVersion      Int       @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?   @map("change_signature")
+
+  resource ResourceServer           @relation(fields: [resourceId], references: [id])
+  grants   RoleResourcePermission[]
+
+  // Único parcial (resource_id, key WHERE deleted_at IS NULL) solo en SQL: migración 20261230000000.
+  @@index([tenantId])
+  @@index([resourceId])
+  @@map("resource_permission")
+}
+
+// Asignación rol -> permiso de un recurso. Borrado físico (como `role_permission`): el trigger de
+// auditoría de datos conserva el historial.
+model RoleResourcePermission {
+  id                   String    @id @default(uuid(7)) @db.Uuid
+  tenantId             String    @map("tenant_id") @db.Uuid
+  roleId               String    @map("role_id") @db.Uuid
+  resourcePermissionId String    @map("resource_permission_id") @db.Uuid
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy            String?   @map("created_by")
+  lastChangedAt        DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy        String?   @map("last_changed_by")
+  changedReason        String?   @map("changed_reason")
+  audVersion           Int       @default(1) @map("aud_version")
+  checksum             String?
+  changeSignature      String?   @map("change_signature")
+
+  role               Role               @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  resourcePermission ResourcePermission @relation(fields: [resourcePermissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, resourcePermissionId])
+  @@index([tenantId])
+  @@index([resourcePermissionId])
+  @@map("role_resource_permission")
+}
+
 // ------------------------------------------------------------------ oleada 6: usuarios y SSO
 
 // Token de un solo uso (verificación de email, reset de contraseña): solo su HMAC con clave.
@@ -1685,11 +1778,74 @@ model WebhookEndpoint {
   checksum        String?
   changeSignature String?               @map("change_signature")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id])
+  tenant     Tenant            @relation(fields: [tenantId], references: [id])
+  deliveries WebhookDelivery[]
 
   // Único parcial (tenant_id, endpoint_id WHERE deleted_at IS NULL) solo en SQL: migración 20261223000000.
   @@index([tenantId])
   @@map("webhook_endpoint")
+}
+
+// Evento de negocio del outbox (oleada 18c). Se escribe en la MISMA transacción que el cambio de
+// dominio. `id` es el identificador estable que ve el receptor (`Guardian-Event-Id`, igual en todos
+// los reintentos y reentregas). El `payload` lleva solo ids públicos y datos mínimos documentados:
+// nunca hashes, secretos ni tokens. Tabla operativa (como `credential_event`): sin columnas
+// estándar ni trigger de auditoría de datos, porque cada fila es inmutable y de alto volumen.
+model WebhookEvent {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  // Posición monótona (bigserial): orden de inserción, útil para el receptor; puede tener huecos.
+  seq        BigInt   @unique @default(autoincrement())
+  tenantId   String   @map("tenant_id") @db.Uuid
+  type       String
+  version    Int      @default(1)
+  // `publicId` del agregado (usuario) al que pertenece; permite filtrar y ordenar por agregado.
+  subject    String?
+  payload    Json
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id])
+  deliveries WebhookDelivery[]
+
+  @@index([tenantId, seq])
+  @@index([createdAt])
+  @@map("webhook_event")
+}
+
+// Una entrega de un evento a un endpoint: un intento por ciclo del despachador con backoff
+// persistido (`next_attempt_at`) y lease entre réplicas (`locked_until`).
+// status: pending | delivered | failed (dead-letter) | discarded (endpoint borrado).
+model WebhookDelivery {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  publicId      String    @unique @default(nanoid()) @map("public_id")
+  tenantId      String    @map("tenant_id") @db.Uuid
+  eventId       String    @map("event_id") @db.Uuid
+  // Copia de `WebhookEvent.type` para filtrar el historial sin unir tablas.
+  eventType     String    @map("event_type")
+  endpointId    String    @map("endpoint_id") @db.Uuid
+  status        String    @default("pending")
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  lockedUntil   DateTime? @map("locked_until") @db.Timestamptz(3)
+  lastAttemptAt DateTime? @map("last_attempt_at") @db.Timestamptz(3)
+  deliveredAt   DateTime? @map("delivered_at") @db.Timestamptz(3)
+  // Último estado HTTP (0 si no hubo respuesta) y un código estable del fallo; sin cuerpos.
+  lastStatus    Int?      @map("last_status")
+  lastError     String?   @map("last_error")
+  // Creada por "reentregar" o "enviar prueba" desde el panel (no por el outbox).
+  manual        Boolean   @default(false)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  event    WebhookEvent    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  endpoint WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([endpointId, createdAt])
+  @@index([endpointId, eventType])
+  @@index([tenantId])
+  @@index([eventId])
+  @@map("webhook_delivery")
 }
 
 // ------------------------------------------------------------------ oleada 15a: reglas de email

@@ -10,6 +10,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsISO8601,
   IsObject,
   IsOptional,
   IsString,
@@ -19,6 +20,8 @@ import {
   Min,
   MinLength,
 } from "class-validator";
+
+import { PageQuery } from "./admin-dto";
 
 const URI_LIST = { each: true } as const;
 
@@ -117,6 +120,11 @@ export class CreateOAuthClientDto {
   @Max(63_072_000)
   refreshIdleTtlSeconds?: number;
 
+  /** Política MFA del cliente (forma validada por el servicio: 422 con razones cerradas). */
+  @IsOptional()
+  @IsObject()
+  mfa?: Record<string, unknown>;
+
   /** `private_key_jwt`: JWK pública inicial (el contenido lo valida el core). */
   @IsOptional()
   @IsObject()
@@ -125,6 +133,11 @@ export class CreateOAuthClientDto {
 
 /** `type` y `tokenEndpointAuthMethod` no cambian: un cliente se crea de nuevo (whitelist los rechaza). */
 export class UpdateOAuthClientDto {
+  /** Política MFA del cliente; `null` la quita (el cliente deja de aportar política). */
+  @IsOptional()
+  @IsObject()
+  mfa?: Record<string, unknown> | null;
+
   @IsOptional()
   @IsString()
   @MinLength(1)
@@ -404,6 +417,25 @@ export class UpdateWebhookDto {
   @Min(0)
   @Max(10_000_000)
   backoffMaxMs?: number;
+}
+
+export class WebhookDeliveriesQuery extends PageQuery {
+  @IsOptional()
+  @IsIn(["pending", "delivered", "failed", "discarded"])
+  status?: "pending" | "delivered" | "failed" | "discarded";
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  type?: string;
+
+  @IsOptional()
+  @IsISO8601()
+  from?: string;
+
+  @IsOptional()
+  @IsISO8601()
+  to?: string;
 }
 
 export class WebhookStatusDto {

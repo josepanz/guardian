@@ -1,4 +1,5 @@
 # CI de despliegue: hadolint, docker compose config, kustomize de los 3 overlays y build de las 4 imagenes;
+# ademas construye la imagen `guardian-standalone` (un solo servicio) y la prueba con 512 MB y dos instancias;
 # ademas levanta el stack con compose (perfil full), espera los healthchecks (humo extremo a extremo) y corre
 # `guardian-seed` dentro de la imagen distroless (perfil seed), dos veces para probar que es idempotente.
 name: ci-deploy
@@ -56,6 +57,7 @@ jobs:
         run: |
           docker compose --profile core config -q
           docker compose --profile full config -q
+          docker compose --profile standalone config -q
       - name: kustomize de los 3 overlays
         run: |
           for env in dev qa prod; do
@@ -110,3 +112,122 @@ jobs:
       - name: Bajar el stack
         if: always()
         run: docker compose --profile full down -v
+
+  standalone:
+    name: imagen standalone (un servicio, 512 MB) y humo
+    needs: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17.6-alpine
+        env:
+          POSTGRES_USER: guardian
+          # Placeholder de CI (no es una credencial real).
+          POSTGRES_PASSWORD: ci-only-placeholder
+          POSTGRES_DB: guardian
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U guardian -d guardian"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      IMAGE: guardian-standalone:ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Construir la imagen standalone
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/docker/standalone.Dockerfile
+          target: runtime
+          load: true
+          tags: ${{ env.IMAGE }}
+          build-args: |
+            VERSION=0.0.0-ci
+            REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=standalone
+          cache-to: type=gha,scope=standalone,mode=max
+      - name: Dos instancias a la vez, 512 MB cada una, migrando y sembrando al arrancar (el advisory lock evita la doble migracion)
+        env:
+          # Placeholder de CI: no es una credencial real.
+          ADMIN_PASSWORD: ci-only-placeholder-0001
+        run: |
+          # Master key efimera por corrida: nunca una constante en el repo.
+          ROOT_KEY="$(openssl rand -hex 32)"
+          echo "::add-mask::$ROOT_KEY"
+          for spec in "guardian-a 3000" "guardian-b 3001"; do
+            set -- $spec
+            docker run -d --name "$1" --network host --memory=512m --memory-swap=512m \
+              -e NODE_ENV=production -e PORT="$2" \
+              -e GUARDIAN_DATABASE_URL='postgresql://guardian:ci-only-placeholder@127.0.0.1:5432/guardian?schema=public&connection_limit=5' \
+              -e ISSUER_URL=https://auth.example.com \
+              -e LOGIN_UI_URL=https://auth.example.com \
+              -e ADMIN_CONSOLE_URL=https://auth.example.com \
+              -e GUARDIAN_ROOT_V1="$ROOT_KEY" -e MASTER_KEY_ALLOW_ENV_IN_PRODUCTION=true \
+              -e NOTIFY_SMS_PROVIDERS=none \
+              -e NOTIFY_EMAIL_PROVIDERS=smtp -e SMTP_HOST=127.0.0.1 -e SMTP_PORT=2525 \
+              -e NOTIFY_EMAIL_FROM=guardian@example.com \
+              -e MIGRATE_ON_START=true -e SEED_ON_START=true \
+              -e GUARDIAN_SEED_ADMIN_EMAIL=admin@example.com \
+              -e GUARDIAN_SEED_ADMIN_PASSWORD="$ADMIN_PASSWORD" -e GUARDIAN_SEED_CONFIRM=platform \
+              "$IMAGE"
+          done
+          for port in 3000 3001; do
+            for i in $(seq 1 60); do
+              curl -fsS "http://127.0.0.1:${port}/health/ready" > /dev/null 2>&1 && break
+              [ "$i" = 60 ] && { echo "::error::la instancia en el puerto ${port} no quedo lista"; exit 1; }
+              sleep 3
+            done
+          done
+          echo "ambas instancias listas"
+      - name: Humo - discovery, login, admin-console y cabeceras de seguridad
+        run: |
+          base=http://127.0.0.1:3000
+          curl -fsS "$base/.well-known/openid-configuration" | grep -q '"issuer":"https://auth.example.com"'
+          curl -fsS "$base/.well-known/jwks.json" | grep -q '"keys"'
+          for path in "/login?interaction_id=ci" "/"; do
+            curl -fsS -D /tmp/h.txt -o /tmp/body.html "$base$path"
+            grep -q '<div id="root">' /tmp/body.html
+            csp="$(grep -i '^content-security-policy:' /tmp/h.txt | tr -d '\r')"
+            test -n "$csp"
+            # script-src sin inline ni eval, y la CSP completa tampoco los usa.
+            echo "$csp" | tr ';' '\n' | grep -i 'script-src' | grep -q "'self'"
+            if echo "$csp" | grep -Eiq "unsafe-inline|unsafe-eval"; then
+              echo "::error::la CSP de $path usa unsafe-inline o unsafe-eval"; exit 1
+            fi
+            grep -qi '^x-content-type-options: nosniff' /tmp/h.txt
+            grep -qi '^cache-control: no-cache' /tmp/h.txt
+          done
+          # Assets con hash: cache inmutable.
+          asset="$(grep -Eo '/assets/[^"]+\.js' /tmp/body.html | head -n1)"
+          test -n "$asset"
+          curl -fsSI "$base$asset" | grep -qi '^cache-control: public, max-age=31536000, immutable'
+          # La API no la pisa el fallback de las SPA.
+          code="$(curl -s -o /tmp/nf.txt -w '%{http_code}' "$base/v1/no-existe")"
+          test "$code" -ge 400
+          if grep -q '<div id="root">' /tmp/nf.txt; then
+            echo "::error::el fallback de las SPA piso una ruta de la API"; exit 1
+          fi
+      - name: Memoria y reinicio (migracion idempotente)
+        run: |
+          docker stats --no-stream --format '{{.Name}}: {{.MemUsage}} ({{.MemPerc}})'
+          for c in guardian-a guardian-b; do
+            test "$(docker inspect -f '{{.State.OOMKilled}}' "$c")" = false
+          done
+          docker restart guardian-a
+          for i in $(seq 1 40); do
+            curl -fsS http://127.0.0.1:3000/health/ready > /dev/null 2>&1 && exit 0
+            sleep 3
+          done
+          echo "::error::la instancia no volvio a quedar lista tras el reinicio"; exit 1
+      - name: Logs si falla
+        if: failure()
+        run: docker logs --tail 150 guardian-a; docker logs --tail 150 guardian-b
+      - name: Bajar
+        if: always()
+        run: docker rm -f guardian-a guardian-b
