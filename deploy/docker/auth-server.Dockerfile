@@ -57,7 +57,8 @@ FROM build AS migrate-deploy
 RUN pnpm --filter @josepanz/guardian-auth-server deploy --legacy /out \
     && cp -R apps/auth-server/prisma /out/prisma
 
-FROM ${NODE_IMAGE} AS migrate
+# Migraciones sobre el mismo distroless del runtime: sin shell, apt ni npm (Trivy limpio).
+FROM ${RUNTIME_IMAGE} AS migrate
 ARG VERSION=0.0.0
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="guardian-auth-server-migrate" \
@@ -67,13 +68,12 @@ LABEL org.opencontainers.image.title="guardian-auth-server-migrate" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 ENV NODE_ENV=production
-# Prisma detecta la version de libssl con openssl instalado.
-RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+# distroless/cc trae glibc, libssl y ca-certificates (el motor de Prisma); solo se copia node.
+COPY --from=base /usr/local/bin/node /nodejs/bin/node
 WORKDIR /app
-COPY --from=migrate-deploy --chown=node:node /out/ ./
-USER node
-ENTRYPOINT ["node", "node_modules/prisma/build/index.js"]
+COPY --from=migrate-deploy --chown=65532:65532 /out/ ./
+USER 65532:65532
+ENTRYPOINT ["/nodejs/bin/node", "node_modules/prisma/build/index.js"]
 CMD ["migrate", "deploy", "--schema", "prisma/schema.prisma"]
 
 # 4) Runtime: distroless nonroot con el binario exacto de Node 24.24.0 (copiado de la imagen oficial).
