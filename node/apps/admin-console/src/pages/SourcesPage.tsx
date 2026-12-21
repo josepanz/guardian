@@ -2,9 +2,16 @@
 // Para el login federado se elige la política MFA: `require_local_mfa` (default seguro, se exige el
 // factor local según la política del tenant) o `trust_idp_amr` (se confía en el `amr` del IdP solo si
 // trae mfa, hwk u otp). Crear y editar fuentes exige step-up. Los secretos nunca se devuelven.
-import { useState, type SyntheticEvent } from "react";
-import { page } from "../api/parse";
-import { identitySource, type IdentitySource } from "../api/models";
+// Plantillas "Google" y "Apple" (oleada 19c): el servidor completa issuer, endpoints y scopes; acá solo
+// se piden los campos propios (client id, Team ID, Key ID, clave .p8 como campo de solo escritura).
+import { useEffect, useState, type SyntheticEvent } from "react";
+import { items, page } from "../api/parse";
+import {
+  identitySource,
+  sourcePreset,
+  type IdentitySource,
+  type SourcePreset,
+} from "../api/models";
 import { query, tenantPath } from "../api/http";
 import {
   ActionStatus,
@@ -19,7 +26,7 @@ import {
   stateLabel,
 } from "../components/ui";
 import { useI18n } from "../i18n/I18nProvider";
-import type { Translate } from "../i18n";
+import type { MessageKey, Translate } from "../i18n";
 import { useAction } from "../hooks/useAction";
 import { MapRulesPanel } from "./MapRulesPanel";
 import { useList } from "../hooks/useList";
@@ -30,6 +37,77 @@ const policies = (t: Translate): readonly { value: string; label: string }[] => 
   { value: "require_local_mfa", label: t("sources.policy.require") },
   { value: "trust_idp_amr", label: t("sources.policy.trust") },
 ];
+
+const FIELD_LABELS: Readonly<Record<string, MessageKey>> = {
+  "google.clientId": "sources.f.google.clientId",
+  "google.secret": "sources.f.google.secret",
+  "google.allowedHostedDomains": "sources.f.google.allowedHostedDomains",
+  "google.linkByVerifiedEmail": "sources.f.linkByVerifiedEmail",
+  "apple.teamId": "sources.f.apple.teamId",
+  "apple.keyId": "sources.f.apple.keyId",
+  "apple.clientId": "sources.f.apple.clientId",
+  "apple.secret": "sources.f.apple.secret",
+  "apple.audiences": "sources.f.apple.audiences",
+  "apple.linkByVerifiedEmail": "sources.f.linkByVerifiedEmail",
+};
+
+const splitList = (raw: string): string[] =>
+  raw
+    .split(",")
+    .map((x) => x.trim())
+    .filter((x) => x !== "");
+
+/** Campos de una plantilla de proveedor; el secreto es de solo escritura (nunca se vuelve a mostrar). */
+function PresetFields(props: { readonly preset: SourcePreset; readonly t: Translate }) {
+  const { preset, t } = props;
+  return (
+    <>
+      <p className="gd-hint">
+        {t("sources.preset.hosts", { hosts: preset.outboundHosts.join(", ") })}
+      </p>
+      {preset.fields.map((f) => {
+        const label = t(FIELD_LABELS[`${preset.id}.${f.key}`] ?? "sources.config");
+        if (f.kind === "boolean") {
+          return (
+            <Check
+              key={f.key}
+              label={label}
+              name={`pf.${f.key}`}
+              help={t("sources.f.linkByVerifiedEmail.help")}
+            />
+          );
+        }
+        if (f.kind === "secret" && preset.id === "apple") {
+          return (
+            <div className="gd-field" key={f.key}>
+              <label htmlFor="source-secret">{label}</label>
+              <textarea
+                className="gd-input"
+                id="source-secret"
+                name="pf.secret"
+                rows={4}
+                spellCheck={false}
+                autoComplete="off"
+                maxLength={512}
+              />
+            </div>
+          );
+        }
+        return (
+          <Field
+            key={f.key}
+            label={label}
+            name={`pf.${f.key}`}
+            type={f.kind === "secret" ? "password" : "text"}
+            autoComplete="off"
+            required={f.required}
+            {...(f.kind === "list" ? { hint: t("sources.f.listHint") } : {})}
+          />
+        );
+      })}
+    </>
+  );
+}
 
 export function SourcesPage() {
   const { api, can, tenantId } = useSession();
@@ -46,6 +124,23 @@ export function SourcesPage() {
       ),
     `sources:${tenantId}:${String(withDeleted)}`,
   );
+  const [presets, setPresets] = useState<readonly SourcePreset[]>([]);
+  const [presetId, setPresetId] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get(tenantPath(tenantId, "/identity-sources/presets"), items(sourcePreset))
+      .then((found) => {
+        if (!cancelled) setPresets(found);
+      })
+      .catch(() => {
+        if (!cancelled) setPresets([]); // sin plantillas la pantalla sigue con la config JSON
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, tenantId]);
+  const activePreset = presets.find((p) => p.id === presetId);
   const [editing, setEditing] = useState<IdentitySource | undefined>(undefined);
   const [mapping, setMapping] = useState<IdentitySource | undefined>(undefined);
   const create = useAction();
@@ -55,14 +150,33 @@ export function SourcesPage() {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    const kind = data.get("kind");
+    const chosenKind = data.get("kind");
     const name = data.get("name");
     const policy = data.get("policy");
     const config = data.get("config");
+    const kind = activePreset === undefined ? chosenKind : "oidc_federation";
     if (typeof kind !== "string" || typeof name !== "string") return;
     let parsed: unknown;
+    let secret: string | undefined;
+    if (activePreset !== undefined) {
+      const fields: Record<string, unknown> = {};
+      for (const f of activePreset.fields) {
+        const raw = data.get(`pf.${f.key}`);
+        if (f.kind === "secret") {
+          secret = typeof raw === "string" && raw.trim() !== "" ? raw : undefined;
+        } else if (f.kind === "boolean") {
+          if (raw === "on") fields[f.key] = true;
+        } else if (typeof raw === "string" && raw.trim() !== "") {
+          fields[f.key] = f.kind === "list" ? splitList(raw) : raw.trim();
+        }
+      }
+      parsed = fields;
+    }
     try {
-      parsed = typeof config === "string" && config.trim() !== "" ? JSON.parse(config) : undefined;
+      if (activePreset === undefined) {
+        parsed =
+          typeof config === "string" && config.trim() !== "" ? JSON.parse(config) : undefined;
+      }
     } catch {
       create.reset();
       await create.run(() => Promise.reject(new SyntaxError("config")));
@@ -71,8 +185,10 @@ export function SourcesPage() {
     const ok = await create.run(async () => {
       await api.post(tenantPath(tenantId, "/identity-sources"), {
         kind,
+        ...(activePreset === undefined ? {} : { preset: activePreset.id }),
         name: name.trim(),
         ...(parsed === undefined ? {} : { config: parsed }),
+        ...(secret === undefined ? {} : { secret }),
         ...(kind === "oidc_federation" && typeof policy === "string"
           ? { federatedMfaPolicy: policy }
           : {}),
@@ -80,6 +196,7 @@ export function SourcesPage() {
     }, t("sources.created"));
     if (ok) {
       form.reset();
+      setPresetId("");
       list.reload();
     }
   }
@@ -230,11 +347,27 @@ export function SourcesPage() {
             }}
             noValidate
           >
-            <Select
-              label={t("sources.kind")}
-              name="kind"
-              options={KINDS.map((k) => ({ value: k, label: k }))}
-            />
+            {presets.length > 0 && (
+              <Select
+                label={t("sources.preset")}
+                name="preset"
+                value={presetId}
+                onChange={(e) => {
+                  setPresetId(e.target.value);
+                }}
+                options={[
+                  { value: "", label: t("sources.preset.none") },
+                  ...presets.map((p) => ({ value: p.id, label: p.name })),
+                ]}
+              />
+            )}
+            {activePreset === undefined && (
+              <Select
+                label={t("sources.kind")}
+                name="kind"
+                options={KINDS.map((k) => ({ value: k, label: k }))}
+              />
+            )}
             <Field label={t("sources.name")} name="name" maxLength={64} required />
             <Select
               label={t("sources.policyOidc")}
@@ -242,10 +375,14 @@ export function SourcesPage() {
               options={policies(t)}
               defaultValue="require_local_mfa"
             />
-            <div className="gd-field">
-              <label htmlFor="source-config">{t("sources.config")}</label>
-              <textarea className="gd-input" id="source-config" name="config" rows={5} />
-            </div>
+            {activePreset === undefined ? (
+              <div className="gd-field">
+                <label htmlFor="source-config">{t("sources.config")}</label>
+                <textarea className="gd-input" id="source-config" name="config" rows={5} />
+              </div>
+            ) : (
+              <PresetFields preset={activePreset} t={t} />
+            )}
             <ActionStatus action={create} />
             <button className="gd-button" type="submit" disabled={create.busy}>
               {t("sources.createButton")}

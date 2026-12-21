@@ -3,10 +3,21 @@
 //  - redirect URIs: coincidencia EXACTA con las registradas (el servidor no hace patrones), así que
 //    acá se rechaza todo comodín; https en producción (http solo a loopback fuera de producción);
 //    sin fragmento ni credenciales embebidas; absolutas;
+//  - cliente `native` (RFC 8252): solo público con PKCE; redirects con esquema propio de dominio inverso,
+//    loopback IP (puerto variable) o https; el esquema propio sin consentimiento exige `trustedFirstParty`
+//    (ver `common/oauth/redirect-uri.ts`); los clientes `web` conservan EXACTAMENTE las reglas de antes;
 //  - grants: allowlist cerrada (`implicit` y `password` están prohibidos y no existen acá);
 //  - un cliente público no se autentica, así que no puede usar grants que lo exigen;
 //  - el método de autenticación del token endpoint es el que registra el cliente y no cambia luego
 //    (`gak1_api_key` solo lo crea el API Client unificado).
+import {
+  type ApplicationType,
+  isPrivateSchemeUri,
+  isValidNativeRedirectUri,
+} from "../../common/oauth/redirect-uri";
+
+export type { ApplicationType } from "../../common/oauth/redirect-uri";
+
 export const GRANT_AUTHORIZATION_CODE = "authorization_code";
 export const GRANT_REFRESH = "refresh_token";
 export const GRANT_CLIENT_CREDENTIALS = "client_credentials";
@@ -47,6 +58,8 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 export interface ClientDraft {
   readonly type: "public" | "confidential";
+  /** `web` (por defecto) o `native` (RFC 8252). Inmutable tras el alta. */
+  readonly applicationType?: ApplicationType;
   readonly tokenEndpointAuthMethod: string;
   readonly redirectUris: readonly string[];
   readonly postLogoutRedirectUris: readonly string[];
@@ -58,6 +71,10 @@ export interface ClientDraft {
   readonly refreshAbsoluteTtlSeconds: number;
   readonly refreshIdleTtlSeconds: number;
   readonly cookieSession: boolean;
+  /** Pide consentimiento explícito; los nativos con esquema propio lo necesitan salvo `trustedFirstParty`. */
+  readonly requireConsent?: boolean;
+  /** Solo nativos: cliente propio de confianza (puede omitir el consentimiento). */
+  readonly trustedFirstParty?: boolean;
   /** Perfil de firma de tokens propio del cliente; `null`/ausente = el del tenant. */
   readonly tokenProfile?: "classic" | "hybrid" | "pq" | null;
 }
@@ -84,8 +101,16 @@ function schemeAllowed(url: URL, isProduction: boolean): boolean {
   return url.protocol === "http:" && !isProduction && LOOPBACK.has(url.hostname);
 }
 
-/** Redirect URI válida para registrar: absoluta, exacta (sin comodines), sin fragmento ni userinfo. */
-export function isValidRedirectUri(raw: string, isProduction: boolean): boolean {
+/**
+ * Redirect URI válida para registrar: absoluta, exacta (sin comodines), sin fragmento ni userinfo.
+ * Para un cliente `native` rigen las reglas de RFC 8252 (esquema propio, loopback IP, https).
+ */
+export function isValidRedirectUri(
+  raw: string,
+  isProduction: boolean,
+  applicationType: ApplicationType = "web",
+): boolean {
+  if (applicationType === "native") return isValidNativeRedirectUri(raw);
   const url = parseAbsolute(raw);
   return (
     url !== undefined &&
@@ -119,7 +144,22 @@ const dup = (list: readonly string[]): boolean => new Set(list).size !== list.le
 /** Razones por las que el borrador no es válido (vacío = válido). Nombres de campo, nunca valores. */
 export function clientProblems(d: ClientDraft, ctx: ClientRuleContext): string[] {
   const out: string[] = [];
+  const app = d.applicationType ?? "web";
   const grants = d.grantTypes;
+  if (app === "native") {
+    // Un cliente nativo no guarda secretos (el binario se descompila): público, sin BFF, PKCE S256.
+    if (d.type !== "public") out.push("applicationType.native.public");
+    if (d.cookieSession) out.push("applicationType.native.cookieSession");
+    if (
+      d.requireConsent === false &&
+      d.trustedFirstParty !== true &&
+      [...d.redirectUris, ...d.postLogoutRedirectUris].some(isPrivateSchemeUri)
+    ) {
+      out.push("requireConsent.nativePrivateScheme");
+    }
+  } else if (d.trustedFirstParty === true) {
+    out.push("trustedFirstParty.native");
+  }
   if (grants.length === 0 || grants.some((g) => !ALLOWED_GRANT_TYPES.includes(g)) || dup(grants)) {
     out.push("grantTypes");
   }
@@ -143,9 +183,9 @@ export function clientProblems(d: ClientDraft, ctx: ClientRuleContext): string[]
   const uris = (name: string, list: readonly string[], ok: (v: string) => boolean): void => {
     if (list.length > MAX_URIS || dup(list) || list.some((v) => !ok(v))) out.push(name);
   };
-  uris("redirectUris", d.redirectUris, (v) => isValidRedirectUri(v, ctx.isProduction));
+  uris("redirectUris", d.redirectUris, (v) => isValidRedirectUri(v, ctx.isProduction, app));
   uris("postLogoutRedirectUris", d.postLogoutRedirectUris, (v) =>
-    isValidRedirectUri(v, ctx.isProduction),
+    isValidRedirectUri(v, ctx.isProduction, app),
   );
   uris("allowedOrigins", d.allowedOrigins, (v) => isValidOrigin(v, ctx.isProduction));
   uris("audiences", d.audiences, isValidAudience);

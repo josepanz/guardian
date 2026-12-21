@@ -94,6 +94,13 @@ export const AUDIT_CODES = {
     "A user was created from an external identity source.",
     { resource: "string", resourceId: "string", reason: "string" },
   ),
+  JIT_LINKED: T(
+    "Cuenta vinculada por email",
+    "Account linked by email",
+    "Una cuenta local se vinculó a una fuente de identidad externa por email verificado ({{reason}}).",
+    "A local account was linked to an external identity source by verified email ({{reason}}).",
+    { resource: "string", resourceId: "string", reason: "string" },
+  ),
   JIT_DENIED: T(
     "Aprovisionamiento denegado",
     "Provisioning denied",
@@ -353,11 +360,33 @@ export const AUDIT_CODES = {
     "An expired-rows purge was requested ({{total}} rows).",
     { purged: "boolean", total: "integer" },
   ),
+  // --- documentos legales (oleada 19d)
+  LEGAL_ACCEPTED: T(
+    "Términos aceptados",
+    "Terms accepted",
+    "Una persona aceptó la versión vigente del documento legal {{resourceId}}.",
+    "A person accepted the current version of legal document {{resourceId}}.",
+    { resourceId: "string" },
+  ),
+  LEGAL_EXPORTED: T(
+    "Aceptaciones exportadas",
+    "Acceptances exported",
+    "Se exportó el CSV de aceptaciones del documento legal {{resourceId}}.",
+    "The acceptances CSV of legal document {{resourceId}} was exported.",
+    { resourceId: "string" },
+  ),
   TOKEN_PROFILE_CHANGED: T(
     "Perfil de firma de tokens cambiado",
     "Token signing profile changed",
     "Se cambió el perfil criptográfico de firma de tokens ({{resourceId}}).",
     "The token signing profile was changed ({{resourceId}}).",
+    { resourceId: "string" },
+  ),
+  CLIENT_TRUSTED_FIRST_PARTY_CHANGED: T(
+    "Cliente nativo de confianza cambiado",
+    "Native client trust flag changed",
+    "Se cambió la marca de cliente propio de confianza de una app nativa ({{resourceId}}).",
+    "The first-party trust flag of a native app client was changed ({{resourceId}}).",
     { resourceId: "string" },
   ),
   MFA_POLICY_CHANGED: T(
@@ -581,6 +610,8 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
       return ok(e) ? "LOGIN_PASSKEY_SUCCEEDED" : "LOGIN_PASSKEY_FAILED";
     case "logout":
       return "LOGOUT";
+    case "jit.link":
+      return "JIT_LINKED";
     case "jit":
       return ok(e) ? "JIT_PROVISIONED" : "JIT_DENIED";
     case "token.issue":
@@ -633,6 +664,8 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
     case "admin.tenants.update-mfa-policy":
     case "admin.oauth-clients.update-mfa-policy":
       return "MFA_POLICY_CHANGED";
+    case "admin.oauth-clients.update-trusted-first-party":
+      return "CLIENT_TRUSTED_FIRST_PARTY_CHANGED";
     case "admin.tenants.update-token-profile":
     case "admin.oauth-clients.update-token-profile":
       return "TOKEN_PROFILE_CHANGED";
@@ -652,6 +685,10 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
       return "SIGNING_KEY_RETIRED";
     case "admin.maintenance.purge":
       return "PURGE_REQUESTED";
+    case "legal.accept":
+      return "LEGAL_ACCEPTED";
+    case "admin.legal.export":
+      return "LEGAL_EXPORTED";
     case "admin.maker-checker.policy":
       return "MAKER_CHECKER_POLICY_CHANGED";
     case "identity.mapping.sync":

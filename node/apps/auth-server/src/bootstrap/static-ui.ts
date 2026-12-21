@@ -26,6 +26,7 @@ import type { UiConfig } from "../core/config";
 export const LOGIN_UI_ROUTES: readonly string[] = [
   "/login",
   "/consent",
+  "/terms",
   "/notice",
   "/error",
   "/logout",

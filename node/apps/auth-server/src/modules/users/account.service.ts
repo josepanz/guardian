@@ -17,6 +17,7 @@ import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { EmailRuleFlowsService } from "../email-rules/email-rule-flows.service";
 import { asConfig, cfgBool, cfgObject } from "../identity/source-config";
+import { LegalService, toPublic, type LegalDocumentPublic } from "../legal/legal.service";
 import { NotificationPort } from "../notifications/notification.port";
 import { SessionService } from "../session/session.service";
 import { TenantService } from "../tenants/tenant.service";
@@ -44,6 +45,7 @@ export class AccountService {
     private readonly audit: AuditService,
     private readonly emailFlows: EmailRuleFlowsService,
     private readonly events: WebhookEventsService,
+    private readonly legal: LegalService,
   ) {}
 
   private async tenantOr404(slug: string): Promise<Tenant> {
@@ -79,10 +81,26 @@ export class AccountService {
     });
   }
 
+  /**
+   * Documentos legales vigentes que el registro muestra (casillas de los bloqueantes). Solo si el
+   * registro está habilitado (igual que `register`: si no, 404): nada se revela de más.
+   */
+  async legalDocuments(slug: string): Promise<{ readonly documents: LegalDocumentPublic[] }> {
+    const tenant = await this.tenantOr404(slug);
+    const registration = cfgObject(asConfig(tenant.settings), "registration");
+    if (cfgBool(registration, "enabled") !== true) throw new NotFoundException();
+    return { documents: (await this.legal.current(tenant.id)).map(toPublic) };
+  }
+
   /** Registro: apagado por defecto por tenant (`settings.registration.enabled`). */
   async register(
     slug: string,
-    input: { email: string; password: string; displayName?: string | undefined },
+    input: {
+      email: string;
+      password: string;
+      displayName?: string | undefined;
+      acceptedDocuments?: readonly string[] | undefined;
+    },
   ): Promise<void> {
     const tenant = await this.tenantOr404(slug);
     const registration = cfgObject(asConfig(tenant.settings), "registration");
@@ -91,6 +109,8 @@ export class AccountService {
 
     const email = input.email.trim().toLowerCase();
     if (!EMAIL.test(email)) throw new BadRequestException();
+    // Casillas obligatorias de los documentos legales: se exigen igual exista o no la cuenta.
+    const legalDocs = await this.legal.requireForRegistration(tenant.id, input.acceptedDocuments);
     const verdict = await this.policy.check(input.password, [email, email.split("@")[0] ?? ""]);
     if (!verdict.ok) throw new PolicyViolationException("PASSWORD_POLICY", verdict.reasons);
     const passwordHash = await hashPassword(input.password); // siempre: parejo exista o no la cuenta
@@ -126,6 +146,12 @@ export class AccountService {
         });
         await tx.userCredential.create({ data: { userId: created.id, passwordHash } });
         await tx.tenantMembership.create({ data: { tenantId: tenant.id, userId: created.id } });
+        await this.legal.recordIn(tx, {
+          tenantId: tenant.id,
+          user: created,
+          docs: legalDocs,
+          via: "register",
+        });
         await this.events.emit(tx, {
           tenantId: tenant.id,
           type: "user.created",

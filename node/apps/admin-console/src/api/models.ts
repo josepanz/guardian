@@ -511,6 +511,28 @@ export const identitySource: Parser<IdentitySource> = obj<IdentitySource>({
   deletedAt: withDefault(strOrNull, null),
 });
 
+export interface SourcePreset {
+  readonly id: "google" | "apple";
+  readonly name: string;
+  readonly fields: readonly {
+    readonly key: string;
+    readonly required: boolean;
+    readonly kind: "text" | "list" | "secret" | "boolean";
+  }[];
+  readonly outboundHosts: readonly string[];
+}
+const presetField: Parser<SourcePreset["fields"][number]> = obj<SourcePreset["fields"][number]>({
+  key: str,
+  required: bool,
+  kind: (v) => (v === "text" || v === "list" || v === "secret" || v === "boolean" ? v : undefined),
+});
+export const sourcePreset: Parser<SourcePreset> = obj<SourcePreset>({
+  id: (v) => (v === "google" || v === "apple" ? v : undefined),
+  name: str,
+  fields: arrayOf(presetField),
+  outboundHosts: strings,
+});
+
 export interface Me {
   readonly subject: string;
   readonly email: string;
@@ -575,6 +597,9 @@ export interface OAuthClient {
   readonly clientId: string;
   readonly name: string;
   readonly type: string;
+  /** `web` o `native` (RFC 8252). */
+  readonly applicationType: string;
+  readonly trustedFirstParty: boolean;
   readonly status: string;
   readonly deletedAt: string | null;
   readonly redirectUris: readonly string[];
@@ -595,6 +620,8 @@ export const oauthClient: Parser<OAuthClient> = obj<OAuthClient>({
   clientId: str,
   name: str,
   type: str,
+  applicationType: withDefault(str, "web"),
+  trustedFirstParty: withDefault(bool, false),
   status: str,
   deletedAt: withDefault(strOrNull, null),
   redirectUris: withDefault(strings, []),
@@ -845,6 +872,46 @@ export const resource: Parser<Resource> = obj<Resource>({
   deletedAt: withDefault(strOrNull, null),
   permissionsCount: withDefault(num, 0),
   permissions: withDefault(arrayOf(resourcePermission), []),
+});
+
+/** Documento legal versionado del tenant (términos o privacidad). */
+export interface LegalDocument {
+  readonly id: string;
+  readonly type: string;
+  readonly version: number;
+  readonly required: boolean;
+  readonly effectiveFrom: string;
+  /** `{ es?, en?, pt? }` con `{ url?, text? }` por idioma. */
+  readonly content: Json;
+  /** `current` | `scheduled` | `superseded` | `deleted`. */
+  readonly state: string;
+  readonly deletedAt: string | null;
+  readonly acceptedCount: number;
+}
+export const legalDocument: Parser<LegalDocument> = obj<LegalDocument>({
+  id: str,
+  type: str,
+  version: num,
+  required: bool,
+  effectiveFrom: str,
+  content: withDefault(record, {}),
+  state: str,
+  deletedAt: withDefault(strOrNull, null),
+  acceptedCount: withDefault(num, 0),
+});
+
+/** Persona que aceptó una versión (solo con el permiso `legal:users`). */
+export interface LegalAcceptance {
+  readonly userId: string;
+  readonly email: string;
+  readonly acceptedAt: string;
+  readonly via: string;
+}
+export const legalAcceptance: Parser<LegalAcceptance> = obj<LegalAcceptance>({
+  userId: str,
+  email: str,
+  acceptedAt: str,
+  via: str,
 });
 
 export interface RoleGrant {

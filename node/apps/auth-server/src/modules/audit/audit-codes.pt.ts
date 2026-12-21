@@ -35,6 +35,11 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     name: "Usuário provisionado",
     description: "Um usuário foi criado a partir de uma fonte de identidade externa.",
   },
+  JIT_LINKED: {
+    name: "Conta vinculada por e-mail",
+    description:
+      "Uma conta local foi vinculada a uma fonte de identidade externa por e-mail verificado ({{reason}}).",
+  },
   JIT_DENIED: {
     name: "Provisionamento negado",
     description: "A criação de um usuário externo foi negada ({{reason}}).",
@@ -160,6 +165,14 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     name: "Chave de assinatura aposentada",
     description: "Uma chave de assinatura foi aposentada ({{resourceId}}).",
   },
+  LEGAL_ACCEPTED: {
+    name: "Termos aceitos",
+    description: "Uma pessoa aceitou a versão vigente do documento legal {{resourceId}}.",
+  },
+  LEGAL_EXPORTED: {
+    name: "Aceites exportados",
+    description: "O CSV de aceites do documento legal {{resourceId}} foi exportado.",
+  },
   PURGE_REQUESTED: {
     name: "Limpeza sob demanda",
     description: "Foi solicitada a limpeza de linhas vencidas ({{total}} linhas).",
@@ -167,6 +180,11 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
   TOKEN_PROFILE_CHANGED: {
     name: "Perfil de assinatura de tokens alterado",
     description: "O perfil criptográfico de assinatura de tokens foi alterado ({{resourceId}}).",
+  },
+  CLIENT_TRUSTED_FIRST_PARTY_CHANGED: {
+    name: "Cliente nativo de confiança alterado",
+    description:
+      "A marca de cliente próprio de confiança de um app nativo foi alterada ({{resourceId}}).",
   },
   MFA_POLICY_CHANGED: {
     name: "Política MFA alterada",

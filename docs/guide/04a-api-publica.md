@@ -59,6 +59,9 @@ La columna **Auth** usa estos términos:
 | POST      | `/v1/interactions/:id/passkey/verify`                               | Interacción + CSRF                                 |
 | POST      | `/v1/interactions/:id/federate`                                     | Interacción + CSRF                                 |
 | POST      | `/v1/interactions/:id/consent`                                      | Interacción + CSRF                                 |
+| GET       | `/v1/interactions/:id/terms`                                        | Pública (`interaction_id`, ya autenticada)         |
+| POST      | `/v1/interactions/:id/terms`                                        | Interacción + CSRF                                 |
+| POST      | `/v1/interactions/:id/terms/decline`                                | Interacción + CSRF                                 |
 | GET       | `/v1/interactions/:id/mfa`                                          | Pública (`interaction_id`)                         |
 | POST      | `/v1/interactions/:id/mfa/otp/send`                                 | Interacción + CSRF                                 |
 | POST      | `/v1/interactions/:id/mfa/verify`                                   | Interacción + CSRF                                 |
@@ -70,7 +73,9 @@ La columna **Auth** usa estos términos:
 | POST      | `/v1/interactions/:id/mfa/enroll/otp/confirm`                       | Interacción + CSRF                                 |
 | POST      | `/v1/interactions/:id/mfa/enroll/webauthn/options`                  | Interacción + CSRF                                 |
 | POST      | `/v1/interactions/:id/mfa/enroll/webauthn/verify`                   | Interacción + CSRF                                 |
-| GET       | `/v1/federation/callback`                                           | Pública (`state` de un solo uso)                   |
+| GET       | `/v1/federation/start`                                              | Pública (`interaction_id` opaco; fija la cookie)   |
+| GET       | `/v1/federation/callback`                                           | Pública (`state` + cookie de binding)              |
+| GET       | `/v1/tenants/:slug/legal`                                           | Pública (solo con el registro habilitado)          |
 | POST      | `/v1/tenants/:slug/register`                                        | Origin + captcha si el tenant lo exige             |
 | POST      | `/v1/tenants/:slug/verify-email`                                    | Origin                                             |
 | POST      | `/v1/tenants/:slug/password-reset/request`                          | Origin + captcha si el tenant lo exige             |
@@ -79,6 +84,7 @@ La columna **Auth** usa estos términos:
 | GET       | `/v1/bff/callback`                                                  | Pública (cookie `__Host-gdn_bff` + `state`)        |
 | GET       | `/v1/session/csrf`                                                  | Cookie de acceso BFF                               |
 | GET       | `/v1/me`                                                            | Self-service                                       |
+| GET       | `/v1/me/legal`                                                      | Self-service                                       |
 | PATCH     | `/v1/me`                                                            | Self-service                                       |
 | POST      | `/v1/me/factors/totp`, `/v1/me/factors/totp/confirm`                | Self-service                                       |
 | POST      | `/v1/me/factors/otp`, `/v1/me/factors/otp/confirm`                  | Self-service                                       |
@@ -574,7 +580,45 @@ Respuesta `200`, el siguiente paso (y `Set-Cookie` SSO si el login se cerró):
 { "next": "mfa" }
 ```
 
-`next` es `mfa`, `notice`, `consent`, `resume` (con `resumeUrl`) o `redirect` (con `redirectUrl`). `notice` aparece **solo después de una autenticación exitosa** (también tras el segundo factor, la passkey o la federación) y solo si hay un aviso no bloqueante que mostrar (contraseña por vencer, nombre faltante); ver `GET /v1/interactions/:id/notices`. Errores: 400 (validación), 403 (CSRF, Origin o captcha), 404, 429. Credenciales incorrectas, cuenta bloqueada o inexistente dan la misma respuesta genérica.
+`next` es `mfa`, `terms`, `notice`, `consent`, `resume` (con `resumeUrl`) o `redirect` (con `redirectUrl`). `terms` aparece **solo después de una autenticación exitosa** y solo si el tenant tiene un documento legal obligatorio vigente que esa persona todavía no aceptó (ver `GET /v1/interactions/:id/terms`); va antes de `notice` y de `consent`. `notice` aparece **solo después de una autenticación exitosa** (también tras el segundo factor, la passkey o la federación) y solo si hay un aviso no bloqueante que mostrar (contraseña por vencer, nombre faltante); ver `GET /v1/interactions/:id/notices`. Errores: 400 (validación), 403 (CSRF, Origin o captcha), 404, 429. Credenciales incorrectas, cuenta bloqueada o inexistente dan la misma respuesta genérica.
+
+### GET /v1/interactions/:id/terms
+
+Documentos legales **obligatorios y vigentes** que la persona recién autenticada todavía no aceptó (la versión vigente de cada tipo es la más alta, viva, cuya vigencia ya empezó). Igual que `notices`, solo existe con la interacción ya autenticada: antes, o con un id inexistente o vencido, responde **404** y no se revela nada. Rate limit estricto. El paso de la interacción (`step` de `GET /v1/interactions/:id`) pasa a ser `terms`.
+
+```bash
+curl -s https://auth.example.com/v1/interactions/INTERACTION_ID/terms
+```
+
+```json
+{
+  "documents": [
+    {
+      "id": "Hq7yXc2VnT0aPbLm9RkWe",
+      "type": "terms",
+      "version": 3,
+      "required": true,
+      "effectiveFrom": "2027-01-10T00:00:00.000Z",
+      "content": {
+        "es": { "url": "https://example.com/terminos", "text": "Resumen corto" },
+        "en": { "url": "https://example.com/terms" }
+      }
+    }
+  ]
+}
+```
+
+`content` es `{ es?, en?, pt? }` con `{ url?, text? }` por idioma (`url` siempre `https`; `text` hasta 2000 caracteres): la UI lo muestra como **texto** y elige el idioma activo con respaldo a otro disponible.
+
+### POST /v1/interactions/:id/terms
+
+Cuerpo `{ "accepted": ["<id público del documento>", ...] }` (hasta 10 ids). Los ids deben cubrir **todo** lo pendiente: si falta alguno, **422** `TERMS_REQUIRED` con `reasons: ["documents"]` y no se registra nada. Registra la aceptación de lo que faltaba (una fila por documento, en la misma transacción que el evento `consent.accepted` del outbox) y devuelve el siguiente paso, `{ "next": "consent" }` o `{ "next": "resume", "resumeUrl": "..." }`. Reintentar o un doble envío no duplica nada (ya no falta aceptar). Errores: 400, 403 (CSRF u Origin), 404, 422.
+
+### POST /v1/interactions/:id/terms/decline
+
+Sin cuerpo. Rechazar los términos **cancela la interacción**: revoca la sesión de cliente creada, la interacción pasa a `completed` y responde `{ "next": "redirect", "redirectUrl": "<redirect_uri>?error=access_denied&state=..." }` (error OAuth estándar, igual que denegar el consentimiento; en el device grant marca la autorización como `denied`). No registra aceptación ni evento.
+
+**Garantías.** (1) `GET /oauth2/authorize/resume` **reverifica** lo pendiente antes de emitir el código: si la UI se saltea la pantalla, no hay código (`invalid_request`, razón `TERMS_NOT_ACCEPTED`). (2) Con una sesión SSO, `prompt=none` y términos pendientes responde `consent_required` al `redirect_uri`: nunca hay aceptación implícita. (3) El mismo paso corre tras el login federado (Google, Apple, OIDC genérico), el segundo factor, la passkey y el JIT, porque todos cierran el login por el mismo punto.
 
 ### GET /v1/interactions/:id/notices
 
@@ -613,10 +657,24 @@ Passkey como primer factor (solo si `passkeyLogin` es `true`). `options` no llev
 Cuerpo `{ "sourceId": "src_EXAMPLE" }` (1 a 64 caracteres). Devuelve a dónde navegar:
 
 ```json
-{ "next": "redirect", "redirectUrl": "https://idp.example.org/authorize?..." }
+{
+  "next": "redirect",
+  "redirectUrl": "https://auth.example.com/v1/federation/start?interaction_id=...&source=src_EXAMPLE"
+}
 ```
 
-El IdP vuelve a `/v1/federation/callback`.
+`redirectUrl` apunta a `GET /v1/federation/start` en el **origen del issuer** (no al IdP): el cliente debe **navegar** ahí (navegación de nivel superior, no `fetch`), porque ese endpoint fija la cookie de binding del `state` en el origen del callback. Esta llamada solo valida la interacción y la fuente (404 si no corresponden). El IdP vuelve a `/v1/federation/callback`.
+
+### GET /v1/federation/start
+
+Query: `interaction_id` y `source` (el `sourceId` público). Crea la transacción de federación de una interacción pendiente, fija la cookie `__Secure-gd_fed_<id>` (`HttpOnly; Secure; SameSite=None; Path=/v1/federation/callback; Max-Age=600`) y responde `302` al `authorization_endpoint` del IdP (con `state`, `nonce` y PKCE S256). No lleva CSRF: el `interaction_id` opaco es la credencial y la cookie queda en el navegador que la recorre. `404` si la interacción no está pendiente, la fuente no existe, no es del tenant o está deshabilitada. Respuesta `Cache-Control: no-store`.
+
+```bash
+curl -si "https://auth.example.com/v1/federation/start?interaction_id=EXAMPLE&source=src_EXAMPLE"
+# HTTP/1.1 302 Found
+# Set-Cookie: __Secure-gd_fed_AbC123xYz987=EXAMPLE; Path=/v1/federation/callback; Max-Age=600; Secure; HttpOnly; SameSite=None
+# Location: https://idp.example.org/authorize?response_type=code&state=...
+```
 
 ### POST /v1/interactions/:id/consent
 
@@ -652,18 +710,19 @@ Errores: 400 (validación o código incorrecto, genérico), 403, 404, 429.
 
 ### GET /v1/federation/callback
 
-Navegación del navegador desde el IdP. Query: `code`, `state`, `error` (el resto se ignora). No lleva Origin ni CSRF: la protección es el `state` de un solo uso ligado a la interacción. **Siempre `302`** a login-ui o a `/oauth2/authorize/resume`; si el login se completó, fija la cookie SSO. Los errores del IdP nunca se reenvían.
+Navegación del navegador desde el IdP. Query: `code`, `state`, `error` (el resto se ignora). No lleva Origin ni CSRF: la protección es el `state` de un solo uso y el **binding al navegador**: el callback exige la cookie `__Secure-gd_fed_<id>` que fijó `GET /v1/federation/start` (login CSRF, RFC 6749 §10.12); sin ella, o con la de otra transacción, falla en genérico (`/error` de login-ui) sin canjear el código ni fijar la sesión, y borra la cookie (`Max-Age=0`). **Siempre `302`** a login-ui o a `/oauth2/authorize/resume`; si el login se completó, fija la cookie SSO. Los errores del IdP nunca se reenvían.
 
 ### Registro, verificación y reset: /v1/tenants/:slug/*
 
 `:slug` es el slug del tenant. Requieren `Origin`/`Sec-Fetch-Site` válidos y rate limit estricto. Las respuestas son idénticas exista o no la cuenta (anti-enumeración).
 
-| Ruta                           | Cuerpo                                                               | Respuesta                                                    |
-| ------------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------ |
-| POST `/register`               | `email` (máx. 254), `password` (máx. 512), `displayName?` (máx. 100) | `202 {}`. Captcha de acción `register` si el tenant lo exige |
-| POST `/verify-email`           | `token` (16 a 128)                                                   | `204`                                                        |
-| POST `/password-reset/request` | `email`                                                              | `202 {}`. Captcha de acción `reset` si el tenant lo exige    |
-| POST `/password-reset/confirm` | `token` (16 a 128), `password` (máx. 512)                            | `204`                                                        |
+| Ruta                           | Cuerpo                                                                                                              | Respuesta                                                                                                                                                                                                                                                  |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET `/legal`                   | n/a                                                                                                                 | `{ "documents": [...] }` vigentes (mismo formato que `terms`, bloqueantes e informativos). **404** si el registro está apagado                                                                                                                             |
+| POST `/register`               | `email` (máx. 254), `password` (máx. 512), `displayName?` (máx. 100), `acceptedDocuments?` (ids públicos, hasta 10) | `202 {}`. Captcha de acción `register` si el tenant lo exige. Con documentos obligatorios vigentes, **422** `TERMS_REQUIRED` (`reasons: ["documents"]`) si `acceptedDocuments` no los cubre todos; se exige igual exista o no la cuenta (anti-enumeración) |
+| POST `/verify-email`           | `token` (16 a 128)                                                                                                  | `204`                                                                                                                                                                                                                                                      |
+| POST `/password-reset/request` | `email`                                                                                                             | `202 {}`. Captcha de acción `reset` si el tenant lo exige                                                                                                                                                                                                  |
+| POST `/password-reset/confirm` | `token` (16 a 128), `password` (máx. 512)                                                                           | `204`                                                                                                                                                                                                                                                      |
 
 La contraseña nueva se valida contra la política (largo, HIBP si `HIBP_ENABLED`): si no cumple, **422** con `{code, reasons}`. TTL de los tokens: `EMAIL_VERIFICATION_TTL_SECONDS` y `PASSWORD_RESET_TTL_SECONDS`.
 
@@ -727,6 +786,7 @@ WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values="u
 | -------------------------------------- | ------------------------------------------ | -------------------------------------------------------- |
 | GET `/v1/me`                           | n/a                                        | Perfil (abajo)                                           |
 | PATCH `/v1/me`                         | `{displayName}` (1 a 100 caracteres)       | `{displayName}` (normalizado)                            |
+| GET `/v1/me/legal`                     | n/a                                        | Términos aceptados y pendientes (abajo)                  |
 | POST `/v1/me/factors/totp`             | n/a                                        | `{factorId, otpauthUri, secret}`                         |
 | POST `/v1/me/factors/totp/confirm`     | `{factorId, code}`                         | `{recoveryCodes?}`                                       |
 | POST `/v1/me/factors/otp`              | `{type: "email"\|"sms", phone?}`           | `{factorId, destination}`                                |
@@ -769,6 +829,40 @@ curl -s https://auth.example.com/v1/me -H "Authorization: Bearer EXAMPLE_ACCESS_
 ```
 
 Vencimiento de la contraseña: `passwordExpiresAt` y `passwordDaysRemaining` aparecen solo si `PASSWORD_MAX_AGE_DAYS` > 0 y la cuenta tiene contraseña local; `passwordExpiryWarning` es `true` cuando además `PASSWORD_EXPIRY_WARNING_DAYS` > 0 y quedan esos días o menos (es lo que usa "Mi cuenta" para su banner). `missingName` es `true` si `displayName` es nulo o está en blanco.
+
+#### GET /v1/me/legal: términos aceptados
+
+Solo lectura (la aceptación se hace en el login). Devuelve qué versiones de los documentos legales aceptó **esta** persona y cuándo, y lo que le falta aceptar; no expone a nadie más.
+
+```bash
+curl -s https://auth.example.com/v1/me/legal -H "Authorization: Bearer EXAMPLE_ACCESS_TOKEN"
+```
+
+```json
+{
+  "accepted": [
+    {
+      "documentId": "Hq7yXc2VnT0aPbLm9RkWe",
+      "type": "terms",
+      "version": 1,
+      "acceptedAt": "2027-01-02T03:04:05.000Z",
+      "current": false
+    }
+  ],
+  "pending": [
+    {
+      "id": "Wm2vK8pQrT4xYn6LcJdAe",
+      "type": "terms",
+      "version": 2,
+      "required": true,
+      "effectiveFrom": "2027-02-01T00:00:00.000Z",
+      "content": { "es": { "url": "https://example.com/terminos" } }
+    }
+  ]
+}
+```
+
+`current: false` indica que hay una versión más nueva vigente de ese tipo. `pending` son los obligatorios vigentes sin aceptar: se piden al iniciar sesión. **Claims:** la aceptación **no** agrega claims al `id_token` ni a `userinfo` (no existe un patrón de claims por tenant para esto y agregarlo filtraría el estado legal a todos los clientes); quien lo necesite consume el evento `consent.accepted` ([capítulo 14](14-eventos-webhooks.md)) o consulta la API de administración.
 
 #### PATCH /v1/me: editar el nombre
 

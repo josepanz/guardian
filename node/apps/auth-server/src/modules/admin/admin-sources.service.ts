@@ -4,6 +4,9 @@
 //  - toda URL de salida (IdP, JWKS, LDAP, verificador) debe estar en la allowlist de salida
 //    (anti-SSRF, regla API7) y ser https en producción;
 //  - `remote_verifier` genera la clave compartida si no se aporta y la muestra UNA vez;
+//  - proveedores `google` y `apple` (oleada 19c): preset que completa issuer, endpoints y scopes;
+//    Apple guarda la clave `.p8` como secreto de la fuente y se valida al guardar (EC P-256);
+//    `linkByVerifiedEmail` (default false) habilita vincular cuentas locales por email verificado;
 //  - reglas: operadores equals | suffix | glob | regex; las regex se compilan con RE2 al guardarlas
 //    (una regex inválida o no compatible con RE2 se rechaza).
 import { ConflictException, Inject, Injectable } from "@nestjs/common";
@@ -22,6 +25,15 @@ import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { asConfig, cfgString, type ConfigObject } from "../identity/source-config";
 import { SourceSecretService } from "../identity/source-secret.service";
+import { parseApplePrivateKey } from "../federation/apple-client-secret";
+import {
+  FEDERATION_PRESETS,
+  applyPreset,
+  providerConfigProblems,
+  providerOf,
+  type FederationPreset,
+  type FederationProvider,
+} from "../federation/federation-provider";
 import { isValidRegex, MAX_PATTERN_LENGTH } from "../jit/rule-matcher";
 import { OutboundService } from "../outbound/outbound.service";
 import {
@@ -66,6 +78,8 @@ export interface RuleView {
 
 export interface CreateSourceInput {
   readonly kind: IdentitySourceKind;
+  /** Plantilla de proveedor (`google` | `apple`): completa issuer, endpoints y scopes. */
+  readonly preset?: FederationProvider | undefined;
   readonly name: string;
   readonly enabled?: boolean | undefined;
   readonly priority?: number | undefined;
@@ -208,6 +222,7 @@ export class AdminSourcesService {
         if (cfgString(config, "clientId") === undefined) problems.push("config.clientId");
         if (cfgString(config, "jwksUri") !== undefined) url("jwksUri", ["https:", "http:"]);
         else if (config.jwks === undefined) problems.push("config.jwks");
+        problems.push(...providerConfigProblems(config, hasSecret));
         break;
       case "remote_verifier":
         url("url", ["https:", "http:"]);
@@ -217,6 +232,20 @@ export class AdminSourcesService {
         break;
     }
     return problems;
+  }
+
+  /** La clave `.p8` de Apple debe ser una EC P-256 legible (se valida al guardarla, nunca se devuelve). */
+  private assertSecretUsable(config: ConfigObject, secret: string | undefined): void {
+    if (providerOf(config) === "apple" && secret !== undefined) {
+      if (parseApplePrivateKey(secret) === undefined) {
+        throw new PolicyViolationException("SOURCE_CONFIG", ["secret"]);
+      }
+    }
+  }
+
+  /** Plantillas de proveedor para la API y la pantalla (datos públicos, sin secretos). */
+  presets(): readonly FederationPreset[] {
+    return Object.values(FEDERATION_PRESETS);
   }
 
   private assertValidConfig(
@@ -254,7 +283,13 @@ export class AdminSourcesService {
     caller: AdminPrincipal,
     input: CreateSourceInput,
   ): Promise<{ source: SourceView; secret?: string }> {
-    const config = asConfig(input.config);
+    if (input.preset !== undefined && input.kind !== "oidc_federation") {
+      throw new PolicyViolationException("SOURCE_CONFIG", ["kind"]);
+    }
+    const config =
+      input.preset === undefined
+        ? asConfig(input.config)
+        : applyPreset(input.preset, asConfig(input.config));
     let secret = input.secret;
     let generated: string | undefined;
     if (secret === undefined && input.kind === "remote_verifier") {
@@ -262,6 +297,7 @@ export class AdminSourcesService {
       secret = generated;
     }
     this.assertValidConfig(input.kind, config, secret !== undefined);
+    this.assertSecretUsable(config, secret);
     const id = randomUuid();
     try {
       const row = await this.prisma.identitySource.create({
@@ -280,6 +316,9 @@ export class AdminSourcesService {
         },
       });
       await this.record(caller, "create", `identity-source:${row.publicId}`);
+      if (config.linkByVerifiedEmail === true) {
+        await this.record(caller, "link-by-email.enable", `identity-source:${row.publicId}`);
+      }
       return { source: sourceView(row), ...(generated === undefined ? {} : { secret: generated }) };
     } catch (e) {
       if (isUniqueViolation(e)) throw new ConflictException();
@@ -301,6 +340,16 @@ export class AdminSourcesService {
       secret = generated;
     }
     this.assertValidConfig(row.kind, config, secret !== undefined || row.secretCiphertext !== null);
+    this.assertSecretUsable(config, secret);
+    const wasLinking = asConfig(row.config).linkByVerifiedEmail === true;
+    // Pasar a Apple sin entregar la clave .p8: el secreto guardado era de otra cosa.
+    if (
+      providerOf(config) === "apple" &&
+      providerOf(asConfig(row.config)) !== "apple" &&
+      secret === undefined
+    ) {
+      throw new PolicyViolationException("SOURCE_CONFIG", ["secret"]);
+    }
     try {
       const updated = await this.prisma.identitySource.update({
         where: { id: row.id },
@@ -316,6 +365,9 @@ export class AdminSourcesService {
         },
       });
       await this.record(caller, "update", `identity-source:${updated.publicId}`);
+      if (config.linkByVerifiedEmail === true && !wasLinking) {
+        await this.record(caller, "link-by-email.enable", `identity-source:${updated.publicId}`);
+      }
       return {
         source: sourceView(updated),
         ...(generated === undefined ? {} : { secret: generated }),

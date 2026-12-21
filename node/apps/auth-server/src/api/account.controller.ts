@@ -2,9 +2,17 @@
 // login-ui). Capa `api`: solo HTTP; la lógica vive en modules/users. Todas son @Public (no hay
 // sesión) pero exigen `Origin`/`Sec-Fetch-Site` válidos y tienen rate limit propio, más estricto
 // que el global. Las respuestas son idénticas exista o no la cuenta (anti-enumeración).
-import { Body, Controller, HttpCode, Param, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
-import { IsEmail, IsOptional, IsString, MaxLength, MinLength } from "class-validator";
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsEmail,
+  IsOptional,
+  IsString,
+  MaxLength,
+  MinLength,
+} from "class-validator";
 import type { Request } from "express";
 import { Public } from "../common/decorators/public.decorator";
 import { CaptchaGuard, RequireCaptcha } from "../modules/captcha/captcha.guard";
@@ -29,6 +37,14 @@ export class RegisterDto {
   @IsString()
   @MaxLength(100)
   displayName?: string;
+
+  /** Ids públicos de los documentos legales vigentes que la persona aceptó (casillas del alta). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  acceptedDocuments?: string[];
 }
 
 export class VerifyEmailDto {
@@ -71,6 +87,13 @@ export class AccountController {
       origin: header(req.headers.origin),
       secFetchSite: header(req.headers["sec-fetch-site"]),
     });
+  }
+
+  /** Documentos legales vigentes que muestra el alta (404 si el registro está apagado). */
+  @Get("legal")
+  @Throttle(STRICT)
+  legal(@Param("slug") slug: string): Promise<unknown> {
+    return this.accounts.legalDocuments(slug);
   }
 
   @Post("register")

@@ -284,4 +284,106 @@ describe("fuentes de identidad", () => {
       });
     });
   });
+
+  const presets = [
+    {
+      id: "google",
+      name: "Google",
+      outboundHosts: ["accounts.google.com", "oauth2.googleapis.com", "www.googleapis.com"],
+      fields: [
+        { key: "clientId", required: true, kind: "text" },
+        { key: "secret", required: true, kind: "secret" },
+        { key: "allowedHostedDomains", required: false, kind: "list" },
+        { key: "linkByVerifiedEmail", required: false, kind: "boolean" },
+      ],
+    },
+    {
+      id: "apple",
+      name: "Apple",
+      outboundHosts: ["appleid.apple.com"],
+      fields: [
+        { key: "teamId", required: true, kind: "text" },
+        { key: "keyId", required: true, kind: "text" },
+        { key: "clientId", required: true, kind: "text" },
+        { key: "secret", required: true, kind: "secret" },
+        { key: "audiences", required: false, kind: "list" },
+        { key: "linkByVerifiedEmail", required: false, kind: "boolean" },
+      ],
+    },
+  ];
+
+  it("plantilla Apple: pide Team ID, Key ID, Services ID y la clave .p8 (solo escritura) y avisa de la allowlist", async () => {
+    const user = userEvent.setup();
+    const { calls } = mount("/sources", (c) => {
+      if (c.method === "POST") return { status: 201, body: sources[0] };
+      if (c.path.endsWith("/identity-sources/presets"))
+        return { status: 200, body: { items: presets } };
+      return page([]);
+    });
+    await user.selectOptions(await screen.findByLabelText("Plantilla de proveedor"), "apple");
+    expect(screen.getByText(/OUTBOUND_ALLOWED_HOSTS\): appleid\.apple\.com/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Tipo de fuente")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Configuración/)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Nombre de la fuente"), "Apple");
+    await user.type(screen.getByLabelText("Team ID de Apple"), "TEAM123456");
+    await user.type(screen.getByLabelText("Key ID de Apple"), "KEY1234567");
+    await user.type(screen.getByLabelText("Services ID de Apple"), "com.example.web");
+    await user.type(screen.getByLabelText(/Audiencias extra/), "com.example.app, com.example.app2");
+    await user.click(screen.getByLabelText("Vincular cuentas locales por email verificado"));
+    const key = screen.getByLabelText(/Clave privada \.p8/);
+    expect(key).toHaveAttribute("autocomplete", "off");
+    await user.click(key);
+    await user.paste("-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----");
+    await user.click(screen.getByRole("button", { name: "Crear fuente" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+        kind: "oidc_federation",
+        preset: "apple",
+        name: "Apple",
+        config: {
+          teamId: "TEAM123456",
+          keyId: "KEY1234567",
+          clientId: "com.example.web",
+          audiences: ["com.example.app", "com.example.app2"],
+          linkByVerifiedEmail: true,
+        },
+        secret: "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----",
+        federatedMfaPolicy: "require_local_mfa",
+      });
+    });
+  });
+
+  it("plantilla Google: el secreto es un campo de contraseña y los dominios van como lista", async () => {
+    const user = userEvent.setup();
+    const { calls } = mount("/sources", (c) => {
+      if (c.method === "POST") return { status: 201, body: sources[0] };
+      if (c.path.endsWith("/identity-sources/presets"))
+        return { status: 200, body: { items: presets } };
+      return page([]);
+    });
+    await user.selectOptions(await screen.findByLabelText("Plantilla de proveedor"), "google");
+    await user.type(screen.getByLabelText("Nombre de la fuente"), "Google");
+    await user.type(
+      screen.getByLabelText("ID de cliente de Google"),
+      "123.apps.googleusercontent.com",
+    );
+    const secret = screen.getByLabelText(/Secreto de cliente de Google/);
+    expect(secret).toHaveAttribute("type", "password");
+    await user.type(secret, "gsecret");
+    await user.type(screen.getByLabelText(/Dominios de Workspace/), "example.com");
+    await user.click(screen.getByRole("button", { name: "Crear fuente" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+        kind: "oidc_federation",
+        preset: "google",
+        name: "Google",
+        config: {
+          clientId: "123.apps.googleusercontent.com",
+          allowedHostedDomains: ["example.com"],
+        },
+        secret: "gsecret",
+        federatedMfaPolicy: "require_local_mfa",
+      });
+    });
+  });
 });

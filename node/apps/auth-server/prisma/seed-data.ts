@@ -120,6 +120,25 @@ export const SPA_CLIENT_SEED = {
   tokenEndpointAuthMethod: "none",
 } as const;
 
+/**
+ * App nativa de ejemplo (RFC 8252): público + PKCE, esquema propio en dominio inverso y loopback IP con
+ * puerto variable. Pide consentimiento (el esquema propio puede ser reclamado por otra app, §8.6).
+ */
+export const NATIVE_CLIENT_SEED = {
+  clientId: "demo-native",
+  name: "Demo app nativa",
+  type: "public" as const,
+  applicationType: "native" as const,
+  redirectUris: ["com.example.app:/oauth2redirect", "http://127.0.0.1/callback"],
+  postLogoutRedirectUris: ["com.example.app:/logout"],
+  allowedOrigins: [] as string[],
+  grantTypes: ["authorization_code", "refresh_token"],
+  scopes: ["openid", "profile", "email"],
+  audiences: ["https://api.example.com"],
+  tokenEndpointAuthMethod: "none",
+  requireConsent: true,
+} as const;
+
 export const M2M_CLIENT_SEED = {
   clientId: "demo-m2m",
   name: "Demo M2M",

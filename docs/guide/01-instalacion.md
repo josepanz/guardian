@@ -185,7 +185,7 @@ En producción, siempre en un paso aparte del arranque (con varias réplicas, el
    | `GUARDIAN_SEED_ADMIN_PASSWORD` o `GUARDIAN_SEED_ADMIN_PASSWORD_FILE` | sí                | Contraseña (12 a 128 caracteres). **Sin valor por defecto, ni en desarrollo.** Preferí el archivo montado: no aparece en `env` ni en `ps`                                                                         |
    | `GUARDIAN_SEED_TENANT_SLUG`, `GUARDIAN_SEED_TENANT_NAME`             | no                | Tenant de plataforma (`platform` y `Platform` por defecto)                                                                                                                                                        |
    | `GUARDIAN_SEED_ADMIN_NAME`                                           | no                | Nombre visible (`Admin`)                                                                                                                                                                                          |
-   | `GUARDIAN_SEED_FILE` o `--file <seed.json>`                          | no                | JSON `{ "tenant": {...}, "admin": { "email", "displayName", "passwordFile" }, "captchaSites": [...], "resources": [...] }`; las variables tienen precedencia                                                      |
+   | `GUARDIAN_SEED_FILE` o `--file <seed.json>`                          | no                | JSON `{ "tenant": {...}, "admin": { "email", "displayName", "passwordFile" }, "captchaSites": [...], "resources": [...], "legalDocuments": [...], "federationSources": [...] }`; las variables tienen precedencia |
    | `GUARDIAN_SEED_FILE_OPTIONAL`                                        | no                | `true`: si el archivo de `GUARDIAN_SEED_FILE` no existe, se sigue solo con las variables (el Job de k8s lo usa porque la clave `seed.json` del Secret es opcional). Un archivo presente e inválido sigue fallando |
    | `GUARDIAN_SEED_SECRETS_OUT` o `--secrets-out <archivo>`              | si hay altas      | Archivo (0600) donde van la sitekey y la secreta de los sitios de captcha **nuevos**; ver "Sitios de captcha declarativos"                                                                                        |
    | `GUARDIAN_SEED_CONFIRM` o `--confirm <slug>`                         | **en producción** | Debe ser **exactamente** el slug del tenant: evita sembrar una base equivocada                                                                                                                                    |
@@ -272,6 +272,39 @@ En producción, siempre en un paso aparte del arranque (con varias réplicas, el
    ```
 
    Es **idempotente y solo agrega**: un recurso, permiso o asignación existente no se toca, nada se borra y un recurso con borrado lógico **no se resucita** (se restaura por la API). Un rol nombrado que no existe se crea como rol común. Las claves son las del catálogo de recurso (`^[a-z][a-z0-9_-]{0,40}(:[a-z0-9_*-]{1,40}){0,3}$`) y `roles` solo acepta claves de ese mismo recurso; un error en cualquier entrada termina con **exit 2 sin escribir nada** (mensajes con posición y campo, nunca valores, p. ej. `seed.json resources[0].permissions: clave inválida`). La salida suma `resources: { resourcesCreated, permissionsAdded, grantsAdded }`.
+
+   **Login con Google y con Apple declarativo (`federationSources`, oleada 19c).** El `seed.json` puede declarar las fuentes de Google y Apple. **El archivo no lleva secretos**: el secreto de cliente de Google o la clave `.p8` de Apple se leen de una variable de entorno (`secretEnv`) o de un archivo montado (`secretFile`, preferible: un Secret).
+
+   ```json
+   {
+     "federationSources": [
+       {
+         "preset": "google",
+         "config": {
+           "clientId": "123456-abc.apps.googleusercontent.com",
+           "allowedHostedDomains": ["example.com"]
+         },
+         "secretEnv": "GOOGLE_OIDC_CLIENT_SECRET"
+       },
+       {
+         "preset": "apple",
+         "name": "Apple",
+         "enabled": true,
+         "config": {
+           "teamId": "TEAM123456",
+           "keyId": "KEY1234567",
+           "clientId": "com.example.web",
+           "audiences": ["com.example.app"]
+         },
+         "secretFile": "/run/secrets/apple-authkey.p8"
+       }
+     ]
+   }
+   ```
+
+   **Documentos legales (`legalDocuments`, oleada 19d).** Opcional: `"legalDocuments": [ { "type": "terms", "required": true, "content": { "es": { "url": "https://example.com/terminos" } } } ]` (tipos `terms` y `privacy`; `content` con `url` https y/o `text` por idioma `es`/`en`/`pt`). Crea la **versión 1** de un tipo solo si el tenant de plataforma nunca tuvo un documento de ese tipo (idempotente; un cambio de texto se publica por la API, con MFA y auditoría, y nunca fuerza una reaceptación desde el seed). Un valor inválido termina con exit 2 sin escribir nada. La salida suma `legalDocuments: { documentsCreated }`. Ver [4b.23](04b-api-administracion.md#23-documentos-legales-y-aceptación-de-términos-por-tenant-oleada-19d).
+
+   Es **idempotente y solo crea**: una fuente del mismo nombre (incluso con borrado lógico) no se toca ni se rota, y **si el secreto no está disponible la fuente se omite** y su nombre sale en `federationSources.skipped` (así un `seed.json` de ejemplo corre sin proveedores). La validación es la de la API de administración ([04b, 6.0](04b-api-administracion.md#60-plantillas-google-y-apple-sign-in-with-apple)); un error termina con **exit 2 sin escribir nada** (mensajes con posición y campo, nunca valores, p. ej. `federationSources[1].config.teamId`). El seed necesita la master key (cifra el secreto con GEE-1). Recordá agregar los hosts del proveedor a `OUTBOUND_ALLOWED_HOSTS` ([12.9](12-operacion.md)). La salida suma `federationSources: { created, unchanged, skipped }`.
 
    El seed **demo** del repo (`pnpm --filter @josepanz/guardian-auth-server db:seed`, con `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD`) sigue existiendo solo para desarrollo: crea el tenant `demo`, un cliente SPA, uno M2M y los tres perfiles de ejemplo, y no va en la imagen.
 

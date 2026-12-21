@@ -315,6 +315,84 @@ describe("clientes OAuth por API (e2e, sin base)", () => {
     expect(listed).not.toContain("ac_gestionado");
   });
 
+  it("cliente nativo (RFC 8252): esquema propio y loopback sin puerto; consentimiento por defecto; reglas cerradas", async () => {
+    const native = (name: string, over: Record<string, unknown> = {}): Record<string, unknown> =>
+      spa(name, {
+        applicationType: "native",
+        redirectUris: ["com.example.app:/oauth2redirect", "http://127.0.0.1/callback"],
+        postLogoutRedirectUris: ["com.example.app:/logout"],
+        allowedOrigins: [],
+        ...over,
+      });
+    const ok = bodyOf(await admin.post(BASE(a), native("Móvil")).expect(201));
+    expect(ok).toMatchObject({
+      applicationType: "native",
+      type: "public",
+      requireConsent: true,
+      trustedFirstParty: false,
+    });
+    // Un cliente web sigue sin admitir esquemas propios (el loopback IP solo fuera de producción).
+    const web = bodyOf(
+      await admin.post(BASE(a), spa("w", { redirectUris: ["com.example.app:/cb"] })).expect(422),
+    );
+    expect(web.reasons).toContain("redirectUris");
+    // Redirects inválidos para nativos.
+    for (const bad of [
+      "javascript:alert(1)",
+      "myapp:/cb",
+      "Com.Example.App:/cb",
+      "http://localhost:8080/cb",
+      "com.example.app:/cb#f",
+      "com.example.app:/*",
+    ]) {
+      const res = await admin.post(BASE(a), native("x", { redirectUris: [bad] })).expect(422);
+      expect(reasons(res)).toContain("redirectUris");
+      expect(JSON.stringify(res.body)).not.toContain("alert");
+    }
+    // Solo público y sin sesión BFF.
+    const conf = await admin
+      .post(
+        BASE(a),
+        native("c", {
+          type: "confidential",
+          tokenEndpointAuthMethod: "client_secret_basic",
+          redirectUris: ["https://app.example.com/cb"],
+          postLogoutRedirectUris: [],
+        }),
+      )
+      .expect(422);
+    expect(reasons(conf)).toContain("applicationType.native.public");
+    expect(
+      reasons(await admin.post(BASE(a), native("b", { cookieSession: true })).expect(422)),
+    ).toContain("applicationType.native.cookieSession");
+    // Sin consentimiento con esquema propio: 422 salvo trustedFirstParty (auditado).
+    const noConsent = await admin
+      .post(BASE(a), native("nc", { requireConsent: false }))
+      .expect(422);
+    expect(reasons(noConsent)).toContain("requireConsent.nativePrivateScheme");
+    const trusted = bodyOf(
+      await admin
+        .post(BASE(a), native("tr", { requireConsent: false, trustedFirstParty: true }))
+        .expect(201),
+    );
+    expect(trusted.trustedFirstParty).toBe(true);
+    expect(
+      reasons(await admin.post(BASE(a), spa("tw", { trustedFirstParty: true })).expect(422)),
+    ).toContain("trustedFirstParty.native");
+    // El tipo de aplicación no cambia luego; el consentimiento no se puede apagar a posteriori.
+    await admin.patch(`${BASE(a)}/${String(ok.id)}`, { applicationType: "web" }).expect(400);
+    const off = await admin
+      .patch(`${BASE(a)}/${String(ok.id)}`, { requireConsent: false })
+      .expect(422);
+    expect(reasons(off)).toContain("requireConsent.nativePrivateScheme");
+    await admin
+      .patch(`${BASE(a)}/${String(ok.id)}`, { redirectUris: ["http://[::1]:9/cb"] })
+      .expect(200);
+    expect(t.prisma.auditEvent.rows.map((r) => String(r.action))).toContain(
+      "admin.oauth-clients.update-trusted-first-party",
+    );
+  });
+
   it("cada cambio queda auditado", () => {
     const actions = t.prisma.auditEvent.rows.map((r) => String(r.action));
     for (const verb of [

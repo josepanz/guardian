@@ -131,7 +131,7 @@ describe("catálogo de pantallas", () => {
     return [...body.matchAll(/"([a-z-]+)"/g)].map((m) => m[1] ?? "");
   };
 
-  it("coincide con SCREEN_IDS del servidor (versión 5)", () => {
+  it("coincide con SCREEN_IDS del servidor (versión 6)", () => {
     expect(SCREEN_CATALOG_VERSION).toBe(Number(/SCREEN_CATALOG_VERSION = (\d+)/.exec(server)?.[1]));
     expect([...ADMIN_SCREEN_IDS].sort()).toEqual(listOf("ADMIN_CONSOLE_SCREENS").sort());
     expect([...LOGIN_UI_SCREEN_IDS]).toEqual(listOf("LOGIN_UI_SCREENS"));

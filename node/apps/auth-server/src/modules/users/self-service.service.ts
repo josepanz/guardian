@@ -28,6 +28,7 @@ import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { ACR_MFA } from "../mfa/acr";
 import type { FactorKind } from "../mfa/mfa-policy";
+import { LegalService, type MyLegalView } from "../legal/legal.service";
 import { MfaService, type SelfMfaView } from "../mfa/mfa.service";
 import { RecoveryService } from "../mfa/recovery.service";
 import { WebAuthnService } from "../mfa/webauthn.service";
@@ -114,6 +115,7 @@ export class SelfServiceService {
     private readonly audit: AuditService,
     private readonly notices: AccountNoticesService,
     private readonly events: WebhookEventsService,
+    private readonly legalDocs: LegalService,
   ) {}
 
   private async actor(p: SelfPrincipal): Promise<Actor> {
@@ -167,6 +169,11 @@ export class SelfServiceService {
   }
 
   // ------------------------------------------------------------------ perfil
+
+  /** Aceptaciones de la propia persona (solo lectura; la aceptación se hace en el login). */
+  legal(p: SelfPrincipal): Promise<MyLegalView> {
+    return this.legalDocs.myView(p.tenantId, p.userId);
+  }
 
   async profile(p: SelfPrincipal, permissions: readonly string[]): Promise<MeView> {
     const { user, tenant } = await this.actor(p);

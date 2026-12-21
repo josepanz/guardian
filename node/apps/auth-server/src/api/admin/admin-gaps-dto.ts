@@ -37,6 +37,14 @@ export class CreateOAuthClientDto {
   type!: "public" | "confidential";
 
   @IsOptional()
+  @IsIn(["web", "native"])
+  applicationType?: "web" | "native";
+
+  @IsOptional()
+  @IsBoolean()
+  trustedFirstParty?: boolean;
+
+  @IsOptional()
   @IsString()
   @MaxLength(32)
   tokenEndpointAuthMethod?: string;
@@ -189,6 +197,10 @@ export class UpdateOAuthClientDto {
   @IsOptional()
   @IsIn(["embedded", "reference"])
   tokenMode?: "embedded" | "reference";
+
+  @IsOptional()
+  @IsBoolean()
+  trustedFirstParty?: boolean;
 
   @IsOptional()
   @IsBoolean()
