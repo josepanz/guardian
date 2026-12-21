@@ -215,6 +215,18 @@ export class InteractionService {
   }
 
   /**
+   * Interacción del login nativo (`/v1/native/login/start`): la misma solicitud de autorización ya
+   * validada, marcada `native` (sin SSO ni consentimiento interactivo). Devuelve el id opaco (flow_id).
+   * `prompt=none` no tiene sentido sin sesión de navegador: `login_required`.
+   */
+  async beginNative(client: Client, params: AuthorizeParams): Promise<string> {
+    if (params.prompt.includes("none")) {
+      throw new AuthorizeRedirectError(params.redirectUri, params.state, "login_required");
+    }
+    return this.createRow(client, { ...params, native: true }, undefined);
+  }
+
+  /**
    * Interacción para autorizar un dispositivo (RFC 8628): el usuario ya ingresó el `user_code`. Pasa
    * por login (y MFA) como cualquier otra y SIEMPRE por consentimiento (`prompt=login consent`: no hay
    * SSO ni consentimiento previo que valga, porque quien confirma debe ver qué dispositivo autoriza).
@@ -321,6 +333,7 @@ export class InteractionService {
         resource: `client:${i.client.clientId}`,
         outcome: "failure",
         reason: outcome.retryAfterSeconds === undefined ? "LOGIN_FAILED" : "IP_LOCKED",
+        ...(i.params.native === true ? { origin: "native" } : {}),
       });
       if (outcome.retryAfterSeconds !== undefined) {
         throw new RateLimitedException(outcome.retryAfterSeconds);
@@ -394,7 +407,9 @@ export class InteractionService {
         mfaChallenge: null,
       },
     });
-    const sso = await this.sso.create(i.tenant.id, user.id, amr);
+    // El login nativo no tiene navegador: no hay cookie SSO que fijar (y no se crea la sesión SSO).
+    const native = i.params.native === true;
+    const sso = native ? undefined : await this.sso.create(i.tenant.id, user.id, amr);
     await this.audit.recordSafe({
       scope,
       tenantId: i.tenant.id,
@@ -402,12 +417,13 @@ export class InteractionService {
       action: "login",
       resource: `client:${i.client.clientId}`,
       outcome: "success",
+      ...(native ? { origin: "native" } : {}),
     });
     await this.mfa.loginAlert(user, i.tenant, i.client.name);
     // Términos pendientes: antes que avisos y consentimiento (la persona ya está autenticada).
     const termsPending = (await this.legal.missingFor(i.tenant.id, user.id)).length > 0;
     // Avisos tras una autenticación EXITOSA (no en un step-up: el usuario ya los vio al entrar).
-    const notice = !stepUp && hasLoginNotice(await this.notices.forUser(user));
+    const notice = !stepUp && !native && hasLoginNotice(await this.notices.forUser(user));
     const next: InteractionNext = termsPending
       ? { next: "terms" }
       : notice
@@ -549,8 +565,12 @@ export class InteractionService {
   }
 
   /** Reclama la interacción (atómico) y entrega los datos para emitir el código. */
-  async claim(id: string): Promise<LoadedInteraction & { sessionId: string }> {
+  async claim(id: string, native = false): Promise<LoadedInteraction & { sessionId: string }> {
     const i = await this.load(id);
+    // Una interacción nativa solo se cierra por la API nativa y una de navegador solo por `resume`.
+    if ((i.params.native === true) !== native) {
+      throw new OAuthError("invalid_request", { reason: "INTERACTION_CHANNEL_MISMATCH" });
+    }
     if (i.row.status !== "authenticated" || !i.row.consented || i.row.sessionId === null) {
       throw new OAuthError("invalid_request", { reason: "INTERACTION_NOT_READY" });
     }

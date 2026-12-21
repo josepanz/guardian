@@ -31,6 +31,22 @@ export class AuthorizationCodeIssuer {
       await this.devices.approve(i.params.deviceId, i.sessionId, i.client, i.tenant);
       return this.validator.redirectTo(i.params.redirectUri, null, { result: "approved" });
     }
+    const code = await this.createCode(i);
+    return this.validator.redirectTo(i.params.redirectUri, i.params.state, { code });
+  }
+
+  /**
+   * Completa la interacción de un login NATIVO y devuelve el código (la app lo canjea en `/token`
+   * con su `code_verifier`) en lugar de redirigir: mismo `claim` atómico, mismo código ligado a PKCE.
+   */
+  async issueNative(
+    interactionId: string,
+  ): Promise<{ readonly code: string; readonly state: string | null; readonly iss: string }> {
+    const i = await this.interactions.claim(interactionId, true);
+    return { code: await this.createCode(i), state: i.params.state, iss: this.config.issuer };
+  }
+
+  private async createCode(i: Awaited<ReturnType<InteractionService["claim"]>>): Promise<string> {
     const code = this.opaque.generate();
     const { hash, version } = this.opaque.hashForStorage("code", code);
     await this.prisma.authorizationCode.create({
@@ -52,6 +68,6 @@ export class AuthorizationCodeIssuer {
         ),
       },
     });
-    return this.validator.redirectTo(i.params.redirectUri, i.params.state, { code });
+    return code;
   }
 }

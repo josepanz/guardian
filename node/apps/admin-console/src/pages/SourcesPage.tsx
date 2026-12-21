@@ -42,12 +42,14 @@ const FIELD_LABELS: Readonly<Record<string, MessageKey>> = {
   "google.clientId": "sources.f.google.clientId",
   "google.secret": "sources.f.google.secret",
   "google.allowedHostedDomains": "sources.f.google.allowedHostedDomains",
+  "google.nativeClientIds": "sources.f.nativeClientIds",
   "google.linkByVerifiedEmail": "sources.f.linkByVerifiedEmail",
   "apple.teamId": "sources.f.apple.teamId",
   "apple.keyId": "sources.f.apple.keyId",
   "apple.clientId": "sources.f.apple.clientId",
   "apple.secret": "sources.f.apple.secret",
   "apple.audiences": "sources.f.apple.audiences",
+  "apple.nativeClientIds": "sources.f.nativeClientIds",
   "apple.linkByVerifiedEmail": "sources.f.linkByVerifiedEmail",
 };
 

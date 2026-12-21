@@ -343,28 +343,8 @@ export class FederationService {
         return this.fail(undefined);
       }
       const payload = await this.exchange(source, code, secret);
-      const cfg = asConfig(source.config);
-      const email = payload[cfgString(cfg, "emailClaim") ?? "email"];
-      const claimName = payload[cfgString(cfg, "nameClaim") ?? "name"];
-      // El nombre de Apple (`user`) no está verificado: solo rellena si el id_token no trae uno.
-      const name =
-        typeof claimName === "string" && claimName !== ""
-          ? claimName
-          : providerOf(cfg) === "apple"
-            ? appleDisplayName(query.user)
-            : undefined;
-      const idpVerified = claimIsTrue(payload.email_verified);
-      const verified = idpVerified || cfgBool(cfg, "trustUnverifiedEmail") === true;
-      const user = await this.resolver.resolve(source, {
-        subject: String(payload.sub),
-        email: verified && typeof email === "string" ? email : undefined,
-        emailVerified: verified,
-        emailVerifiedByIdp: idpVerified,
-        displayName: name,
-        attributes: payload,
-      });
-      if (user === null) return this.fail(back);
-      const login = await this.closeOrChallenge(loaded, source, user, payload.amr);
+      const login = await this.loginWithClaims(loaded, source, payload, query.user);
+      if (login === null) return this.fail(back);
       const next =
         login.next.next === "mfa"
           ? this.uiUrl("/login", back) // login-ui elige `mfa` o `enroll` según el estado del usuario
@@ -383,6 +363,42 @@ export class FederationService {
       this.logger.warn(`Federación rechazada (${code2})`);
       return this.fail(back);
     }
+  }
+
+  /**
+   * Claims YA verificados del IdP -> usuario local (JIT, vínculo por email verificado, resincronización)
+   * y cierre o desafío MFA de la interacción. Es el tramo común del callback web y del login nativo con
+   * `id_token` (`NativeFederationService`): una sola lógica de aprovisionamiento y vínculo. `null` si
+   * no hay usuario utilizable (sin email, JIT denegado o usuario no activo).
+   */
+  async loginWithClaims(
+    loaded: LoadedInteraction,
+    source: IdentitySourceRow,
+    payload: Readonly<Record<string, unknown>>,
+    appleUser: string | undefined,
+  ): Promise<LoginResult | null> {
+    const cfg = asConfig(source.config);
+    const email = payload[cfgString(cfg, "emailClaim") ?? "email"];
+    const claimName = payload[cfgString(cfg, "nameClaim") ?? "name"];
+    // El nombre de Apple (`user`) no está verificado: solo rellena si el id_token no trae uno.
+    const name =
+      typeof claimName === "string" && claimName !== ""
+        ? claimName
+        : providerOf(cfg) === "apple"
+          ? appleDisplayName(appleUser)
+          : undefined;
+    const idpVerified = claimIsTrue(payload.email_verified);
+    const verified = idpVerified || cfgBool(cfg, "trustUnverifiedEmail") === true;
+    const user = await this.resolver.resolve(source, {
+      subject: String(payload.sub),
+      email: verified && typeof email === "string" ? email : undefined,
+      emailVerified: verified,
+      emailVerifiedByIdp: idpVerified,
+      displayName: name,
+      attributes: { ...payload },
+    });
+    if (user === null) return null;
+    return this.closeOrChallenge(loaded, source, user, payload.amr);
   }
 
   /**
@@ -517,7 +533,8 @@ export class FederationService {
       throw new GuardianError("FEDERATION_SUB");
   }
 
-  private async jwksFor(source: IdentitySourceRow, cfg: ConfigObject): Promise<PublicJwk[]> {
+  /** JWKS del IdP de la fuente (estática en la config o por `jwksUri`, con caché corta). */
+  async jwksFor(source: IdentitySourceRow, cfg: ConfigObject): Promise<PublicJwk[]> {
     const inline = publicJwksFrom(cfg.jwks);
     if (inline.length > 0) return inline;
     const uri = cfgString(cfg, "jwksUri");

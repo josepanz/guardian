@@ -17,6 +17,7 @@ export type OpaqueKind =
   | "sso"
   | "federation-state"
   | "federation-binding"
+  | "native-fed-nonce"
   | "login-ip"
   | "device-code"
   | "user-code";

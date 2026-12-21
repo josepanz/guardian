@@ -240,6 +240,7 @@ const es = {
   "sources.f.apple.clientId": "Services ID de Apple",
   "sources.f.apple.secret": "Clave privada .p8 de Apple (solo escritura)",
   "sources.f.apple.audiences": "Audiencias extra (bundle ids de apps nativas)",
+  "sources.f.nativeClientIds": "Client IDs de las apps móviles propias (login nativo)",
   "sources.f.linkByVerifiedEmail": "Vincular cuentas locales por email verificado",
   "sources.f.linkByVerifiedEmail.help":
     "Apagado por defecto. Encendido, un usuario local activo con el mismo email verificado se vincula al ingresar con este proveedor; cada vínculo queda auditado.",
@@ -541,6 +542,7 @@ export const integrations: Pack<typeof es> = {
     "sources.f.apple.clientId": "Apple Services ID",
     "sources.f.apple.secret": "Apple .p8 private key (write-only)",
     "sources.f.apple.audiences": "Extra audiences (native app bundle ids)",
+    "sources.f.nativeClientIds": "Own mobile app client IDs (native login)",
     "sources.f.linkByVerifiedEmail": "Link local accounts by verified email",
     "sources.f.linkByVerifiedEmail.help":
       "Off by default. When on, an active local user with the same verified email is linked on sign-in with this provider; every link is audited.",
@@ -841,6 +843,7 @@ export const integrations: Pack<typeof es> = {
     "sources.f.apple.clientId": "Services ID da Apple",
     "sources.f.apple.secret": "Chave privada .p8 da Apple (somente escrita)",
     "sources.f.apple.audiences": "Audiências extras (bundle ids de apps nativos)",
+    "sources.f.nativeClientIds": "Client IDs dos apps móveis próprios (login nativo)",
     "sources.f.linkByVerifiedEmail": "Vincular contas locais por e-mail verificado",
     "sources.f.linkByVerifiedEmail.help":
       "Desligado por padrão. Ligado, um usuário local ativo com o mesmo e-mail verificado é vinculado ao entrar com este provedor; cada vínculo é auditado.",

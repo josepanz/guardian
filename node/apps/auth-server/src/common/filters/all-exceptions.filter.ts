@@ -16,6 +16,7 @@ import {
   RateLimitedException,
 } from "../http/problem.exceptions";
 import { currentTraceId } from "../http/request-context";
+import { NATIVE_ERROR_DESCRIPTIONS, NativeLoginError } from "../http/native-login.error";
 import { OAuthError, oauthErrorDescription } from "../oauth/oauth-error";
 
 const TITLES: Readonly<Record<number, string>> = {
@@ -41,6 +42,16 @@ const OAUTH_ERRORS: Readonly<Record<number, string>> = {
   503: "temporarily_unavailable",
 };
 
+/** Códigos de la API de login nativo (`/v1/native/*`) según el estado HTTP de una excepción genérica. */
+const NATIVE_ERRORS: Readonly<Record<number, keyof typeof NATIVE_ERROR_DESCRIPTIONS>> = {
+  400: "invalid_request",
+  401: "invalid_grant",
+  403: "captcha_required", // el único 403 que no es un NativeLoginError explícito es el del captcha
+  404: "invalid_request", // flujo inexistente, vencido o de otro cliente: no se distingue
+  429: "temporarily_unavailable",
+  503: "temporarily_unavailable",
+};
+
 /** Estado de un error de middleware (body-parser usa `http-errors`: `status` numérico 4xx). */
 function externalClientStatus(exception: unknown): number | undefined {
   if (typeof exception !== "object" || exception === null) return undefined;
@@ -61,7 +72,9 @@ export function publicStatus(exception: unknown): number {
 }
 
 function internalCode(exception: unknown): string {
-  if (exception instanceof OAuthError) return exception.reason.slice(0, 60);
+  if (exception instanceof OAuthError || exception instanceof NativeLoginError) {
+    return exception.reason.slice(0, 60);
+  }
   if (typeof exception === "object" && exception !== null && "code" in exception) {
     const code = exception.code;
     if (typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code)) return code;
@@ -86,6 +99,19 @@ export class AllExceptionsFilter implements ExceptionFilter {
       "AllExceptionsFilter",
     );
 
+    if (exception instanceof NativeLoginError || req.path.startsWith("/v1/native/")) {
+      const code =
+        exception instanceof NativeLoginError
+          ? exception.nativeCode
+          : (NATIVE_ERRORS[status] ?? "invalid_request");
+      if (exception instanceof RateLimitedException) {
+        res.setHeader("Retry-After", String(Math.max(1, Math.ceil(exception.retryAfterSeconds))));
+      }
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Pragma", "no-cache");
+      res.status(status).json({ error: code, error_description: NATIVE_ERROR_DESCRIPTIONS[code] });
+      return;
+    }
     if (exception instanceof OAuthError) {
       // Descripción fija por código; el motivo interno (`reason`) solo se registra arriba.
       if (exception.wwwAuthenticate !== undefined) {

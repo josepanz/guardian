@@ -35,6 +35,8 @@ const T = (
 
 const REASON = { reason: "string" } as const;
 const CLIENT = { clientId: "string", reason: "string" } as const;
+/** Como `CLIENT`, más el origen del flujo (`native` = API de login nativo; ausente = navegador). */
+const CLIENT_ORIGIN = { clientId: "string", reason: "string", origin: "string" } as const;
 const FLOW_DETAIL = {
   flow: "string",
   resourceId: "string",
@@ -50,21 +52,21 @@ export const AUDIT_CODES = {
     "Sign-in",
     "Inicio de sesión correcto en el cliente {{clientId}}.",
     "Successful sign-in to client {{clientId}}.",
-    CLIENT,
+    CLIENT_ORIGIN,
   ),
   LOGIN_FAILED: T(
     "Inicio de sesión fallido",
     "Failed sign-in",
     "Credenciales incorrectas o cuenta no disponible ({{reason}}).",
     "Wrong credentials or unavailable account ({{reason}}).",
-    CLIENT,
+    CLIENT_ORIGIN,
   ),
   LOGIN_BLOCKED: T(
     "Inicio de sesión bloqueado",
     "Sign-in blocked",
     "El inicio de sesión se bloqueó por demasiados intentos desde la misma IP ({{reason}}).",
     "Sign-in was blocked after too many attempts from the same IP ({{reason}}).",
-    CLIENT,
+    CLIENT_ORIGIN,
   ),
   LOGIN_PASSKEY_SUCCEEDED: T(
     "Inicio de sesión con passkey",
@@ -114,14 +116,14 @@ export const AUDIT_CODES = {
     "Second factor verified",
     "Se verificó el segundo factor ({{method}}).",
     "The second factor was verified ({{method}}).",
-    { method: "string", clientId: "string" },
+    { method: "string", clientId: "string", origin: "string" },
   ),
   MFA_VERIFY_FAILED: T(
     "Segundo factor rechazado",
     "Second factor rejected",
     "Falló la verificación del segundo factor ({{method}}, {{reason}}).",
     "Second factor verification failed ({{method}}, {{reason}}).",
-    { method: "string", clientId: "string", reason: "string" },
+    { method: "string", clientId: "string", reason: "string", origin: "string" },
   ),
   MFA_ENROLLED: T(
     "Factor registrado",
@@ -606,6 +608,8 @@ export interface ClassifiableEvent {
   readonly resource?: string | undefined;
   readonly outcome: "success" | "failure" | "denied";
   readonly reason?: string | undefined;
+  /** Origen del flujo (`native` en la API de login nativo); solo lo registran los códigos que lo declaran. */
+  readonly origin?: string | undefined;
 }
 
 const ok = (e: ClassifiableEvent): boolean => e.outcome === "success";
@@ -758,6 +762,7 @@ export function deriveDetail(code: AuditCode, e: ClassifiableEvent): AuditDetail
   const resourceId = colon > 0 ? safe(e.resource?.slice(colon + 1)) : undefined;
   const parts = e.action.split(".");
   put("reason", safe(e.reason));
+  put("origin", safe(e.origin));
   put("clientId", resourceType === "client" ? resourceId : undefined);
   put("resourceId", resourceId);
   put(
