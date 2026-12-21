@@ -874,6 +874,46 @@ export const resource: Parser<Resource> = obj<Resource>({
   permissions: withDefault(arrayOf(resourcePermission), []),
 });
 
+/** Documento legal versionado del tenant (términos o privacidad). */
+export interface LegalDocument {
+  readonly id: string;
+  readonly type: string;
+  readonly version: number;
+  readonly required: boolean;
+  readonly effectiveFrom: string;
+  /** `{ es?, en?, pt? }` con `{ url?, text? }` por idioma. */
+  readonly content: Json;
+  /** `current` | `scheduled` | `superseded` | `deleted`. */
+  readonly state: string;
+  readonly deletedAt: string | null;
+  readonly acceptedCount: number;
+}
+export const legalDocument: Parser<LegalDocument> = obj<LegalDocument>({
+  id: str,
+  type: str,
+  version: num,
+  required: bool,
+  effectiveFrom: str,
+  content: withDefault(record, {}),
+  state: str,
+  deletedAt: withDefault(strOrNull, null),
+  acceptedCount: withDefault(num, 0),
+});
+
+/** Persona que aceptó una versión (solo con el permiso `legal:users`). */
+export interface LegalAcceptance {
+  readonly userId: string;
+  readonly email: string;
+  readonly acceptedAt: string;
+  readonly via: string;
+}
+export const legalAcceptance: Parser<LegalAcceptance> = obj<LegalAcceptance>({
+  userId: str,
+  email: str,
+  acceptedAt: str,
+  via: str,
+});
+
 export interface RoleGrant {
   readonly roleId: string;
   readonly roleName: string;

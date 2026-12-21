@@ -71,6 +71,11 @@ export const TOURS = {
     step("captcha-integration", "captchaIntegration.snippets"),
     step("captcha-integration-baseurl", "captchaIntegration.baseUrl"),
   ],
+  legal: [
+    step("legal-list", "legal.list"),
+    step("legal-publish", "legal.publish"),
+    step("legal-acceptances", "legal.acceptances"),
+  ],
   resources: [
     step("resources-list", "resources.list"),
     step("resources-new", "resources.new"),

@@ -199,6 +199,7 @@ const es = {
   "webhookEvent.user.mfa_removed": "Factor MFA eliminado",
   "webhookEvent.user.roles_changed": "Roles modificados",
   "webhookEvent.user.*": "Todos los eventos de usuario",
+  "webhookEvent.consent.accepted": "Términos aceptados",
   "webhookEvent.webhook.test": "Prueba",
   "webhooks.eventsUnavailable": "No se pudo cargar el catálogo de eventos.",
   // Fuentes de identidad
@@ -499,6 +500,7 @@ export const integrations: Pack<typeof es> = {
     "webhookEvent.user.mfa_removed": "MFA factor removed",
     "webhookEvent.user.roles_changed": "Roles changed",
     "webhookEvent.user.*": "All user events",
+    "webhookEvent.consent.accepted": "Terms accepted",
     "webhookEvent.webhook.test": "Test",
     "webhooks.eventsUnavailable": "The event catalog could not be loaded.",
     "sources.title": "Identity sources",
@@ -797,6 +799,7 @@ export const integrations: Pack<typeof es> = {
     "webhookEvent.user.mfa_removed": "Fator MFA removido",
     "webhookEvent.user.roles_changed": "Papéis modificados",
     "webhookEvent.user.*": "Todos os eventos de usuário",
+    "webhookEvent.consent.accepted": "Termos aceitos",
     "webhookEvent.webhook.test": "Teste",
     "webhooks.eventsUnavailable": "Não foi possível carregar o catálogo de eventos.",
     "sources.title": "Fontes de identidade",
