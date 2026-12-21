@@ -182,6 +182,16 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     description:
       "Um callback de federação chegou de um navegador diferente do que iniciou o fluxo (fonte {{source}}, interação {{interaction}}); foi descartado.",
   },
+  FEDERATION_APPLE_NOTIFICATION: {
+    name: "Notificação da Apple recebida",
+    description:
+      "A Apple notificou «{{reason}}» para a fonte {{source}} (usuário {{user}}; identidade desvinculada: {{unlinked}}).",
+  },
+  INTERACTION_BINDING_MISMATCH: {
+    name: "Interação de outro navegador",
+    description:
+      "Uma etapa da interação {{interaction}} (cliente {{clientId}}) foi rejeitada: não veio do navegador que a iniciou.",
+  },
   APP_ATTESTATION_VERIFIED: {
     name: "Atestação do app verificada",
     description: "O app do cliente {{clientId}} passou na atestação ({{reason}}, modo {{mode}}).",

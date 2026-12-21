@@ -9,17 +9,40 @@
 // Apple (`response_mode=form_post`) llama por POST application/x-www-form-urlencoded desde otro
 // sitio: por eso la cookie de binding es `SameSite=None`. Se responde 303 para que el navegador siga
 // con GET.
-import { Body, Controller, Get, Post, Query, Req, Res } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res } from "@nestjs/common";
+import { Throttle } from "@nestjs/throttler";
 import type { Request, Response } from "express";
 import { Public } from "../common/decorators/public.decorator";
+import { AppleNotificationsService } from "../modules/federation/apple-notifications.service";
 import { FederationService } from "../modules/federation/federation.service";
+import { STRICT } from "./strict-throttle";
 
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 
 @Public()
 @Controller("v1/federation")
 export class FederationController {
-  constructor(private readonly federation: FederationService) {}
+  constructor(
+    private readonly federation: FederationService,
+    private readonly appleNotifications: AppleNotificationsService,
+  ) {}
+
+  /**
+   * Notificaciones server-to-server de Apple (consentimiento revocado, cuenta borrada, relay de
+   * correo): `{"payload":"<JWS>"}`. Pública (la autenticidad la da la firma). 200 con firma válida
+   * aunque el `sub` no exista; 400 si no es válida; 404 si la fuente no es Apple. URL a cargar en
+   * Apple Developer: `<issuer>/v1/federation/apple/notifications/<id de la fuente>`.
+   */
+  @Post("apple/notifications/:source")
+  @HttpCode(200)
+  @Throttle(STRICT)
+  async appleNotification(
+    @Param("source") source: string,
+    @Body() body: unknown,
+  ): Promise<Record<string, never>> {
+    await this.appleNotifications.handle(source, body);
+    return {};
+  }
 
   /** Crea la transacción, fija la cookie de binding y redirige (302) al IdP. 404 si no corresponde. */
   @Get("start")

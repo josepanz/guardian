@@ -90,6 +90,8 @@ describe("catálogo cerrado de eventos (AUDIT_CODES)", () => {
       [ev("legal.accept"), "LEGAL_ACCEPTED"],
       [ev("admin.users.import"), "USERS_IMPORTED"],
       [ev("federation.binding-mismatch", "denied"), "FEDERATION_BINDING_MISMATCH"],
+      [ev("federation.apple-notification"), "FEDERATION_APPLE_NOTIFICATION"],
+      [ev("interaction.binding-mismatch", "denied"), "INTERACTION_BINDING_MISMATCH"],
       [ev("admin.legal.export"), "LEGAL_EXPORTED"],
       [ev("native.attestation"), "APP_ATTESTATION_VERIFIED"],
       [ev("native.attestation", "failure"), "APP_ATTESTATION_FAILED"],
@@ -228,6 +230,34 @@ describe("eventos de la oleada 20a (es/en/pt)", () => {
       expect(text.name.length).toBeGreaterThan(0);
       expect(text.description).toContain(d.source);
       expect(text.description).toContain(d.interaction);
+    }
+  });
+
+  it("FEDERATION_APPLE_NOTIFICATION e INTERACTION_BINDING_MISMATCH: detalle cerrado y textos es/en/pt", () => {
+    const apple = {
+      source: "Kq9xT2mWlP0aVb7yNcRzE",
+      reason: "CONSENT_REVOKED",
+      user: "u_abc",
+      unlinked: true,
+    };
+    expect(validateDetail("FEDERATION_APPLE_NOTIFICATION", apple)).toBe(true);
+    expect(validateDetail("FEDERATION_APPLE_NOTIFICATION", { ...apple, sub: "001.abc" })).toBe(
+      false,
+    );
+    const ix = {
+      interaction: "0192f1c2-7b3a-7c11-8d2e-3f4a5b6c7d8e",
+      clientId: "cl_abc",
+      reason: "BINDING_MISMATCH",
+    };
+    expect(validateDetail("INTERACTION_BINDING_MISMATCH", ix)).toBe(true);
+    expect(validateDetail("INTERACTION_BINDING_MISMATCH", { ...ix, cookie: "x" })).toBe(false);
+    for (const locale of AUDIT_LOCALES) {
+      expect(
+        describeAuditEvent("FEDERATION_APPLE_NOTIFICATION", locale, apple).description,
+      ).toContain(apple.source);
+      expect(describeAuditEvent("INTERACTION_BINDING_MISMATCH", locale, ix).description).toContain(
+        ix.interaction,
+      );
     }
   });
 

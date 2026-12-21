@@ -391,6 +391,22 @@ export const AUDIT_CODES = {
     "A federation callback arrived from a different browser than the one that started the flow (source {{source}}, interaction {{interaction}}); it was discarded.",
     { source: "string", interaction: "string", reason: "string" },
   ),
+  // --- notificación server-to-server de Apple (oleada 20d): sin `sub`, correo ni tokens; solo ids internos
+  FEDERATION_APPLE_NOTIFICATION: T(
+    "Notificación de Apple recibida",
+    "Apple notification received",
+    "Apple notificó «{{reason}}» para la fuente {{source}} (usuario {{user}}; identidad desvinculada: {{unlinked}}).",
+    "Apple notified “{{reason}}” for source {{source}} (user {{user}}; identity unlinked: {{unlinked}}).",
+    { source: "string", reason: "string", user: "string", unlinked: "boolean" },
+  ),
+  // --- interacción OAuth ligada al navegador (oleada 20d): sin valores de cookie ni hashes
+  INTERACTION_BINDING_MISMATCH: T(
+    "Interacción desde otro navegador",
+    "Interaction from another browser",
+    "Se rechazó un paso de la interacción {{interaction}} (cliente {{clientId}}): no venía del navegador que la inició.",
+    "A step of interaction {{interaction}} (client {{clientId}}) was rejected: it did not come from the browser that started it.",
+    { interaction: "string", clientId: "string", reason: "string" },
+  ),
   // --- atestación de app del login nativo (oleada 20c): solo códigos de motivo, nunca tokens ni claves
   APP_ATTESTATION_VERIFIED: T(
     "Atestación de app verificada",
@@ -745,6 +761,10 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
       return "CLIENT_ATTESTATION_CHANGED";
     case "federation.binding-mismatch":
       return "FEDERATION_BINDING_MISMATCH";
+    case "federation.apple-notification":
+      return "FEDERATION_APPLE_NOTIFICATION";
+    case "interaction.binding-mismatch":
+      return "INTERACTION_BINDING_MISMATCH";
     case "admin.maker-checker.policy":
       return "MAKER_CHECKER_POLICY_CHANGED";
     case "identity.mapping.sync":

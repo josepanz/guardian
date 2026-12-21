@@ -23,7 +23,8 @@ export interface NewSession {
  * Por qué se revocó la sesión (payload de `session.revoked`): `user` la persona desde su cuenta,
  * `admin` un administrador (baja o desactivación), `logout` cierre de sesión, `reuse_detected`
  * reuso de un código o de un refresh token, `password_changed` cambio o reset de contraseña,
- * `token_revoked` revocación RFC 7009 de un refresh token, `consent_denied` denegó el consentimiento.
+ * `token_revoked` revocación RFC 7009 de un refresh token, `consent_denied` denegó el consentimiento,
+ * `federation_revoked` el IdP federado avisó que la persona revocó el consentimiento o borró su cuenta.
  */
 export type SessionRevokeReason =
   | "user"
@@ -32,7 +33,8 @@ export type SessionRevokeReason =
   | "reuse_detected"
   | "password_changed"
   | "token_revoked"
-  | "consent_denied";
+  | "consent_denied"
+  | "federation_revoked";
 
 @Injectable()
 export class SessionService {
