@@ -1319,7 +1319,7 @@ Dependencias con versiones exactas en `pubspec.yaml`: `flutter_appauth: 13.3.0`,
     );
 ```
 
-Todo lo que haga falta antes de emitir el código ocurre en el navegador y la app no hace nada: **MFA**, **aceptación de términos** ([11.13](./11-casos.md)), consentimiento y el login con Google o Apple ([11.12](./11-casos.md#1112-entrar-con-google-o-con-apple-web-y-móvil)), que son botones de la pantalla de guardian. El botón nativo con `id_token` local no existe todavía (oleada 20).
+Todo lo que haga falta antes de emitir el código ocurre en el navegador y la app no hace nada: **MFA**, **aceptación de términos** ([11.13](./11-casos.md)), consentimiento y el login con Google o Apple ([11.12](./11-casos.md#1112-entrar-con-google-o-con-apple-web-y-móvil)), que son botones de la pantalla de guardian. El botón nativo con `id_token` local existe como variante **sin navegador**, solo para apps propias de confianza: ver [10.9.5](#1095-login-nativo-sin-navegador-solo-apps-propias).
 
 **Guardado.** Access, refresh e id token van en `flutter_secure_storage`. Nunca en `SharedPreferences`, en un archivo ni en el log.
 
@@ -1379,3 +1379,155 @@ StepUpChallenge? parseStepUp(String? wwwAuthenticate) {
 - **Dos renovaciones en paralelo** (varias pantallas a la vez): mismo efecto; serializalas como hace `AuthService.refresh`.
 - **`WebView` en vez del navegador del sistema**: Google lo bloquea y el login no comparte sesión con el navegador (RFC 8252 §8.12).
 - **Cliente `confidential` para una app**: un nativo es siempre `public`; un secreto dentro del binario no es secreto.
+
+### 10.9.5 Login nativo sin navegador (solo apps propias)
+
+**Cuándo elegir cada uno.** El camino por defecto es el de [10.9.3](#1093-la-app-login-refresh-api-step-up-y-logout): `flutter_appauth` y el navegador del sistema (RFC 8252). Comparte sesión con el navegador, no maneja nunca la contraseña dentro de la app, y todo lo nuevo que agregue guardian (pantallas de MFA, términos, passkeys, enrolamiento de factores) funciona sin tocar la app. El login nativo de esta sección reemplaza las pantallas del servidor por pantallas **tuyas** que hablan JSON con [`/v1/native/login/*`](./04a-api-publica.md#login-nativo-sin-navegador-v1nativelogin): conviene solo si la app es **propia y de confianza** y necesitás una experiencia 100 % nativa (sin salto al navegador) o el botón nativo de Google o Apple.
+
+| Criterio                             | AppAuth + navegador (por defecto)    | Login nativo sin navegador                                     |
+| ------------------------------------ | ------------------------------------ | -------------------------------------------------------------- |
+| La app ve la contraseña              | No                                   | Sí (la escribe la persona en tu pantalla)                      |
+| Apps de terceros o que no controlás  | Sí                                   | **No**: solo `native` + `trustedFirstParty` (si no, 403)       |
+| Enrolar un factor MFA (QR, passkey)  | Sí, en las pantallas de guardian     | No: `403 mfa_enrollment_required`, se hace en el navegador     |
+| WebAuthn como segundo factor         | Sí                                   | No (necesita el origen de una página web)                      |
+| SSO con otras apps en el dispositivo | Sí (cookie del navegador)            | No (no hay sesión de navegador)                                |
+| Botón nativo de Google o Apple       | Solo por la pantalla web de guardian | Sí, con `id_token`                                             |
+| Mantenimiento de la UI               | Ninguno                              | Tuyo: cada paso nuevo del servidor hay que dibujarlo en la app |
+
+**Por qué no es ROPC.** El grant `password` (RFC 6749 §4.3) hace que la app mande credenciales directo al endpoint de tokens y se lleve tokens: se saltea MFA, términos, captcha y el consentimiento, y OAuth 2.1 lo eliminó. Acá **no se agrega ese grant**: los endpoints nativos nunca emiten tokens; solo avanzan una interacción de `/authorize` y, al final, entregan un **authorization code atado a PKCE** (`code_challenge` S256 obligatorio, `redirect_uri` registrada) que la app canjea en `/oauth2/token` con su `code_verifier`. Así se reutilizan refresh con rotación, DPoP, claims, auditoría, MFA por cliente y términos; un code robado no sirve sin el verifier.
+
+**Alta del cliente.** Nativo y de confianza, sin consentimiento obligatorio (la persona usa tu propia app):
+
+```bash
+curl -sS -X POST "$AS/v1/admin/tenants/$T/clients" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"name":"App móvil","type":"public","applicationType":"native","trustedFirstParty":true,
+       "requireConsent":false,"grantTypes":["authorization_code","refresh_token"],
+       "redirectUris":["com.example.app:/oauth2redirect"],
+       "scopes":["openid","profile","email"],"audiences":["https://api.example.com"]}'
+```
+
+Para el botón de Google o Apple, cargá en la fuente de federación los `nativeClientIds` (client IDs de iOS y Android, o el bundle id) como se explica en [4a](./04a-api-publica.md#post-v1nativeloginflowfederated).
+
+**El servicio de la app.** Solo texto de referencia (no se compila ni se prueba en la CI); `crypto` y `http` son los paquetes oficiales. La contraseña vive en memoria lo que dura la llamada y nunca se guarda ni se loguea:
+
+```dart
+import 'dart:convert';
+import 'dart:math';
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+
+/// Resultado de un paso del flujo nativo: o hay que mostrar otra pantalla, o hay un code.
+sealed class NativeStep {}
+class NeedMfa extends NativeStep { final List<Map<String, dynamic>> factors; NeedMfa(this.factors); }
+class NeedTerms extends NativeStep { final List<Map<String, dynamic>> documents; NeedTerms(this.documents); }
+class Done extends NativeStep { final String code; Done(this.code); }
+
+class NativeLoginException implements Exception {
+  final int status;
+  final String error; // invalid_grant, captcha_required, mfa_enrollment_required...
+  final int? retryAfterSeconds;
+  NativeLoginException(this.status, this.error, [this.retryAfterSeconds]);
+}
+
+class NativeAuthService {
+  NativeAuthService(this._client);
+  final http.Client _client;
+  static const _base = 'https://auth.example.com';
+  static const _clientId = 'cl_EXAMPLE';
+  static const _redirect = 'com.example.app:/oauth2redirect';
+
+  late String _verifier;
+  late String _flowId;
+  String? federationNonce;
+
+  static String _random(int bytes) {
+    final r = Random.secure();
+    return base64Url.encode(List<int>.generate(bytes, (_) => r.nextInt(256))).replaceAll('=', '');
+  }
+
+  Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body, {Map<String, String>? headers}) async {
+    final res = await _client.post(
+      Uri.parse('$_base$path'),
+      headers: {'Content-Type': 'application/json', ...?headers},
+      body: jsonEncode({'client_id': _clientId, ...body}),
+    );
+    final json = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode != 200) {
+      throw NativeLoginException(res.statusCode, json['error'] as String? ?? 'server_error',
+          int.tryParse(res.headers['retry-after'] ?? ''));
+    }
+    return json;
+  }
+
+  NativeStep _step(Map<String, dynamic> j) => switch (j['next']) {
+        'mfa' => NeedMfa(List<Map<String, dynamic>>.from((j['mfa'] as Map)['factors'] as List)),
+        'terms' => NeedTerms(List<Map<String, dynamic>>.from(j['documents'] as List)),
+        _ => Done(j['code'] as String),
+      };
+
+  /// 1. Arranca el flujo con PKCE. Devuelve el captcha y las fuentes federadas que ofrece el servidor.
+  Future<Map<String, dynamic>> start() async {
+    _verifier = _random(32);
+    final challenge = base64Url.encode(sha256.convert(utf8.encode(_verifier)).bytes).replaceAll('=', '');
+    final j = await _post('/v1/native/login/start', {
+      'redirect_uri': _redirect,
+      'scope': 'openid profile email offline_access',
+      'code_challenge': challenge,
+      'code_challenge_method': 'S256',
+      'state': _random(16),
+    });
+    _flowId = j['flow_id'] as String;
+    federationNonce = j['federation_nonce'] as String?;
+    return j;
+  }
+
+  /// 2a. Contraseña (con el token de captcha si `start` dijo que el tenant lo exige).
+  Future<NativeStep> password(String email, String password, {String? captchaToken}) async =>
+      _step(await _post('/v1/native/login/$_flowId/password', {'username': email, 'password': password},
+          headers: {if (captchaToken != null) 'X-Captcha-Token': captchaToken}));
+
+  /// 2b. Google: el SDK recibe `federationNonce` tal cual. Apple: el SHA-256 hexadecimal.
+  Future<NativeStep> federated(String sourceId, String idToken, {Map<String, dynamic>? appleUser}) async =>
+      _step(await _post('/v1/native/login/$_flowId/federated',
+          {'source': sourceId, 'id_token': idToken, if (appleUser != null) 'user': appleUser}));
+
+  String appleNonce() => sha256.convert(utf8.encode(federationNonce!)).toString();
+
+  /// 3. Segundo factor: totp, otp (email o SMS, antes `sendOtp`) o recovery.
+  Future<NativeStep> verifyMfa(String method, String code, {String? factorId}) async => _step(await _post(
+      '/v1/native/login/$_flowId/mfa',
+      {'action': 'verify', 'method': method, 'code': code, if (factorId != null) 'factor_id': factorId}));
+
+  Future<void> sendOtp(String factorId) async =>
+      _post('/v1/native/login/$_flowId/mfa', {'action': 'send_otp', 'factor_id': factorId});
+
+  /// 4. Términos: se aceptan los documentos que mostró la app, con su versión.
+  Future<NativeStep> acceptTerms(List<Map<String, dynamic>> documents) async => _step(await _post(
+      '/v1/native/login/$_flowId/terms',
+      {'accept': [for (final d in documents) {'id': d['id'], 'version': d['version']}]}));
+
+  /// 5. Canje del code: es el endpoint normal. Guardá los tokens en flutter_secure_storage.
+  Future<Map<String, dynamic>> redeem(String code) async {
+    final res = await _client.post(Uri.parse('$_base/oauth2/token'), body: {
+      'grant_type': 'authorization_code',
+      'client_id': _clientId,
+      'code': code,
+      'redirect_uri': _redirect,
+      'code_verifier': _verifier,
+    });
+    if (res.statusCode != 200) throw NativeLoginException(res.statusCode, 'invalid_grant');
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+}
+```
+
+La pantalla decide por el tipo de `NativeStep` (`switch`): `NeedMfa` abre la pantalla de código, `NeedTerms` la de aceptación y `Done` llama a `redeem`. Los errores se muestran siempre con el mismo texto (`invalid_grant` = "credenciales incorrectas"); `captcha_required` abre el widget de captcha y reintenta; `mfa_enrollment_required` manda a la persona al flujo de navegador de 10.9.3; con `429` esperá `retryAfterSeconds`. Tras un `redeem` correcto, el refresh y el logout son exactamente los de [10.9.3](#1093-la-app-login-refresh-api-step-up-y-logout).
+
+**Errores comunes.**
+
+- **Reusar el `flow_id` tras un error `404`**: el flujo se cerró (5 intentos fallidos, vencimiento o ya terminó). Llamá a `start` de nuevo con un `code_verifier` nuevo.
+- **Pasar el `federation_nonce` de otro flujo al SDK** (o reusar un `id_token`): `401 invalid_grant`. Cada `start` trae un nonce nuevo y cada `id_token` se acepta una vez.
+- **Apple con el nonce literal**: el `id_token` trae lo que recibió el SDK; con Apple hay que pasarle el SHA-256 hexadecimal (`appleNonce()`).
+- **Usar el client ID web como `aud`**: el servidor solo acepta los `nativeClientIds` de la fuente.
+- **Guardar la contraseña "para reintentar"**: no la guardes; pedila de nuevo.

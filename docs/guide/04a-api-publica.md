@@ -16,6 +16,7 @@ flowchart LR
   SPA -->|csrf| SES["/v1/session/csrf"]
   SPA -->|perfil, factores, sesiones| ME["/v1/me/*"]
   LUI["login-ui"] -->|login, MFA, passkey, consent| INT["/v1/interactions/:id/*"]
+  APP["App móvil propia"] -->|login sin navegador| NAT["/v1/native/login/*"]
   LUI -->|código del dispositivo| DVER["/v1/device/verify"]
   LUI -->|registro, reset| ACC["/v1/tenants/:slug/*"]
   LUI -->|branding, política de captcha| PUB["branding y captcha del tenant"]
@@ -58,6 +59,11 @@ La columna **Auth** usa estos términos:
 | POST      | `/v1/interactions/:id/passkey/options`                              | Interacción + CSRF                                 |
 | POST      | `/v1/interactions/:id/passkey/verify`                               | Interacción + CSRF                                 |
 | POST      | `/v1/interactions/:id/federate`                                     | Interacción + CSRF                                 |
+| POST      | `/v1/native/login/start`                                            | Pública (cliente nativo de confianza)              |
+| POST      | `/v1/native/login/:flow/password`                                   | `flow_id` + `client_id` + captcha si lo exige      |
+| POST      | `/v1/native/login/:flow/mfa`                                        | `flow_id` + `client_id`                            |
+| POST      | `/v1/native/login/:flow/terms` y `/terms/decline`                   | `flow_id` + `client_id`                            |
+| POST      | `/v1/native/login/:flow/federated`                                  | `flow_id` + `client_id` + `id_token` del IdP       |
 | POST      | `/v1/interactions/:id/consent`                                      | Interacción + CSRF                                 |
 | GET       | `/v1/interactions/:id/terms`                                        | Pública (`interaction_id`, ya autenticada)         |
 | POST      | `/v1/interactions/:id/terms`                                        | Interacción + CSRF                                 |
@@ -711,6 +717,143 @@ Errores: 400 (validación o código incorrecto, genérico), 403, 404, 429.
 ### GET /v1/federation/callback
 
 Navegación del navegador desde el IdP. Query: `code`, `state`, `error` (el resto se ignora). No lleva Origin ni CSRF: la protección es el `state` de un solo uso y el **binding al navegador**: el callback exige la cookie `__Secure-gd_fed_<id>` que fijó `GET /v1/federation/start` (login CSRF, RFC 6749 §10.12); sin ella, o con la de otra transacción, falla en genérico (`/error` de login-ui) sin canjear el código ni fijar la sesión, y borra la cookie (`Max-Age=0`). **Siempre `302`** a login-ui o a `/oauth2/authorize/resume`; si el login se completó, fija la cookie SSO. Los errores del IdP nunca se reenvían.
+
+### Login nativo sin navegador: /v1/native/login/*
+
+API JSON para que una **app móvil propia** inicie sesión sin abrir el navegador. **No es ROPC**: no existe `grant_type=password` (`POST /oauth2/token` lo rechaza con `unsupported_grant_type`). Toda la secuencia termina en un **authorization code atado a PKCE** que la app canjea en `POST /oauth2/token` con el grant `authorization_code` de siempre; por eso valen igual refresh con rotación, DPoP, claims, MFA por cliente, términos y auditoría. Es la misma interacción que `/oauth2/authorize` (misma validación de `redirect_uri`, scope, `acr_values` y PKCE) con otro transporte.
+
+**Cuándo usarla.** Solo para apps **propias y de confianza** (cliente `applicationType: native` **y** `trustedFirstParty: true`, sin `requireConsent`). Para todo lo demás, el flujo estándar con el navegador del sistema (RFC 8252, AppAuth) sigue siendo la opción por defecto: ver [10.9.5](./10-modos-de-integracion.md#1095-login-nativo-sin-navegador-solo-apps-propias). Cualquier otro cliente recibe `403 unauthorized_client` (auditado como `native.login.start`); un cliente inexistente o inactivo recibe lo mismo, para no enumerar clientes.
+
+```mermaid
+sequenceDiagram
+    participant App as App móvil
+    participant AS as auth-server
+    participant IdP as SDK de Google o Apple
+    App->>App: genera code_verifier y code_challenge S256
+    App->>AS: POST /v1/native/login/start
+    AS-->>App: flow_id, captcha, federation y federation_nonce
+    alt contraseña
+        App->>AS: POST /v1/native/login/FLOW/password
+    else Google o Apple
+        App->>IdP: iniciar sesión con federation_nonce
+        IdP-->>App: id_token
+        App->>AS: POST /v1/native/login/FLOW/federated
+    end
+    opt segundo factor
+        AS-->>App: next mfa con los factores
+        App->>AS: POST /v1/native/login/FLOW/mfa
+    end
+    opt términos pendientes
+        AS-->>App: next terms con los documentos
+        App->>AS: POST /v1/native/login/FLOW/terms
+    end
+    AS-->>App: next done con code y state
+    App->>AS: POST /oauth2/token con code y code_verifier
+    AS-->>App: access, refresh e id token
+```
+
+**Seguridad.** El `flow_id` es el id opaco de la interacción (256 bits CSPRNG; en la base solo su HMAC), vale lo que `OAUTH_INTERACTION_TTL_SECONDS` y **solo con el `client_id` que lo creó**: todo paso lleva `client_id`, y un flujo inexistente, vencido, de otro cliente o de navegador es `404` indistinguible. **No hay cookies** (no se fija SSO ni se lee ninguna), así que CSRF no aplica —no hay sesión ambiente que otro sitio pueda usar— y CORS tampoco (son llamadas de una app, no de una página). Rate limit estricto por IP (`FORM_THROTTLE_LIMIT`); además, **5 intentos fallidos** en un paso (contraseña, id_token o segundo factor) cierran el flujo y hay que empezar de nuevo. La contraseña pasa por el mismo camino que la pantalla de login: captcha con su escalada, bloqueo por IP, política de login, rehash y auditoría (con `origin: "native"` en el detalle de `LOGIN_*` y `MFA_*`). Los errores son genéricos: contraseña mala y cuenta inexistente dan la misma respuesta.
+
+**Errores.** Cuerpo `{ "error", "error_description" }` con texto fijo (nunca texto del IdP):
+
+| `error`                   | HTTP | Cuándo                                                                                                                                   |
+| ------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_request`         | 400  | Falta un campo, PKCE ausente o `plain`, `redirect_uri` no registrada, `prompt=consent`, campos desconocidos. Con flujo inexistente, 404. |
+| `unauthorized_client`     | 403  | El cliente no es nativo de confianza, está inactivo, no existe, exige consentimiento o el tenant está inactivo.                          |
+| `login_required`          | 400  | `prompt=none` (no hay sesión de navegador que reutilizar).                                                                               |
+| `invalid_grant`           | 401  | Contraseña, código MFA o `id_token` inválidos (mismo mensaje en todos los casos).                                                        |
+| `captcha_required`        | 403  | El tenant exige captcha en `login` y falta el token, o es inválido o ya se usó.                                                          |
+| `mfa_enrollment_required` | 403  | La cuenta debe **registrar** un factor (QR, passkey): se hace con el flujo de navegador.                                                 |
+| `access_denied`           | 403  | Rechazó los términos.                                                                                                                    |
+| `temporarily_unavailable` | 429  | Rate limit o bloqueo por IP; lleva `Retry-After`.                                                                                        |
+
+#### POST /v1/native/login/start
+
+```bash
+curl -sS https://auth.example.com/v1/native/login/start \
+  -H "Content-Type: application/json" \
+  -d '{"client_id":"cl_EXAMPLE","redirect_uri":"com.example.app:/oauth2redirect",
+       "scope":"openid profile email","code_challenge":"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+       "code_challenge_method":"S256","state":"st-1","nonce":"n-1"}'
+```
+
+Cuerpo: `client_id` y `redirect_uri` (exacta, o loopback con puerto variable), `code_challenge` (43 a 128) y `code_challenge_method` (**solo `S256`**) son obligatorios; `scope`, `state`, `nonce`, `acr_values` y `prompt` (`login`; `none` da `login_required`; `consent` y `select_account` no existen sin pantallas) son opcionales; `ui_locales` se acepta y se ignora.
+
+```json
+{
+  "flow_id": "kP3x...EXAMPLE",
+  "expires_in": 600,
+  "next": "password",
+  "captcha": { "header": "X-Captcha-Token", "actions": { "login": { "site_key": "sk_EXAMPLE" } } },
+  "federation": [
+    {
+      "source": "src_EXAMPLE",
+      "kind": "google",
+      "name": "Google",
+      "native_client_ids": ["1234-ios.apps.example.com"]
+    }
+  ],
+  "federation_nonce": "Zm9v...EXAMPLE"
+}
+```
+
+`next` es siempre `password` (un paso "identify" previo revelaría si la cuenta existe). `captcha.actions` está vacío si el tenant no exige captcha; si lo exige, la app obtiene el token con el widget o el API de captcha de [la sección 10](#10-captcha) y lo manda en `X-Captcha-Token` (un solo uso). `federation` lista solo las fuentes de Google, Apple u OIDC con `nativeClientIds`; `federation_nonce` es el nonce de **este flujo** que la app pasa al SDK del IdP.
+
+#### POST /v1/native/login/:flow/password
+
+```bash
+curl -sS https://auth.example.com/v1/native/login/FLOW_ID/password \
+  -H "Content-Type: application/json" -H "X-Captcha-Token: gct1.EXAMPLE" \
+  -d '{"client_id":"cl_EXAMPLE","username":"ana@example.com","password":"correct horse battery staple"}'
+```
+
+`username` es el correo (1 a 254); `password`, 1 a 128 caracteres (`MAX_PASSWORD_LENGTH`). Respuestas `200` (el campo `next` dice qué sigue):
+
+```json
+{ "next": "done", "code": "AbC...EXAMPLE", "state": "st-1", "iss": "https://auth.example.com" }
+{ "next": "mfa", "mfa": { "factors": [{ "id": "f_EXAMPLE", "type": "totp", "label": null, "destination": null }], "recovery": true } }
+{ "next": "terms", "documents": [{ "id": "doc_EXAMPLE", "type": "terms", "version": 3, "required": true, "effectiveFrom": "2027-01-01T00:00:00.000Z", "content": { "es": { "url": "https://example.com/terminos" } } }] }
+```
+
+#### POST /v1/native/login/:flow/mfa
+
+`{ "client_id", "action": "verify", "method": "totp"|"otp"|"recovery", "code", "factor_id"? }` comprueba el código y responde como `password` (`done` o `terms`). `{ "client_id", "action": "send_otp", "factor_id" }` envía el código por email o SMS con el envío existente y responde `{ "sent": true }`. **WebAuthn no se ofrece** en el flujo nativo (necesita el origen de una página web; los factores `webauthn` no aparecen en `factors`) y **no se puede enrolar** un factor: con `mustEnroll` la respuesta es `403 mfa_enrollment_required` y la app debe usar el flujo de navegador. Un código inválido es `401 invalid_grant`; 5 fallos cierran el flujo.
+
+#### POST /v1/native/login/:flow/terms y /terms/decline
+
+`{ "client_id", "accept": [{ "id": "doc_EXAMPLE", "version": 3 }] }` debe cubrir **todos** los documentos pendientes con su versión vigente (si cambió mientras la app lo mostraba, `400`: se vuelve a pedir). Responde `done`. `/terms/decline` (`{ "client_id" }`) cancela el flujo con `403 access_denied`.
+
+#### POST /v1/native/login/:flow/federated
+
+La app obtiene el `id_token` con el SDK nativo de Google o Apple y lo entrega. Al SDK le pasa el nonce del flujo: con **Google**, `federation_nonce` tal cual (el IdP lo copia literal al `id_token`); con **Apple**, el **SHA-256 en hexadecimal** de `federation_nonce` (Apple copia al `id_token` lo que recibe, y guardian compara contra ese hash). Un nonce que no corresponde al flujo se rechaza:
+
+```bash
+curl -sS https://auth.example.com/v1/native/login/FLOW_ID/federated \
+  -H "Content-Type: application/json" \
+  -d '{"client_id":"cl_EXAMPLE","source":"src_EXAMPLE","id_token":"eyJ...EXAMPLE",
+       "user":{"name":{"firstName":"Ada","lastName":"Lovelace"}}}'
+```
+
+`user` es solo de Apple y solo del primer login (no verificado: completa un nombre vacío). `nonce` es opcional; si viene, debe ser el `federation_nonce` del flujo. El servidor verifica **firma** (JWKS del emisor de la fuente, nunca `none` ni simétricos), **`iss`** (el de la fuente; Google también `accounts.google.com`), **`aud` ∈ `nativeClientIds`** de la fuente (los client IDs de iOS y Android; el client web no sirve), `exp`/`iat`/`nbf` con el skew configurado, **`nonce`** (Google: literal; Apple: SHA-256 hexadecimal del `federation_nonce`) y `hd` si la fuente restringe dominios de Workspace. El `id_token` se acepta **una sola vez** (su hash entra al almacén anti-replay hasta su `exp`). Después corre la **misma lógica que el callback web** (`FederationService.loginWithClaims`): JIT con las reglas de la fuente, vínculo por email verificado si `linkByVerifiedEmail`, MFA local según la política y auditoría. Respuesta como `password`.
+
+La lista `nativeClientIds` se carga en la config de la fuente con la API de administración existente (4b, fuentes de identidad) o en la consola (Fuentes → campo _Client IDs de las apps móviles propias_); sin ella la fuente no acepta `id_token`s nativos:
+
+```bash
+curl -sS -X PATCH "$AS/v1/admin/tenants/$T/identity-sources/$SRC" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"config":{"clientId":"WEB_CLIENT.apps.example.com","nativeClientIds":["1234-ios.apps.example.com","5678-android.apps.example.com"]}}'
+```
+
+#### Canje del code
+
+```bash
+curl -sS https://auth.example.com/oauth2/token \
+  -d grant_type=authorization_code -d client_id=cl_EXAMPLE \
+  -d code=AbC...EXAMPLE -d redirect_uri=com.example.app:/oauth2redirect \
+  -d code_verifier=VERIFIER_DE_LA_APP
+```
+
+El descubrimiento (`/.well-known/openid-configuration`) **no** publica este endpoint: no es parte de ningún estándar y el repo no define extensiones propias en la metadata; la app lo conoce por configuración.
 
 ### Registro, verificación y reset: /v1/tenants/:slug/*
 
