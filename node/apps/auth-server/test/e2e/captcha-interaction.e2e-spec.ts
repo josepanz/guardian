@@ -159,7 +159,7 @@ describe("captcha: señales de interacción", () => {
       { interacted: "yes" },
       { desconocida: 1 },
     ]) {
-      await redeem(s, ticket, bad as JsonObject).expect(400);
+      await redeem(s, ticket, bad).expect(400);
     }
   });
 

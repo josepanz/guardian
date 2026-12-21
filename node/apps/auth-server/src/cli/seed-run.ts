@@ -25,6 +25,11 @@ import {
   type FederationSeedReport,
 } from "./seed-federation";
 import { applyLegalDocuments, type LegalSeedReport } from "./seed-legal";
+import {
+  applyOAuthClients,
+  type OAuthClientSeedDeps,
+  type OAuthClientSeedReport,
+} from "./seed-oauth-clients";
 import { applyResources, type ResourceSeedReport } from "./seed-resources";
 import {
   applyCaptchaSites,
@@ -53,6 +58,8 @@ export interface SeedReport {
   readonly legalDocuments?: LegalSeedReport;
   /** Solo si el seed declara `federationSources`. */
   readonly federationSources?: FederationSeedReport;
+  /** Solo si el seed declara `oauthClients`. */
+  readonly oauthClients?: OAuthClientSeedReport;
 }
 
 /** Dependencias de los sitios de captcha (solo se construyen si el seed declara sitios). */
@@ -160,6 +167,7 @@ export async function runSeed(
   env: RawEnv,
   captcha?: CaptchaSeedDeps,
   federation?: FederationSeedDeps,
+  oauthClientDeps?: OAuthClientSeedDeps,
 ): Promise<SeedReport> {
   // Argon2id es costoso: se calcula antes de abrir la transacción (y se descarta si el admin ya existe).
   const passwordHash = await hashPassword(plan.admin.password);
@@ -253,6 +261,17 @@ export async function runSeed(
           randomUuid,
         );
       }
+      // Después de `resources`: un M2M recibe permisos de recursos declarados en el mismo seed.
+      let oauthClients: OAuthClientSeedReport | undefined;
+      if (plan.oauthClients.length > 0) {
+        if (oauthClientDeps === undefined) throw new Error("OAUTH_CLIENT_DEPS_MISSING");
+        oauthClients = await applyOAuthClients(
+          tx,
+          tenant.row.id,
+          plan.oauthClients,
+          oauthClientDeps,
+        );
+      }
       return {
         tenant: tenant.outcome,
         identitySource: source.outcome,
@@ -264,6 +283,7 @@ export async function runSeed(
         ...(resources === undefined ? {} : { resources }),
         ...(legalDocuments === undefined ? {} : { legalDocuments }),
         ...(federationSources === undefined ? {} : { federationSources }),
+        ...(oauthClients === undefined ? {} : { oauthClients }),
       };
     },
   );

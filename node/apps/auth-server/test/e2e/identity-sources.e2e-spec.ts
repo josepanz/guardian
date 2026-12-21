@@ -489,6 +489,21 @@ describe("oidc-federation (IdP falso con jose)", () => {
       expect(ssoSet(res)).toBe(false);
       expect(env.t.prisma.user.rows.some((u) => u.externalId === "cs-1")).toBe(false);
       expect(idp.tokenRequests.every((r) => r.get("code") !== flow.code)).toBe(true); // no se canjeó el code
+      // el desajuste queda auditado, con la fuente y la interacción pero sin cookie, hash ni state
+      const events = env.t.prisma.auditEvent.rows.filter(
+        (e) => e.action === "federation.binding-mismatch",
+      );
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        code: "FEDERATION_BINDING_MISMATCH",
+        outcome: "denied",
+        actor: "anonymous",
+      });
+      const detail = events[0]?.detail as Record<string, unknown>;
+      expect(Object.keys(detail).sort()).toEqual(["interaction", "source"]);
+      const dump = JSON.stringify(events[0]);
+      expect(dump).not.toContain(flow.state);
+      expect(dump).not.toContain(flow.cookie.split("=")[1] ?? "x");
       // la transacción quedó consumida: ni con la cookie correcta se puede reintentar
       expectFailure(await callback({ code: flow.code, state: flow.state }, flow.cookie));
     });

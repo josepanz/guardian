@@ -21,6 +21,7 @@ import {
 import { OutboundError, OutboundService } from "../../src/modules/outbound/outbound.service";
 import { WebhookDispatcherService } from "../../src/modules/webhooks/webhook-dispatcher.service";
 import { WebhookEventsService } from "../../src/modules/webhooks/webhook-events.service";
+import { WebhookMetricsService } from "../../src/modules/webhooks/webhook-metrics.service";
 
 const HOOK = "https://hooks.example.com/in";
 
@@ -287,6 +288,25 @@ describe("eventos de negocio por webhook (e2e, sin base)", () => {
       expect(ep).toMatchObject({ lastStatus: 204 });
       // un ciclo más no vuelve a entregar
       expect(await dispatcher.runOnce()).toMatchObject({ claimed: 0 });
+    });
+
+    it("métricas (20f): cada resultado y cada intento se cuentan con etiquetas acotadas", async () => {
+      await setup({ backoffBaseMs: 1000, backoffMaxMs: 60_000, maxRetries: 3 });
+      const metrics = t.app.get(WebhookMetricsService);
+      const deliveries = vi.spyOn(metrics, "delivery");
+      const attempts = vi.spyOn(metrics, "attempt");
+      const spy = vi
+        .spyOn(outbound, "request")
+        .mockImplementation(() => Promise.resolve(res(spy.mock.calls.length < 2 ? 503 : 204)));
+      await dispatcher.runOnce();
+      t.clock.advanceSeconds(2);
+      await dispatcher.runOnce();
+      expect(deliveries.mock.calls).toEqual([
+        ["retried", "HTTP_503"],
+        ["delivered", null],
+      ]);
+      expect(attempts.mock.calls.map(([status]) => status)).toEqual([503, 204]);
+      expect(await metrics.snapshot()).toEqual({ pending: 0, oldestAgeSeconds: 0 });
     });
 
     it("transitorio: reintenta con backoff persistido (sin dormir) y conserva el mismo id", async () => {

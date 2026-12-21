@@ -58,6 +58,7 @@ import { OpaqueTokenService } from "../oauth/opaque-token.service";
 import { OutboundService, jsonObjectOf } from "../outbound/outbound.service";
 import { publicJwksFrom } from "../tokens/jwks";
 import { buildAppleClientSecret, parseApplePrivateKey } from "./apple-client-secret";
+import { AuditService } from "../audit/audit.service";
 import { bindingCookieName, bindingMatches, serializeBindingCookie } from "./federation-binding";
 import {
   acceptedAudiences,
@@ -116,10 +117,47 @@ export class FederationService {
     private readonly resolver: ExternalUserResolver,
     private readonly secrets: SourceSecretService,
     private readonly mfa: MfaService,
+    private readonly audit: AuditService,
   ) {}
 
   redirectUri(): string {
     return `${this.config.issuer}/v1/federation/callback`;
+  }
+
+  /**
+   * Auditoría de un binding que no coincide (posible login CSRF o cookie perdida): solo ids internos
+   * de la fuente y de la interacción; NUNCA el valor de la cookie, su hash ni el `state`.
+   */
+  private async auditBindingMismatch(
+    tx: FederationTransaction,
+    interactionId: string,
+  ): Promise<void> {
+    try {
+      const [tenant, source, interaction] = await Promise.all([
+        this.prisma.tenant.findFirst({ where: { id: tx.tenantId } }),
+        this.prisma.identitySource.findFirst({ where: { id: tx.identitySourceId } }),
+        this.prisma.oAuthInteraction.findFirst({
+          where: {
+            idHash: { in: this.opaque.candidates("interaction", interactionId).map((c) => c.hash) },
+          },
+        }),
+      ]);
+      await this.audit.recordSafe({
+        scope: tenant === null ? "scope:global" : `tenant:${tenant.publicId}`,
+        tenantId: tx.tenantId,
+        actor: "anonymous",
+        action: "federation.binding-mismatch",
+        ...(source === null ? {} : { resource: `identity-source:${source.publicId}` }),
+        outcome: "denied",
+        reason: "BINDING_MISMATCH",
+        detail: {
+          ...(source === null ? {} : { source: source.publicId }),
+          ...(interaction === null ? {} : { interaction: interaction.id }),
+        },
+      });
+    } catch {
+      this.logger.error("No se pudo auditar federation-binding-mismatch");
+    }
   }
 
   private fail(interactionId: string | undefined): FederationOutcome {
@@ -176,7 +214,10 @@ export class FederationService {
   async start(
     interactionId: string,
     sourcePublicId: string,
+    cookieHeader?: string,
   ): Promise<{ readonly redirectUrl: string; readonly setCookie: string }> {
+    // Binding de la interacción al navegador (20d): el inicio es una navegación top-level (cookie Lax).
+    await this.interactions.assertBrowser(interactionId, cookieHeader);
     const { i, source, cfg, url, clientId } = await this.prepare(interactionId, sourcePublicId);
 
     const state = randomToken(32);
@@ -291,6 +332,7 @@ export class FederationService {
         : this.opaque.candidates("federation-binding", binding).map((c) => c.hash);
     if (!bindingMatches(secret.binding, presented)) {
       this.logger.warn("federation-binding-mismatch");
+      await this.auditBindingMismatch(tx, secret.interactionId);
       return this.fail(undefined);
     }
     const back = secret.interactionId;
@@ -304,28 +346,8 @@ export class FederationService {
         return this.fail(undefined);
       }
       const payload = await this.exchange(source, code, secret);
-      const cfg = asConfig(source.config);
-      const email = payload[cfgString(cfg, "emailClaim") ?? "email"];
-      const claimName = payload[cfgString(cfg, "nameClaim") ?? "name"];
-      // El nombre de Apple (`user`) no está verificado: solo rellena si el id_token no trae uno.
-      const name =
-        typeof claimName === "string" && claimName !== ""
-          ? claimName
-          : providerOf(cfg) === "apple"
-            ? appleDisplayName(query.user)
-            : undefined;
-      const idpVerified = claimIsTrue(payload.email_verified);
-      const verified = idpVerified || cfgBool(cfg, "trustUnverifiedEmail") === true;
-      const user = await this.resolver.resolve(source, {
-        subject: String(payload.sub),
-        email: verified && typeof email === "string" ? email : undefined,
-        emailVerified: verified,
-        emailVerifiedByIdp: idpVerified,
-        displayName: name,
-        attributes: payload,
-      });
-      if (user === null) return this.fail(back);
-      const login = await this.closeOrChallenge(loaded, source, user, payload.amr);
+      const login = await this.loginWithClaims(loaded, source, payload, query.user);
+      if (login === null) return this.fail(back);
       const next =
         login.next.next === "mfa"
           ? this.uiUrl("/login", back) // login-ui elige `mfa` o `enroll` según el estado del usuario
@@ -344,6 +366,42 @@ export class FederationService {
       this.logger.warn(`Federación rechazada (${code2})`);
       return this.fail(back);
     }
+  }
+
+  /**
+   * Claims YA verificados del IdP -> usuario local (JIT, vínculo por email verificado, resincronización)
+   * y cierre o desafío MFA de la interacción. Es el tramo común del callback web y del login nativo con
+   * `id_token` (`NativeFederationService`): una sola lógica de aprovisionamiento y vínculo. `null` si
+   * no hay usuario utilizable (sin email, JIT denegado o usuario no activo).
+   */
+  async loginWithClaims(
+    loaded: LoadedInteraction,
+    source: IdentitySourceRow,
+    payload: Readonly<Record<string, unknown>>,
+    appleUser: string | undefined,
+  ): Promise<LoginResult | null> {
+    const cfg = asConfig(source.config);
+    const email = payload[cfgString(cfg, "emailClaim") ?? "email"];
+    const claimName = payload[cfgString(cfg, "nameClaim") ?? "name"];
+    // El nombre de Apple (`user`) no está verificado: solo rellena si el id_token no trae uno.
+    const name =
+      typeof claimName === "string" && claimName !== ""
+        ? claimName
+        : providerOf(cfg) === "apple"
+          ? appleDisplayName(appleUser)
+          : undefined;
+    const idpVerified = claimIsTrue(payload.email_verified);
+    const verified = idpVerified || cfgBool(cfg, "trustUnverifiedEmail") === true;
+    const user = await this.resolver.resolve(source, {
+      subject: String(payload.sub),
+      email: verified && typeof email === "string" ? email : undefined,
+      emailVerified: verified,
+      emailVerifiedByIdp: idpVerified,
+      displayName: name,
+      attributes: { ...payload },
+    });
+    if (user === null) return null;
+    return this.closeOrChallenge(loaded, source, user, payload.amr);
   }
 
   /**
@@ -478,7 +536,8 @@ export class FederationService {
       throw new GuardianError("FEDERATION_SUB");
   }
 
-  private async jwksFor(source: IdentitySourceRow, cfg: ConfigObject): Promise<PublicJwk[]> {
+  /** JWKS del IdP de la fuente (estática en la config o por `jwksUri`, con caché corta). */
+  async jwksFor(source: IdentitySourceRow, cfg: ConfigObject): Promise<PublicJwk[]> {
     const inline = publicJwksFrom(cfg.jwks);
     if (inline.length > 0) return inline;
     const uri = cfgString(cfg, "jwksUri");

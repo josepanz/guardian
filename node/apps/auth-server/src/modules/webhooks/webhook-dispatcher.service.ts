@@ -25,6 +25,7 @@ import {
 import { OutboundError } from "../outbound/outbound.service";
 import { definitionOf } from "./event-catalog";
 import { buildEnvelope, eventHeaders } from "./webhook-envelope";
+import { WebhookMetricsService } from "./webhook-metrics.service";
 
 export const LEASE_MS = 60_000;
 export const INACTIVE_RECHECK_MS = 60_000;
@@ -50,6 +51,7 @@ export class WebhookDispatcherService {
     private readonly prisma: PrismaService,
     private readonly clock: ClockService,
     private readonly signer: WebhookSignerService,
+    private readonly metrics: WebhookMetricsService,
   ) {}
 
   /** Un ciclo: reclama hasta `dispatchBatch` entregas vencidas y hace un intento de cada una. */
@@ -90,6 +92,7 @@ export class WebhookDispatcherService {
           data: { lockedUntil: null, nextAttemptAt: new Date(now.getTime() + 30_000) },
         });
         sum.retried += 1;
+        this.metrics.delivery("retried", "UNEXPECTED");
       }
     }
     return sum;
@@ -115,6 +118,7 @@ export class WebhookDispatcherService {
           nextAttemptAt: new Date(now.getTime() + INACTIVE_RECHECK_MS),
         },
       });
+      this.metrics.delivery("retried", "ENDPOINT_INACTIVE");
       return "retried";
     }
     const tenant = await this.prisma.tenant.findFirst({ where: { id: row.tenantId } });
@@ -126,6 +130,7 @@ export class WebhookDispatcherService {
     let retryAfterMs: number | undefined;
     let errorCode: string | null = null;
     let transient = false;
+    const started = Date.now();
     try {
       const res = await this.signer.deliverOnce(
         {
@@ -137,6 +142,7 @@ export class WebhookDispatcherService {
         eventHeaders(envelope, attemptNo),
       );
       status = res.status;
+      this.metrics.attempt(status, Date.now() - started);
       if (res.status < 400) {
         return await this.settle(
           row,
@@ -156,6 +162,7 @@ export class WebhookDispatcherService {
       if (Number.isFinite(ra) && ra >= 0) retryAfterMs = ra * 1000;
     } catch (e) {
       if (!(e instanceof OutboundError)) throw e;
+      if (e.code !== "CIRCUIT_OPEN") this.metrics.attempt(0, Date.now() - started);
       errorCode = e.code;
       transient = RETRYABLE_ERRORS.has(e.code);
       if (e.code === "CIRCUIT_OPEN") {
@@ -170,6 +177,7 @@ export class WebhookDispatcherService {
             ),
           },
         });
+        this.metrics.delivery("retried", "CIRCUIT_OPEN");
         return "retried";
       }
     }
@@ -214,6 +222,7 @@ export class WebhookDispatcherService {
       },
     });
     await this.touchEndpoint(endpoint, status, now);
+    this.metrics.delivery("retried", errorCode);
     return "retried";
   }
 
@@ -236,6 +245,7 @@ export class WebhookDispatcherService {
     if (endpoint !== undefined && data.lastStatus !== undefined) {
       await this.touchEndpoint(endpoint, data.lastStatus, now);
     }
+    this.metrics.delivery(data.status, data.lastError);
     return data.status;
   }
 

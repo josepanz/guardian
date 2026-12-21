@@ -27,6 +27,20 @@ describe.skipIf(url === undefined)("migraciones sobre PostgreSQL real", () => {
     expect(rows.every((r) => r.finished_at !== null && r.rolled_back_at === null)).toBe(true);
   });
 
+  it("oleada 20d: contador de App Attest BIGINT (uint32) y columna de binding de la interacción", async () => {
+    const cols = await prisma.$queryRaw<
+      { table_name: string; column_name: string; data_type: string }[]
+    >`
+      SELECT table_name, column_name, data_type FROM information_schema.columns
+      WHERE table_schema = ${schemaOf(url ?? "")}
+        AND ((table_name = 'app_attest_key' AND column_name = 'counter')
+          OR (table_name = 'oauth_interaction' AND column_name = 'browser_binding_hash'))`;
+    const type = (t: string, c: string) =>
+      cols.find((x) => x.table_name === t && x.column_name === c)?.data_type;
+    expect(type("app_attest_key", "counter")).toBe("bigint");
+    expect(type("oauth_interaction", "browser_binding_hash")).toBe("text");
+  });
+
   it("las tablas clave existen con sus nombres snake_case", async () => {
     const rows = await prisma.$queryRaw<{ tablename: string }[]>`
       SELECT tablename FROM pg_tables WHERE schemaname = ${schemaOf(url ?? "")}`;

@@ -220,6 +220,97 @@ describe("recursos y permisos de aplicación (e2e, sin base)", () => {
       ).toEqual(["orders:read"]);
     });
 
+    it("asigna permisos a un cliente M2M (20e): allowlist y client_credentials, step-up, reemplazo y auditoría", async () => {
+      const mk = async (over: Record<string, unknown>): Promise<string> =>
+        String(
+          bodyOf(
+            await admin
+              .post(`/v1/admin/tenants/${a.tenant.publicId}/clients`, {
+                name: "Servicio",
+                type: "confidential",
+                grantTypes: ["client_credentials"],
+                scopes: ["reports:read"],
+                audiences: [AUDIENCE],
+                ...over,
+              })
+              .expect(201),
+          ).id,
+        );
+      const clientPublicId = await mk({});
+      const url = `${BASE(a)}/${resourceId}/clients/${clientPublicId}/permissions`;
+      const denied = await weak.put(url, { permissions: ["orders:read"] }).expect(401);
+      expect(denied.headers["www-authenticate"]).toContain("insufficient_user_authentication");
+      await nobody.put(url, { permissions: ["orders:read"] }).expect(403);
+      await other.put(url, { permissions: [] }).expect(404);
+      // Clave fuera del catálogo del recurso.
+      expect(
+        bodyOf(await admin.put(url, { permissions: ["billing:read"] }).expect(422)).reasons,
+      ).toContain("permissions");
+      const ok = await admin.put(url, { permissions: ["orders:write", "orders:read"] }).expect(200);
+      expect(bodyOf(ok)).toMatchObject({
+        clientId: clientPublicId,
+        clientName: "Servicio",
+        permissions: ["orders:read", "orders:write"],
+      });
+      expect((await admin.get(`${BASE(a)}/${resourceId}/client-grants`).expect(200)).body).toEqual([
+        {
+          clientId: clientPublicId,
+          clientName: "Servicio",
+          permissions: ["orders:read", "orders:write"],
+        },
+      ]);
+      await nobody.get(`${BASE(a)}/${resourceId}/client-grants`).expect(403);
+      // Reemplazo (no suma) y vaciar quita todo.
+      await admin.put(url, { permissions: ["orders:read"] }).expect(200);
+      expect(
+        (
+          (await admin.get(`${BASE(a)}/${resourceId}/client-grants`).expect(200)).body as {
+            permissions: string[];
+          }[]
+        )[0]?.permissions,
+      ).toEqual(["orders:read"]);
+      await admin.put(url, { permissions: [] }).expect(200);
+      expect((await admin.get(`${BASE(a)}/${resourceId}/client-grants`).expect(200)).body).toEqual(
+        [],
+      );
+      // Un cliente sin el recurso en su allowlist, o sin client_credentials, no puede recibirlos.
+      const noAud = await mk({ audiences: ["https://otro.example.org"] });
+      expect(
+        bodyOf(
+          await admin
+            .put(`${BASE(a)}/${resourceId}/clients/${noAud}/permissions`, {
+              permissions: ["orders:read"],
+            })
+            .expect(422),
+        ).reasons,
+      ).toContain("client.audience");
+      const spa = await mk({
+        type: "public",
+        tokenEndpointAuthMethod: "none",
+        grantTypes: ["authorization_code"],
+        redirectUris: ["https://app.example.com/cb"],
+        allowedOrigins: ["https://app.example.com"],
+        scopes: ["openid"],
+      });
+      expect(
+        bodyOf(
+          await admin
+            .put(`${BASE(a)}/${resourceId}/clients/${spa}/permissions`, {
+              permissions: ["orders:read"],
+            })
+            .expect(422),
+        ).reasons,
+      ).toContain("client.grant");
+      await admin
+        .put(`${BASE(a)}/${resourceId}/clients/inexistente/permissions`, {
+          permissions: [],
+        })
+        .expect(404);
+      expect(t.prisma.auditEvent.rows.map((r) => String(r.action))).toContain(
+        "admin.resources.grant-client",
+      );
+    });
+
     it("borrar un permiso quita sus asignaciones; borrar y restaurar el recurso (vuelve disabled)", async () => {
       const detail = bodyOf(await admin.get(`${BASE(a)}/${resourceId}`).expect(200));
       const read = (detail.permissions as { id: string; key: string }[]).find(
@@ -267,6 +358,7 @@ describe("recursos y permisos de aplicación (e2e, sin base)", () => {
     let spa: ClientSeed;
     let m2m: ClientSeed;
     let clerk: Row;
+    let ordersId = "";
 
     const permissionsOf = async (token: string): Promise<unknown> =>
       (await verifyAccessToken(t, token, AUDIENCE)).permissions;
@@ -307,6 +399,7 @@ describe("recursos y permisos de aplicación (e2e, sin base)", () => {
       world = await seedWorld(t);
       const tid = world.tenant.id;
       const orders = await resource(tid, AUDIENCE, ["orders:read", "orders:write", "orders:*"]);
+      ordersId = orders.id;
       const billing = await resource(tid, BILLING, ["billing:read"]);
       const roleA = await makeRole(t, tid, "orders-clerk", []);
       const roleB = await makeRole(t, tid, "billing-viewer", []);
@@ -438,18 +531,59 @@ describe("recursos y permisos de aplicación (e2e, sin base)", () => {
       return (await verifyAccessToken(t, token, aud)).permissions;
     }
 
-    it("M2M: permisos = scopes del cliente que están en el catálogo del recurso", async () => {
-      const res = await request(t.app.getHttpServer())
+    it("M2M (20e): permisos = los ASIGNADOS al cliente (∩ catálogo); el scope solo acota", async () => {
+      const call = async (client: ClientSeed, scope: string): Promise<unknown> => {
+        const res = await request(t.app.getHttpServer())
+          .post("/oauth2/token")
+          .set("Authorization", basic(client.clientId, client.secret ?? ""))
+          .type("form")
+          .send({ grant_type: "client_credentials", scope, resource: AUDIENCE })
+          .expect(200);
+        return permissionsOf(String(bodyOf(res).access_token));
+      };
+      // Sin asignación: tener el scope NO da el permiso.
+      expect(await call(m2m, "orders:read reports:read")).toEqual([]);
+      const orders = await t.prisma.resourcePermission.findMany({
+        where: { tenantId: world.tenant.id },
+      });
+      const idOf = (key: string): string =>
+        String(orders.find((p) => p.key === key && p.resourceId === ordersId)?.id);
+      await t.prisma.clientResourcePermission.create({
+        data: {
+          tenantId: world.tenant.id,
+          clientId: m2m.id,
+          resourcePermissionId: idOf("orders:read"),
+        },
+      });
+      await t.prisma.clientResourcePermission.create({
+        data: {
+          tenantId: world.tenant.id,
+          clientId: m2m.id,
+          resourcePermissionId: idOf("orders:write"),
+        },
+      });
+      // Lo asignado, aunque el scope pedido no sea del catálogo; permisos fuera del catálogo no aparecen.
+      expect(await call(m2m, "reports:read")).toEqual(["orders:read", "orders:write"]);
+      // El scope acota, nunca amplía (reports:read no es del catálogo).
+      expect(await call(m2m, "orders:read reports:read")).toEqual(["orders:read"]);
+      // Un permiso de OTRO recurso asignado al cliente no sale en el token de este.
+      const billingPerm = String(
+        (await t.prisma.resourcePermission.findMany({ where: { key: "billing:read" } }))[0]?.id,
+      );
+      await t.prisma.clientResourcePermission.create({
+        data: { tenantId: world.tenant.id, clientId: m2m.id, resourcePermissionId: billingPerm },
+      });
+      expect(await call(m2m, "reports:read")).toEqual(["orders:read", "orders:write"]);
+      // Si el recurso sale de la allowlist del cliente, ya no se asignan (el token tampoco lo emite).
+      await t.prisma.client.update({ where: { id: m2m.id }, data: { audiences: [BILLING] } });
+      const gone = await request(t.app.getHttpServer())
         .post("/oauth2/token")
         .set("Authorization", basic(m2m.clientId, m2m.secret ?? ""))
         .type("form")
-        .send({
-          grant_type: "client_credentials",
-          scope: "orders:read reports:read",
-          resource: AUDIENCE,
-        })
-        .expect(200);
-      expect(await permissionsOf(String(bodyOf(res).access_token))).toEqual(["orders:read"]);
+        .send({ grant_type: "client_credentials", scope: "reports:read", resource: AUDIENCE })
+        .expect(400);
+      expect(gone.body).toMatchObject({ error: "invalid_target" });
+      await t.prisma.client.update({ where: { id: m2m.id }, data: { audiences: [AUDIENCE] } });
     });
 
     it("un `resource` fuera de la allowlist del cliente es invalid_target", async () => {

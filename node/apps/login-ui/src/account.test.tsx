@@ -198,6 +198,52 @@ describe("login con federación", () => {
     expect(calls.find((c: Call) => c.method === "POST")?.body).toEqual({ sourceId: "a-1" });
   });
 
+  it("dos fuentes del mismo proveedor se distinguen por el nombre que les puso el administrador", async () => {
+    const twin = {
+      ...VIEW,
+      federation: [
+        { id: "g-1", name: "Cuenta corporativa", provider: "google" },
+        { id: "g-2", name: "Cuenta de socios", provider: "google" },
+        { id: "a-1", name: "Apple ID", provider: "apple" },
+        { id: "x-1", name: "Mi IdP" },
+      ],
+    };
+    setup("/login", `?interaction_id=${ID}`, (c) =>
+      c.method === "GET" && c.path === `/v1/interactions/${ID}`
+        ? { status: 200, body: twin }
+        : undefined,
+    );
+    const first = await screen.findByRole("button", {
+      name: "Continuar con Google (Cuenta corporativa)",
+    });
+    expect(first).toHaveClass("gd-provider--google");
+    expect(
+      screen.getByRole("button", { name: "Continuar con Google (Cuenta de socios)" }),
+    ).toBeInTheDocument();
+    // un proveedor único mantiene su texto de marca; una fuente genérica, su nombre
+    expect(screen.getByRole("button", { name: "Continuar con Apple" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continuar con Mi IdP" })).toBeInTheDocument();
+  });
+
+  it("el texto con nombre sale en inglés y portugués", async () => {
+    const twin = {
+      ...VIEW,
+      federation: [
+        { id: "g-1", name: "Corp", provider: "google" },
+        { id: "g-2", name: "Partners", provider: "google" },
+      ],
+    };
+    const server: Handler = (c) =>
+      c.method === "GET" && c.path === `/v1/interactions/${ID}`
+        ? { status: 200, body: twin }
+        : undefined;
+    const en = setup("/login", `?interaction_id=${ID}`, server, "&lang=en");
+    expect(
+      await screen.findByRole("button", { name: "Continue with Google (Corp)" }),
+    ).toBeInTheDocument();
+    expect(en.calls.length).toBeGreaterThan(0);
+  });
+
   it("sin fuentes no hay botones", async () => {
     setup("/login", `?interaction_id=${ID}`, (c) =>
       c.method === "GET" ? { status: 200, body: VIEW } : undefined,

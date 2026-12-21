@@ -10,9 +10,12 @@
 // archivo GUARDIAN_SEED_SECRETS_OUT (0600), nunca a la salida.
 // `federationSources`: fuentes de login con Google/Apple; el secreto sale de una variable o archivo
 // (`secretEnv` / `secretFile`), nunca del seed.json.
+// `oauthClients`: clientes OAuth de ejemplo (web, spa, native, m2m); el secreto de web y m2m sale de una
+// variable o archivo (`secretEnv` / `secretFile`), nunca del seed.json.
 // Códigos de salida: 0 ok, 1 error de ejecución, 2 uso o configuración inválida.
 // Solo escribe estados y conteos: nunca contraseñas, hashes ni valores de variables.
 import "reflect-metadata";
+import { clientSecretHash } from "@josepanz/guardian-core";
 import { loadAppConfig, readProcessEnv } from "../core/config";
 import { PrismaService } from "../core/prisma/prisma.service";
 import { ClockService } from "../core/crypto/clock.service";
@@ -49,6 +52,7 @@ async function main(): Promise<number> {
   }
   const hasSites = plan.captchaSites.length > 0;
   const hasFederation = plan.federationSources.length > 0;
+  const hasClientSecrets = plan.oauthClients.some((c) => c.secret !== undefined);
   if (args.dryRun && !hasSites) {
     out({
       level: "info",
@@ -64,13 +68,23 @@ async function main(): Promise<number> {
             })),
           }
         : {}),
+      ...(plan.oauthClients.length > 0
+        ? {
+            oauthClients: plan.oauthClients.map((c) => ({
+              clientId: c.clientId,
+              kind: c.kind,
+              secretAvailable: c.secret !== undefined,
+            })),
+          }
+        : {}),
     });
     return 0;
   }
   const config = loadAppConfig();
   const prisma = new PrismaService(config);
-  // La master key solo se carga si hay sitios o fuentes federadas: cifran sus secretos con ella.
-  const keyRing = hasSites || hasFederation ? new KeyRingService(config, prisma) : undefined;
+  // La master key solo se carga si hay sitios, fuentes federadas o secretos de cliente: los sellan con ella.
+  const keyRing =
+    hasSites || hasFederation || hasClientSecrets ? new KeyRingService(config, prisma) : undefined;
   try {
     let captcha: CaptchaSeedDeps | undefined;
     if (keyRing !== undefined) await keyRing.onModuleInit();
@@ -107,6 +121,14 @@ async function main(): Promise<number> {
       sourceSecrets === undefined
         ? undefined
         : { seal: (id: string, secret: string) => sourceSecrets.seal(id, secret) },
+      keyRing === undefined
+        ? undefined
+        : {
+            hashSecret: (secret: string) => {
+              const version = keyRing.ring.activeVersion();
+              return { hash: clientSecretHash(keyRing.ring, version, secret, "issue"), version };
+            },
+          },
     );
     out({ level: "info", msg: "Seed aplicado", ...report });
     return 0;

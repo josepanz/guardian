@@ -59,6 +59,13 @@ export interface RoleGrantView {
   readonly permissions: readonly string[];
 }
 
+/** Permisos de un recurso asignados a un cliente M2M (20e). */
+export interface ClientGrantView {
+  readonly clientId: string;
+  readonly clientName: string;
+  readonly permissions: readonly string[];
+}
+
 export interface PermissionDraft {
   readonly key: string;
   readonly description?: unknown;
@@ -339,13 +346,13 @@ export class AdminResourcesService {
   }
 
   private async dropGrants(
-    tx: Pick<PrismaService, "roleResourcePermission">,
+    tx: Pick<PrismaService, "roleResourcePermission" | "clientResourcePermission">,
     permissions: readonly ResourcePermission[],
   ): Promise<void> {
     if (permissions.length === 0) return;
-    await tx.roleResourcePermission.deleteMany({
-      where: { resourcePermissionId: { in: permissions.map((p) => p.id) } },
-    });
+    const where = { resourcePermissionId: { in: permissions.map((p) => p.id) } };
+    await tx.roleResourcePermission.deleteMany({ where });
+    await tx.clientResourcePermission.deleteMany({ where });
   }
 
   // ------------------------------------------------------------------ asignación a roles
@@ -407,6 +414,75 @@ export class AdminResourcesService {
     return {
       roleId: role.publicId,
       roleName: role.name,
+      permissions: picked.map((p) => p.key).sort(),
+    };
+  }
+
+  // ------------------------------------------------------------------ asignación a clientes M2M (20e)
+
+  /** Clientes del tenant con permisos de este recurso (los sin asignación no aparecen). */
+  async clientGrants(tenantId: string, publicId: string): Promise<readonly ClientGrantView[]> {
+    const resource = await this.find(tenantId, publicId);
+    const catalog = await this.livePermissions(resource.id);
+    if (catalog.length === 0) return [];
+    const keyById = new Map(catalog.map((p) => [p.id, p.key]));
+    const links = await this.prisma.clientResourcePermission.findMany({
+      where: { tenantId, resourcePermissionId: { in: [...keyById.keys()] } },
+    });
+    if (links.length === 0) return [];
+    const clients = await this.prisma.client.findMany({
+      where: { tenantId, deletedAt: null, id: { in: [...new Set(links.map((l) => l.clientId))] } },
+    });
+    return clients
+      .map((client) => ({
+        clientId: client.publicId,
+        clientName: client.name,
+        permissions: links
+          .filter((l) => l.clientId === client.id)
+          .flatMap((l) => keyById.get(l.resourcePermissionId) ?? [])
+          .sort(),
+      }))
+      .sort((a, b) => a.clientName.localeCompare(b.clientName));
+  }
+
+  /**
+   * Reemplaza los permisos de este recurso que tiene un cliente M2M (lista vacía = quita todos). Solo
+   * un cliente con `client_credentials` y con el recurso en su allowlist `audiences` puede recibirlos;
+   * quitar siempre se puede (limpieza). Una clave fuera del catálogo es 422.
+   */
+  async setClientPermissions(
+    admin: AdminPrincipal,
+    publicId: string,
+    clientPublicId: string,
+    keys: readonly string[],
+  ): Promise<ClientGrantView> {
+    const resource = await this.find(admin.tenantId, publicId);
+    const client = await this.prisma.client.findFirst({
+      where: { publicId: clientPublicId.slice(0, 64), tenantId: admin.tenantId, deletedAt: null },
+    });
+    if (client === null) return notFound();
+    const catalog = await this.livePermissions(resource.id);
+    const wanted = [...new Set(keys)];
+    const picked = catalog.filter((p) => wanted.includes(p.key));
+    if (picked.length !== wanted.length) unprocessable("permissions");
+    if (picked.length > 0) {
+      if (!client.grantTypes.includes("client_credentials")) unprocessable("client.grant");
+      if (!client.audiences.includes(resource.identifier)) unprocessable("client.audience");
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.clientResourcePermission.deleteMany({
+        where: { clientId: client.id, resourcePermissionId: { in: catalog.map((p) => p.id) } },
+      });
+      for (const p of picked) {
+        await tx.clientResourcePermission.create({
+          data: { tenantId: admin.tenantId, clientId: client.id, resourcePermissionId: p.id },
+        });
+      }
+    });
+    await auditAdmin(this.audit, admin, "resources", "grant-client", resource.publicId);
+    return {
+      clientId: client.publicId,
+      clientName: client.name,
       permissions: picked.map((p) => p.key).sort(),
     };
   }

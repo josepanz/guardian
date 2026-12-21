@@ -179,16 +179,16 @@ En producción, siempre en un paso aparte del arranque (con varias réplicas, el
 2. Master key disponible (sección siguiente). Sin ella el server no arranca.
 3. Datos iniciales con **`guardian-seed`**, una CLI de la imagen del server (`node dist/cli/seed.js`, también `guardian-seed` si instalás el paquete). Crea el **tenant de plataforma** (por defecto `platform`), su fuente interna, el **primer administrador** (contraseña Argon2id, correo verificado), el rol `admin` con todo el catálogo de permisos (los de tenant y los de plataforma) y los clientes BFF de las UIs (`guardian-console` y `guardian-account`, con los orígenes de `ISSUER_URL`, `ADMIN_CONSOLE_URL` y `LOGIN_UI_URL`). Es **idempotente** y está pensada para correr como Job o servicio de una sola pasada:
 
-   | Variable                                                             | Obligatoria       | Efecto                                                                                                                                                                                                            |
-   | -------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | `GUARDIAN_SEED_ADMIN_EMAIL`                                          | sí                | Correo del primer administrador                                                                                                                                                                                   |
-   | `GUARDIAN_SEED_ADMIN_PASSWORD` o `GUARDIAN_SEED_ADMIN_PASSWORD_FILE` | sí                | Contraseña (12 a 128 caracteres). **Sin valor por defecto, ni en desarrollo.** Preferí el archivo montado: no aparece en `env` ni en `ps`                                                                         |
-   | `GUARDIAN_SEED_TENANT_SLUG`, `GUARDIAN_SEED_TENANT_NAME`             | no                | Tenant de plataforma (`platform` y `Platform` por defecto)                                                                                                                                                        |
-   | `GUARDIAN_SEED_ADMIN_NAME`                                           | no                | Nombre visible (`Admin`)                                                                                                                                                                                          |
-   | `GUARDIAN_SEED_FILE` o `--file <seed.json>`                          | no                | JSON `{ "tenant": {...}, "admin": { "email", "displayName", "passwordFile" }, "captchaSites": [...], "resources": [...], "legalDocuments": [...], "federationSources": [...] }`; las variables tienen precedencia |
-   | `GUARDIAN_SEED_FILE_OPTIONAL`                                        | no                | `true`: si el archivo de `GUARDIAN_SEED_FILE` no existe, se sigue solo con las variables (el Job de k8s lo usa porque la clave `seed.json` del Secret es opcional). Un archivo presente e inválido sigue fallando |
-   | `GUARDIAN_SEED_SECRETS_OUT` o `--secrets-out <archivo>`              | si hay altas      | Archivo (0600) donde van la sitekey y la secreta de los sitios de captcha **nuevos**; ver "Sitios de captcha declarativos"                                                                                        |
-   | `GUARDIAN_SEED_CONFIRM` o `--confirm <slug>`                         | **en producción** | Debe ser **exactamente** el slug del tenant: evita sembrar una base equivocada                                                                                                                                    |
+   | Variable                                                             | Obligatoria       | Efecto                                                                                                                                                                                                                                   |
+   | -------------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `GUARDIAN_SEED_ADMIN_EMAIL`                                          | sí                | Correo del primer administrador                                                                                                                                                                                                          |
+   | `GUARDIAN_SEED_ADMIN_PASSWORD` o `GUARDIAN_SEED_ADMIN_PASSWORD_FILE` | sí                | Contraseña (12 a 128 caracteres). **Sin valor por defecto, ni en desarrollo.** Preferí el archivo montado: no aparece en `env` ni en `ps`                                                                                                |
+   | `GUARDIAN_SEED_TENANT_SLUG`, `GUARDIAN_SEED_TENANT_NAME`             | no                | Tenant de plataforma (`platform` y `Platform` por defecto)                                                                                                                                                                               |
+   | `GUARDIAN_SEED_ADMIN_NAME`                                           | no                | Nombre visible (`Admin`)                                                                                                                                                                                                                 |
+   | `GUARDIAN_SEED_FILE` o `--file <seed.json>`                          | no                | JSON `{ "tenant": {...}, "admin": { "email", "displayName", "passwordFile" }, "captchaSites": [...], "resources": [...], "legalDocuments": [...], "federationSources": [...], "oauthClients": [...] }`; las variables tienen precedencia |
+   | `GUARDIAN_SEED_FILE_OPTIONAL`                                        | no                | `true`: si el archivo de `GUARDIAN_SEED_FILE` no existe, se sigue solo con las variables (el Job de k8s lo usa porque la clave `seed.json` del Secret es opcional). Un archivo presente e inválido sigue fallando                        |
+   | `GUARDIAN_SEED_SECRETS_OUT` o `--secrets-out <archivo>`              | si hay altas      | Archivo (0600) donde van la sitekey y la secreta de los sitios de captcha **nuevos**; ver "Sitios de captcha declarativos"                                                                                                               |
+   | `GUARDIAN_SEED_CONFIRM` o `--confirm <slug>`                         | **en producción** | Debe ser **exactamente** el slug del tenant: evita sembrar una base equivocada                                                                                                                                                           |
 
    Además necesita la configuración normal del server (`GUARDIAN_DATABASE_URL`, la master key y las URL, que se validan igual). `--dry-run` muestra qué haría sin escribir. La contraseña no se acepta por argumento de línea de comandos.
 
@@ -306,6 +306,58 @@ En producción, siempre en un paso aparte del arranque (con varias réplicas, el
 
    Es **idempotente y solo crea**: una fuente del mismo nombre (incluso con borrado lógico) no se toca ni se rota, y **si el secreto no está disponible la fuente se omite** y su nombre sale en `federationSources.skipped` (así un `seed.json` de ejemplo corre sin proveedores). La validación es la de la API de administración ([04b, 6.0](04b-api-administracion.md#60-plantillas-google-y-apple-sign-in-with-apple)); un error termina con **exit 2 sin escribir nada** (mensajes con posición y campo, nunca valores, p. ej. `federationSources[1].config.teamId`). El seed necesita la master key (cifra el secreto con GEE-1). Recordá agregar los hosts del proveedor a `OUTBOUND_ALLOWED_HOSTS` ([12.9](12-operacion.md)). La salida suma `federationSources: { created, unchanged, skipped }`.
 
+   **Clientes OAuth de ejemplo (`oauthClients`, oleada 20f).** El `seed.json` puede sembrar los cuatro clientes que casi toda integración necesita, con los dominios de ejemplo que reemplazás por los tuyos. Cada entrada lleva un `kind` cerrado y se valida con **las mismas reglas que la API de administración** ([4b](04b-api-administracion.md)): redirects exactas sin comodines, `https` en producción, RFC 8252 para nativos, grants permitidos.
+
+   | `kind`   | Qué crea                                                                                                           | Campos propios                                                                     |
+   | -------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+   | `web`    | Confidencial (`client_secret_basic`), `authorization_code` + PKCE + `refresh_token`                                | `redirectUris` (obligatorio), `postLogoutRedirectUris`, `secretEnv` o `secretFile` |
+   | `spa`    | Público con PKCE y `refresh_token`                                                                                 | `redirectUris` y `allowedOrigins` (CORS), obligatorios                             |
+   | `native` | Público, `applicationType: native`, **propio de confianza** (omite el consentimiento con esquema propio, RFC 8252) | `redirectUris`, p. ej. `com.example.app:/callback`                                 |
+   | `m2m`    | Confidencial con `client_credentials`; los tokens llevan los permisos que se asignan                               | `permissions` (`{ "<recurso>": ["orders:read"] }`), `secretEnv` o `secretFile`     |
+
+   ```json
+   {
+     "resources": [
+       {
+         "identifier": "https://api.example.com",
+         "name": "API de ejemplo",
+         "permissions": ["orders:read", "orders:write"]
+       }
+     ],
+     "oauthClients": [
+       {
+         "kind": "web",
+         "clientId": "example-web",
+         "name": "Web confidencial",
+         "redirectUris": ["https://app.example.com/callback"],
+         "postLogoutRedirectUris": ["https://app.example.com/"],
+         "secretEnv": "EXAMPLE_WEB_SECRET"
+       },
+       {
+         "kind": "spa",
+         "clientId": "example-spa",
+         "redirectUris": ["https://spa.example.com/callback"],
+         "allowedOrigins": ["https://spa.example.com"]
+       },
+       {
+         "kind": "native",
+         "clientId": "example-native",
+         "redirectUris": ["com.example.app:/callback"]
+       },
+       {
+         "kind": "m2m",
+         "clientId": "example-service",
+         "permissions": { "https://api.example.com": ["orders:read"] },
+         "secretFile": "/run/secrets/example-service-secret"
+       }
+     ]
+   }
+   ```
+
+   **El archivo no lleva secretos.** Los clientes `web` y `m2m` leen el secreto de una variable (`secretEnv`) o de un archivo montado (`secretFile`, preferible). Tiene que tener el formato de guardian, `gcs1_` más 43 caracteres base64url (32 bytes aleatorios); generalo una sola vez y guardalo en tu gestor de secretos: `node -e "console.log('gcs1_' + require('crypto').randomBytes(32).toString('base64url'))"`. Un valor con otro formato termina con **exit 2** (el mensaje nombra el campo, nunca el valor). Si la variable o el archivo no existen, el cliente se **omite** y su `clientId` sale en `oauthClients.skipped` (así un `seed.json` de ejemplo corre sin secretos). Los clientes públicos (`spa`, `native`) no admiten secreto.
+
+   **Idempotente y solo crea.** Un cliente con el mismo `clientId` (incluso con borrado lógico) no se toca, y **los permisos de un `m2m` existente tampoco se amplían**: para cambiarlos usá la consola (pantalla del recurso). `clientId` es una clave estable propia (`^[a-z][a-z0-9_-]{2,62}$`, sin repetir ni usar `guardian-console`/`guardian-account`). Los permisos de un `m2m` tienen que ser de recursos declarados en `resources` del mismo archivo y de su catálogo; el seed los aplica después de crear los recursos y suma la audiencia del recurso al cliente. El seed necesita la master key (hashea el secreto con la versión activa) y la salida suma `oauthClients: { created, unchanged, permissionsGranted, skipped }`. En Kubernetes, los secretos van como claves del Secret `guardian-seed` y se montan en `/run/secrets/seed/<clave>` ([`secret.example.yaml`](../../deploy/k8s/components/seed/secret.example.yaml)). Registro completo del cliente nativo: [10.9](10-modos-de-integracion.md#109-apps-flutter-ios-y-android).
+
    El seed **demo** del repo (`pnpm --filter @josepanz/guardian-auth-server db:seed`, con `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD`) sigue existiendo solo para desarrollo: crea el tenant `demo`, un cliente SPA, uno M2M y los tres perfiles de ejemplo, y no va en la imagen.
 
 4. Verificación: `GET /health/ready` en 200, `GET /.well-known/openid-configuration` con el `issuer` esperado y login en la admin-console.
@@ -340,7 +392,7 @@ Los CronJobs usan los mismos secretos que el server (`envFrom`), por eso si camb
 
 ## Proxies de confianza
 
-Detrás de un balanceador o ingress, el auth-server tiene que saber de quién confiar para leer la IP real del cliente en `X-Forwarded-For`. Se declara con `TRUSTED_PROXIES` (lista separada por comas de IP o CIDR, por ejemplo `10.0.0.0/8`). Sin esto, el rate limit, el bloqueo por IP y la allowlist de IPs de los clientes API ven la IP del proxy. El valor de ejemplo del ConfigMap base es `10.0.0.0/8`: ajustalo a tu red. Para la CSP y el CORS, ver `CORS_ALLOWED_ORIGINS` en [3. Configuración](03-configuracion.md).
+Detrás de un balanceador o ingress, el auth-server tiene que saber de quién confiar para leer la IP real del cliente en `X-Forwarded-For`. Se declara con `TRUSTED_PROXIES` (lista separada por comas de IP o CIDR, por ejemplo `10.0.0.0/8`). Sin esto, el rate limit, el bloqueo por IP y la allowlist de IPs de los clientes API ven la IP del proxy. El valor de ejemplo del ConfigMap base es `10.0.0.0/8`: ajustalo a tu red. Para la CSP y el CORS, ver `CORS_ALLOWED_ORIGINS` en [3. Configuración](03-configuracion.md). **Cómo obtener los rangos en Render, Fly.io, Railway, Heroku, Cloud Run, Azure App Service, AWS (ALB) y Cloudflare**, y qué hacer cuando el proveedor no los publica: [3.20](03-configuracion.md#320-trusted_proxies-por-plataforma-de-dónde-sacar-los-rangos).
 
 ## Despliegue en un solo servicio (free-tier)
 
@@ -446,7 +498,7 @@ El perfil `standalone` levanta PostgreSQL y la imagen con 512 MB, sin Redis y co
 
 - **Cold start**: los planes gratuitos suelen dormir el servicio sin tráfico; la primera request tarda decenas de segundos (arranque de Node, migración idempotente y conexión a la base). Los tokens y las sesiones viven en la base, así que no se pierden. Para integraciones con tiempos de espera cortos, mantené el servicio despierto con un chequeo externo a `/health/live` o usá un plan sin suspensión.
 - **Una sola instancia y sin Redis**: ver la tabla de arriba. No escales a varias réplicas sin Redis.
-- **`TRUSTED_PROXIES`**: la plataforma pone su proxy delante. Sin `TRUSTED_PROXIES` el servidor ve la IP del proxy y los límites y bloqueos por IP (login y captcha) comparten un único cupo para todos los usuarios. Fijalo con el rango de proxies que documente tu plataforma; si no podés, subí `LOGIN_IP_MAX_FAILED_ATTEMPTS` y `THROTTLE_LIMIT` para que ese cupo compartido no bloquee a todos (el bloqueo por cuenta sigue vigente). No pongas `0.0.0.0/0`: permitiría falsificar `X-Forwarded-For`.
+- **`TRUSTED_PROXIES`**: la plataforma pone su proxy delante. Sin `TRUSTED_PROXIES` el servidor ve la IP del proxy y los límites y bloqueos por IP (login y captcha) comparten un único cupo para todos los usuarios. Fijalo con el rango de proxies que documente tu plataforma (cómo obtenerlo por proveedor: [3.20](03-configuracion.md#320-trusted_proxies-por-plataforma-de-dónde-sacar-los-rangos)); si no podés, subí `LOGIN_IP_MAX_FAILED_ATTEMPTS` y `THROTTLE_LIMIT` para que ese cupo compartido no bloquee a todos (el bloqueo por cuenta sigue vigente). No pongas `0.0.0.0/0`: permitiría falsificar `X-Forwarded-For`.
 - **Master key por variable de entorno**: es el compromiso de los PaaS sin secretos como archivo. Guardá una copia en un gestor de secretos y planeá pasar a `MASTER_KEY_PROVIDER=db` con KEK por archivo cuando el entorno lo permita ([Bootstrap de la master key](#bootstrap-de-la-master-key)).
 - **Correo**: sin un proveedor configurado (`NOTIFY_EMAIL_PROVIDERS`) no salen los correos de verificación ni de recuperación; muchos PaaS gratuitos bloquean el puerto 25 saliente, usá un SMTP/API por 587 o HTTPS.
 - **Tema**: sin volúmenes, el `custom.css` de la imagen es el vacío por defecto; para personalizar usá el branding por API (capítulo 7) o construí una imagen derivada.

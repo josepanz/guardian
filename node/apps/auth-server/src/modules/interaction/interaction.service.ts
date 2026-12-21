@@ -16,6 +16,7 @@
 // la falta de aceptación es `consent_required`: nunca hay aceptación implícita.
 import { Inject, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import type { Client, OAuthInteraction, Tenant, User } from "@prisma/client";
+import { parseCookies } from "../../common/http/cookies";
 import { RateLimitedException } from "../../common/http/problem.exceptions";
 import { OAuthError } from "../../common/oauth/oauth-error";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
@@ -46,6 +47,23 @@ import {
   readAuthorizeParams,
   type AuthorizeParams,
 } from "./authorize-request.service";
+import {
+  interactionBindingMatches,
+  interactionCookieName,
+  serializeInteractionCookie,
+} from "./interaction-binding";
+
+/** Interacción recién creada: id opaco y, si es de navegador, la cookie de binding a fijar. */
+export interface CreatedInteraction {
+  readonly id: string;
+  readonly setCookie?: string;
+}
+
+/** Destino de `begin`/`beginDevice`: URL de redirección y la cookie de binding (si hay interacción). */
+export interface BeginResult {
+  readonly url: string;
+  readonly setCookie?: string;
+}
 
 export interface LoadedInteraction {
   /** El `interaction_id` opaco tal como lo presentó la pantalla. */
@@ -92,6 +110,9 @@ export type InteractionNext =
   | { readonly next: "resume"; readonly resumeUrl: string }
   | { readonly next: "redirect"; readonly redirectUrl: string };
 
+const cookieOf = (c: CreatedInteraction): { readonly setCookie?: string } =>
+  c.setCookie === undefined ? {} : { setCookie: c.setCookie };
+
 @Injectable()
 export class InteractionService {
   constructor(
@@ -115,25 +136,38 @@ export class InteractionService {
     params: AuthorizeParams,
     state: { userId: string; sessionId: string; consented: boolean } | undefined,
     pending?: { userId: string; amr: readonly string[] },
-  ): Promise<string> {
+  ): Promise<CreatedInteraction> {
     const id = this.opaque.generate();
     const { hash } = this.opaque.hashForStorage("interaction", id);
+    // Binding al navegador (20d): toda interacción de navegador lleva el HMAC de una cookie aleatoria;
+    // la nativa (sin navegador) queda exenta y se liga por client_id + flujo.
+    const native = params.native === true;
+    const binding = native ? undefined : this.opaque.generate();
+    const ttl = this.config.oauth.interactionTtlSeconds;
     await this.prisma.oAuthInteraction.create({
       data: {
         tenantId: client.tenantId,
         clientId: client.id,
         idHash: hash,
         params: { ...params },
+        ...(binding === undefined
+          ? {}
+          : {
+              browserBindingHash: this.opaque.hashForStorage("interaction-binding", binding).hash,
+            }),
         ...(state === undefined ? {} : { status: "authenticated", ...state }),
         ...(pending === undefined
           ? {}
           : { pendingUserId: pending.userId, pendingAmr: [...pending.amr], pendingStepUp: true }),
-        expiresAt: new Date(
-          this.clock.nowDate().getTime() + this.config.oauth.interactionTtlSeconds * 1000,
-        ),
+        expiresAt: new Date(this.clock.nowDate().getTime() + ttl * 1000),
       },
     });
-    return id;
+    return {
+      id,
+      ...(binding === undefined
+        ? {}
+        : { setCookie: serializeInteractionCookie(interactionCookieName(id), binding, ttl) }),
+    };
   }
 
   private loginUiUrl(path: string, id: string): string {
@@ -146,10 +180,18 @@ export class InteractionService {
    * Crea la interacción y devuelve la URL de destino: login-ui (flujo normal) o, con una sesión
    * SSO válida, consentimiento o `resume`. Implementa `prompt` y `max_age` (OIDC Core §3.1.2.1).
    */
-  async begin(client: Client, params: AuthorizeParams, cookieHeader?: string): Promise<string> {
+  async begin(
+    client: Client,
+    params: AuthorizeParams,
+    cookieHeader?: string,
+  ): Promise<BeginResult> {
     const none = params.prompt.includes("none");
     const reauth = (): never => {
       throw new AuthorizeRedirectError(params.redirectUri, params.state, "login_required");
+    };
+    const toLogin = async (path: string): Promise<BeginResult> => {
+      const created = await this.createRow(client, params, undefined);
+      return { url: this.loginUiUrl(path, created.id), ...cookieOf(created) };
     };
     const session = await this.sso.resolve(client.tenantId, cookieHeader);
     const age =
@@ -160,14 +202,14 @@ export class InteractionService {
       (params.maxAge === null || age <= params.maxAge);
     if (!usable) {
       if (none) return reauth();
-      return this.loginUiUrl("/login", await this.createRow(client, params, undefined));
+      return toLogin("/login");
     }
     const user = await this.prisma.user.findFirst({
       where: { id: session.userId, tenantId: client.tenantId, status: "active", deletedAt: null },
     });
     if (user === null) {
       if (none) return reauth();
-      return this.loginUiUrl("/login", await this.createRow(client, params, undefined));
+      return toLogin("/login");
     }
     // Un cliente con `mfa.mode: required` pide al menos `acr` 2 aunque la request no lo pida.
     const clientMfa = parseClientMfa(client.mfa);
@@ -183,11 +225,11 @@ export class InteractionService {
         (await this.mfa.requirementFor(user, tenant, needed, clientMfa)) !== "none"
       ) {
         if (none) return reauth();
-        const stepUpId = await this.createRow(client, params, undefined, {
+        const stepUp = await this.createRow(client, params, undefined, {
           userId: user.id,
           amr: session.amr,
         });
-        return this.loginUiUrl("/stepup", stepUpId);
+        return { url: this.loginUiUrl("/stepup", stepUp.id), ...cookieOf(stepUp) };
       }
     }
     const consented =
@@ -205,13 +247,30 @@ export class InteractionService {
       ttlSeconds: client.refreshAbsoluteTtlSeconds,
       authTime: session.authTime,
     });
-    const id = await this.createRow(client, params, {
+    const row = await this.createRow(client, params, {
       userId: user.id,
       sessionId: created.id,
       consented,
     });
-    if (termsPending) return this.loginUiUrl("/terms", id);
-    return consented ? this.resumeNext(id).resumeUrl : this.loginUiUrl("/consent", id);
+    const id = row.id;
+    const url = termsPending
+      ? this.loginUiUrl("/terms", id)
+      : consented
+        ? this.resumeNext(id).resumeUrl
+        : this.loginUiUrl("/consent", id);
+    return { url, ...cookieOf(row) };
+  }
+
+  /**
+   * Interacción del login nativo (`/v1/native/login/start`): la misma solicitud de autorización ya
+   * validada, marcada `native` (sin SSO ni consentimiento interactivo). Devuelve el id opaco (flow_id).
+   * `prompt=none` no tiene sentido sin sesión de navegador: `login_required`.
+   */
+  async beginNative(client: Client, params: AuthorizeParams): Promise<string> {
+    if (params.prompt.includes("none")) {
+      throw new AuthorizeRedirectError(params.redirectUri, params.state, "login_required");
+    }
+    return (await this.createRow(client, { ...params, native: true }, undefined)).id;
   }
 
   /**
@@ -223,7 +282,7 @@ export class InteractionService {
   beginDevice(
     client: Client,
     device: { readonly id: string; readonly scope: string; readonly audience: string | null },
-  ): Promise<string> {
+  ): Promise<CreatedInteraction> {
     return this.createRow(
       client,
       {
@@ -241,6 +300,54 @@ export class InteractionService {
       },
       undefined,
     );
+  }
+
+  /**
+   * Exige que el paso venga del navegador que inició la interacción (cookie `__Secure-gd_ix_*`; ver
+   * `interaction-binding.ts`). Se llama ANTES de cualquier paso de una interacción de navegador. Una
+   * interacción inexistente, vencida o completada no se audita (el paso siguiente responde 404); las
+   * nativas están exentas. Sin cookie o con otra: auditoría `INTERACTION_BINDING_MISMATCH` (solo ids
+   * internos, nunca el valor de la cookie ni su hash) y el mismo 404 de una interacción expirada.
+   */
+  async assertBrowser(id: string, cookieHeader: string | undefined): Promise<void> {
+    const hashes = this.opaque.candidates("interaction", id).map((c) => c.hash);
+    const row = await this.prisma.oAuthInteraction.findFirst({ where: { idHash: { in: hashes } } });
+    if (
+      row === null ||
+      row.status === "completed" ||
+      row.expiresAt.getTime() <= this.clock.nowDate().getTime()
+    ) {
+      return;
+    }
+    const raw: unknown = row.params;
+    if (typeof raw === "object" && raw !== null && (raw as { native?: unknown }).native === true) {
+      return;
+    }
+    const presented = parseCookies(cookieHeader)[interactionCookieName(id)];
+    const candidates =
+      presented === undefined || presented === ""
+        ? []
+        : this.opaque.candidates("interaction-binding", presented).map((c) => c.hash);
+    if (interactionBindingMatches(row.browserBindingHash, candidates)) return;
+    const [tenant, client] = await Promise.all([
+      this.prisma.tenant.findFirst({ where: { id: row.tenantId } }),
+      this.prisma.client.findFirst({ where: { id: row.clientId } }),
+    ]);
+    await this.audit.recordSafe({
+      scope: tenant === null ? "scope:global" : `tenant:${tenant.publicId}`,
+      tenantId: row.tenantId,
+      actor: "anonymous",
+      action: "interaction.binding-mismatch",
+      ...(client === null ? {} : { resource: `client:${client.clientId}` }),
+      outcome: "denied",
+      reason: "BINDING_MISMATCH",
+      detail: {
+        interaction: row.id,
+        ...(client === null ? {} : { clientId: client.clientId }),
+        reason: "BINDING_MISMATCH",
+      },
+    });
+    throw new NotFoundException();
   }
 
   /** Interacción viva por su id opaco; inexistente, vencida o completada es 404 (anti-enumeración). */
@@ -321,6 +428,7 @@ export class InteractionService {
         resource: `client:${i.client.clientId}`,
         outcome: "failure",
         reason: outcome.retryAfterSeconds === undefined ? "LOGIN_FAILED" : "IP_LOCKED",
+        ...(i.params.native === true ? { origin: "native" } : {}),
       });
       if (outcome.retryAfterSeconds !== undefined) {
         throw new RateLimitedException(outcome.retryAfterSeconds);
@@ -381,6 +489,11 @@ export class InteractionService {
     const consented =
       !i.params.prompt.includes("consent") &&
       (!i.client.requireConsent || (await this.hasConsent(user.id, i.client, i.params)));
+    const native = i.params.native === true;
+    // Términos pendientes: antes que avisos y consentimiento (la persona ya está autenticada).
+    const termsPending = (await this.legal.missingFor(i.tenant.id, user.id)).length > 0;
+    // Avisos tras una autenticación EXITOSA (no en un step-up: el usuario ya los vio al entrar).
+    const notice = !stepUp && !native && hasLoginNotice(await this.notices.forUser(user));
     await this.prisma.oAuthInteraction.update({
       where: { id: i.row.id },
       data: {
@@ -392,9 +505,12 @@ export class InteractionService {
         pendingAmr: [],
         pendingStepUp: false,
         mfaChallenge: null,
+        // Con términos pendientes los avisos se difieren: se muestran al aceptarlos (`afterTerms`).
+        noticePending: termsPending && notice,
       },
     });
-    const sso = await this.sso.create(i.tenant.id, user.id, amr);
+    // El login nativo no tiene navegador: no hay cookie SSO que fijar (y no se crea la sesión SSO).
+    const sso = native ? undefined : await this.sso.create(i.tenant.id, user.id, amr);
     await this.audit.recordSafe({
       scope,
       tenantId: i.tenant.id,
@@ -402,12 +518,9 @@ export class InteractionService {
       action: "login",
       resource: `client:${i.client.clientId}`,
       outcome: "success",
+      ...(native ? { origin: "native" } : {}),
     });
     await this.mfa.loginAlert(user, i.tenant, i.client.name);
-    // Términos pendientes: antes que avisos y consentimiento (la persona ya está autenticada).
-    const termsPending = (await this.legal.missingFor(i.tenant.id, user.id)).length > 0;
-    // Avisos tras una autenticación EXITOSA (no en un step-up: el usuario ya los vio al entrar).
-    const notice = !stepUp && hasLoginNotice(await this.notices.forUser(user));
     const next: InteractionNext = termsPending
       ? { next: "terms" }
       : notice
@@ -460,6 +573,14 @@ export class InteractionService {
     const i = await this.load(id);
     const user = await this.authenticatedUser(i);
     await this.legal.acceptMissing(i.tenant, user, accepted);
+    if (i.row.noticePending) {
+      // Una sola vez: el aviso diferido se entrega ahora y la marca se limpia.
+      await this.prisma.oAuthInteraction.update({
+        where: { id: i.row.id },
+        data: { noticePending: false },
+      });
+      return { next: "notice" };
+    }
     return this.afterTerms(i);
   }
 
@@ -470,7 +591,7 @@ export class InteractionService {
     return this.deny(i);
   }
 
-  /** Paso siguiente a los términos: consentimiento o `resume` (los avisos no se repiten acá). */
+  /** Paso siguiente a los términos: consentimiento o `resume` (los avisos diferidos salen en `acceptTerms`). */
   private afterTerms(i: LoadedInteraction): InteractionNext {
     return i.row.consented ? this.resumeNext(i.rawId) : { next: "consent" };
   }
@@ -511,7 +632,7 @@ export class InteractionService {
 
   /** Cancela la interacción con `access_denied` al `redirect_uri` (denegar consentimiento o términos). */
   private async deny(i: LoadedInteraction): Promise<InteractionNext> {
-    if (i.row.sessionId !== null) await this.sessions.revoke(i.row.sessionId);
+    if (i.row.sessionId !== null) await this.sessions.revoke(i.row.sessionId, "consent_denied");
     if (i.params.deviceId !== undefined && i.params.deviceId !== null) {
       await this.prisma.deviceAuthorization.updateMany({
         where: { id: i.params.deviceId, status: "pending" },
@@ -549,8 +670,12 @@ export class InteractionService {
   }
 
   /** Reclama la interacción (atómico) y entrega los datos para emitir el código. */
-  async claim(id: string): Promise<LoadedInteraction & { sessionId: string }> {
+  async claim(id: string, native = false): Promise<LoadedInteraction & { sessionId: string }> {
     const i = await this.load(id);
+    // Una interacción nativa solo se cierra por la API nativa y una de navegador solo por `resume`.
+    if ((i.params.native === true) !== native) {
+      throw new OAuthError("invalid_request", { reason: "INTERACTION_CHANNEL_MISMATCH" });
+    }
     if (i.row.status !== "authenticated" || !i.row.consented || i.row.sessionId === null) {
       throw new OAuthError("invalid_request", { reason: "INTERACTION_NOT_READY" });
     }

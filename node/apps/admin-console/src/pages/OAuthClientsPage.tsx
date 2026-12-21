@@ -28,6 +28,8 @@ import type { Translate } from "../i18n";
 import { useAction } from "../hooks/useAction";
 import { MfaFactorChecks, MFA_FACTORS, mfaModeOptions } from "./mfa-fields";
 import { useList } from "../hooks/useList";
+import { ClientAccessForm } from "./ClientAccessForm";
+import { ClientPermissionsView } from "./ClientPermissionsView";
 import { ClientRedirectFields } from "./ClientRedirectFields";
 import type { ApplicationKind } from "./redirect-rules";
 import { useSession } from "../state/session";
@@ -97,6 +99,140 @@ function ClientMfa(props: {
         <MfaFactorChecks selected={client.mfa?.allowedFactors ?? []} />
         <button className="gd-button" type="submit" disabled={action.busy}>
           {t("oauthClients.mfa.save")}
+        </button>
+      </form>
+    </Section>
+  );
+}
+
+/** Cuerpo `attestation` del formulario: `null` (apagada y sin datos) la quita. */
+function attestationBody(data: FormData): { attestation: Record<string, unknown> | null } {
+  const mode = text(data, "attMode");
+  const pkg = text(data, "attPackage");
+  const certs = lines(data, "attCerts");
+  const team = text(data, "attTeam");
+  const bundle = text(data, "attBundle");
+  const hasAndroid = pkg !== "" || certs.length > 0;
+  const hasIos = team !== "" || bundle !== "";
+  if (mode === "off" && !hasAndroid && !hasIos) return { attestation: null };
+  return {
+    attestation: {
+      mode,
+      ...(hasAndroid
+        ? {
+            android: {
+              packageName: pkg,
+              certSha256: certs,
+              requireDeviceIntegrity: text(data, "attIntegrity"),
+              requirePlayRecognized: data.get("attRecognized") === "on",
+            },
+          }
+        : {}),
+      ...(hasIos
+        ? { ios: { teamId: team, bundleId: bundle, environment: text(data, "attEnv") } }
+        : {}),
+    },
+  };
+}
+
+/** Atestación de app (Play Integrity / App Attest) del cliente nativo seleccionado. */
+function ClientAttestationForm(props: {
+  readonly client: OAuthClient;
+  readonly path: string;
+  readonly onChange: (c: OAuthClient) => void;
+}) {
+  const { api } = useSession();
+  const { t } = useI18n();
+  const { client } = props;
+  const att = client.attestation;
+  const action = useAction();
+
+  async function save(event: SyntheticEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const body = attestationBody(new FormData(event.currentTarget));
+    await action.run(async () => {
+      const res = await api.patch(props.path, body);
+      const next = oauthClient(res.body);
+      if (next !== undefined) props.onChange(next);
+    }, t("oauthClients.att.saved"));
+  }
+
+  return (
+    <Section title={t("oauthClients.att.title", { name: client.name })}>
+      <ActionStatus action={action} />
+      <form
+        onSubmit={(e) => {
+          void save(e);
+        }}
+        noValidate
+      >
+        <Select
+          label={t("oauthClients.att.mode")}
+          name="attMode"
+          help={t("help.oauth.attestation")}
+          defaultValue={att?.mode ?? "off"}
+          options={[
+            { value: "off", label: t("oauthClients.att.off") },
+            { value: "shadow", label: t("oauthClients.att.shadow") },
+            { value: "enforce", label: t("oauthClients.att.enforce") },
+          ]}
+        />
+        <fieldset className="gd-fieldset">
+          <legend>{t("oauthClients.att.android")}</legend>
+          <Field
+            label={t("oauthClients.att.packageName")}
+            name="attPackage"
+            maxLength={255}
+            defaultValue={att?.android?.packageName ?? ""}
+          />
+          <Area
+            label={t("oauthClients.att.certs")}
+            name="attCerts"
+            rows={3}
+            defaultValue={att?.android?.certSha256.join("\n") ?? ""}
+          />
+          <Select
+            label={t("oauthClients.att.integrity")}
+            name="attIntegrity"
+            defaultValue={att?.android?.requireDeviceIntegrity ?? "device"}
+            options={[
+              { value: "basic", label: t("oauthClients.att.basic") },
+              { value: "device", label: t("oauthClients.att.device") },
+              { value: "strong", label: t("oauthClients.att.strong") },
+            ]}
+          />
+          <Check
+            label={t("oauthClients.att.recognized")}
+            name="attRecognized"
+            defaultChecked={att?.android?.requirePlayRecognized ?? true}
+          />
+        </fieldset>
+        <fieldset className="gd-fieldset">
+          <legend>{t("oauthClients.att.ios")}</legend>
+          <Field
+            label={t("oauthClients.att.teamId")}
+            name="attTeam"
+            maxLength={10}
+            defaultValue={att?.ios?.teamId ?? ""}
+          />
+          <Field
+            label={t("oauthClients.att.bundleId")}
+            name="attBundle"
+            maxLength={155}
+            defaultValue={att?.ios?.bundleId ?? ""}
+          />
+          <Select
+            label={t("oauthClients.att.env")}
+            name="attEnv"
+            defaultValue={att?.ios?.environment ?? "production"}
+            options={[
+              { value: "production", label: t("oauthClients.att.production") },
+              { value: "development", label: t("oauthClients.att.development") },
+            ]}
+          />
+        </fieldset>
+        <button className="gd-button" type="submit" disabled={action.busy}>
+          {t("oauthClients.att.save")}
         </button>
       </form>
     </Section>
@@ -223,6 +359,11 @@ export function OAuthClientsPage() {
             },
             { header: t("oauthClients.col.mfa"), cell: (c) => mfaSummary(t, c.mfa) },
             {
+              header: t("oauthClients.col.att"),
+              cell: (c) =>
+                c.attestation === null ? t("oauthClients.att.off") : c.attestation.mode,
+            },
+            {
               header: "Grants",
               cell: (c) => c.grantTypes.map((g) => g.split(":").at(-1)).join(", "),
             },
@@ -298,6 +439,39 @@ export function OAuthClientsPage() {
           }}
         />
       )}
+      {selected?.deletedAt === null && can("clients:update") && (
+        <ClientAccessForm
+          key={`access-${selected.id}`}
+          client={selected}
+          path={base(selected.id)}
+          onChange={(c) => {
+            setSelected(c);
+            reload();
+          }}
+        />
+      )}
+      {selected?.deletedAt === null &&
+        selected.grantTypes.includes("client_credentials") &&
+        can("clients:read") && (
+          <ClientPermissionsView
+            key={`perms-${selected.id}`}
+            client={selected}
+            path={base(selected.id)}
+          />
+        )}
+      {selected?.applicationType === "native" &&
+        selected.trustedFirstParty &&
+        can("clients:update") && (
+          <ClientAttestationForm
+            key={`att-${selected.id}`}
+            client={selected}
+            path={base(selected.id)}
+            onChange={(c) => {
+              setSelected(c);
+              reload();
+            }}
+          />
+        )}
       {selected !== undefined && (
         <Credentials
           key={selected.id}

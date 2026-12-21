@@ -23,6 +23,7 @@ import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 import { Tour } from "../tour/Tour";
+import { RoleMfaForm } from "./RoleMfaForm";
 
 const splitKeys = (raw: string): string[] =>
   raw
@@ -238,6 +239,7 @@ export function RolesPage() {
               {t("roles.savePermissions")}
             </button>
           </form>
+          {can("tenants:update") && <RoleMfaForm key={editing.id} roleName={editing.name} />}
         </Section>
       )}
       {can("roles:create") && (

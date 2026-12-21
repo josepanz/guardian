@@ -1,6 +1,8 @@
 # CI de los ejemplos "sin librerías de guardian" (docs/examples/no-libs): cada lenguaje se compila o se analiza con
-# su toolchain oficial, y donde hay pruebas (Node, Go, Python) se corren. La sincronía guía <-> ejemplos la verifica
-# node/docs-examples (test no-libs-sync, dentro de ci-node). Las acciones van fijadas por SHA de commit.
+# su toolchain oficial y corre sus pruebas (Node, Java, Go, Python, .NET, Dart y PHP); el login nativo de Flutter se
+# analiza con `flutter analyze` y el resource server de Spring (docs/examples/spring-resource-server) se compila y se
+# prueba con un JwtDecoder mockeado. La sincronía guía <-> ejemplos la verifica node/docs-examples (test
+# no-libs-sync, dentro de ci-node). Las acciones van fijadas por SHA de commit.
 name: docs-snippets
 
 on:
@@ -85,7 +87,7 @@ jobs:
       - run: python -m unittest -v
 
   java:
-    name: java 17 (Nimbus)
+    name: java 17 (Nimbus + JUnit)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -101,10 +103,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - run: mvn -q -B compile
+      - run: mvn -q -B test
 
   dotnet:
-    name: .NET 8 (JwtBearer)
+    name: .NET 8 (JwtBearer + xUnit)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -120,6 +122,7 @@ jobs:
         with:
           dotnet-version: "8.0.x"
       - run: dotnet build --nologo -c Release
+      - run: dotnet test tests/NoLibs.Tests/NoLibs.Tests.csproj --nologo -c Release
 
   dart:
     name: dart (jose + shelf)
@@ -140,3 +143,72 @@ jobs:
       - run: dart pub get
       - run: dart analyze --fatal-infos
       - run: dart test
+
+  php:
+    name: php 8.2 (openssl, sin librerías)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: docs/examples/no-libs/php
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "8.2"
+          extensions: openssl
+          coverage: none
+          tools: none
+      - name: Sintaxis de todos los archivos
+        run: find . -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: php tests/run.php
+
+  flutter:
+    name: flutter (analyze del login nativo)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1c5eb12d812966ca84680edc38353a0851c8fd56 # v2.14.0
+        with:
+          channel: stable
+          flutter-version: "3.44.8"
+          cache: false
+      # Proyecto mínimo generado acá: lib/flutter_login.dart es el .txt de la guía y step_up.dart su lógica pura.
+      - name: Proyecto Flutter mínimo con las dependencias de la guía (versiones exactas)
+        run: |
+          flutter create --empty --project-name guardian_flutter_example --platforms=android "$RUNNER_TEMP/app"
+          cd "$RUNNER_TEMP/app"
+          flutter pub add flutter_appauth:13.3.0 flutter_secure_storage:11.2.0 http:1.7.0
+          cp "$GITHUB_WORKSPACE/docs/examples/no-libs/dart/lib/step_up.dart" lib/step_up.dart
+          cp "$GITHUB_WORKSPACE/docs/examples/no-libs/dart/lib/flutter_login.dart.txt" lib/flutter_login.dart
+      - name: flutter analyze (errores y warnings fallan; los infos de estilo no)
+        working-directory: ${{ runner.temp }}/app
+        run: flutter analyze --no-fatal-infos
+
+  spring-resource-server:
+    name: spring boot 3 (resource server)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: docs/examples/spring-resource-server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: mvn -q -B test

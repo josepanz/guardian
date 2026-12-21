@@ -48,7 +48,7 @@ export class AuthorizationCodeGrant extends GrantHandler {
       actor: `client:${client.clientId}`,
     };
     if (row.usedAt !== null) {
-      await this.sessions.revoke(row.sessionId);
+      await this.sessions.revoke(row.sessionId, "reuse_detected");
       await this.audit.recordSafe({
         scope: scope.tenant,
         tenantId: tenant.id,
@@ -71,7 +71,7 @@ export class AuthorizationCodeGrant extends GrantHandler {
       data: { usedAt: now },
     });
     if (consumed.count === 0) {
-      await this.sessions.revoke(row.sessionId);
+      await this.sessions.revoke(row.sessionId, "reuse_detected");
       return this.invalid("CODE_RACE_LOST");
     }
 

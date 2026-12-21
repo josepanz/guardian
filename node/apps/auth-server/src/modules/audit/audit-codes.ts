@@ -35,6 +35,14 @@ const T = (
 
 const REASON = { reason: "string" } as const;
 const CLIENT = { clientId: "string", reason: "string" } as const;
+/** Como `CLIENT`, más el origen del flujo (`native` = API de login nativo; ausente = navegador). */
+const CLIENT_ORIGIN = { clientId: "string", reason: "string", origin: "string" } as const;
+const ATTESTATION = {
+  clientId: "string",
+  reason: "string",
+  origin: "string",
+  mode: "string",
+} as const;
 const FLOW_DETAIL = {
   flow: "string",
   resourceId: "string",
@@ -50,21 +58,21 @@ export const AUDIT_CODES = {
     "Sign-in",
     "Inicio de sesión correcto en el cliente {{clientId}}.",
     "Successful sign-in to client {{clientId}}.",
-    CLIENT,
+    CLIENT_ORIGIN,
   ),
   LOGIN_FAILED: T(
     "Inicio de sesión fallido",
     "Failed sign-in",
     "Credenciales incorrectas o cuenta no disponible ({{reason}}).",
     "Wrong credentials or unavailable account ({{reason}}).",
-    CLIENT,
+    CLIENT_ORIGIN,
   ),
   LOGIN_BLOCKED: T(
     "Inicio de sesión bloqueado",
     "Sign-in blocked",
     "El inicio de sesión se bloqueó por demasiados intentos desde la misma IP ({{reason}}).",
     "Sign-in was blocked after too many attempts from the same IP ({{reason}}).",
-    CLIENT,
+    CLIENT_ORIGIN,
   ),
   LOGIN_PASSKEY_SUCCEEDED: T(
     "Inicio de sesión con passkey",
@@ -114,14 +122,14 @@ export const AUDIT_CODES = {
     "Second factor verified",
     "Se verificó el segundo factor ({{method}}).",
     "The second factor was verified ({{method}}).",
-    { method: "string", clientId: "string" },
+    { method: "string", clientId: "string", origin: "string" },
   ),
   MFA_VERIFY_FAILED: T(
     "Segundo factor rechazado",
     "Second factor rejected",
     "Falló la verificación del segundo factor ({{method}}, {{reason}}).",
     "Second factor verification failed ({{method}}, {{reason}}).",
-    { method: "string", clientId: "string", reason: "string" },
+    { method: "string", clientId: "string", reason: "string", origin: "string" },
   ),
   MFA_ENROLLED: T(
     "Factor registrado",
@@ -375,6 +383,60 @@ export const AUDIT_CODES = {
     "The acceptances CSV of legal document {{resourceId}} was exported.",
     { resourceId: "string" },
   ),
+  // --- federación (oleada 20a): el binding del navegador no coincide; sin valores de cookie ni hashes
+  FEDERATION_BINDING_MISMATCH: T(
+    "Binding de federación no coincide",
+    "Federation binding mismatch",
+    "Un callback de federación llegó desde un navegador distinto del que inició el flujo (fuente {{source}}, interacción {{interaction}}); se descartó.",
+    "A federation callback arrived from a different browser than the one that started the flow (source {{source}}, interaction {{interaction}}); it was discarded.",
+    { source: "string", interaction: "string", reason: "string" },
+  ),
+  // --- notificación server-to-server de Apple (oleada 20d): sin `sub`, correo ni tokens; solo ids internos
+  FEDERATION_APPLE_NOTIFICATION: T(
+    "Notificación de Apple recibida",
+    "Apple notification received",
+    "Apple notificó «{{reason}}» para la fuente {{source}} (usuario {{user}}; identidad desvinculada: {{unlinked}}).",
+    "Apple notified “{{reason}}” for source {{source}} (user {{user}}; identity unlinked: {{unlinked}}).",
+    { source: "string", reason: "string", user: "string", unlinked: "boolean" },
+  ),
+  // --- interacción OAuth ligada al navegador (oleada 20d): sin valores de cookie ni hashes
+  INTERACTION_BINDING_MISMATCH: T(
+    "Interacción desde otro navegador",
+    "Interaction from another browser",
+    "Se rechazó un paso de la interacción {{interaction}} (cliente {{clientId}}): no venía del navegador que la inició.",
+    "A step of interaction {{interaction}} (client {{clientId}}) was rejected: it did not come from the browser that started it.",
+    { interaction: "string", clientId: "string", reason: "string" },
+  ),
+  // --- atestación de app del login nativo (oleada 20c): solo códigos de motivo, nunca tokens ni claves
+  APP_ATTESTATION_VERIFIED: T(
+    "Atestación de app verificada",
+    "App attestation verified",
+    "La app del cliente {{clientId}} pasó la atestación ({{reason}}, modo {{mode}}).",
+    "The app of client {{clientId}} passed attestation ({{reason}}, mode {{mode}}).",
+    ATTESTATION,
+  ),
+  APP_ATTESTATION_FAILED: T(
+    "Atestación de app fallida",
+    "App attestation failed",
+    "La atestación de la app del cliente {{clientId}} falló o faltó ({{reason}}, modo {{mode}}).",
+    "App attestation for client {{clientId}} failed or was missing ({{reason}}, mode {{mode}}).",
+    ATTESTATION,
+  ),
+  CLIENT_ATTESTATION_CHANGED: T(
+    "Atestación de app del cliente cambiada",
+    "Client app attestation changed",
+    "Se cambió la configuración de atestación de app de un cliente nativo ({{resourceId}}).",
+    "The app attestation settings of a native client were changed ({{resourceId}}).",
+    { resourceId: "string" },
+  ),
+  // --- importación masiva de usuarios (oleada 20a): solo conteos, nunca hashes ni correos
+  USERS_IMPORTED: T(
+    "Usuarios importados",
+    "Users imported",
+    "Importación de usuarios: {{created}} creados, {{skipped}} omitidos, {{rejected}} rechazados (simulación: {{dryRun}}).",
+    "Users import: {{created}} created, {{skipped}} skipped, {{rejected}} rejected (dry run: {{dryRun}}).",
+    { created: "integer", skipped: "integer", rejected: "integer", dryRun: "boolean" },
+  ),
   TOKEN_PROFILE_CHANGED: T(
     "Perfil de firma de tokens cambiado",
     "Token signing profile changed",
@@ -387,6 +449,13 @@ export const AUDIT_CODES = {
     "Native client trust flag changed",
     "Se cambió la marca de cliente propio de confianza de una app nativa ({{resourceId}}).",
     "The first-party trust flag of a native app client was changed ({{resourceId}}).",
+    { resourceId: "string" },
+  ),
+  CLIENT_RESOURCE_ALLOWLIST_CHANGED: T(
+    "Allowlist de recursos del cliente cambiada",
+    "Client resource allowlist changed",
+    "Se cambió la lista de recursos (audiencias) que un cliente OAuth puede pedir ({{resourceId}}).",
+    "The list of resources (audiences) an OAuth client may request was changed ({{resourceId}}).",
     { resourceId: "string" },
   ),
   MFA_POLICY_CHANGED: T(
@@ -590,6 +659,8 @@ export interface ClassifiableEvent {
   readonly resource?: string | undefined;
   readonly outcome: "success" | "failure" | "denied";
   readonly reason?: string | undefined;
+  /** Origen del flujo (`native` en la API de login nativo); solo lo registran los códigos que lo declaran. */
+  readonly origin?: string | undefined;
 }
 
 const ok = (e: ClassifiableEvent): boolean => e.outcome === "success";
@@ -666,6 +737,8 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
       return "MFA_POLICY_CHANGED";
     case "admin.oauth-clients.update-trusted-first-party":
       return "CLIENT_TRUSTED_FIRST_PARTY_CHANGED";
+    case "admin.oauth-clients.update-resource-allowlist":
+      return "CLIENT_RESOURCE_ALLOWLIST_CHANGED";
     case "admin.tenants.update-token-profile":
     case "admin.oauth-clients.update-token-profile":
       return "TOKEN_PROFILE_CHANGED";
@@ -689,6 +762,18 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
       return "LEGAL_ACCEPTED";
     case "admin.legal.export":
       return "LEGAL_EXPORTED";
+    case "admin.users.import":
+      return "USERS_IMPORTED";
+    case "native.attestation":
+      return ok(e) ? "APP_ATTESTATION_VERIFIED" : "APP_ATTESTATION_FAILED";
+    case "admin.oauth-clients.update-attestation":
+      return "CLIENT_ATTESTATION_CHANGED";
+    case "federation.binding-mismatch":
+      return "FEDERATION_BINDING_MISMATCH";
+    case "federation.apple-notification":
+      return "FEDERATION_APPLE_NOTIFICATION";
+    case "interaction.binding-mismatch":
+      return "INTERACTION_BINDING_MISMATCH";
     case "admin.maker-checker.policy":
       return "MAKER_CHECKER_POLICY_CHANGED";
     case "identity.mapping.sync":
@@ -738,6 +823,7 @@ export function deriveDetail(code: AuditCode, e: ClassifiableEvent): AuditDetail
   const resourceId = colon > 0 ? safe(e.resource?.slice(colon + 1)) : undefined;
   const parts = e.action.split(".");
   put("reason", safe(e.reason));
+  put("origin", safe(e.origin));
   put("clientId", resourceType === "client" ? resourceId : undefined);
   put("resourceId", resourceId);
   put(

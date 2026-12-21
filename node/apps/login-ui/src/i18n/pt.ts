@@ -21,6 +21,7 @@ export const pt: Messages = {
   "login.federation.continue": "Continuar com {name}",
   "login.federation.google": "Continuar com Google",
   "login.federation.apple": "Continuar com Apple",
+  "login.federation.providerNamed": "Continuar com {provider} ({name})",
   "login.error.federation": "Não foi possível concluir o login com esse provedor. Tente novamente.",
   "register.title": "Criar uma conta",
   "register.name": "Nome (opcional)",

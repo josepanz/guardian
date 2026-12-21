@@ -47,6 +47,17 @@ const es = {
   "resources.rolePermissions": "Permisos de este recurso para el rol",
   "resources.saveGrants": "Guardar asignación",
   "resources.grantsSaved": "Asignación guardada.",
+  "resources.clientGrantsTitle": "Asignación a clientes M2M",
+  "resources.clientGrantsHint":
+    "Un cliente con client_credentials lleva en permissions solo lo que se le asigna acá, y solo de recursos que están en su allowlist de audiencias. Los usuarios no tienen permisos directos: reciben lo de su rol. Cambiar una asignación exige confirmar con MFA.",
+  "resources.noClientGrants": "Ningún cliente M2M tiene permisos de este recurso.",
+  "resources.client": "Cliente M2M",
+  "resources.chooseClient": "Elegí un cliente",
+  "resources.clientPermissions": "Permisos de este recurso para el cliente",
+  "resources.saveClientGrants": "Guardar asignación al cliente",
+  "resources.clientGrantsSaved": "Asignación al cliente guardada.",
+  "resources.noEligibleClients":
+    "Ningún cliente con client_credentials tiene este recurso en su allowlist: agregalo desde el acceso del cliente.",
   "oauthClients.resourcesAllow": "Recursos (APIs) a los que puede pedir token",
   "oauthClients.resourcesAllowHint":
     "Se suman a las audiencias de arriba. Un resource fuera de esta lista se rechaza con invalid_target.",
@@ -115,6 +126,17 @@ const en: Pack<typeof es>["en"] = {
   "resources.rolePermissions": "Permissions of this resource for the role",
   "resources.saveGrants": "Save assignment",
   "resources.grantsSaved": "Assignment saved.",
+  "resources.clientGrantsTitle": "Assignment to M2M clients",
+  "resources.clientGrantsHint":
+    "A client_credentials client carries in permissions only what is assigned to it here, and only for resources in its audience allowlist. Users have no direct permissions: they get their role's. Changing an assignment requires confirming with MFA.",
+  "resources.noClientGrants": "No M2M client has permissions of this resource.",
+  "resources.client": "M2M client",
+  "resources.chooseClient": "Choose a client",
+  "resources.clientPermissions": "Permissions of this resource for the client",
+  "resources.saveClientGrants": "Save client assignment",
+  "resources.clientGrantsSaved": "Client assignment saved.",
+  "resources.noEligibleClients":
+    "No client_credentials client has this resource in its allowlist: add it from the client's access section.",
   "oauthClients.resourcesAllow": "Resources (APIs) it can request tokens for",
   "oauthClients.resourcesAllowHint":
     "Added to the audiences above. A resource outside this list is rejected with invalid_target.",
@@ -183,6 +205,17 @@ const pt: Pack<typeof es>["pt"] = {
   "resources.rolePermissions": "Permissões deste recurso para o papel",
   "resources.saveGrants": "Salvar atribuição",
   "resources.grantsSaved": "Atribuição salva.",
+  "resources.clientGrantsTitle": "Atribuição a clientes M2M",
+  "resources.clientGrantsHint":
+    "Um cliente client_credentials leva em permissions somente o que lhe é atribuído aqui, e somente de recursos da sua allowlist de audiências. Usuários não têm permissões diretas: recebem as do seu papel. Alterar uma atribuição exige confirmar com MFA.",
+  "resources.noClientGrants": "Nenhum cliente M2M tem permissões deste recurso.",
+  "resources.client": "Cliente M2M",
+  "resources.chooseClient": "Escolha um cliente",
+  "resources.clientPermissions": "Permissões deste recurso para o cliente",
+  "resources.saveClientGrants": "Salvar atribuição ao cliente",
+  "resources.clientGrantsSaved": "Atribuição ao cliente salva.",
+  "resources.noEligibleClients":
+    "Nenhum cliente client_credentials tem este recurso na sua allowlist: adicione-o na seção de acesso do cliente.",
   "oauthClients.resourcesAllow": "Recursos (APIs) para os quais pode pedir token",
   "oauthClients.resourcesAllowHint":
     "Somam-se às audiências acima. Um resource fora desta lista é rejeitado com invalid_target.",

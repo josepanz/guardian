@@ -56,6 +56,7 @@ export const FEDERATION_PRESETS: Readonly<Record<FederationProvider, FederationP
       { key: "clientId", required: true, kind: "text" },
       { key: "secret", required: true, kind: "secret" },
       { key: "allowedHostedDomains", required: false, kind: "list" },
+      { key: "nativeClientIds", required: false, kind: "list" },
       { key: "linkByVerifiedEmail", required: false, kind: "boolean" },
     ],
     outboundHosts: ["accounts.google.com", "oauth2.googleapis.com", "www.googleapis.com"],
@@ -77,6 +78,7 @@ export const FEDERATION_PRESETS: Readonly<Record<FederationProvider, FederationP
       { key: "clientId", required: true, kind: "text" },
       { key: "secret", required: true, kind: "secret" },
       { key: "audiences", required: false, kind: "list" },
+      { key: "nativeClientIds", required: false, kind: "list" },
       { key: "linkByVerifiedEmail", required: false, kind: "boolean" },
     ],
     outboundHosts: ["appleid.apple.com"],
@@ -104,6 +106,10 @@ export function hostedDomainAllowed(
   const hd = payload.hd;
   return typeof hd === "string" && allowed.includes(hd.toLowerCase());
 }
+
+/** Client IDs nativos (iOS/Android) declarados por la fuente para el login nativo con `id_token`. */
+export const nativeClientIdsOf = (cfg: ConfigObject): string[] =>
+  cfgStrings(cfg, "nativeClientIds");
 
 /** Audiencias aceptadas del id_token: el `clientId` y, opcionalmente, `audiences` (bundle ids). */
 export function acceptedAudiences(cfg: ConfigObject): string[] {
@@ -155,6 +161,9 @@ export function providerConfigProblems(config: ConfigObject, hasSecret: boolean)
   };
   listOf("allowedHostedDomains", (d) => HOSTNAME.test(d));
   listOf("audiences", (a) => AUDIENCE.test(a));
+  // Client IDs de las apps móviles propias (iOS/Android) ante el IdP: son la `aud` aceptada del
+  // `id_token` del login nativo. Sin lista, la fuente no sirve para el login nativo.
+  listOf("nativeClientIds", (a) => AUDIENCE.test(a));
   const link = config.linkByVerifiedEmail;
   if (link !== undefined && typeof link !== "boolean") problems.push("config.linkByVerifiedEmail");
   if (config.provider === undefined) return problems;

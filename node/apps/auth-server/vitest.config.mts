@@ -18,7 +18,7 @@ export default defineConfig({
     globals: true,
     environment: "node",
     include: ["src/**/*.spec.ts", "prisma/**/*.spec.ts", "test/**/*.e2e-spec.ts"],
-    setupFiles: ["./test/support/silence-logs.ts"],
+    setupFiles: ["./test/support/silence-logs.ts", "./test/support/browser-jar.ts"],
     // Margen para la suite completa bajo carga (Argon2id y servidores locales): el default de 5 s
     // era la causa del test intermitente de password-policy.
     coverage: {

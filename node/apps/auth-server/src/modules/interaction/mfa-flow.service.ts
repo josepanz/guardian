@@ -63,6 +63,7 @@ export class MfaFlowService {
       resource: `client:${p.i.client.clientId}`,
       outcome: ok ? "success" : "failure",
       ...(reason === undefined ? {} : { reason }),
+      ...(p.i.params.native === true ? { origin: "native" } : {}),
     });
   }
 
