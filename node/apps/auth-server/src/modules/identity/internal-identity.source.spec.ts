@@ -4,6 +4,7 @@ import { FakeClock } from "../../../test/support/harness";
 import { makeLoginPolicy } from "../../../test/support/policy";
 import { testConfig } from "../../../test/support/test-env";
 import { InternalIdentitySource } from "./internal-identity.source";
+import { WebhookEventsService } from "../webhooks/webhook-events.service";
 
 describe("InternalIdentitySource", () => {
   const PASSWORD = "una contraseña larga y única";
@@ -27,6 +28,7 @@ describe("InternalIdentitySource", () => {
       prisma.asPrisma(),
       clock,
       makeLoginPolicy(prisma, config, clock).policy,
+      new WebhookEventsService(prisma.asPrisma(), clock),
     );
     return { prisma, clock, source, tenantId: String(tenant.id), user };
   }
@@ -88,6 +90,37 @@ describe("InternalIdentitySource", () => {
         password: PASSWORD,
       }),
     ).toEqual({ ok: false });
+  });
+
+  it("al bloquearse emite user.locked una vez por transición (outbox)", async () => {
+    const s = await setup();
+    await s.prisma.webhookEndpoint.create({
+      data: {
+        tenantId: s.tenantId,
+        endpointId: "wh_lock",
+        name: "Bloqueos",
+        url: "https://hooks.example.com/in",
+        events: ["user.locked"],
+      },
+    });
+    const fail = () =>
+      s.source.authenticate({
+        tenantId: s.tenantId,
+        email: "ana@example.com",
+        password: "mala-clave-123",
+      });
+    await fail();
+    await fail();
+    expect(s.prisma.webhookEvent.rows).toHaveLength(0);
+    await fail(); // 3.er fallo: bloqueo
+    expect(s.prisma.webhookEvent.rows).toHaveLength(1);
+    expect(s.prisma.webhookEvent.rows[0]).toMatchObject({ type: "user.locked" });
+    expect(s.prisma.webhookEvent.rows[0]?.payload).toMatchObject({
+      id: s.user.publicId,
+      lockedUntil: new Date(s.clock.nowDate().getTime() + 10_000).toISOString(),
+    });
+    await fail(); // bloqueada: no cuenta como intento ni emite
+    expect(s.prisma.webhookEvent.rows).toHaveLength(1);
   });
 
   it("una cuenta deshabilitada no entra aunque la clave sea correcta", async () => {

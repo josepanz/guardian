@@ -31,6 +31,7 @@ import {
   RequireAcr,
   RequireAnyScope,
   RequirePermissions,
+  RequireResourcePermissions,
   RequireScopes,
   allOf,
   anyOf,
@@ -49,6 +50,12 @@ const now = Math.floor(Date.now() / 1000);
 /** Credenciales de prueba: el token `user-*` es de usuario; `x-api-key: k` es de cliente. */
 const claimsByToken: Record<string, Record<string, unknown>> = {
   admin: { sub: "u1", permissions: ["orders:*"], acr: ACR_MFA, auth_time: now },
+  api: {
+    sub: "u3",
+    aud: ["https://api.example.com"],
+    permissions: ["orders:items:*", "orders:read"],
+  },
+  other: { sub: "u4", aud: ["https://other.example.com"], permissions: ["orders:read"] },
   reader: { sub: "u2", permissions: ["orders:read"], acr: ACR_SINGLE, auth_time: now - 5000 },
 };
 const bearer = defineCredential({
@@ -87,6 +94,11 @@ class TestController {
   }
   @Get("perm") @RequirePermissions("orders:read") perm(): string {
     return "perm";
+  }
+  @Get("res")
+  @RequireResourcePermissions("https://api.example.com", "orders:read", "orders:items:read")
+  res(): string {
+    return "res";
   }
   @Get("write") @RequirePermissions("orders:write") write(): string {
     return "write";
@@ -184,6 +196,17 @@ describe("GuardianModule y GuardianGuard", () => {
     await s.get("/t/scope").set("x-api-key", "k").expect(200);
     await s.get("/t/anyscope").set("x-api-key", "k").expect(200);
     await s.get("/t/scope").set("Authorization", tokenFor("admin")).expect(401); // tipo no aceptado
+  });
+
+  it("@RequireResourcePermissions valida `aud` y los permisos del recurso", async () => {
+    app = await boot();
+    const s = request(srv());
+    await s.get("/t/res").set("Authorization", tokenFor("api")).expect(200, "res");
+    // permiso presente pero token emitido para otro recurso
+    await s.get("/t/res").set("Authorization", tokenFor("other")).expect(403);
+    // sin `aud` (token que no es de recurso)
+    await s.get("/t/res").set("Authorization", tokenFor("admin")).expect(403);
+    await s.get("/t/res").expect(401);
   });
 
   it("@RequireAcr responde el desafío RFC 9470", async () => {

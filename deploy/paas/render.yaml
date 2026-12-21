@@ -1,0 +1,74 @@
+# Blueprint de Render para guardian en UN solo servicio (imagen `guardian-standalone`).
+# Render -> New -> Blueprint, apuntando a este archivo. Postgres es EXTERNO y gestionado (Supabase, Neon...):
+# Render no lo crea. Ningun valor de aca es real: los marcados `sync: false` los pedis en el panel al crear el
+# servicio (nunca los commitees). Dominio de ejemplo: example.com; reemplazalo por el de tu servicio.
+# Guia completa: docs/guide/01-instalacion.md ("Despliegue en un solo servicio").
+services:
+  - type: web
+    name: guardian
+    runtime: image
+    image:
+      # Imagen publicada con cada release (mismo numero de version que las otras cuatro). Si tu paquete de ghcr
+      # es privado, agrega las credenciales del registro en el panel de Render.
+      url: ghcr.io/OWNER/guardian-standalone:1.0.0
+    plan: free
+    # Render inyecta PORT; el servidor lo lee. Sin Redis, sin disco: una sola instancia.
+    numInstances: 1
+    healthCheckPath: /health/live
+    autoDeploy: false
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # El servicio es UN origen: issuer, login-ui y admin-console comparten URL (https, sin barra final).
+      - key: ISSUER_URL
+        value: https://guardian.example.com
+      - key: LOGIN_UI_URL
+        value: https://guardian.example.com
+      - key: ADMIN_CONSOLE_URL
+        value: https://guardian.example.com
+      # Postgres externo con TLS. En el pooler de transaccion de Supabase (puerto 6543) agrega
+      # `&pgbouncer=true`; mantene el pool chico (connection_limit) por el limite de conexiones del plan.
+      - key: GUARDIAN_DATABASE_URL
+        sync: false # postgresql://USUARIO:CLAVE@HOST:6543/postgres?sslmode=require&connection_limit=5&pgbouncer=true
+      # Conexion DIRECTA (5432) solo para migrar: `migrate deploy` no funciona detras de un pooler de transaccion.
+      - key: MIGRATE_DATABASE_URL
+        sync: false # postgresql://USUARIO:CLAVE@HOST:5432/postgres?sslmode=require
+      # Master key v1 (32 bytes en hex): `openssl rand -hex 32`. Guardala fuera de Render tambien: sin ella no
+      # se pueden descifrar los secretos de la base. Los PaaS no tienen secretos como archivo: se acepta la
+      # variable de entorno de forma explicita (ver la advertencia del capitulo de instalacion).
+      - key: GUARDIAN_ROOT_V1
+        sync: false
+      - key: MASTER_KEY_ALLOW_ENV_IN_PRODUCTION
+        value: "true"
+      # Migra (con advisory lock) y siembra al arrancar. Apagar SEED_ON_START tras el primer arranque.
+      - key: MIGRATE_ON_START
+        value: "true"
+      - key: SEED_ON_START
+        value: "true"
+      - key: GUARDIAN_SEED_TENANT_SLUG
+        value: platform
+      - key: GUARDIAN_SEED_CONFIRM
+        value: platform
+      - key: GUARDIAN_SEED_ADMIN_EMAIL
+        sync: false # admin@example.com
+      - key: GUARDIAN_SEED_ADMIN_PASSWORD
+        sync: false # entre 12 y 128 caracteres; sin valor por defecto
+      # Heap de V8 para ~512 MB (viene en la imagen; se deja explicito para poder ajustarlo).
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=320
+      # Sin SMS: el canal queda apagado a proposito (sin esto, en produccion no arranca sin proveedor de SMS).
+      - key: NOTIFY_SMS_PROVIDERS
+        value: none
+      # Correo de verificacion y recuperacion (obligatorio en produccion): SMTP de un proveedor con plan gratuito.
+      - key: NOTIFY_EMAIL_PROVIDERS
+        value: smtp
+      - key: NOTIFY_EMAIL_FROM
+        value: no-reply@example.com
+      - key: SMTP_HOST
+        value: smtp.example.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false

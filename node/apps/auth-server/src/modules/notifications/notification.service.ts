@@ -63,6 +63,9 @@ export class NotificationService
       ...(chains.email.length === 0 ? {} : { email: new FailoverSender(chains.email, options) }),
     };
     for (const w of chains.warnings) this.logger.warn(w);
+    if (config.notifications.smsDisabled) {
+      this.logger.log("canal sms apagado (NOTIFY_SMS_PROVIDERS=none)");
+    }
     this.logger.log(
       `entorno: sms=[${this.senders.sms?.providerNames.join(",") ?? ""}] email=[${this.senders.email?.providerNames.join(",") ?? ""}]`,
     );
@@ -70,8 +73,14 @@ export class NotificationService
 
   /** Fallo cerrado en producción: cada canal necesita proveedores de entorno o de la base. */
   async onApplicationBootstrap(): Promise<void> {
+    if (this.config.notifications.smsDisabled && (await this.dbChains.senderFor("sms"))) {
+      this.logger.warn(
+        "NOTIFY_SMS_PROVIDERS=none: hay proveedores sms activos en la base y se IGNORAN (el canal sigue apagado)",
+      );
+    }
     if (!this.config.isProduction) return;
     for (const channel of ["sms", "email"] as const) {
+      if (channel === "sms" && this.config.notifications.smsDisabled) continue;
       if (
         this.senders[channel] === undefined &&
         (await this.dbChains.senderFor(channel)) === undefined
@@ -86,11 +95,17 @@ export class NotificationService
     this.senders.email?.shutdown();
   }
 
+  protected override disabledChannels(): readonly ("email" | "sms")[] {
+    return this.config.notifications.smsDisabled ? ["sms"] : [];
+  }
+
   /** Cadena efectiva: la de la base si hay proveedores activos utilizables; si no, la de entorno. */
   private async senderFor(channel: "sms" | "email"): Promise<{
     readonly sender: FailoverSender | undefined;
     readonly source: "database" | "environment";
   }> {
+    // Apagado a propósito: la base no lo reactiva.
+    if (!this.isChannelEnabled(channel)) return { sender: undefined, source: "environment" };
     const db = await this.dbChains.senderFor(channel);
     return db === undefined
       ? { sender: this.senders[channel], source: "environment" }

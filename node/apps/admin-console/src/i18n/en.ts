@@ -7,6 +7,7 @@ import { captchaSite } from "./groups/captcha-site";
 import { branding } from "./groups/branding";
 import { identity } from "./groups/identity";
 import { emailRules } from "./groups/email-rules";
+import { resources } from "./groups/resources";
 import { help } from "./groups/help";
 import { integrations } from "./groups/integrations";
 import { security } from "./groups/security";
@@ -101,5 +102,6 @@ export const en: Messages = {
   ...captchaGuard.en,
   ...captchaEscalation.en,
   ...emailRules.en,
+  ...resources.en,
   ...help.en,
 };

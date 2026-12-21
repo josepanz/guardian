@@ -71,6 +71,30 @@ describe("clientes OAuth", () => {
     expect(screen.queryByTestId("secret-value")).not.toBeInTheDocument();
   });
 
+  it("MFA del cliente: opcional por defecto (no se manda), obligatoria solo si se marca, y se quita con null", async () => {
+    const user = userEvent.setup();
+    const { calls } = mount("/oauth-clients", (c) => {
+      if (c.method === "GET")
+        return page([client({ mfa: { mode: "required", allowedFactors: ["totp"] } })]);
+      return { status: 200, body: client({ mfa: null }) };
+    });
+    expect(await screen.findByText("Obligatorio (totp)")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Credenciales de Servicio" }));
+    const panel = (await screen.findByRole("heading", { name: "MFA de Servicio" })).closest(
+      "section",
+    );
+    if (!(panel instanceof HTMLElement)) throw new Error("falta la sección MFA del cliente");
+    const scope = within(panel);
+    expect(scope.getByLabelText<HTMLSelectElement>("MFA de este cliente").value).toBe("required");
+    expect(scope.getByLabelText<HTMLInputElement>("Aplicación TOTP").checked).toBe(true);
+    await user.selectOptions(scope.getByLabelText("MFA de este cliente"), "");
+    await user.click(scope.getByRole("button", { name: "Guardar MFA" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ mfa: null });
+    });
+    expect(calls.find((c) => c.method === "PATCH")?.path).toBe(`${T}/clients/c-1`);
+  });
+
   it("el secreto del alta se muestra UNA vez y desaparece al descartarlo", async () => {
     const user = userEvent.setup();
     mount("/oauth-clients", (c) =>
@@ -270,12 +294,37 @@ describe("emisores de confianza", () => {
   });
 });
 
+const CATALOG = {
+  version: 1,
+  events: [
+    { type: "user.created", version: 1, fields: ["id"], pii: ["email"] },
+    { type: "user.deleted", version: 1, fields: ["id"], pii: [] },
+  ],
+  wildcards: ["user.*"],
+};
+
+const delivery = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: "d-1",
+  eventId: "e-1",
+  type: "user.created",
+  status: "failed",
+  attempts: 6,
+  nextAttemptAt: null,
+  lastAttemptAt: "2026-02-01T00:00:00Z",
+  deliveredAt: null,
+  lastStatus: 503,
+  lastError: "RETRIES_EXHAUSTED",
+  manual: false,
+  createdAt: "2026-02-01T00:00:00Z",
+  ...over,
+});
+
 describe("webhooks", () => {
   const hook = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
     id: "w-1",
     name: "Eventos",
     url: "https://hooks.example.com/in",
-    events: ["client.updated"],
+    events: ["user.created"],
     status: "active",
     deletedAt: null,
     secretGeneration: 1,
@@ -286,20 +335,21 @@ describe("webhooks", () => {
 
   it("alta: la clave de firma se muestra una vez (kid y clave) y se descarta", async () => {
     const user = userEvent.setup();
-    const { calls } = mount("/webhooks", (c) =>
-      c.method === "GET"
+    const { calls } = mount("/webhooks", (c) => {
+      if (c.path === `${T}/webhooks/events`) return { status: 200, body: CATALOG };
+      return c.method === "GET"
         ? page([])
         : {
             status: 201,
             body: { ...hook(), signingKey: { kid: "v1.wh_x", key: "CLAVE-HMAC", generation: 1 } },
-          },
-    );
+          };
+    });
     await user.type(await screen.findByLabelText("Nombre del webhook"), "Eventos");
     await user.type(screen.getByLabelText("URL del receptor"), "https://hooks.example.com/in");
-    await user.type(
-      screen.getByLabelText(/Eventos \(uno por línea/),
-      "client.updated{enter}user.created",
-    );
+    // selector del catálogo cerrado (casillas), no texto libre
+    expect(screen.queryByLabelText(/uno por línea/)).not.toBeInTheDocument();
+    await user.click(await screen.findByLabelText("Usuario creado (user.created)"));
+    await user.click(screen.getByLabelText("Usuario eliminado (user.deleted)"));
     await user.click(screen.getByRole("button", { name: "Crear webhook" }));
     const shown = await screen.findByRole("region", { name: "Clave de firma del webhook" });
     expect(
@@ -310,7 +360,7 @@ describe("webhooks", () => {
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({
       name: "Eventos",
       url: "https://hooks.example.com/in",
-      events: ["client.updated", "user.created"],
+      events: ["user.created", "user.deleted"],
     });
     await user.click(within(shown).getByRole("button", { name: "Ya lo guardé" }));
     expect(screen.queryByText("CLAVE-HMAC")).not.toBeInTheDocument();
@@ -320,6 +370,7 @@ describe("webhooks", () => {
     const user = userEvent.setup();
     const dead = hook({ id: "w-2", name: "Viejo", status: "disabled", deletedAt: DEL });
     const { calls } = mount("/webhooks", (c) => {
+      if (c.path === `${T}/webhooks/events`) return { status: 200, body: CATALOG };
       if (c.path.endsWith("/rotate-secret")) {
         return {
           status: 200,
@@ -348,6 +399,101 @@ describe("webhooks", () => {
     });
     await user.click(await screen.findByRole("button", { name: "Restaurar Viejo" }));
     expect(await screen.findByText("CLAVE-R")).toBeInTheDocument();
+  });
+});
+
+describe("webhooks: entregas, reentrega y prueba (18c)", () => {
+  const hook = {
+    id: "w-1",
+    name: "Eventos",
+    url: "https://hooks.example.com/in",
+    events: ["user.*"],
+    status: "active",
+    deletedAt: null,
+    secretGeneration: 1,
+    lastStatus: null,
+    lastDeliveryAt: null,
+  };
+
+  it("sin catálogo (servidor viejo) avisa y no deja texto libre", async () => {
+    mount("/webhooks", (c) => {
+      if (c.path === `${T}/webhooks/events`) return { status: 404 };
+      return c.method === "GET" ? page([]) : undefined;
+    });
+    expect(
+      await screen.findByText("No se pudo cargar el catálogo de eventos."),
+    ).toBeInTheDocument();
+  });
+
+  it("enviar prueba llama a /test y avisa; reentregar y ver detalle desde el historial", async () => {
+    const user = userEvent.setup();
+    const { calls } = mount("/webhooks", (c) => {
+      if (c.path === `${T}/webhooks/events`) return { status: 200, body: CATALOG };
+      if (c.path === `${T}/webhooks/w-1/test`)
+        return { status: 202, body: delivery({ id: "d-t" }) };
+      if (c.path === `${T}/webhooks/w-1/deliveries/d-1/redeliver`) {
+        return { status: 202, body: delivery({ id: "d-2", status: "pending", manual: true }) };
+      }
+      if (c.path === `${T}/webhooks/w-1/deliveries/d-1`) {
+        return {
+          status: 200,
+          body: {
+            ...delivery(),
+            payload: { id: "e-1", type: "user.created", data: { email: "<b>x</b>" } },
+          },
+        };
+      }
+      if (c.path.startsWith(`${T}/webhooks/w-1/deliveries`)) return page([delivery()]);
+      return c.method === "GET" ? page([hook]) : undefined;
+    });
+    await user.click(await screen.findByRole("button", { name: "Enviar prueba a Eventos" }));
+    expect(await screen.findByText(/Evento de prueba en cola/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST" && c.path === `${T}/webhooks/w-1/test`)).toBe(
+      true,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Ver entregas de Eventos" }));
+    const table = await screen.findByRole("table", { name: "Entregas de Eventos" });
+    expect(within(table).getByText("Fallida (dead-letter)")).toBeInTheDocument();
+    expect(within(table).getByText(/RETRIES_EXHAUSTED/)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Estado"), "failed");
+    await waitFor(() => {
+      expect(calls.some((c) => c.path.includes("deliveries?status=failed"))).toBe(true);
+    });
+
+    await user.click(within(table).getByRole("button", { name: "Reentregar user.created" }));
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) => c.method === "POST" && c.path === `${T}/webhooks/w-1/deliveries/d-1/redeliver`,
+        ),
+      ).toBe(true);
+    });
+    expect(await screen.findByText(/Reentrega en cola/)).toBeInTheDocument();
+
+    await user.click(within(table).getByRole("button", { name: "Ver detalle de user.created" }));
+    const detail = await screen.findByRole("region", { name: "Detalle de la entrega" });
+    // el cuerpo del evento se muestra como TEXTO (no se interpreta HTML del servidor)
+    expect(within(detail).getByText(/<b>x<\/b>/)).toBeInTheDocument();
+    expect(detail.querySelector("b")).toBeNull();
+  });
+
+  it("sin permiso de actualizar no hay prueba ni reentrega, pero sí historial", async () => {
+    const user = userEvent.setup();
+    mount(
+      "/webhooks",
+      (c) => {
+        if (c.path === `${T}/webhooks/events`) return { status: 200, body: CATALOG };
+        if (c.path.startsWith(`${T}/webhooks/w-1/deliveries`)) return page([delivery()]);
+        return c.method === "GET" ? page([hook]) : undefined;
+      },
+      { permissions: ["webhooks:read"] },
+    );
+    await user.click(await screen.findByRole("button", { name: "Ver entregas de Eventos" }));
+    await screen.findByRole("table", { name: "Entregas de Eventos" });
+    expect(screen.queryByRole("button", { name: /Enviar prueba/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Reentregar/ })).not.toBeInTheDocument();
   });
 });
 

@@ -13,6 +13,7 @@ import type { IdentitySource, User } from "@prisma/client";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
+import { WebhookEventsService } from "../webhooks/webhook-events.service";
 import {
   emittableClaims,
   evaluateMapRules,
@@ -44,6 +45,7 @@ export class IdentityMappingService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly events: WebhookEventsService,
   ) {}
 
   /** Nombres de atributo que las reglas vivas de la fuente necesitan (el LDAP los pide al buscar). */
@@ -125,6 +127,29 @@ export class IdentityMappingService {
             where: { id: user.id },
             data: { mappedClaims: claims },
           });
+        }
+        const changed = [
+          ...toRemove.map((m) => ({ roleId: m.roleId, change: "unassigned" })),
+          ...toAdd.map((roleId) => ({ roleId, change: "assigned" })),
+        ];
+        if (changed.length > 0) {
+          const roles = await tx.role.findMany({
+            where: { id: { in: changed.map((c) => c.roleId) } },
+          });
+          for (const c of changed) {
+            const role = roles.find((r) => r.id === c.roleId);
+            await this.events.emit(tx, {
+              tenantId: source.tenantId,
+              type: "user.roles_changed",
+              subject: user.publicId,
+              data: {
+                id: user.publicId,
+                change: c.change,
+                roleId: role?.publicId ?? null,
+                roleName: role?.name ?? null,
+              },
+            });
+          }
         }
       });
     } catch (e) {

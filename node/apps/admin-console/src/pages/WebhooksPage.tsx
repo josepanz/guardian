@@ -2,13 +2,12 @@
 // crear, al rotar el secreto y al restaurar (el restore rota la clave); ninguna lectura la devuelve. La
 // URL es https y su host debe estar en la allowlist de salida del servidor. Crear y rotar exige step-up.
 import { useState, type SyntheticEvent } from "react";
-import { lines, text } from "../api/forms";
+import { checked, text } from "../api/forms";
 import { signingKeyOnce, webhook } from "../api/models";
 import { page, record } from "../api/parse";
 import { query, tenantPath } from "../api/http";
 import {
   ActionStatus,
-  Area,
   ConfirmButton,
   DataTable,
   Field,
@@ -22,6 +21,8 @@ import { useI18n } from "../i18n/I18nProvider";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useSession } from "../state/session";
+import { WebhookDeliveries } from "./WebhookDeliveries";
+import { WebhookEventPicker, eventLabel, useWebhookCatalog } from "./WebhookEventPicker";
 
 interface Once {
   readonly title: string;
@@ -42,6 +43,8 @@ export function WebhooksPage() {
     `webhooks:${tenantId}:${String(withDeleted)}`,
   );
   const [once, setOnce] = useState<Once | undefined>(undefined);
+  const catalog = useWebhookCatalog();
+  const [openId, setOpenId] = useState<string | undefined>(undefined);
   const action = useAction();
   const base = (id: string): string => tenantPath(tenantId, `/webhooks/${encodeURIComponent(id)}`);
   const reload = (): void => {
@@ -60,7 +63,7 @@ export function WebhooksPage() {
       const res = await api.post(tenantPath(tenantId, "/webhooks"), {
         name: text(data, "name"),
         url: text(data, "url"),
-        events: lines(data, "events"),
+        events: checked(data, "events"),
       });
       showKey(t("webhooks.signingKeyTitle"), res.body);
     }, t("webhooks.created"));
@@ -94,7 +97,10 @@ export function WebhooksPage() {
           columns={[
             { header: t("integ.name"), cell: (w) => w.name },
             { header: "URL", cell: (w) => <code>{w.url}</code> },
-            { header: t("webhooks.events"), cell: (w) => w.events.join(", ") },
+            {
+              header: t("webhooks.events"),
+              cell: (w) => w.events.map((e) => eventLabel(t, e)).join(", "),
+            },
             { header: t("integ.status"), cell: (w) => stateLabel(t, w.status, w.deletedAt) },
             {
               header: t("webhooks.key"),
@@ -153,6 +159,33 @@ export function WebhooksPage() {
                       {t("webhooks.pause", { name: w.name })}
                     </button>
                   )}
+                  {w.deletedAt === null && (
+                    <button
+                      type="button"
+                      className="gd-button gd-button--secondary"
+                      onClick={() => {
+                        setOpenId(openId === w.id ? undefined : w.id);
+                      }}
+                    >
+                      {t("webhooks.viewDeliveries", { name: w.name })}
+                    </button>
+                  )}
+                  {w.deletedAt === null && w.status === "active" && can("webhooks:update") && (
+                    <button
+                      type="button"
+                      className="gd-button gd-button--secondary"
+                      disabled={action.busy}
+                      onClick={() => {
+                        void action
+                          .run(async () => {
+                            await api.post(`${base(w.id)}/test`);
+                          }, t("webhooks.testSent"))
+                          .then(reload);
+                      }}
+                    >
+                      {t("webhooks.test", { name: w.name })}
+                    </button>
+                  )}
                   {w.deletedAt === null && can("webhooks:update") && (
                     <ConfirmButton
                       label={t("webhooks.rotateLabel", { name: w.name })}
@@ -185,6 +218,19 @@ export function WebhooksPage() {
           ]}
         />
       </Section>
+      {openId !== undefined &&
+        list.items
+          .filter((w) => w.id === openId)
+          .map((w) => (
+            <WebhookDeliveries
+              key={w.id}
+              webhook={w}
+              eventTypes={[...(catalog?.events ?? []), "webhook.test"]}
+              onClose={() => {
+                setOpenId(undefined);
+              }}
+            />
+          ))}
       {can("webhooks:create") && (
         <Section title={t("webhooks.new")}>
           <form
@@ -201,7 +247,7 @@ export function WebhooksPage() {
               hint={t("webhooks.urlHint")}
               required
             />
-            <Area label={t("webhooks.eventsField")} name="events" hint={t("webhooks.eventsHint")} />
+            <WebhookEventPicker catalog={catalog} />
             <button className="gd-button" type="submit" disabled={action.busy}>
               {t("webhooks.createButton")}
             </button>

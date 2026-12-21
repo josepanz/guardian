@@ -360,6 +360,27 @@ export const AUDIT_CODES = {
     "The token signing profile was changed ({{resourceId}}).",
     { resourceId: "string" },
   ),
+  MFA_POLICY_CHANGED: T(
+    "Política MFA cambiada",
+    "MFA policy changed",
+    "Se cambió la política MFA ({{resourceId}}).",
+    "The MFA policy was changed ({{resourceId}}).",
+    { resourceId: "string" },
+  ),
+  WEBHOOK_REDELIVERED: T(
+    "Evento de webhook reentregado",
+    "Webhook event redelivered",
+    "Se reentregó un evento a un webhook ({{resourceId}}).",
+    "An event was redelivered to a webhook ({{resourceId}}).",
+    { resourceId: "string" },
+  ),
+  WEBHOOK_TEST_SENT: T(
+    "Evento de prueba de webhook enviado",
+    "Webhook test event sent",
+    "Se envió un evento de prueba a un webhook ({{resourceId}}).",
+    "A test event was sent to a webhook ({{resourceId}}).",
+    { resourceId: "string" },
+  ),
   DEVICE_AUTHORIZATION_STARTED: T(
     "Autorización de dispositivo iniciada",
     "Device authorization started",
@@ -609,9 +630,16 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
     case "admin.signing-keys.rotate":
     case "admin.signing-keys.rotate-pq":
       return "SIGNING_KEY_ROTATED";
+    case "admin.tenants.update-mfa-policy":
+    case "admin.oauth-clients.update-mfa-policy":
+      return "MFA_POLICY_CHANGED";
     case "admin.tenants.update-token-profile":
     case "admin.oauth-clients.update-token-profile":
       return "TOKEN_PROFILE_CHANGED";
+    case "admin.webhooks.redeliver":
+      return "WEBHOOK_REDELIVERED";
+    case "admin.webhooks.test":
+      return "WEBHOOK_TEST_SENT";
     case "device.start":
       return "DEVICE_AUTHORIZATION_STARTED";
     case "device.approve":

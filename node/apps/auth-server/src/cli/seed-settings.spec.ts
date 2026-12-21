@@ -174,3 +174,32 @@ describe("resolveSeedPlan", () => {
     expect(resolveSeedPlan(env(), none).production).toBe(false);
   });
 });
+
+describe("clientMfa del seed.json", () => {
+  const withFile = (doc: unknown) =>
+    resolveSeedPlan(
+      env(),
+      { file: "/s.json", dryRun: false },
+      files({ "/s.json": JSON.stringify(doc) }),
+    );
+
+  it("acepta la política MFA de los clientes BFF y por defecto no declara nada", () => {
+    expect(resolveSeedPlan(env(), none).clientMfa).toEqual({});
+    const plan = withFile({
+      clientMfa: { "guardian-console": { mode: "required", allowedFactors: ["totp"] } },
+    });
+    expect(plan.clientMfa).toEqual({
+      "guardian-console": { mode: "required", allowedFactors: ["totp"] },
+    });
+  });
+
+  it("rechaza clientes desconocidos y políticas inválidas sin mostrar valores", () => {
+    const list = problems(() =>
+      withFile({ clientMfa: { otro: { mode: "required" }, "guardian-account": { mode: "off" } } }),
+    );
+    expect(list).toEqual([
+      "seed.json clientMfa: client_id desconocido",
+      "seed.json clientMfa.guardian-account: política inválida",
+    ]);
+  });
+});

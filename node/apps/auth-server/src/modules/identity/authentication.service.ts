@@ -8,6 +8,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { User } from "@prisma/client";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import type { ClientMfaPolicy } from "../mfa/mfa-policy";
 import { LoginIpGuard } from "../users/login-ip-guard.service";
 import {
   MfaGate,
@@ -29,6 +30,8 @@ export interface LoginContext {
   readonly ip?: string | undefined;
   /** Nivel de `acr` mínimo que pidió el cliente (`acr_values`); 0 si no pidió ninguno. */
   readonly minAcrLevel?: number;
+  /** Política MFA del cliente OAuth de la interacción (`Client.mfa` ya parseado). */
+  readonly clientMfa?: ClientMfaPolicy | undefined;
 }
 
 @Injectable()
@@ -57,7 +60,12 @@ export class AuthenticationService {
       if (source === undefined) continue; // fuente sin flujo de contraseña (oidc, trusted-issuer)
       const result = await source.authenticate({ tenantId, email, password }, row);
       if (!result.ok) continue;
-      const mfa = await this.mfa.requirement(result.user, tenantId, ctx.minAcrLevel ?? 0);
+      const mfa = await this.mfa.requirement(
+        result.user,
+        tenantId,
+        ctx.minAcrLevel ?? 0,
+        ctx.clientMfa,
+      );
       return { ok: true, user: result.user, amr: result.amr, mfa };
     }
     await this.ipGuard.registerFailure(ctx.ip);

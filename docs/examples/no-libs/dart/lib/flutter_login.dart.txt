@@ -1,0 +1,23 @@
+// Flutter: login OIDC con Authorization Code + PKCE usando flutter_appauth (NO se compila en la CI:
+// requiere el SDK de Flutter). Añadí `flutter_appauth` a pubspec.yaml con una versión exacta.
+//
+// OJO con el redirect URI: guardian hoy solo acepta https (y loopback en desarrollo). Un esquema propio
+// como `com.example.app:/callback` todavía NO está soportado. Camino de hoy: App Links (Android) y
+// Universal Links (iOS) con un redirect https, p. ej. https://app.example.com/callback, y registrá
+// exactamente esa URL en el cliente OAuth de guardian.
+import 'package:flutter_appauth/flutter_appauth.dart';
+
+const _appAuth = FlutterAppAuth();
+
+Future<String?> login() async {
+  final result = await _appAuth.authorizeAndExchangeCode(
+    AuthorizationTokenRequest(
+      'mobile-app', // client_id público (sin secreto) con PKCE
+      'https://app.example.com/callback', // App Link / Universal Link
+      issuer: 'https://auth.example.com', // flutter_appauth usa el discovery del issuer
+      scopes: ['openid', 'profile'],
+      additionalParameters: {'resource': 'https://api.example.com'}, // aud del access token (RFC 8707)
+    ),
+  );
+  return result?.accessToken; // mandalo como `Authorization: Bearer <token>` a tu API
+}

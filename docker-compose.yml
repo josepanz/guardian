@@ -2,6 +2,8 @@
 #   core -> postgres, redis, mailpit, migrate (one-shot) y auth-server.
 #   full -> core + login-ui y admin-console.
 #   docker compose --profile core up -d     |     docker compose --profile full up -d
+#   standalone -> postgres + UNA imagen (`guardian-standalone`: auth-server con login-ui y admin-console, migra al
+#           arrancar, sin Redis, limitada a 512 MB): docker compose --profile standalone up -d --build --wait
 #   seed -> (opcional, one-shot) crea el tenant de plataforma y el primer admin con `guardian-seed`:
 #           docker compose --profile core up -d && docker compose --profile seed run --rm seed
 # Todos los secretos son PLACEHOLDERS de desarrollo: se pisan con un .env (ver .env.example). Nunca usar en
@@ -14,7 +16,7 @@ x-build-args: &build-args
 services:
   postgres:
     image: postgres:17.6-alpine
-    profiles: [core, full]
+    profiles: [core, full, standalone]
     environment:
       POSTGRES_USER: guardian
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-dev-only}
@@ -136,6 +138,36 @@ services:
       - "127.0.0.1:3000:3000"
     networks: [internal]
     read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  # Un solo servicio (oleada 18d): lo que se despliega en un free-tier. UIs en el mismo origen que el issuer.
+  standalone:
+    build:
+      context: .
+      dockerfile: deploy/docker/standalone.Dockerfile
+      target: runtime
+      args: *build-args
+    image: guardian-standalone:local
+    profiles: [standalone]
+    environment:
+      NODE_ENV: development
+      PORT: "3000"
+      GUARDIAN_DATABASE_URL: postgresql://guardian:${POSTGRES_PASSWORD:-change-me-dev-only}@postgres:5432/guardian?schema=public
+      ISSUER_URL: ${ISSUER_URL:-http://localhost:3000}
+      LOGIN_UI_URL: ${ISSUER_URL:-http://localhost:3000}
+      ADMIN_CONSOLE_URL: ${ISSUER_URL:-http://localhost:3000}
+      # PLACEHOLDER de desarrollo (32 bytes en hex): generar la propia con `openssl rand -hex 32`.
+      GUARDIAN_ROOT_V1: ${GUARDIAN_ROOT_V1:-a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90}
+      MIGRATE_ON_START: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    mem_limit: 512m
+    networks: [internal]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped

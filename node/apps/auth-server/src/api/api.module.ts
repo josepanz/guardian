@@ -28,6 +28,7 @@ import { AdminCaptchaController } from "./admin/admin-captcha.controller";
 import { CaptchaController, TenantCaptchaController } from "./captcha.controller";
 import { AccountController } from "./account.controller";
 import { AdminApiClientsController } from "./admin/admin-api-clients.controller";
+import { AdminResourcesController } from "./admin/admin-resources.controller";
 import { AdminEmailRulesController } from "./admin/admin-email-rules.controller";
 import { AdminEmailRulesFlowsController } from "./admin/admin-email-rules-flows.controller";
 import { AdminMapRulesController } from "./admin/admin-map-rules.controller";
@@ -120,6 +121,7 @@ import { UserinfoController } from "./userinfo.controller";
     AdminWebhooksController,
     AdminMapRulesController,
     AdminEmailRulesController,
+    AdminResourcesController,
     AdminEmailRulesFlowsController,
     AdminSigningKeysController,
     AdminMaintenanceController,

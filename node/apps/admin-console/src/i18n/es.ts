@@ -8,6 +8,7 @@ import { captchaSite } from "./groups/captcha-site";
 import { branding } from "./groups/branding";
 import { identity } from "./groups/identity";
 import { emailRules } from "./groups/email-rules";
+import { resources } from "./groups/resources";
 import { help } from "./groups/help";
 import { integrations } from "./groups/integrations";
 import { security } from "./groups/security";
@@ -108,6 +109,7 @@ export const es = {
   ...captchaGuard.es,
   ...captchaEscalation.es,
   ...emailRules.es,
+  ...resources.es,
   ...help.es,
 } as const;
 

@@ -27,4 +27,15 @@ export abstract class NotificationPort {
   abstract send(notification: Notification): Promise<void>;
   /** Como `send` pero informa si algún proveedor lo entregó (el OTP necesita saberlo). */
   abstract deliver(notification: Notification): Promise<boolean>;
+  /**
+   * ¿El canal está encendido? `false` solo si se apagó a propósito (`NOTIFY_SMS_PROVIDERS=none`):
+   * los factores que dependen de él no se ofrecen ni se enrolan.
+   */
+  isChannelEnabled(channel: "email" | "sms"): boolean {
+    return !this.disabledChannels().includes(channel);
+  }
+  /** Canales apagados a propósito; por defecto ninguno. */
+  protected disabledChannels(): readonly ("email" | "sms")[] {
+    return [];
+  }
 }

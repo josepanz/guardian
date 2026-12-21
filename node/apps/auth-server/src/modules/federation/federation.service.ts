@@ -41,6 +41,7 @@ import {
 } from "../interaction/interaction.service";
 import { requestedAcrLevel } from "../mfa/acr";
 import { decideFederatedMfa } from "../mfa/federated-mfa";
+import { parseClientMfa } from "../mfa/mfa-policy";
 import { MfaService } from "../mfa/mfa.service";
 import { ExternalUserResolver } from "../jit/external-user-resolver.service";
 import { OpaqueTokenService } from "../oauth/opaque-token.service";
@@ -253,6 +254,7 @@ export class FederationService {
       user,
       loaded.tenant,
       requestedAcrLevel(loaded.params.acrValues),
+      parseClientMfa(loaded.client.mfa),
     );
     return required === "none"
       ? this.interactions.finishLogin(loaded, user, decision.amr)

@@ -9,6 +9,8 @@ export const BASE_ENV: RawEnv = {
   GUARDIAN_DATABASE_URL: "postgresql://test:test@localhost:5432/test",
   GUARDIAN_ROOT_V1: TEST_ROOT_HEX,
   LOG_LEVEL: "error",
+  // El despachador de webhooks se dispara a mano en los tests (determinismo).
+  WEBHOOKS_DISPATCH_ENABLED: "false",
 };
 
 export function testConfig(overrides: RawEnv = {}): AppConfig {

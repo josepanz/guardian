@@ -11,6 +11,7 @@ import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { EmailRuleFlowsService } from "../email-rules/email-rule-flows.service";
 import { SessionService } from "../session/session.service";
+import { WebhookEventsService } from "../webhooks/webhook-events.service";
 import { PasswordPolicyService } from "../users/password-policy.service";
 import {
   decodeCursor,
@@ -52,6 +53,7 @@ export class AdminUsersService {
     private readonly sessions: SessionService,
     private readonly audit: AuditService,
     private readonly emailFlows: EmailRuleFlowsService,
+    private readonly events: WebhookEventsService,
   ) {}
 
   private async find(tenantId: string, publicId: string, withDeleted = false): Promise<User> {
@@ -135,6 +137,19 @@ export class AdminUsersService {
         await tx.tenantMembership.create({
           data: { tenantId: caller.tenantId, userId: created.id },
         });
+        await this.events.emit(tx, {
+          tenantId: caller.tenantId,
+          type: "user.created",
+          subject: created.publicId,
+          data: {
+            id: created.publicId,
+            email: created.email,
+            displayName: created.displayName,
+            status: created.status,
+            emailVerified: created.emailVerified,
+            origin: "admin",
+          },
+        });
         return created;
       });
       await this.record(caller, "create", user);
@@ -152,12 +167,29 @@ export class AdminUsersService {
   ): Promise<UserView> {
     const user = await this.find(caller.tenantId, publicId);
     if (input.status === "disabled" && user.id === caller.userId) throw new ConflictException();
-    const updated = await this.prisma.user.update({
-      where: { id: user.id },
-      data: {
-        ...(input.displayName === undefined ? {} : { displayName: input.displayName }),
-        ...(input.status === undefined ? {} : { status: input.status }),
-      },
+    const changes = [
+      ...(input.displayName !== undefined && input.displayName !== user.displayName
+        ? ["displayName"]
+        : []),
+      ...(input.status !== undefined && input.status !== user.status ? ["status"] : []),
+    ];
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.user.update({
+        where: { id: user.id },
+        data: {
+          ...(input.displayName === undefined ? {} : { displayName: input.displayName }),
+          ...(input.status === undefined ? {} : { status: input.status }),
+        },
+      });
+      if (changes.length > 0) {
+        await this.events.emit(tx, {
+          tenantId: caller.tenantId,
+          type: "user.updated",
+          subject: row.publicId,
+          data: { id: row.publicId, changes, status: row.status },
+        });
+      }
+      return row;
     });
     if (input.status === "disabled") await this.sessions.revokeAllForUser(user.id);
     await this.record(caller, "update", updated);
@@ -167,9 +199,17 @@ export class AdminUsersService {
   async remove(caller: AdminPrincipal, publicId: string): Promise<void> {
     const user = await this.find(caller.tenantId, publicId);
     if (user.id === caller.userId) throw new ConflictException();
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { status: "disabled", deletedAt: new Date() },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: { status: "disabled", deletedAt: new Date() },
+      });
+      await this.events.emit(tx, {
+        tenantId: caller.tenantId,
+        type: "user.deleted",
+        subject: user.publicId,
+        data: { id: user.publicId },
+      });
     });
     await this.sessions.revokeAllForUser(user.id);
     await this.record(caller, "delete", user);
@@ -179,9 +219,18 @@ export class AdminUsersService {
   async restore(caller: AdminPrincipal, publicId: string): Promise<UserView> {
     const user = await this.find(caller.tenantId, publicId, true);
     if (user.deletedAt === null) throw new ConflictException();
-    const restored = await this.prisma.user.update({
-      where: { id: user.id },
-      data: { deletedAt: null, status: "disabled" },
+    const restored = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.user.update({
+        where: { id: user.id },
+        data: { deletedAt: null, status: "disabled" },
+      });
+      await this.events.emit(tx, {
+        tenantId: caller.tenantId,
+        type: "user.restored",
+        subject: row.publicId,
+        data: { id: row.publicId, status: row.status },
+      });
+      return row;
     });
     await this.record(caller, "restore", restored);
     return view(restored);

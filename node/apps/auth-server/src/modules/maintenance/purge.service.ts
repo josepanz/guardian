@@ -8,6 +8,7 @@
 // Además los eventos del feed de revocaciones más viejos que `CREDENTIAL_EVENT_RETENTION_SECONDS`.
 // Del captcha: canjes vencidos, fallos fuera de la ventana de riesgo, métricas horarias y eventos viejos
 // (con la retención propia de cada sitio, `events.retentionDays`, si es menor que la global).
+// Del outbox de webhooks: entregas y eventos más viejos que `WEBHOOKS_RETENTION_DAYS`.
 // También marca como `expired` los pedidos maker-checker vencidos. Solo registra conteos.
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
@@ -25,6 +26,7 @@ export type PurgeResult =
 const TX_TIMEOUT_MS = 60_000;
 /** Un `device_code` vencido se conserva una hora para contestar `expired_token` y no `invalid_grant`. */
 const DEVICE_RETENTION_MS = 3_600_000;
+const WEBHOOK_EVENT_BATCH = 5000;
 
 @Injectable()
 export class PurgeService {
@@ -74,6 +76,39 @@ export class PurgeService {
       ).count;
     }
     return total;
+  }
+
+  /**
+   * Outbox de webhooks (oleada 18c): las entregas con más de `WEBHOOKS_RETENTION_DAYS` se van (sea cual
+   * sea su estado: una pendiente tan vieja es de un endpoint pausado y ya no sirve) y, después, los
+   * eventos igual de viejos que se quedaron sin entregas. Por lotes: lo que sobre sale en la corrida
+   * siguiente.
+   */
+  private async purgeWebhooks(
+    tx: Prisma.TransactionClient,
+    now: Date,
+  ): Promise<Record<string, number>> {
+    const cutoff = new Date(now.getTime() - this.config.webhooks.retentionDays * 86_400_000);
+    const deliveries = (
+      await tx.webhookDelivery.deleteMany({ where: { createdAt: { lt: cutoff } } })
+    ).count;
+    const old = await tx.webhookEvent.findMany({
+      where: { createdAt: { lt: cutoff } },
+      orderBy: { createdAt: "asc" },
+      take: WEBHOOK_EVENT_BATCH,
+    });
+    const oldIds = old.map((e) => e.id);
+    const held =
+      oldIds.length === 0
+        ? []
+        : await tx.webhookDelivery.findMany({ where: { eventId: { in: oldIds } } });
+    const heldIds = new Set(held.map((d) => d.eventId));
+    const free = oldIds.filter((id) => !heldIds.has(id));
+    const events =
+      free.length === 0
+        ? 0
+        : (await tx.webhookEvent.deleteMany({ where: { id: { in: free } } })).count;
+    return { webhookDelivery: deliveries, webhookEvent: events };
   }
 
   async run(): Promise<PurgeResult> {
@@ -138,6 +173,7 @@ export class PurgeService {
             .count,
         };
         counts.captchaEventSiteRetention = await this.purgeSiteEvents(tx, now);
+        Object.assign(counts, await this.purgeWebhooks(tx, now));
         counts.dataAuditLog = await this.purgeDataAudit(tx, now);
         counts.makerCheckerExpired = (
           await tx.makerCheckerRequest.updateMany({

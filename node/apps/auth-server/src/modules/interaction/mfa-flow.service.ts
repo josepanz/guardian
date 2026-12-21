@@ -12,7 +12,7 @@ import type { MfaFactor, Tenant, User } from "@prisma/client";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
-import type { FactorKind } from "../mfa/mfa-policy";
+import { type ClientMfaPolicy, type FactorKind, parseClientMfa } from "../mfa/mfa-policy";
 import { MfaService, type MfaStateView, type VerifyMethod } from "../mfa/mfa.service";
 import { WebAuthnService } from "../mfa/webauthn.service";
 import {
@@ -23,6 +23,9 @@ import {
 
 export const MFA_MAX_ATTEMPTS = 5;
 const CHALLENGE_TTL_MS = 5 * 60_000;
+
+/** Política MFA del cliente de la interacción (nada si no la tiene). */
+const clientMfa = (p: Pending): ClientMfaPolicy | undefined => parseClientMfa(p.i.client.mfa);
 
 interface Pending {
   readonly i: LoadedInteraction;
@@ -93,14 +96,18 @@ export class MfaFlowService {
 
   async state(id: string): Promise<MfaStateView & { readonly stepUp: boolean }> {
     const p = await this.pending(id);
-    return { ...(await this.mfa.describe(p.user, p.tenant)), stepUp: p.i.row.pendingStepUp };
+    return {
+      ...(await this.mfa.describe(p.user, p.tenant, clientMfa(p))),
+      stepUp: p.i.row.pendingStepUp,
+    };
   }
 
   // ------------------------------------------------------------------ verificación
 
   async sendOtp(id: string, factorId: string): Promise<void> {
     const p = await this.pending(id);
-    if (!(await this.mfa.sendLoginOtp(p.user, p.tenant, factorId))) throw new NotFoundException();
+    if (!(await this.mfa.sendLoginOtp(p.user, p.tenant, factorId, clientMfa(p))))
+      throw new NotFoundException();
   }
 
   async verify(
@@ -110,7 +117,7 @@ export class MfaFlowService {
     factorId: string | undefined,
   ): Promise<MfaOutcome> {
     const p = await this.pending(id);
-    const tokens = await this.mfa.verify(p.user, p.tenant, method, code, factorId);
+    const tokens = await this.mfa.verify(p.user, p.tenant, method, code, factorId, clientMfa(p));
     if (tokens === undefined) return this.failure(p, `mfa.verify.${method}`, "MFA_INVALID");
     return this.complete(p, `mfa.verify.${method}`, tokens);
   }
@@ -142,7 +149,7 @@ export class MfaFlowService {
 
   async webauthnOptions(id: string): Promise<unknown> {
     const p = await this.pending(id);
-    const state = await this.mfa.describe(p.user, p.tenant);
+    const state = await this.mfa.describe(p.user, p.tenant, clientMfa(p));
     if (!state.methods.some((m) => m.type === "webauthn")) throw new NotFoundException();
     const options = await this.webauthn.authenticationOptions(p.user.id);
     await this.issueChallenge(p, options.challenge);
@@ -151,7 +158,7 @@ export class MfaFlowService {
 
   async webauthnVerify(id: string, response: unknown): Promise<MfaOutcome> {
     const p = await this.pending(id);
-    const state = await this.mfa.describe(p.user, p.tenant);
+    const state = await this.mfa.describe(p.user, p.tenant, clientMfa(p));
     const challenge = await this.takeChallenge(p);
     const ok =
       challenge !== undefined &&
@@ -164,7 +171,8 @@ export class MfaFlowService {
   // ------------------------------------------------------------------ enrolamiento
 
   private async allowEnroll(p: Pending, type: FactorKind): Promise<void> {
-    if (!(await this.mfa.canEnroll(p.user, p.tenant, type))) throw new NotFoundException();
+    if (!(await this.mfa.canEnroll(p.user, p.tenant, type, clientMfa(p))))
+      throw new NotFoundException();
   }
 
   async enrollTotp(id: string) {
@@ -206,7 +214,7 @@ export class MfaFlowService {
 
   async confirmOtp(id: string, factorId: string, code: string): Promise<MfaOutcome> {
     const p = await this.pending(id);
-    const factor = await this.mfa.confirmOtp(p.user, p.tenant, factorId, code);
+    const factor = await this.mfa.confirmOtp(p.user, p.tenant, factorId, code, clientMfa(p));
     return this.finishEnroll(p, factor, factor?.type ?? "email", [
       factor?.type === "sms" ? "sms" : "otp",
       "mfa",

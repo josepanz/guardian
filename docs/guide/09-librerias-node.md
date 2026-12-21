@@ -165,14 +165,15 @@ console.log(result.valid, result.generation);
 
 Firma método, ruta canónica, query ordenada, cabeceras elegidas (siempre `host`), `ts`, `nonce` y hash SHA-256 del cuerpo crudo. Algoritmos: `hmac`, `es256`, `ed25519`, `mldsa65`. Anti-replay: el nonce se consume en un `NonceStore` con TTL de 2 × skew; sin store (o caído) la request se rechaza (`STORE_UNAVAILABLE`, 503). El skew por defecto es `DEFAULT_SKEW_SECONDS` = 300.
 
-| Función                                                                       | Qué hace                                                                     |
-| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `signRequest({ kid, key, request, signedHeaders, ts })`                       | Devuelve `{ authorization, canonical, nonce, signature }`                    |
-| `verifyRequest({ request, authorization, keys, now, store, skewSeconds? })`   | Verifica la firma y consume el nonce (async)                                 |
-| `verifyRequestSignature(...)`                                                 | Solo la firma y el skew, sin consumir el nonce (lo hace quien llama)         |
-| `verifyCanonicalSignature(...)`                                               | Verifica a partir de un canonical ya armado (lo usa el verificador remoto)   |
-| `MemoryNonceStore(clock)` / `RedisNonceStore`                                 | Stores de nonces: memoria por proceso (solo desarrollo) o Redis (producción) |
-| `apiKeySigningKey(secretB62)`, `webhookSigningKey(ring, v, tenant, endpoint)` | Claves HMAC derivadas para firmar con una API key o un webhook               |
+| Función                                                                       | Qué hace                                                                                                                                                                          |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `signRequest({ kid, key, request, signedHeaders, ts })`                       | Devuelve `{ authorization, canonical, nonce, signature }`                                                                                                                         |
+| `verifyRequest({ request, authorization, keys, now, store, skewSeconds? })`   | Verifica la firma y consume el nonce (async)                                                                                                                                      |
+| `verifyRequestSignature(...)`                                                 | Solo la firma y el skew, sin consumir el nonce (lo hace quien llama)                                                                                                              |
+| `verifyCanonicalSignature(...)`                                               | Verifica a partir de un canonical ya armado (lo usa el verificador remoto)                                                                                                        |
+| `MemoryNonceStore(clock)` / `RedisNonceStore`                                 | Stores de nonces: memoria por proceso (solo desarrollo) o Redis (producción)                                                                                                      |
+| `verifyWebhook({ target, headers, body, keys, nonceStore, events? })`         | Receptor de [eventos de negocio](14-eventos-webhooks.md): firma, cabeceras `Guardian-Event-*` firmadas y dedupe por `id` (`MemoryWebhookEventStore` por defecto; inyectá el tuyo) |
+| `apiKeySigningKey(secretB62)`, `webhookSigningKey(ring, v, tenant, endpoint)` | Claves HMAC derivadas para firmar con una API key o un webhook                                                                                                                    |
 
 ```ts
 import { randomBytes } from "node:crypto";
@@ -203,6 +204,8 @@ const verified = await verifyRequest({
 });
 console.log(verified.kid);
 ```
+
+**Recibir webhooks de guardian.** `verifyWebhook` aplica GRS-1 al evento y devuelve `{ kid, event, attempt, duplicate, release }`: respondé 2xx a un `duplicate` sin procesarlo y llamá `release()` si tu procesamiento falla (para que el reintento entre de nuevo). Lanza `GuardianError` con códigos estables (`INVALID_SIGNATURE`, `REPLAYED_NONCE`, `WEBHOOK_HEADERS_NOT_SIGNED`, `WEBHOOK_BAD_BODY`, `WEBHOOK_EVENT_MISMATCH`, `STORE_UNAVAILABLE`). Ejemplo completo, con y sin librería, en el [capítulo 14](14-eventos-webhooks.md).
 
 ### 9.3.4 Cifrado en reposo (GEE-1)
 
@@ -643,20 +646,21 @@ Política declarativa: `leaf`, `anyOf`, `allOf` y `evaluatePolicy`; deny por def
 
 ### Decorators
 
-| Decorator                            | Efecto                                                                                                                                              |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@Public()`                          | Sin autenticación                                                                                                                                   |
-| `@Authenticated()`                   | Basta con una identidad válida                                                                                                                      |
-| `@RequirePermissions('a:b', ...)`    | La identidad debe tener todos los permisos (comodín `recurso:*`)                                                                                    |
-| `@RequireScopes('a:b', ...)`         | Todos los scopes (clientes M2M); `@RequireAnyScope(...)` con alguno                                                                                 |
-| `@RequireAcr(acr, maxAge?)`          | Step-up RFC 9470: `acr` mínimo y autenticación reciente; si no alcanza, 401 con `WWW-Authenticate: Bearer error="insufficient_user_authentication"` |
-| `@AcceptCredentials('api_key', ...)` | Limita los tipos de credencial aceptados en la ruta                                                                                                 |
-| `@anyOf(alt1, alt2)` / `@allOf(...)` | Varias alternativas (`accept`, `permissions`, `scopes`, `acr`, ...): usuario **o** cliente                                                          |
-| `@Policy(node)`                      | Política armada con `leaf/anyOf/allOf` del core                                                                                                     |
-| `@AccessMode('shadow')`              | Modo de la ruta o clase (`off`, `shadow`, `enforce`); método > clase > módulo                                                                       |
-| `@AllowedClients('svc-a', ...)`      | Clientes M2M permitidos; el del método **reemplaza** al de la clase; sin argumentos = nadie                                                         |
-| `@OptionalPrincipal()`               | Como `@CurrentPrincipal()` pero `undefined` si no hay identidad (modo `off`, o `shadow` con verificación fallida)                                   |
-| `@CurrentPrincipal()`                | Inyecta el `Principal`                                                                                                                              |
+| Decorator                                      | Efecto                                                                                                                                              |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@Public()`                                    | Sin autenticación                                                                                                                                   |
+| `@Authenticated()`                             | Basta con una identidad válida                                                                                                                      |
+| `@RequirePermissions('a:b', ...)`              | La identidad debe tener todos los permisos (comodín `recurso:*`)                                                                                    |
+| `@RequireScopes('a:b', ...)`                   | Todos los scopes (clientes M2M); `@RequireAnyScope(...)` con alguno                                                                                 |
+| `@RequireResourcePermissions(aud, 'a:b', ...)` | Token emitido para el recurso `aud` **y** con todos esos permisos del catálogo de ese recurso (gramática ampliada, comodín final `orders:*`)        |
+| `@RequireAcr(acr, maxAge?)`                    | Step-up RFC 9470: `acr` mínimo y autenticación reciente; si no alcanza, 401 con `WWW-Authenticate: Bearer error="insufficient_user_authentication"` |
+| `@AcceptCredentials('api_key', ...)`           | Limita los tipos de credencial aceptados en la ruta                                                                                                 |
+| `@anyOf(alt1, alt2)` / `@allOf(...)`           | Varias alternativas (`accept`, `permissions`, `scopes`, `acr`, ...): usuario **o** cliente                                                          |
+| `@Policy(node)`                                | Política armada con `leaf/anyOf/allOf` del core                                                                                                     |
+| `@AccessMode('shadow')`                        | Modo de la ruta o clase (`off`, `shadow`, `enforce`); método > clase > módulo                                                                       |
+| `@AllowedClients('svc-a', ...)`                | Clientes M2M permitidos; el del método **reemplaza** al de la clase; sin argumentos = nadie                                                         |
+| `@OptionalPrincipal()`                         | Como `@CurrentPrincipal()` pero `undefined` si no hay identidad (modo `off`, o `shadow` con verificación fallida)                                   |
+| `@CurrentPrincipal()`                          | Inyecta el `Principal`                                                                                                                              |
 
 Códigos HTTP: 401 sin credencial o inválida, 403 sin permiso, 503 si una dependencia crítica (JWKS, store de nonces, validador remoto) no responde. `toHttpException(err)` traduce un `AccessError` a la excepción de Nest.
 
@@ -827,6 +831,7 @@ import { GuardianPassportStrategy } from "@josepanz/guardian-nestjs/passport";
 | `protect(policy)`                               | Middleware para una política armada con `leaf/anyOf/allOf` del core                        |
 | `authenticated(accept?)`                        | Basta con estar autenticado (con cualquier credencial registrada o con las indicadas)      |
 | `requirePermissions(...p)`                      | Todos los permisos                                                                         |
+| `requireResourcePermissions(aud, ...p)`         | Token emitido para el recurso `aud` y con todos esos permisos del catálogo del recurso     |
 | `requireScopes(...s)` / `requireAnyScope(...s)` | Todos los scopes / alguno                                                                  |
 | `requireAcr(acr, maxAge?)`                      | Step-up RFC 9470                                                                           |
 | `anyOf(...alts)` / `allOf(...alts)`             | Alternativas (usuario o cliente)                                                           |
@@ -945,6 +950,61 @@ app.listen(4002);
 ```
 
 El flujo completo del BFF (login, callback, refresh) está en [05-flujos.md](05-flujos.md) y el caso de SPA con BFF paso a paso en [11-casos.md](11-casos.md).
+
+### Permisos de recurso (`requireResourcePermissions`)
+
+Si tu API está registrada como **recurso** en guardian ([04b, sección 22](04b-api-administracion.md#22-recursos-apis-y-permisos-de-aplicación-por-tenant-oleada-18b)), el access token pedido para ella lleva `aud` = tu identificador y `permissions` con los permisos de ESE recurso. Dos piezas, las dos fallan cerradas:
+
+1. **`aud`**: `jwtCredential({ audience })` ya rechaza (401) un token cuyo `aud` no incluye tu identificador. `requireResourcePermissions(audience, ...)` lo vuelve a exigir en la ruta (403 `AUDIENCE_MISMATCH` en los logs, `forbidden` en la respuesta), por si la misma API acepta tokens de varios recursos.
+2. **`permissions`**: todos los permisos pedidos deben estar en el claim. Usa la gramática de recurso: 1 a 4 segmentos `[a-z0-9_-]`, comodín `*` solo al final y por prefijo (`orders:*` cubre `orders:read` y `orders:items:read`, nunca `ordersx:read`). **No** es el matcher de `requirePermissions` (que mantiene la gramática de dos segmentos de la administración): usá `requireResourcePermissions` para permisos de tu catálogo.
+
+Express:
+
+```ts
+import express from "express";
+import { createGuardian, currentPrincipal, jwtCredential } from "@josepanz/guardian-express";
+
+const issuer = "https://auth.example.com";
+const audience = "https://api.example.com"; // el identificador del recurso en guardian
+
+const guardian = createGuardian({
+  credentials: [jwtCredential({ jwksUri: `${issuer}/.well-known/jwks.json`, issuer, audience })],
+});
+
+const app = express();
+
+app.get("/orders", guardian.requireResourcePermissions(audience, "orders:read"), (req, res) => {
+  res.json({ subject: currentPrincipal(req).subject });
+});
+
+app.delete(
+  "/orders/:id",
+  guardian.requireResourcePermissions(audience, "orders:write", "orders:items:read"),
+  (_req, res) => {
+    res.status(204).end();
+  },
+);
+```
+
+NestJS:
+
+```ts
+import { Controller, Get } from "@nestjs/common";
+import { RequireResourcePermissions } from "@josepanz/guardian-nestjs";
+
+const AUDIENCE = "https://api.example.com";
+
+@Controller("orders")
+export class OrdersController {
+  @Get()
+  @RequireResourcePermissions(AUDIENCE, "orders:read")
+  list(): string[] {
+    return [];
+  }
+}
+```
+
+Con `anyOf`/`allOf`/`protect` la hoja acepta los mismos campos: `leaf({ audience, resourcePermissions: ["orders:read"] })`. Una hoja con solo `audience` sigue siendo vacía (deny por defecto): hace falta al menos un permiso, scope o `authenticated`. Sin las librerías (cualquier backend): [11.10](11-casos.md#1110-app-de-servicios-con-api-backoffice-y-móvil).
 
 ## 9.6 `@josepanz/guardian-client`
 

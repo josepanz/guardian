@@ -145,6 +145,8 @@ const es = {
   "tour.emailRulesImport.export.body":
     "Descarga las reglas en CSV con el mismo formato que acepta la importación; las celdas están protegidas contra fórmulas.",
   // Ayudas contextuales
+  "help.mfa.policy":
+    "Opcional por defecto; obligatorio solo si lo marcás. Rige el modo más estricto entre tenant, rol y cliente, y los factores permitidos son la intersección de los tres niveles.",
   "help.about": "Ayuda sobre {field}",
   "help.includeDeleted":
     "Muestra también lo eliminado lógicamente, para poder restaurarlo. Requiere el permiso de auditoría.",
@@ -157,6 +159,12 @@ const es = {
   "help.clients.consumer": "La aplicación o equipo dueño del client.",
   "help.clients.profile":
     "Aplica reglas comunes, como el vencimiento obligatorio o límites de scopes. Es opcional.",
+  "help.webhooks.events":
+    "Catálogo cerrado: solo estos eventos existen. 'Todos los de usuario' (user.*) cubre también los que se agreguen a la familia. Un webhook pausado no recibe eventos nuevos.",
+  "help.webhooks.deliveries":
+    "Cada entrega es un intento con reintentos y espera creciente. Si se agotan queda 'fallida' y se puede reentregar. El receptor deduplica por el id del evento.",
+  "help.webhooks.redeliver":
+    "Crea una entrega nueva del MISMO evento (mismo id): el receptor debe ignorarlo si ya lo procesó.",
   "help.clients.modes":
     "Cómo se autentica el client: api_key (clave estática), basic, client_credentials (OAuth) o signed (firma de la solicitud).",
   "help.clients.scopes":
@@ -335,6 +343,8 @@ const en = {
   "tour.emailRulesImport.export.title": "Export rules",
   "tour.emailRulesImport.export.body":
     "Downloads the rules as CSV in the same format the import accepts; cells are protected against formulas.",
+  "help.mfa.policy":
+    "Optional by default; required only if you set it. The strictest mode among tenant, role and client applies, and the allowed factors are the intersection of the three levels.",
   "help.about": "Help about {field}",
   "help.includeDeleted":
     "Also shows logically deleted items so you can restore them. Requires the audit permission.",
@@ -347,6 +357,12 @@ const en = {
   "help.clients.consumer": "The application or team that owns the client.",
   "help.clients.profile":
     "Applies shared rules, such as mandatory expiry or scope limits. Optional.",
+  "help.webhooks.events":
+    "Closed catalog: only these events exist. 'All user events' (user.*) also covers any added to the family later. A paused webhook gets no new events.",
+  "help.webhooks.deliveries":
+    "Each delivery is an attempt with retries and growing waits. When they run out it is 'failed' and can be redelivered. The receiver deduplicates by event id.",
+  "help.webhooks.redeliver":
+    "Creates a new delivery of the SAME event (same id): the receiver must ignore it if it already processed it.",
   "help.clients.modes":
     "How the client authenticates: api_key (static key), basic, client_credentials (OAuth) or signed (request signature).",
   "help.clients.scopes":
@@ -523,6 +539,8 @@ const pt = {
   "tour.emailRulesImport.export.title": "Exportar regras",
   "tour.emailRulesImport.export.body":
     "Baixa as regras em CSV no mesmo formato que a importação aceita; as células são protegidas contra fórmulas.",
+  "help.mfa.policy":
+    "Opcional por padrão; obrigatório somente se você marcar. Vale o modo mais estrito entre tenant, papel e cliente, e os fatores permitidos são a interseção dos três níveis.",
   "help.about": "Ajuda sobre {field}",
   "help.includeDeleted":
     "Mostra também o que foi excluído logicamente, para poder restaurá-lo. Exige a permissão de auditoria.",
@@ -535,6 +553,12 @@ const pt = {
   "help.clients.consumer": "A aplicação ou equipe dona do client.",
   "help.clients.profile":
     "Aplica regras comuns, como validade obrigatória ou limites de scopes. É opcional.",
+  "help.webhooks.events":
+    "Catálogo fechado: só estes eventos existem. 'Todos os de usuário' (user.*) cobre também os que forem adicionados à família. Um webhook pausado não recebe eventos novos.",
+  "help.webhooks.deliveries":
+    "Cada entrega é uma tentativa com novas tentativas e espera crescente. Se acabarem fica 'falhou' e pode ser reentregue. O receptor deduplica pelo id do evento.",
+  "help.webhooks.redeliver":
+    "Cria uma nova entrega do MESMO evento (mesmo id): o receptor deve ignorá-lo se já o processou.",
   "help.clients.modes":
     "Como o client se autentica: api_key (chave estática), basic, client_credentials (OAuth) ou signed (assinatura da requisição).",
   "help.clients.scopes":

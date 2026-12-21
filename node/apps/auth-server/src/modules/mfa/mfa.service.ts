@@ -19,12 +19,14 @@ import { NotificationPort } from "../notifications/notification.port";
 import { maskRecipient, normalizePhone } from "../notifications/recipient";
 import { SecretBoxService } from "./secret-box.service";
 import {
+  type ClientMfaPolicy,
   parseTenantPolicy,
   resolvePolicy,
   type EffectivePolicy,
   type FactorKind,
 } from "./mfa-policy";
 import { parseAuthSettings } from "../tenants/auth-settings";
+import { WebhookEventsService } from "../webhooks/webhook-events.service";
 import { OtpService } from "./otp.service";
 import { RecoveryService } from "./recovery.service";
 import { TotpService, type TotpEnrollment } from "./totp.service";
@@ -85,11 +87,12 @@ export class MfaService extends MfaGate {
     private readonly recovery: RecoveryService,
     private readonly webauthn: WebAuthnService,
     private readonly notifications: NotificationPort,
+    private readonly events: WebhookEventsService,
   ) {
     super();
   }
 
-  async policyFor(user: User, tenant: Tenant): Promise<EffectivePolicy> {
+  async policyFor(user: User, tenant: Tenant, client?: ClientMfaPolicy): Promise<EffectivePolicy> {
     const memberships = await this.prisma.userRole.findMany({
       where: { userId: user.id, tenantId: tenant.id },
     });
@@ -101,11 +104,17 @@ export class MfaService extends MfaGate {
         : await this.prisma.role.findMany({
             where: { tenantId: tenant.id, id: { in: live.map((m) => m.roleId) }, deletedAt: null },
           });
-    return resolvePolicy(
+    const policy = resolvePolicy(
       parseTenantPolicy(tenant.settings),
       this.config.mfa.defaultMode,
       roles.map((r) => r.name),
+      client,
     );
+    // Canal SMS apagado a propósito: el factor `sms` no existe para nadie (mismo efecto que si la
+    // política no lo admitiera: no se ofrece, no se enrola, no se envía ni se verifica).
+    return this.notifications.isChannelEnabled("sms")
+      ? policy
+      : { ...policy, allowedFactors: policy.allowedFactors.filter((f) => f !== "sms") };
   }
 
   private async usableFactors(user: User, policy: EffectivePolicy): Promise<MfaFactor[]> {
@@ -116,21 +125,31 @@ export class MfaService extends MfaGate {
     return rows.filter((f) => (policy.allowedFactors as readonly string[]).includes(f.type));
   }
 
-  async requirement(user: User, tenantId: string, minAcrLevel: number): Promise<MfaRequirement> {
+  async requirement(
+    user: User,
+    tenantId: string,
+    minAcrLevel: number,
+    client?: ClientMfaPolicy,
+  ): Promise<MfaRequirement> {
     const tenant = await this.prisma.tenant.findFirst({ where: { id: tenantId } });
     if (tenant === null) return "enroll"; // fallo cerrado: sin tenant no hay login sin factor
-    return this.requirementFor(user, tenant, minAcrLevel);
+    return this.requirementFor(user, tenant, minAcrLevel, client);
   }
 
-  async requirementFor(user: User, tenant: Tenant, minAcrLevel: number): Promise<MfaRequirement> {
-    const policy = await this.policyFor(user, tenant);
+  async requirementFor(
+    user: User,
+    tenant: Tenant,
+    minAcrLevel: number,
+    client?: ClientMfaPolicy,
+  ): Promise<MfaRequirement> {
+    const policy = await this.policyFor(user, tenant, client);
     if (policy.mode === "off") return "none";
     if ((await this.usableFactors(user, policy)).length > 0) return "challenge";
     return policy.mode === "required" || minAcrLevel >= 2 ? "enroll" : "none";
   }
 
-  async describe(user: User, tenant: Tenant): Promise<MfaStateView> {
-    const policy = await this.policyFor(user, tenant);
+  async describe(user: User, tenant: Tenant, client?: ClientMfaPolicy): Promise<MfaStateView> {
+    const policy = await this.policyFor(user, tenant, client);
     const usable = await this.usableFactors(user, policy);
     return {
       mode: policy.mode,
@@ -190,8 +209,13 @@ export class MfaService extends MfaGate {
   }
 
   /** Dispara el OTP de un factor email o SMS ya activo. */
-  async sendLoginOtp(user: User, tenant: Tenant, factorPublicId: string): Promise<boolean> {
-    const policy = await this.policyFor(user, tenant);
+  async sendLoginOtp(
+    user: User,
+    tenant: Tenant,
+    factorPublicId: string,
+    client?: ClientMfaPolicy,
+  ): Promise<boolean> {
+    const policy = await this.policyFor(user, tenant, client);
     const factor = await this.factorById(user, factorPublicId, policy);
     if (factor === null || (factor.type !== "email" && factor.type !== "sms")) return false;
     await this.otp.send(user, tenant.slug, factor, "login");
@@ -205,8 +229,9 @@ export class MfaService extends MfaGate {
     method: VerifyMethod,
     code: string,
     factorPublicId: string | undefined,
+    client?: ClientMfaPolicy,
   ): Promise<readonly string[] | undefined> {
-    const policy = await this.policyFor(user, tenant);
+    const policy = await this.policyFor(user, tenant, client);
     if (method === "recovery") {
       if ((await this.usableFactors(user, policy)).length === 0) return undefined;
       return (await this.recovery.consume(user.id, code))
@@ -238,8 +263,13 @@ export class MfaService extends MfaGate {
   // ------------------------------------------------------------------ enrolamiento
 
   /** Solo quien no tiene un factor usable puede enrolar, y solo tipos permitidos por la política. */
-  async canEnroll(user: User, tenant: Tenant, type: FactorKind): Promise<boolean> {
-    const policy = await this.policyFor(user, tenant);
+  async canEnroll(
+    user: User,
+    tenant: Tenant,
+    type: FactorKind,
+    client?: ClientMfaPolicy,
+  ): Promise<boolean> {
+    const policy = await this.policyFor(user, tenant, client);
     if (!policy.allowedFactors.includes(type) || policy.mode === "off") return false;
     return (await this.usableFactors(user, policy)).length === 0;
   }
@@ -331,11 +361,12 @@ export class MfaService extends MfaGate {
     tenant: Tenant,
     factorPublicId: string,
     code: string,
+    client?: ClientMfaPolicy,
   ): Promise<MfaFactor | null> {
     const factor =
       (await this.pendingFactor(user, factorPublicId, "email")) ??
       (await this.pendingFactor(user, factorPublicId, "sms"));
-    if (factor === null || !(await this.canEnroll(user, tenant, factor.type))) return null;
+    if (factor === null || !(await this.canEnroll(user, tenant, factor.type, client))) return null;
     if (!(await this.otp.verify(user.id, factor.id, code))) return null;
     const activated = await this.prisma.mfaFactor.updateMany({
       where: { id: factor.id, enabled: false },
@@ -353,6 +384,13 @@ export class MfaService extends MfaGate {
     tenant: Tenant,
     type: FactorKind,
   ): Promise<string[] | undefined> {
+    // El factor ya se activó en un paso anterior (sin transacción): evento best effort.
+    await this.events.emitSafe({
+      tenantId: user.tenantId,
+      type: "user.mfa_enrolled",
+      subject: user.publicId,
+      data: { id: user.publicId, factor: type },
+    });
     await this.notifications.send({
       channel: "email",
       to: user.email,

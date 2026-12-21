@@ -11,7 +11,7 @@
 //    administran en `api-clients`: acá no existen (404, igual que lo ajeno: anti-BOLA).
 //  - `type` y `tokenEndpointAuthMethod` no cambian después del alta (se crea otro cliente).
 import { ConflictException, Inject, Injectable } from "@nestjs/common";
-import type { Client, ClientJwk, ClientSecret, Prisma } from "@prisma/client";
+import { Prisma, type Client, type ClientJwk, type ClientSecret } from "@prisma/client";
 import {
   b62Encode,
   b64uDecode,
@@ -39,6 +39,12 @@ import {
   toPage,
 } from "./admin-support";
 import { SigningKeysService } from "../signing-keys/signing-keys.service";
+import {
+  FACTOR_KINDS,
+  parseClientMfa,
+  parseTenantPolicy,
+  validateClientMfa,
+} from "../mfa/mfa-policy";
 import { type ClientDraft, clientProblems, SECRET_AUTH_METHODS } from "./oauth-client-rules";
 
 export interface OAuthClientView {
@@ -65,6 +71,8 @@ export interface OAuthClientView {
   readonly accessTokenTtlSeconds: number;
   readonly refreshAbsoluteTtlSeconds: number;
   readonly refreshIdleTtlSeconds: number;
+  /** Política MFA propia del cliente (`null` = no aporta: rigen tenant y roles). */
+  readonly mfa: { readonly mode?: string; readonly allowedFactors?: readonly string[] } | null;
   /** Generaciones de secreto (solo la pista de 4 caracteres, nunca el valor). */
   readonly secrets: readonly SecretView[];
   readonly jwks: readonly JwkView[];
@@ -103,6 +111,8 @@ export interface CreateOAuthClientInput {
   readonly accessTokenTtlSeconds?: number | undefined;
   readonly refreshAbsoluteTtlSeconds?: number | undefined;
   readonly refreshIdleTtlSeconds?: number | undefined;
+  /** Política MFA del cliente: `{ mode: optional|required, allowedFactors? }`; `null` la quita. */
+  readonly mfa?: Record<string, unknown> | null | undefined;
   /** `private_key_jwt`: clave pública inicial (opcional; sin ella el cliente no puede autenticarse). */
   readonly publicJwk?: unknown;
 }
@@ -152,6 +162,7 @@ const view = (
   accessTokenTtlSeconds: c.accessTokenTtlSeconds,
   refreshAbsoluteTtlSeconds: c.refreshAbsoluteTtlSeconds,
   refreshIdleTtlSeconds: c.refreshIdleTtlSeconds,
+  mfa: parseClientMfa(c.mfa) ?? null,
   secrets: secrets
     .map((s) => ({
       generation: s.generation,
@@ -245,6 +256,30 @@ export class AdminOAuthClientsService {
     }
   }
 
+  /**
+   * `mfa` del cliente: forma cerrada y, además, que los factores del cliente no queden disjuntos con
+   * los del tenant (con `required` nadie podría enrolar ni entrar): 422 con razones.
+   */
+  private async mfaValue(
+    tenantId: string,
+    mfa: Record<string, unknown> | null | undefined,
+  ): Promise<Prisma.InputJsonObject | typeof Prisma.DbNull | undefined> {
+    if (mfa === undefined) return undefined;
+    if (mfa === null) return Prisma.DbNull;
+    const problems = validateClientMfa(mfa);
+    if (problems.length === 0 && mfa.allowedFactors !== undefined) {
+      const tenant = await this.prisma.tenant.findFirst({ where: { id: tenantId } });
+      const allowed = parseTenantPolicy(tenant?.settings).allowedFactors ?? FACTOR_KINDS;
+      if (
+        !(mfa.allowedFactors as string[]).some((f) => (allowed as readonly string[]).includes(f))
+      ) {
+        problems.push("mfa.allowedFactors.disjoint");
+      }
+    }
+    if (problems.length > 0) throw new PolicyViolationException("OAUTH_CLIENT_INVALID", problems);
+    return JSON.parse(JSON.stringify(mfa)) as Prisma.InputJsonObject;
+  }
+
   private assertValid(d: ClientDraft): void {
     const problems = clientProblems(d, {
       isProduction: this.config.isProduction,
@@ -292,6 +327,7 @@ export class AdminOAuthClientsService {
       input.tokenEndpointAuthMethod ?? (input.type === "public" ? "none" : "client_secret_basic");
     const draft = this.draft({ type: input.type, tokenEndpointAuthMethod: method }, input);
     this.assertValid(draft);
+    const mfaValue = await this.mfaValue(admin.tenantId, input.mfa);
     let jwk: { alg: "ES256" | "EdDSA"; publicJwk: Record<string, string> } | undefined;
     if (input.publicJwk !== undefined) {
       if (method !== "private_key_jwt")
@@ -322,6 +358,7 @@ export class AdminOAuthClientsService {
           accessTokenTtlSeconds: draft.accessTokenTtlSeconds,
           refreshAbsoluteTtlSeconds: draft.refreshAbsoluteTtlSeconds,
           refreshIdleTtlSeconds: draft.refreshIdleTtlSeconds,
+          ...(mfaValue === undefined ? {} : { mfa: mfaValue }),
         },
       });
       if (issued !== undefined) {
@@ -356,6 +393,7 @@ export class AdminOAuthClientsService {
     const current = await this.find(admin.tenantId, publicId);
     const draft = this.draft(current, input, current);
     this.assertValid(draft);
+    const mfaValue = await this.mfaValue(admin.tenantId, input.mfa);
     const updated = await this.prisma.client.update({
       where: { id: current.id },
       data: {
@@ -374,10 +412,14 @@ export class AdminOAuthClientsService {
         accessTokenTtlSeconds: draft.accessTokenTtlSeconds,
         refreshAbsoluteTtlSeconds: draft.refreshAbsoluteTtlSeconds,
         refreshIdleTtlSeconds: draft.refreshIdleTtlSeconds,
+        ...(mfaValue === undefined ? {} : { mfa: mfaValue }),
       },
     });
     await this.ensurePqFor(draft.tokenProfile, admin);
     await auditAdmin(this.audit, admin, "oauth-clients", "update", updated.publicId);
+    if (input.mfa !== undefined) {
+      await auditAdmin(this.audit, admin, "oauth-clients", "update-mfa-policy", updated.publicId);
+    }
     if (input.tokenProfile !== undefined) {
       await auditAdmin(
         this.audit,
