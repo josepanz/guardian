@@ -125,7 +125,11 @@ export class InteractionController {
     return next;
   }
 
-  /** Inicia el login con un IdP externo: responde la URL a la que navega el navegador. */
+  /**
+   * Inicia el login con un IdP externo: responde la URL a la que navega el navegador. Es la de
+   * `GET /v1/federation/start` en el origen del issuer, que fija la cookie de binding del `state` y
+   * redirige al IdP (la cookie no puede fijarse por esta llamada: login-ui puede estar en otro origen).
+   */
   @Post(":id/federate")
   @HttpCode(200)
   async federate(
@@ -134,7 +138,7 @@ export class InteractionController {
     @Body() dto: FederateDto,
   ): Promise<unknown> {
     this.guard(req, id);
-    return { next: "redirect", redirectUrl: await this.federation.start(id, dto.sourceId) };
+    return { next: "redirect", redirectUrl: await this.federation.startUrl(id, dto.sourceId) };
   }
 
   @Post(":id/consent")

@@ -13,6 +13,7 @@ import {
   LOGIN_UI_ORIGIN,
   authorizeQuery,
   csrfFor,
+  followFederationStart,
   newPkce,
   postInteraction,
   seedClient,
@@ -112,8 +113,10 @@ describe("login con Google y Apple (IdPs simulados)", () => {
       sourceId: source.publicId,
     });
     expect(res.status).toBe(200);
-    const url = new URL(String(bodyOf(res).redirectUrl));
+    const start = await followFederationStart(t, String(bodyOf(res).redirectUrl));
+    const url = start.idpUrl;
     expect(`${url.origin}${url.pathname}`).toBe(`${idp.issuer}/authorize`);
+    cookies.set(url.searchParams.get("state") ?? "", start.cookie);
     const code = `code-${randomBytes(6).toString("hex")}`;
     idp.issueCode(code, {
       ...spec,
@@ -121,13 +124,34 @@ describe("login con Google y Apple (IdPs simulados)", () => {
       challenge: url.searchParams.get("code_challenge") ?? "",
       redirectUri: url.searchParams.get("redirect_uri") ?? "",
     });
-    return { interactionId, authorizeUrl: url, code, state: url.searchParams.get("state") ?? "" };
+    return {
+      interactionId,
+      authorizeUrl: url,
+      code,
+      state: url.searchParams.get("state") ?? "",
+      cookie: start.cookie,
+      setCookie: start.setCookie,
+    };
   }
 
-  const get = (q: Record<string, string>): request.Test =>
-    request(t.app.getHttpServer()).get("/v1/federation/callback").query(q);
-  const post = (body: Record<string, string>): request.Test =>
-    request(t.app.getHttpServer()).post("/v1/federation/callback").type("form").send(body);
+  /** Cookie de binding del navegador que inició cada `state` (lo que enviaría ese navegador). */
+  const cookies = new Map<string, string>();
+  const withCookie = (req: request.Test, state: string | undefined, cookie?: string | null) => {
+    const sent = cookie === undefined ? cookies.get(state ?? "") : (cookie ?? undefined);
+    return sent === undefined ? req : req.set("Cookie", sent);
+  };
+  const get = (q: Record<string, string>, cookie?: string | null): request.Test =>
+    withCookie(
+      request(t.app.getHttpServer()).get("/v1/federation/callback").query(q),
+      q.state,
+      cookie,
+    );
+  const post = (body: Record<string, string>, cookie?: string | null): request.Test =>
+    withCookie(
+      request(t.app.getHttpServer()).post("/v1/federation/callback").type("form").send(body),
+      body.state,
+      cookie,
+    );
 
   const expectLoggedIn = (res: request.Response, status = 302): void => {
     expect(res.status).toBe(status);
@@ -142,7 +166,10 @@ describe("login con Google y Apple (IdPs simulados)", () => {
   const expectRejected = (res: request.Response, status = 302): void => {
     expect(res.status).toBe(status);
     expect(new URL(String(res.headers.location)).origin).toBe(LOGIN_UI_ORIGIN);
-    expect(res.headers["set-cookie"]).toBeUndefined();
+    // nunca fija la cookie SSO; solo puede borrar la cookie de binding
+    const set = [res.headers["set-cookie"] ?? []].flat().map(String);
+    expect(set.some((c) => c.startsWith("__Host-gdn_sso="))).toBe(false);
+    expect(set.every((c) => /^__Secure-gd_fed_[\w-]+=; .*Max-Age=0/.test(c))).toBe(true);
   };
   const userBy = (sub: string) => t.prisma.user.rows.find((u) => u.externalId === sub);
 
@@ -185,6 +212,23 @@ describe("login con Google y Apple (IdPs simulados)", () => {
       expect(userBy("g-1")).toMatchObject({ email: "g1@example.com", identitySourceId: plain.id });
       // Google usa el secreto de cliente en el canje
       expect(google.tokenRequests.at(-1)?.get("client_secret")).toBe(google.clientSecret);
+    });
+
+    it("login CSRF por GET: sin cookie o con la de otra transacción falla y no crea usuario ni sesión", async () => {
+      const a = await flow(google, plain, {
+        sub: "g-csrf-a",
+        email: "ga@example.com",
+        emailVerified: true,
+      });
+      const b = await flow(google, plain, {
+        sub: "g-csrf-b",
+        email: "gb@example.com",
+        emailVerified: true,
+      });
+      expectRejected(await get({ code: a.code, state: a.state }, null));
+      expectRejected(await get({ code: b.code, state: b.state }, a.cookie));
+      expect(userBy("g-csrf-a")).toBeUndefined();
+      expect(userBy("g-csrf-b")).toBeUndefined();
     });
 
     it("email sin verificar: no hay JIT", async () => {
@@ -374,19 +418,37 @@ describe("login con Google y Apple (IdPs simulados)", () => {
       expect(userBy("a-6")).toBeUndefined();
     });
 
-    it("la transacción no depende de una cookie: el POST cross-site funciona sin cookies del navegador", async () => {
+    it("el POST cross-site de Apple lleva la cookie de binding (SameSite=None) y entra; sin ella no", async () => {
       const f = await flow(apple, src, {
         sub: "a-7",
         email: "a7@example.com",
         emailVerified: true,
       });
+      expect(f.setCookie).toContain("; SameSite=None");
+      expect(f.setCookie).toContain("; Secure");
+      expect(f.setCookie).toContain("; HttpOnly");
+      expect(f.setCookie).toContain("; Path=/v1/federation/callback");
+      expect(f.setCookie).toContain("; Max-Age=600");
+      const noCookie = await request(t.app.getHttpServer())
+        .post("/v1/federation/callback")
+        .set("Origin", "https://appleid.apple.com")
+        .type("form")
+        .send({ code: f.code, state: f.state });
+      expectRejected(noCookie, 303);
+      // la transacción se consumió con el intento sin cookie: se necesita un flujo nuevo
+      const g = await flow(apple, src, {
+        sub: "a-7b",
+        email: "a7b@example.com",
+        emailVerified: true,
+      });
       const res = await request(t.app.getHttpServer())
         .post("/v1/federation/callback")
         .set("Origin", "https://appleid.apple.com")
-        .set("Cookie", "")
+        .set("Cookie", g.cookie)
         .type("form")
-        .send({ code: f.code, state: f.state });
+        .send({ code: g.code, state: g.state });
       expectLoggedIn(res, 303);
+      expect(userBy("a-7")).toBeUndefined();
     });
 
     it.each([
