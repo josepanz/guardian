@@ -1,0 +1,94 @@
+# Guardian de promocion: decide si corren los jobs pesados (build de imagenes, trivy, humo con compose y standalone).
+#   - Eventos sobre develop, PRs con base develop y cualquier evento no contemplado: heavy=true (todo, siempre).
+#   - PR con base qa/master o push a qa/master: heavy=false SOLO si el ambiente no fuerza el CI completo
+#     (vars.FULL_CI_QA / vars.FULL_CI_MASTER = true), el ancestro comun con develop paso ci-deploy, security y
+#     ci-node en su push, y desde ese commit solo cambiaron archivos de release (lista cerrada abajo).
+#   - Ante cualquier duda o error (API caida, falta un run, etc.) devuelve heavy=true: falla hacia la calidad.
+# Los jobs de lint, tipos, tests, codeql, semgrep, gitleaks, playwright, integracion, docs y release nunca dependen de este gate.
+name: promotion-gate
+
+on:
+  workflow_call:
+    outputs:
+      heavy:
+        description: "true si deben correr los jobs pesados"
+        value: ${{ jobs.gate.outputs.heavy }}
+
+permissions: {}
+
+jobs:
+  gate:
+    name: promotion-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    outputs:
+      heavy: ${{ steps.decide.outputs.heavy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decidir
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          REF_NAME: ${{ github.ref_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          FULL_CI_QA: ${{ vars.FULL_CI_QA }}
+          FULL_CI_MASTER: ${{ vars.FULL_CI_MASTER }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          # Fail-open: cualquier error inesperado => heavy=true.
+          trap 'echo "heavy=true" >> "$GITHUB_OUTPUT"; echo "- Error inesperado en el gate: se corre todo (heavy=true)" >> "$GITHUB_STEP_SUMMARY"; exit 0' ERR
+          set -e
+          say() { echo "$*" >> "$GITHUB_STEP_SUMMARY"; }
+          finish() { echo "heavy=$1" >> "$GITHUB_OUTPUT"; say ""; say "**Resultado: heavy=$1**"; exit 0; }
+          say "## promotion-gate"
+          if [ "$EVENT" = pull_request ]; then target="$BASE_REF"; elif [ "$EVENT" = push ]; then target="$REF_NAME"; else target=""; fi
+          say "- Evento: \`$EVENT\`, rama destino: \`${target:-n/a}\`, head: \`$HEAD_SHA\`"
+          case "$target" in
+            qa) force="${FULL_CI_QA:-}"; var=FULL_CI_QA ;;
+            master) force="${FULL_CI_MASTER:-}"; var=FULL_CI_MASTER ;;
+            *) say "- Rama o evento fuera de qa/master: CI completo."; finish true ;;
+          esac
+          say "- Variable \`$var\`: \`${force:-sin definir}\`"
+          if [ "$force" = true ]; then say "- La variable fuerza el CI completo."; finish true; fi
+          git fetch --no-tags origin develop:refs/remotes/origin/develop >/dev/null 2>&1 || git fetch --no-tags origin develop || finish true
+          dev_sha="$(git merge-base origin/develop "$HEAD_SHA" 2>/dev/null)" || { say "- Sin ancestro comun con develop."; finish true; }
+          say "- Ultimo commit de develop que es ancestro del head: \`$dev_sha\`"
+          # Los tres workflows deben haber terminado en success en el PUSH a develop de ese commit
+          # (un run de PR a qa/master podria estar saltado y seria circular).
+          for wf in ci-deploy security ci-node; do
+            concl="$(gh api "repos/$REPO/actions/runs?head_sha=$dev_sha&event=push&per_page=100" --jq "[.workflow_runs[] | select(.name==\"$wf\" and .head_branch==\"develop\")] | sort_by(.created_at) | last | .conclusion // \"ausente\"")" || { say "- No se pudo consultar la API de runs."; finish true; }
+            say "- \`$wf\` en develop@${dev_sha:0:9}: \`$concl\`"
+            [ "$concl" = success ] || { say "- Falta evidencia de calidad previa en develop."; finish true; }
+          done
+          # Lista CERRADA de archivos que semantic-release modifica (release.config.cjs + scripts/set-version.mjs).
+          files="$(git diff --name-only "$dev_sha" "$HEAD_SHA")"
+          say "- Archivos distintos entre develop@${dev_sha:0:9} y el head: $(echo "$files" | grep -c . || true)"
+          if [ -z "$files" ]; then say "- Sin diferencias de archivos."; finish false; fi
+          release_re='^(CHANGELOG\.md|.+/CHANGELOG\.md|node/(apps|packages)/[^/]+/package\.json|node/package\.json|java/gradle\.properties)$'
+          other="$(echo "$files" | grep -Ev "$release_re" || true)"
+          if [ -n "$other" ]; then
+            say "- Hay archivos que no son de release:"; say '```'; say "$(echo "$other" | head -20)"; say '```'
+            finish true
+          fi
+          # En los manifiestos solo puede cambiar la linea de version.
+          while IFS= read -r f; do
+            case "$f" in
+              */package.json) pat='^[+-]  "version": ' ;;
+              java/gradle.properties) pat='^[+-]version=' ;;
+              *) continue ;;
+            esac
+            bad="$(git diff -U0 "$dev_sha" "$HEAD_SHA" -- "$f" | grep -E '^[+-]' | grep -Ev '^(\+\+\+|---)' | grep -Ev "$pat" || true)"
+            if [ -n "$bad" ]; then say "- \`$f\` cambia algo ademas de la version."; finish true; fi
+          done <<< "$files"
+          say "- Solo cambian archivos de release: $(echo "$files" | tr '\n' ' ')"
+          finish false
