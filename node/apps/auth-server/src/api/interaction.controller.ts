@@ -5,7 +5,16 @@
 // una navegación a `/oauth2/authorize/resume`.
 import { Body, Controller, Get, HttpCode, Param, Post, Req, Res, UseGuards } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
-import { IsBoolean, IsEmail, IsObject, IsString, MaxLength, MinLength } from "class-validator";
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsEmail,
+  IsObject,
+  IsString,
+  MaxLength,
+  MinLength,
+} from "class-validator";
 import type { Request, Response } from "express";
 import { Public } from "../common/decorators/public.decorator";
 import { CaptchaGuard, RequireCaptcha } from "../modules/captcha/captcha.guard";
@@ -42,6 +51,15 @@ export class PasskeyVerifyDto {
 export class ConsentDto {
   @IsBoolean()
   approve!: boolean;
+}
+
+/** Ids públicos de los documentos legales que la persona marcó como aceptados. */
+export class AcceptTermsDto {
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  accepted!: string[];
 }
 
 const ID_MAX = 128;
@@ -83,6 +101,32 @@ export class InteractionController {
   @Throttle(STRICT)
   notices(@Param("id") id: string): Promise<unknown> {
     return this.interactions.noticesView(id.slice(0, ID_MAX));
+  }
+
+  /** Documentos pendientes de aceptación (solo con la interacción ya autenticada; si no, 404). */
+  @Get(":id/terms")
+  @Throttle(STRICT)
+  terms(@Param("id") id: string): Promise<unknown> {
+    return this.interactions.termsView(id.slice(0, ID_MAX));
+  }
+
+  @Post(":id/terms")
+  @HttpCode(200)
+  acceptTerms(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Body() dto: AcceptTermsDto,
+  ): Promise<unknown> {
+    this.guard(req, id);
+    return this.interactions.acceptTerms(id.slice(0, ID_MAX), dto.accepted);
+  }
+
+  /** Rechazar los términos cancela la interacción con `access_denied`. */
+  @Post(":id/terms/decline")
+  @HttpCode(200)
+  declineTerms(@Req() req: Request, @Param("id") id: string): Promise<unknown> {
+    this.guard(req, id);
+    return this.interactions.declineTerms(id.slice(0, ID_MAX));
   }
 
   @Post(":id/login")

@@ -8,7 +8,7 @@
 // Catálogo de pantallas (`SCREEN_IDS`, versión `SCREEN_CATALOG_VERSION`): lista cerrada de las
 // pantallas personalizables. Agregar una pantalla sube la versión; nunca se reutiliza un id.
 
-export const SCREEN_CATALOG_VERSION = 5;
+export const SCREEN_CATALOG_VERSION = 6;
 
 export const LOGIN_UI_SCREENS = [
   "login",
@@ -20,6 +20,8 @@ export const LOGIN_UI_SCREENS = [
   "error",
   "logout",
   "device",
+  // versión 6 (oleada 19d)
+  "terms",
 ] as const;
 
 export const ADMIN_CONSOLE_SCREENS = [
@@ -48,6 +50,8 @@ export const ADMIN_CONSOLE_SCREENS = [
   "admin-email-rules",
   // versión 5 (oleada 18b)
   "admin-resources",
+  // versión 6 (oleada 19d)
+  "admin-legal",
 ] as const;
 
 export const SCREEN_IDS = [

@@ -13,6 +13,7 @@ import { type CaptchaSiteSeed, parseCaptchaSites } from "./seed-captcha";
 import { type ClientMfaPolicy } from "../modules/mfa/mfa-policy";
 import { parseClientMfaSeed } from "./seed-clients";
 import { parseFederationSources, type FederationSourceSeed } from "./seed-federation";
+import { parseLegalDocuments, type LegalDocumentSeed } from "./seed-legal";
 import { parseResources, type ResourceSeed } from "./seed-resources";
 
 export const DEV_DEFAULT_ADMIN_PASSWORD = "ChangeMe-dev-only-0001";
@@ -36,6 +37,8 @@ export interface SeedPlan {
   readonly clientMfa: Readonly<Record<string, ClientMfaPolicy>>;
   /** Recursos (APIs) del integrador con su catálogo de permisos y roles (`resources`); vacío si no hay. */
   readonly resources: readonly ResourceSeed[];
+  /** Documentos legales iniciales (`legalDocuments`); vacío si no hay. */
+  readonly legalDocuments: readonly LegalDocumentSeed[];
   /** Fuentes de login con Google/Apple (`federationSources`); vacío si no hay. */
   readonly federationSources: readonly FederationSourceSeed[];
   /** Archivo donde van las secretas de los sitios nuevos (`GUARDIAN_SEED_SECRETS_OUT`). */
@@ -105,6 +108,7 @@ const str = (o: Record<string, unknown> | undefined, k: string): string | undefi
  * "clientMfa": { "guardian-console": { "mode": "required", "allowedFactors": ["totp"] } },
  * "resources": [ { "identifier", "name", "permissions": ["orders:read", { "key", "description" }],
  * "roles": { "orders-admin": ["orders:read"] } } ],
+ * "legalDocuments": [ { "type": "terms", "required": true, "content": { "es": { "url": "https://example.com/terminos" } } } ],
  * "federationSources": [ { "preset": "google", "name", "config": { "clientId" }, "secretEnv" | "secretFile" } ] }`. Las variables de entorno, si están, tienen precedencia.
  */
 function loadFile(path: string | undefined, read: Reader, problems: string[], optional = false) {
@@ -115,6 +119,7 @@ function loadFile(path: string | undefined, read: Reader, problems: string[], op
       captchaSites: undefined,
       clientMfa: undefined,
       resources: undefined,
+      legalDocuments: undefined,
       federationSources: undefined,
     };
   try {
@@ -128,6 +133,7 @@ function loadFile(path: string | undefined, read: Reader, problems: string[], op
       captchaSites: doc.captchaSites,
       clientMfa: doc.clientMfa,
       resources: doc.resources,
+      legalDocuments: doc.legalDocuments,
       federationSources: doc.federationSources,
     };
   } catch (e) {
@@ -140,6 +146,7 @@ function loadFile(path: string | undefined, read: Reader, problems: string[], op
         captchaSites: undefined,
         clientMfa: undefined,
         resources: undefined,
+        legalDocuments: undefined,
         federationSources: undefined,
       };
     }
@@ -222,6 +229,7 @@ export function resolveSeedPlan(env: RawEnv, args: SeedArgs, read: Reader = read
   const captchaSites = parseCaptchaSites(file.captchaSites, slug, problems);
   const clientMfa = parseClientMfaSeed(file.clientMfa, problems);
   const resources = parseResources(file.resources, problems);
+  const legalDocuments = parseLegalDocuments(file.legalDocuments, problems);
   const federationSources = parseFederationSources(file.federationSources, env, read, problems);
   const secretsOut = args.secretsOut ?? trimmed(env.GUARDIAN_SEED_SECRETS_OUT);
 
@@ -243,6 +251,7 @@ export function resolveSeedPlan(env: RawEnv, args: SeedArgs, read: Reader = read
     captchaSites,
     clientMfa,
     resources,
+    legalDocuments,
     federationSources,
     secretsOut,
   };

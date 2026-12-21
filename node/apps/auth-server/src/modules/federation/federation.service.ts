@@ -329,13 +329,15 @@ export class FederationService {
       const next =
         login.next.next === "mfa"
           ? this.uiUrl("/login", back) // login-ui elige `mfa` o `enroll` según el estado del usuario
-          : login.next.next === "consent"
-            ? this.uiUrl("/consent", back)
-            : login.next.next === "notice"
-              ? this.uiUrl("/notice", back)
-              : login.next.next === "resume"
-                ? login.next.resumeUrl
-                : this.fail(back).redirectUrl;
+          : login.next.next === "terms"
+            ? this.uiUrl("/terms", back)
+            : login.next.next === "consent"
+              ? this.uiUrl("/consent", back)
+              : login.next.next === "notice"
+                ? this.uiUrl("/notice", back)
+                : login.next.next === "resume"
+                  ? login.next.resumeUrl
+                  : this.fail(back).redirectUrl;
       return { ok: true, redirectUrl: next, login };
     } catch (e) {
       const code2 = e instanceof GuardianError ? e.code : e instanceof Error ? e.name : "ERROR";

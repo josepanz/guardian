@@ -165,6 +165,14 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     name: "Chave de assinatura aposentada",
     description: "Uma chave de assinatura foi aposentada ({{resourceId}}).",
   },
+  LEGAL_ACCEPTED: {
+    name: "Termos aceitos",
+    description: "Uma pessoa aceitou a versão vigente do documento legal {{resourceId}}.",
+  },
+  LEGAL_EXPORTED: {
+    name: "Aceites exportados",
+    description: "O CSV de aceites do documento legal {{resourceId}} foi exportado.",
+  },
   PURGE_REQUESTED: {
     name: "Limpeza sob demanda",
     description: "Foi solicitada a limpeza de linhas vencidas ({{total}} linhas).",

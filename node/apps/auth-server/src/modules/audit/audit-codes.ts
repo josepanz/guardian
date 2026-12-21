@@ -360,6 +360,21 @@ export const AUDIT_CODES = {
     "An expired-rows purge was requested ({{total}} rows).",
     { purged: "boolean", total: "integer" },
   ),
+  // --- documentos legales (oleada 19d)
+  LEGAL_ACCEPTED: T(
+    "Términos aceptados",
+    "Terms accepted",
+    "Una persona aceptó la versión vigente del documento legal {{resourceId}}.",
+    "A person accepted the current version of legal document {{resourceId}}.",
+    { resourceId: "string" },
+  ),
+  LEGAL_EXPORTED: T(
+    "Aceptaciones exportadas",
+    "Acceptances exported",
+    "Se exportó el CSV de aceptaciones del documento legal {{resourceId}}.",
+    "The acceptances CSV of legal document {{resourceId}} was exported.",
+    { resourceId: "string" },
+  ),
   TOKEN_PROFILE_CHANGED: T(
     "Perfil de firma de tokens cambiado",
     "Token signing profile changed",
@@ -670,6 +685,10 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
       return "SIGNING_KEY_RETIRED";
     case "admin.maintenance.purge":
       return "PURGE_REQUESTED";
+    case "legal.accept":
+      return "LEGAL_ACCEPTED";
+    case "admin.legal.export":
+      return "LEGAL_EXPORTED";
     case "admin.maker-checker.policy":
       return "MAKER_CHECKER_POLICY_CHANGED";
     case "identity.mapping.sync":

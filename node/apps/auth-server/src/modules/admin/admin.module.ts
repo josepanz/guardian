@@ -13,6 +13,7 @@ import { AdminMapRulesService } from "./admin-map-rules.service";
 import { AdminOAuthClientsService } from "./admin-oauth-clients.service";
 import { AdminSigningKeysService } from "./admin-signing-keys.service";
 import { AdminResourcesService } from "./admin-resources.service";
+import { AdminLegalService } from "./admin-legal.service";
 import { AdminTrustedIssuersService } from "./admin-trusted-issuers.service";
 import { AdminWebhookDeliveriesService } from "./admin-webhook-deliveries.service";
 import { AdminWebhooksService } from "./admin-webhooks.service";
@@ -48,6 +49,7 @@ const SERVICES = [
   AdminOAuthClientsService,
   AdminTrustedIssuersService,
   AdminResourcesService,
+  AdminLegalService,
   AdminWebhooksService,
   AdminWebhookDeliveriesService,
   AdminMapRulesService,

@@ -24,6 +24,7 @@ import {
   type FederationSeedDeps,
   type FederationSeedReport,
 } from "./seed-federation";
+import { applyLegalDocuments, type LegalSeedReport } from "./seed-legal";
 import { applyResources, type ResourceSeedReport } from "./seed-resources";
 import {
   applyCaptchaSites,
@@ -48,6 +49,8 @@ export interface SeedReport {
   readonly captchaSites?: CaptchaSeedReport;
   /** Solo si el seed declara `resources`. */
   readonly resources?: ResourceSeedReport;
+  /** Solo si el seed declara `legalDocuments`. */
+  readonly legalDocuments?: LegalSeedReport;
   /** Solo si el seed declara `federationSources`. */
   readonly federationSources?: FederationSeedReport;
 }
@@ -235,6 +238,10 @@ export async function runSeed(
         plan.resources.length > 0
           ? await applyResources(tx, tenant.row.id, plan.resources)
           : undefined;
+      const legalDocuments =
+        plan.legalDocuments.length > 0
+          ? await applyLegalDocuments(tx, tenant.row.id, plan.legalDocuments, new Date())
+          : undefined;
       let federationSources: FederationSeedReport | undefined;
       if (plan.federationSources.length > 0) {
         if (federation === undefined) throw new Error("FEDERATION_DEPS_MISSING");
@@ -255,6 +262,7 @@ export async function runSeed(
         clientsCreated,
         ...(captchaSites === undefined ? {} : { captchaSites }),
         ...(resources === undefined ? {} : { resources }),
+        ...(legalDocuments === undefined ? {} : { legalDocuments }),
         ...(federationSources === undefined ? {} : { federationSources }),
       };
     },

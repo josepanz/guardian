@@ -337,6 +337,7 @@ model Tenant {
   makerCheckerReqs MakerCheckerRequest[]
   trustedIssuers   TrustedIssuer[]
   resourceServers  ResourceServer[]
+  legalDocuments   LegalDocument[]
 
   @@map("tenant")
 }
@@ -383,6 +384,7 @@ model User {
   ssoSessions    SsoSession[]
   userTokens     UserToken[]
   consents       ConsentGrant[]
+  legalAcceptances LegalAcceptance[]
 
   @@unique([tenantId, email])
   @@unique([tenantId, identitySourceId, externalId])
@@ -2036,4 +2038,58 @@ model NotificationProvider {
 
   @@index([channel, status, priority])
   @@map("notification_provider")
+}
+
+// ------------------------------------------------------------------ oleada 19d: términos y políticas
+
+// Documento legal versionado de un tenant (`terms` | `privacy`). Una versión publicada es inmutable:
+// publicar otra no borra las anteriores. `content` = `{ es?, en?, pt? }` con `{ url?, text? }` por
+// idioma. Vigente de un tipo = la versión viva más alta cuya `effective_from` ya pasó. Único parcial
+// (tenant_id, type, version) solo en SQL: migración 20270102000000.
+model LegalDocument {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  publicId        String    @unique @default(nanoid()) @map("public_id")
+  tenantId        String    @map("tenant_id") @db.Uuid
+  type            String
+  version         Int
+  content         Json
+  required        Boolean   @default(true)
+  effectiveFrom   DateTime  @map("effective_from") @db.Timestamptz(3)
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy       String?   @map("created_by")
+  lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?   @map("last_changed_by")
+  changedReason   String?   @map("changed_reason")
+  audVersion      Int       @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?   @map("change_signature")
+
+  tenant      Tenant            @relation(fields: [tenantId], references: [id])
+  acceptances LegalAcceptance[]
+
+  @@index([tenantId, type])
+  @@map("legal_document")
+}
+
+// Aceptación de una versión por una persona. Solo INSERT (un trigger rechaza el UPDATE) y sin IP ni
+// User-Agent: el mínimo dato personal es quién, qué versión y cuándo. Se borra en cascada con el usuario.
+model LegalAcceptance {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  documentId String   @map("document_id") @db.Uuid
+  docType    String   @map("doc_type")
+  docVersion Int      @map("doc_version")
+  // `login` | `register`
+  via        String
+  acceptedAt DateTime @default(now()) @map("accepted_at") @db.Timestamptz(3)
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document LegalDocument @relation(fields: [documentId], references: [id])
+
+  @@unique([userId, documentId])
+  @@index([tenantId, documentId])
+  @@map("legal_acceptance")
 }
