@@ -62,7 +62,7 @@ function mfaPatch(current: Tenant, data: FormData): { mfa?: Record<string, unkno
 }
 
 export function TenantsPage() {
-  const { api, can, tenantId, setTenantId } = useSession();
+  const { api, can, tenantId, setOperatingTenant } = useSession();
   const { t } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
@@ -180,7 +180,7 @@ export function TenantsPage() {
                       className="gd-button gd-button--secondary"
                       disabled={row.id === tenantId}
                       onClick={() => {
-                        setTenantId(row.id);
+                        setOperatingTenant({ id: row.id, slug: row.slug, name: row.name });
                       }}
                     >
                       {row.id === tenantId

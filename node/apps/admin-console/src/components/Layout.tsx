@@ -17,7 +17,7 @@ export function Layout(props: {
   readonly navigate: (path: string) => void;
   readonly children: ReactNode;
 }) {
-  const { me, can, stepUp, reauthenticate, logout, tenantId } = useSession();
+  const { me, can, stepUp, reauthenticate, logout, tenantId, operatingTenant } = useSession();
   const { applyTo } = useBranding();
   const { lang, setLang, t } = useI18n();
   const langId = useId();
@@ -42,7 +42,8 @@ export function Layout(props: {
         <strong>{t("app.name")}</strong>
         <span className="gd-who">
           {me.email}
-          {tenantId !== me.tenant.id && t("app.operatingOn", { tenant: tenantId })}
+          {tenantId !== me.tenant.id &&
+            t("app.operatingOn", { tenant: `${operatingTenant.name} (${operatingTenant.slug})` })}
         </span>
         <div className="gd-field gd-lang">
           <label htmlFor={langId}>{t("lang.label")}</label>

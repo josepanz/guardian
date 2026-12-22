@@ -3,7 +3,7 @@ import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 
 export function HomePage() {
-  const { me, tenantId } = useSession();
+  const { me, operatingTenant } = useSession();
   const { t } = useI18n();
   return (
     <>
@@ -16,7 +16,9 @@ export function HomePage() {
             {me.tenant.name} ({me.tenant.slug})
           </dd>
           <dt>{t("home.operatingOn")}</dt>
-          <dd>{tenantId}</dd>
+          <dd>
+            {operatingTenant.name} ({operatingTenant.slug})
+          </dd>
           <dt>{t("home.acr")}</dt>
           <dd>{me.acr ?? t("home.noAcr")}</dd>
         </dl>

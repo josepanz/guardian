@@ -24,12 +24,20 @@ import { me as parseMe, type Me } from "../api/models";
 import type { MessageKey, Translate } from "../i18n";
 import { useI18n } from "../i18n/I18nProvider";
 
+export interface TenantRef {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+}
+
 interface SessionValue {
   readonly me: Me;
   readonly api: ConsoleApi;
   /** Tenant sobre el que se opera (id público). */
   readonly tenantId: string;
-  readonly setTenantId: (id: string) => void;
+  /** Datos legibles del tenant sobre el que se opera (el id público es opaco). */
+  readonly operatingTenant: TenantRef;
+  readonly setOperatingTenant: (tenant: TenantRef) => void;
   readonly can: (permission: string) => boolean;
   readonly stepUp: StepUpChallenge | undefined;
   /** Traduce un error a mensaje; si es step-up lo deja como aviso global y devuelve `undefined`. */
@@ -89,7 +97,7 @@ export function SessionProvider(props: {
   const { t } = useI18n();
   const [phase, setPhase] = useState<Phase>("loading");
   const [me, setMe] = useState<Me | undefined>(undefined);
-  const [tenantId, setTenantId] = useState<string | undefined>(undefined);
+  const [operating, setOperating] = useState<TenantRef | undefined>(undefined);
   const [stepUp, setStepUp] = useState<StepUpChallenge | undefined>(undefined);
 
   useEffect(() => {
@@ -99,7 +107,7 @@ export function SessionProvider(props: {
       .then((value) => {
         if (cancelled) return;
         setMe(value);
-        setTenantId(value.tenant.id);
+        setOperating(value.tenant);
         setPhase("ready");
       })
       .catch((e: unknown) => {
@@ -133,12 +141,13 @@ export function SessionProvider(props: {
   );
 
   const value = useMemo<SessionValue | undefined>(() => {
-    if (me === undefined || tenantId === undefined) return undefined;
+    if (me === undefined || operating === undefined) return undefined;
     return {
       me,
       api,
-      tenantId,
-      setTenantId,
+      tenantId: operating.id,
+      operatingTenant: operating,
+      setOperatingTenant: setOperating,
       can: (permission) => hasPermission(me.permissions, permission),
       stepUp,
       describe,
@@ -153,7 +162,7 @@ export function SessionProvider(props: {
         go("/");
       },
     };
-  }, [me, tenantId, api, stepUp, describe, go, clientId, returnTo]);
+  }, [me, operating, api, stepUp, describe, go, clientId, returnTo]);
 
   if (phase === "ready" && value !== undefined)
     return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
