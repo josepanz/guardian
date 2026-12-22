@@ -1,6 +1,6 @@
 # 1. Instalación
 
-Este capítulo explica cómo levantar guardian en cada ambiente: local con Docker Compose, contenedores sueltos y Kubernetes (kustomize `dev`, `qa` y `prod`). La base de datos tiene su propio capítulo: [2. Base de datos](02-base-de-datos.md). Todas las variables de entorno están en [3. Configuración](03-configuracion.md).
+Este capítulo explica cómo levantar guardian en cada ambiente: local con Docker Compose, contenedores sueltos, Kubernetes (chart de Helm o kustomize `dev`, `qa` y `prod`) y un PaaS. Si no sabés por dónde empezar, andá a [Elegí tu plataforma](#elegí-tu-plataforma). La base de datos tiene su propio capítulo: [2. Base de datos](02-base-de-datos.md). Todas las variables de entorno están en [3. Configuración](03-configuracion.md).
 
 ## Mapa de componentes
 
@@ -32,6 +32,71 @@ flowchart LR
 ```
 
 Sin Redis el auth-server funciona: el rate limit queda en memoria por pod (con un warning) y el feed de revocaciones no se comparte entre réplicas. En producción con más de un pod conviene Redis.
+
+## Elegí tu plataforma
+
+guardian es un servidor de larga duración (conexiones a PostgreSQL, SSE del feed de revocaciones, outbox de eventos): se despliega donde corra un contenedor. Todo lo que hay en `deploy/` son ejemplos de la misma imagen en distintos lugares, **ninguno es obligatorio**: `render.yaml` es un ejemplo más.
+
+| Quiero desplegar en...                                           | Usá                                                                                                       | Guía                                                                     |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Mi máquina o un VPS con Docker                                   | Imagen sola (`docker run`) o `deploy/docker/compose.standalone.yaml`                                      | [Una imagen: docker run y compose](#una-imagen-docker-run-y-compose)     |
+| Kubernetes: k3s, Rancher, RKE2, EKS, GKE, AKS, kind              | **Chart de Helm** `deploy/helm/guardian` (split o standalone)                                             | [Kubernetes con Helm](#kubernetes-con-helm)                              |
+| Kubernetes con GitOps o sin Helm                                 | **kustomize** `deploy/k8s` (base y overlays `dev`, `qa`, `prod`)                                          | [Kubernetes](#kubernetes)                                                |
+| Un PaaS de contenedores: Render, Fly.io, Railway, Koyeb, Heroku… | Imagen `guardian-standalone` + Postgres externo                                                           | [Un solo servicio](#despliegue-en-un-solo-servicio-free-tier)            |
+| Netlify, Vercel o Cloudflare Pages                               | **No sirven para el servidor.** Solo estáticos: `login-ui` y `admin-console` con el servidor en otro lado | [Estáticos](#estáticos-en-netlify-vercel-o-cloudflare-pages)             |
+| AWS Lambda, Cloud Functions, Azure Functions                     | **No recomendado**: procesos largos, SSE, outbox y conexiones persistentes a Postgres                     | [Por qué no serverless](#estáticos-en-netlify-vercel-o-cloudflare-pages) |
+
+```mermaid
+flowchart TD
+  A["Dónde voy a correr guardian"] --> B{"Tengo un cluster de Kubernetes"}
+  B -- "Sí" --> C{"Uso Helm"}
+  C -- "Sí" --> H["Chart de Helm: split o standalone"]
+  C -- "No" --> K["kustomize: deploy/k8s"]
+  B -- "No" --> D{"Tengo un host con Docker"}
+  D -- "Sí" --> E["compose.standalone.yaml o docker run"]
+  D -- "No" --> F{"Es un PaaS de contenedores"}
+  F -- "Sí" --> G["Imagen standalone: Render, Fly, Railway, Koyeb"]
+  F -- "No" --> X["Plataforma solo de estáticos o serverless: no sirve para el servidor"]
+```
+
+### Requisitos comunes
+
+Valen en cualquier plataforma:
+
+- **PostgreSQL 15 o superior** (el servidor funciona desde la 11; la CI y los ejemplos usan 17), gestionado o propio, con TLS (`sslmode=require`) fuera de tu red privada. Ver [2. Base de datos](02-base-de-datos.md).
+- **TLS y dominio delante**: `ISSUER_URL`, `LOGIN_UI_URL` y `ADMIN_CONSOLE_URL` son https y sin barra final. Lo termina el ingress, el balanceador o el PaaS.
+- **Master key** (`openssl rand -hex 32`), guardada también fuera de la plataforma: sin ella la base es inservible. Por archivo siempre que se pueda ([Bootstrap de la master key](#bootstrap-de-la-master-key)).
+- **`TRUSTED_PROXIES`** con el rango **medido** del proxy que está delante ([3.20](03-configuracion.md#320-trusted_proxies-por-plataforma-de-dónde-sacar-los-rangos)). Vacío no es inseguro pero hace que todos los usuarios compartan el límite de intentos de login.
+- **Redis si hay más de una réplica** del servidor (`GUARDIAN_REDIS_URL`): rate limit, feed de revocaciones y anti-replay compartidos. El chart de Helm lo exige.
+- Correo saliente (`NOTIFY_EMAIL_*`, `SMTP_*`): en producción es obligatorio para verificación y recuperación de contraseña.
+- Tags de imagen explícitos, nunca `latest`.
+
+### Camino rápido por plataforma
+
+```mermaid
+sequenceDiagram
+  participant T as Vos
+  participant P as Plataforma
+  participant D as PostgreSQL
+  participant G as guardian
+  T->>P: crea el Secret o las variables: base, master key, correo
+  T->>P: instala la imagen con el tag de release
+  P->>G: arranca y migra con advisory lock o con un Job
+  G->>D: prisma migrate deploy
+  G-->>P: /health/ready en 200
+  T->>G: GET /.well-known/openid-configuration
+  T->>G: entra a la consola con el admin del seed
+```
+
+| Plataforma                   | Comando o pasos                                                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Docker (un host)             | `cd deploy/docker && docker compose -f compose.standalone.yaml up -d --wait` (antes, `secrets/` y `.env`: ver más abajo) |
+| Kubernetes, un solo servicio | `helm install guardian deploy/helm/guardian -f values.yaml` con `topology: standalone`                                   |
+| Kubernetes, tres piezas      | `helm install guardian deploy/helm/guardian -f values.yaml` con `topology: split` (migración como Job, HPA opcional)     |
+| Kubernetes con kustomize     | `kubectl apply -k deploy/k8s/overlays/prod` ([Kubernetes](#kubernetes))                                                  |
+| Render                       | _New → Blueprint_ con `deploy/paas/render.yaml`                                                                          |
+| Fly.io                       | `fly launch --no-deploy --copy-config` con `deploy/paas/fly.toml.example`                                                |
+| Railway, Koyeb y similares   | Imagen + variables del panel: [`deploy/paas/README.md`](../../deploy/paas/README.md)                                     |
 
 ## Compose local
 
@@ -96,6 +161,44 @@ Notas de las imágenes:
 - Las imágenes de las UIs arman la CSP al arrancar con `GUARDIAN_CSP_STYLE_ORIGINS`, `GUARDIAN_CSP_FONT_ORIGINS` y `GUARDIAN_CSP_IMG_ORIGINS` (orígenes `https://host[:puerto]` separados por espacios, hasta 20, sin comodines). Un origen inválido hace fallar el arranque del contenedor.
 - Tags: usá siempre un tag de versión explícito, nunca `latest`.
 
+### Una imagen: docker run y compose
+
+La imagen `guardian-standalone` corre sola con PostgreSQL externo. Mínimo con `docker run` (la master key como archivo, la base fuera de Docker; reemplazá cada valor de ejemplo):
+
+```bash
+openssl rand -hex 32 > guardian_root_v1 && chmod 600 guardian_root_v1   # guardala también fuera de este host
+docker run -d --name guardian -p 127.0.0.1:3000:3000 \
+  --read-only --tmpfs /tmp:size=64m --cap-drop ALL --memory 512m \
+  -e NODE_ENV=production -e HOME=/tmp \
+  -e ISSUER_URL=https://guardian.example.com \
+  -e LOGIN_UI_URL=https://guardian.example.com \
+  -e ADMIN_CONSOLE_URL=https://guardian.example.com \
+  -e GUARDIAN_DATABASE_URL='postgresql://guardian:CAMBIAR@db.example.internal:5432/guardian?schema=public&connection_limit=5&sslmode=require' \
+  -e MASTER_KEY_PROVIDER=file -e MASTER_KEY_FILES=1:/run/secrets/root_v1 \
+  -v "$PWD/guardian_root_v1:/run/secrets/root_v1:ro" \
+  -e MIGRATE_ON_START=true \
+  -e NOTIFY_SMS_PROVIDERS=none -e NOTIFY_EMAIL_PROVIDERS=smtp \
+  -e NOTIFY_EMAIL_FROM=no-reply@example.com -e SMTP_HOST=smtp.example.com \
+  -e TRUSTED_PROXIES='<rango del proxy TLS que está delante>' \
+  ghcr.io/josepanz/guardian-standalone:1.10.0
+curl -fsS http://127.0.0.1:3000/health/ready
+```
+
+Con `--read-only`, `HOME=/tmp` y el `tmpfs` en `/tmp` la migración al arrancar tiene dónde escribir el caché de Prisma. Para el primer administrador agregá `SEED_ON_START=true`, `GUARDIAN_SEED_ADMIN_EMAIL`, `GUARDIAN_SEED_CONFIRM=platform` y `GUARDIAN_SEED_ADMIN_PASSWORD_FILE` (archivo montado); apagalo después.
+
+**Compose con PostgreSQL incluido:** [`deploy/docker/compose.standalone.yaml`](../../deploy/docker/compose.standalone.yaml) levanta la imagen y Postgres 17 con límites de memoria, healthchecks, filesystem de solo lectura y la master key y la contraseña del admin como **secretos por archivo**. La contraseña de la base va en `.env` (la URL de conexión se arma con ella).
+
+```bash
+cd deploy/docker
+mkdir -p secrets && umask 077
+openssl rand -hex 32 > secrets/guardian_root_v1
+printf '%s' 'una-contrasena-de-12-a-128-caracteres' > secrets/guardian_admin_password
+cp compose.standalone.env.example .env      # completá POSTGRES_PASSWORD, la URL pública y el SMTP
+docker compose -f compose.standalone.yaml up -d --wait
+```
+
+El servicio escucha solo en `127.0.0.1:3000`: poné delante un proxy con TLS (Caddy, nginx, Traefik) y declará su IP en `TRUSTED_PROXIES`. Una sola instancia y sin Redis; para escalar, Kubernetes.
+
 ## Kubernetes
 
 La base está en `deploy/k8s/base` y los overlays en `deploy/k8s/overlays/{dev,qa,prod}`.
@@ -154,6 +257,115 @@ Importante: durante el rolling conviven la versión vieja y la nueva del server,
 ### Ingress y TLS
 
 `ingress.example.yaml` es un ejemplo con cert-manager y dos hosts (auth y login). Copialo a `ingress.yaml`, ajustá los hosts a tus dominios y activá la línea comentada en `kustomization.yaml`. El TLS híbrido post-cuántico `X25519MLKEM768` se habilita en el controlador (hace falta OpenSSL 3.5 o superior), no en el manifiesto.
+
+## Kubernetes con Helm
+
+El chart `deploy/helm/guardian` despliega guardian en cualquier Kubernetes (k3s, Rancher, RKE2, EKS, GKE, AKS, kind). Referencia de values: [`deploy/helm/guardian/README.md`](../../deploy/helm/guardian/README.md). La versión del chart y su `appVersion` se actualizan solas en cada release estable y **el tag de imagen por defecto es `appVersion`** (nunca `latest`).
+
+| `topology`   | Qué despliega                                                                                                                         | Cuándo                                                    |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `split`      | `auth-server`, `login-ui` y `admin-console` (tres Deployments y tres hosts), CronJobs de purga y de master keys, HPA y PDB opcionales | Producción con varias réplicas y UIs aparte               |
+| `standalone` | Un Deployment con la imagen `guardian-standalone` (servidor + las dos UIs en el mismo origen), migración al arrancar                  | Entornos chicos, k3s de una sola máquina, demos y staging |
+
+```mermaid
+flowchart LR
+  subgraph split
+    ing1["Ingress: 3 hosts"] --> a["auth-server"]
+    ing1 --> l["login-ui"]
+    ing1 --> c["admin-console"]
+    l --> a
+    c --> a
+    job["Job de migración (hook pre-install y pre-upgrade)"] --> pg1[("PostgreSQL")]
+    a --> pg1
+  end
+  subgraph standalone
+    ing2["Ingress: 1 host"] --> s["guardian-standalone"]
+    s --> pg2[("PostgreSQL")]
+  end
+```
+
+### Instalación mínima (standalone)
+
+```bash
+kubectl create namespace guardian
+# Secret con la URL de la base (y la de Redis si usás más de una réplica)
+kubectl -n guardian create secret generic guardian-secrets \
+  --from-literal=GUARDIAN_DATABASE_URL='postgresql://guardian:CAMBIAR@db.example.internal:5432/guardian?schema=public&connection_limit=5&sslmode=require'
+# Master key como archivo (una clave por versión: v1, v2...)
+openssl rand -hex 32 | tr -d '\n' | kubectl -n guardian create secret generic guardian-master-keys --from-file=v1=/dev/stdin
+cat > values.yaml <<'YAML'
+topology: standalone
+config:
+  issuerUrl: https://guardian.example.com
+  loginUiUrl: https://guardian.example.com
+  adminConsoleUrl: https://guardian.example.com
+  corsAllowedOrigins: [https://app.example.com]
+  trustedProxies: 10.42.0.0/16        # el CIDR de pods de tu cluster si el ingress corre como pods (medilo)
+  notify: { emailFrom: no-reply@example.com, smtp: { host: smtp.example.com } }
+secrets: { existingSecret: guardian-secrets }
+masterKey: { existingSecret: guardian-master-keys }
+ingress: { enabled: true, className: traefik, annotations: { cert-manager.io/cluster-issuer: letsencrypt } }
+YAML
+helm install guardian deploy/helm/guardian -n guardian -f values.yaml --wait --timeout 8m
+```
+
+Con `topology: split` los tres hosts (`issuerUrl`, `loginUiUrl`, `adminConsoleUrl`) tienen que ser **distintos** (el chart deriva los hosts del ingress de esas URL y falla si se repiten) y la migración corre como **Job hook `pre-install` y `pre-upgrade`**: si falla, el release falla y los pods viejos siguen sirviendo. Las migraciones deben ser compatibles hacia atrás (expand y después contract).
+
+### Secretos y master key
+
+Prioridad de la fuente de secretos: **`secrets.existingSecret` > `secrets.externalSecret` > `secrets.create`**.
+
+| Fuente                         | Uso                                                                                                                                                                                                      |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `existingSecret` (recomendado) | Un Secret que ya existe (sealed-secrets, sops, a mano). Claves: `GUARDIAN_DATABASE_URL` (obligatoria), `GUARDIAN_REDIS_URL`, `SMTP_USER`, `SMTP_PASSWORD` y `GUARDIAN_ROOT_V<n>` si el provider es `env` |
+| `externalSecret`               | Crea un `ExternalSecret` (External Secrets Operator) con `secretStoreRef` y `data`; en `split` es un hook con peso `-10` para existir antes del Job de migración                                         |
+| `create` (solo pruebas)        | El chart crea el Secret con los valores de `secrets.values` y `secrets.masterKeys`. **Quedan en tus values y en el release de Helm**: `helm install` lo advierte                                         |
+
+`masterKey.provider` es `file` por defecto (un archivo por versión montado en `masterKey.mountPath` desde `masterKey.existingSecret`). `db` agrega la KEK por archivo. `env` **se rechaza** salvo `masterKey.allowEnvInProduction=true`.
+
+### Réplicas, Redis y alta disponibilidad
+
+El chart **falla al renderizar** si el servidor tiene más de una réplica (o `autoscaling.maxReplicas` mayor a 1) sin `redis.enabled=true`; el Secret tiene que traer `GUARDIAN_REDIS_URL`. En `split`, `authServer.autoscaling.enabled=true` crea el HPA (CPU 70 %, memoria 80 %). El PDB (`minAvailable: 1`) solo se crea con más de una réplica, para no bloquear los drains con una sola. Los recursos (`requests` y `limits`) tienen defaults en todos los componentes y el contexto de seguridad es el de kustomize: usuario no root, `readOnlyRootFilesystem`, sin capabilities, seccomp `RuntimeDefault`.
+
+### Ingress, NetworkPolicy y TLS
+
+`ingress.enabled=true` con `ingress.className` (`traefik` en k3s, `nginx`...). Los hosts salen de las URL públicas; `ingress.tls` usa el Secret `<release>-guardian-tls` (lo llena cert-manager si agregás su anotación). El feed SSE de revocaciones necesita sin buffering (`nginx.ingress.kubernetes.io/proxy-buffering: "off"`). `networkPolicy.enabled=true` crea políticas **solo para los pods del release** (entrada desde el namespace del ingress, salida a DNS, Postgres, Redis, SMTP y HTTPS público): ajustá `networkPolicy.ingressNamespace` (`ingress-nginx`, o `kube-system` en k3s con Traefik) y `privateCidrs`.
+
+### Primer arranque, actualización y rollback
+
+```bash
+# Primer arranque (opcional): admin inicial. En standalone corre al arrancar, en split como hook post-install.
+kubectl -n guardian create secret generic guardian-seed --from-literal=admin-password='una-contrasena-de-12-a-128-caracteres'
+helm upgrade guardian deploy/helm/guardian -n guardian -f values.yaml --set seed.enabled=true --set seed.adminEmail=admin@example.com --set seed.existingSecret=guardian-seed
+# Después, apagalo: --set seed.enabled=false
+helm upgrade guardian deploy/helm/guardian -n guardian -f values.yaml    # nueva versión del chart
+helm rollback guardian -n guardian                                       # vuelve al release anterior (el esquema solo avanza)
+```
+
+Un rollback de imagen no deshace migraciones: por eso deben ser compatibles hacia atrás. Los Secrets de `create` y los `ExternalSecret` de `split` son hooks y `helm uninstall` **no los borra**.
+
+### k3s, Rancher y RKE2
+
+- **k3s** trae **Traefik** (`ingress.className: traefik`), `local-path` (guardian no usa volúmenes: no lo necesita) y `metrics-server` (necesario para el HPA). El CIDR de pods por defecto es `10.42.0.0/16`; es el candidato para `trustedProxies` si el tráfico llega por el ServiceLB (medilo, ver [3.20](03-configuracion.md#320-trusted_proxies-por-plataforma-de-dónde-sacar-los-rangos)).
+- **cert-manager** con un `ClusterIssuer` de Let's Encrypt y la anotación `cert-manager.io/cluster-issuer` en `ingress.annotations`. Con Traefik, el HTTP-01 funciona con la clase `traefik` en el solver.
+- **Rancher**: instalá el chart desde _Apps → Repositories_ apuntando al repo, o con `helm` contra el cluster importado; los values son los mismos. **RKE2** trae ingress-nginx (`className: nginx`, `ingressNamespace: kube-system`).
+- **IP real del cliente**: con `externalTrafficPolicy: Cluster` (el default de los Service `LoadBalancer`) el ingress ve la IP del nodo y no la del cliente. Usá `Local` o PROXY protocol en el balanceador, y declará el rango resultante en `trustedProxies`.
+
+## Estáticos en Netlify, Vercel o Cloudflare Pages
+
+**El servidor no puede correr ahí.** Esas plataformas sirven archivos estáticos y funciones de corta vida; el auth-server necesita un proceso largo con conexiones persistentes a PostgreSQL, el feed SSE de revocaciones, el outbox de webhooks y tareas periódicas. Lo mismo vale para **AWS Lambda, Cloud Functions y Azure Functions**: no se recomiendan (frío de cientos de ms en cada login, conexiones a Postgres que se agotan sin un pooler, SSE y outbox incompatibles con ejecuciones cortas).
+
+Lo que sí es estático son `login-ui` y `admin-console` (las SPAs compiladas). Se pueden servir desde una de esas plataformas **con el auth-server desplegado en otro lado** si se cumple lo que las imágenes de nginx hacen por vos:
+
+| Qué                          | Requisito                                                                                                                                                                                                                                                                              |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Mismo origen para la API** | Las SPAs llaman por rutas relativas (`/oauth2`, `/v1`, `/captcha`, `/.well-known`) y la CSP usa `connect-src 'self'`. La plataforma tiene que **reenviar esas cuatro rutas** al auth-server (regla de proxy con estado 200, no redirección) conservando cookies y el encabezado `Host` |
+| **CSP**                      | La CSP la manda la plataforma como cabecera (`_headers` en Netlify y Cloudflare Pages, `vercel.json` en Vercel): la misma de `deploy/docker/nginx/security-headers.conf.template`, con `script-src 'self'`, sin `unsafe-inline` ni `unsafe-eval`                                       |
+| **URLs**                     | `LOGIN_UI_URL` y `ADMIN_CONSOLE_URL` del auth-server son los hosts estáticos públicos; `ISSUER_URL` es el del auth-server. Los clientes BFF del seed registran esos orígenes                                                                                                           |
+| **CORS**                     | Con el proxy same-origin no hace falta CORS para las SPAs de guardian. `CORS_ALLOWED_ORIGINS` sigue siendo para **tus apps** que llaman a la API directamente                                                                                                                          |
+| **IP del cliente**           | El auth-server verá la IP del proxy de la plataforma: declarala en `TRUSTED_PROXIES` solo si la mediste ([3.20](03-configuracion.md#320-trusted_proxies-por-plataforma-de-dónde-sacar-los-rangos)); si no, vacío y cupos compartidos                                                   |
+
+> **Alcance.** Este repo prueba y publica las imágenes `guardian-login-ui` y `guardian-admin-console` (nginx) y `guardian-standalone`. Servir las SPAs desde una plataforma estática es posible por los requisitos de arriba, pero **no está cubierto por las pruebas del proyecto**: validalo en tu entorno (login completo, cookies, CSP sin violaciones en la consola del navegador) antes de depender de eso. Para un despliegue sin sorpresas, usá las imágenes.
 
 ## PostgreSQL y Redis gestionados
 
