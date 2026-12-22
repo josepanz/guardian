@@ -2,6 +2,8 @@
 
 Las librerías Java de guardian (`io.github.josepanz.guardian:*`) se publican en GitHub Packages con **una sola versión lockstep** para todos los módulos. Se consumen con Maven o con Gradle.
 
+> Si el dueño activó Maven Central (ver [Publicar en registros públicos](PUBLICACION.md)), basta `mavenCentral()` / el repositorio por defecto de Maven, sin credenciales.
+
 ## 1. Acceso a GitHub Packages
 
 GitHub Packages exige autenticarse incluso para leer. Creá un **token clásico de solo lectura** (scope `read:packages`, ningún otro) y guardalo fuera de los repositorios.

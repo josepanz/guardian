@@ -124,8 +124,9 @@ La criptografía post-cuántica (ML-KEM, ML-DSA y SLH-DSA, estandarizadas por NI
 ## Documentación
 
 - [Guía de implementación](docs/guide/00-indice.md) ([PDF](docs/guide/guardian-guia-de-implementacion.pdf))
-- [Arquitectura](docs/ARCHITECTURE.md), [operación](docs/OPERATIONS.md), [theming y personalización de las UI](docs/THEMING.md), [modelo de seguridad](docs/SECURITY-MODEL.md), [mapeo ASVS](docs/ASVS-MAPPING.md) y [modelo de amenazas](docs/THREAT-MODEL.md)
+- [Arquitectura](docs/ARCHITECTURE.md), [operación](docs/OPERATIONS.md), [theming y personalización de las UI](docs/THEMING.md), [modelo de seguridad](docs/SECURITY-MODEL.md), [mapeo ASVS](docs/ASVS-MAPPING.md), [modelo de amenazas](docs/THREAT-MODEL.md) y el [kit de pentest](docs/security/pentest/README.md)
 - Instalación: [librerías Node](docs/install-node.md) y [librerías Java](docs/install-java.md)
+- [Publicar en registros públicos](docs/PUBLICACION.md) (npmjs, Maven Central, ghcr y chart de Helm OCI)
 - [Especificaciones y vectores](spec/README.md)
 - [Plan de trabajo por oleadas](docs/WORKPLAN.md)
 - [Guía de contribución](CONTRIBUTING.md)

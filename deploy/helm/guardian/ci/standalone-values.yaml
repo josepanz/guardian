@@ -1,0 +1,27 @@
+topology: standalone
+config:
+  issuerUrl: https://guardian.example.com
+  loginUiUrl: https://guardian.example.com
+  adminConsoleUrl: https://guardian.example.com
+  trustedProxies: 10.42.0.0/16
+  notify:
+    emailFrom: no-reply@example.com
+    smtp: { host: smtp.example.com }
+secrets:
+  existingSecret: guardian-secrets
+masterKey:
+  existingSecret: guardian-master-keys
+redis:
+  enabled: true
+standalone:
+  replicaCount: 2
+ingress:
+  enabled: true
+  className: traefik
+networkPolicy:
+  enabled: true
+  ingressNamespace: kube-system
+seed:
+  enabled: true
+  adminEmail: admin@example.com
+  existingSecret: guardian-seed

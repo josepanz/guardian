@@ -1,0 +1,46 @@
+{{- if .Values.ingress.enabled }}
+{{- $standalone := include "guardian.isStandalone" . }}
+{{- $rules := list }}
+{{- if $standalone }}
+{{- $rules = append $rules (dict "host" (include "guardian.host" .Values.config.issuerUrl) "svc" (include "guardian.cname" (dict "ctx" . "c" "standalone"))) }}
+{{- else }}
+{{- $rules = append $rules (dict "host" (include "guardian.host" .Values.config.issuerUrl) "svc" (include "guardian.cname" (dict "ctx" . "c" "auth-server"))) }}
+{{- $rules = append $rules (dict "host" (include "guardian.host" .Values.config.loginUiUrl) "svc" (include "guardian.cname" (dict "ctx" . "c" "login-ui"))) }}
+{{- $rules = append $rules (dict "host" (include "guardian.host" .Values.config.adminConsoleUrl) "svc" (include "guardian.cname" (dict "ctx" . "c" "admin-console"))) }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "guardian.fullname" . }}
+  labels:
+    {{- include "guardian.labels" (dict "ctx" . "c" "ingress") | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        {{- range $rules }}
+        - {{ .host | quote }}
+        {{- end }}
+      secretName: {{ default (printf "%s-tls" (include "guardian.fullname" .)) .Values.ingress.tls.secretName }}
+  {{- end }}
+  rules:
+    {{- range $rules }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .svc }}
+                port:
+                  name: http
+    {{- end }}
+{{- end }}

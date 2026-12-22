@@ -3,6 +3,7 @@
 // demás se rechaza (422 con razones de un conjunto cerrado, sin eco de valores). `buildProvider` es
 // la factory (strategy) que arma el adaptador real a partir de la fila ya validada y el secreto
 // abierto; el nombre del proveedor en la cadena y en el ledger es el de la fila.
+import { isDestinationShapeAllowed } from "../../common/ip-policy";
 import type { NotificationProvider, OutboundMessage } from "./provider";
 import { AwsSnsSmsProvider } from "./providers/aws-sns.provider";
 import { InfobipSmsProvider } from "./providers/infobip.provider";
@@ -203,6 +204,18 @@ export function validateProvider(
       }
       if (Buffer.byteLength(JSON.stringify(secret), "utf8") > SECRET_MAX_BYTES)
         reasons.push("SECRET_TOO_LARGE");
+    }
+  }
+  // Anti-SSRF (21e): un destino configurado por un admin no puede ser localhost, `*.internal` ni
+  // una IP literal no pública. Un relay interno legítimo se configura por variables de entorno.
+  for (const key of ["host", "baseUrl"] as const) {
+    const v = settings[key];
+    if (typeof v !== "string") continue;
+    try {
+      const url = new URL(key === "host" ? `smtp://${v}` : v);
+      if (!isDestinationShapeAllowed(url, [])) reasons.push(`SETTING_INVALID:${key}`);
+    } catch {
+      // ya lo reportó `checkField` por formato
     }
   }
   // Un PATCH sin secreto nuevo conserva el guardado: solo ahí no se exige.

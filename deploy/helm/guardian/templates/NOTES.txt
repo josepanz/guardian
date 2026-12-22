@@ -1,0 +1,50 @@
+guardian {{ .Chart.AppVersion }} instalado como "{{ .Release.Name }}" (topology: {{ .Values.topology }}).
+{{- if .Values.secrets.create }}
+
+ADVERTENCIA: secrets.create=true guardo la URL de la base y las master keys en los values y en el release de
+Helm. Sirve para probar. En produccion usa secrets.existingSecret o secrets.externalSecret.
+{{- end }}
+{{- if not .Values.config.trustedProxies }}
+
+AVISO: config.trustedProxies esta vacio. Detras de un proxy o balanceador todos los usuarios llegan con la
+misma IP y comparten el limite de intentos de login. Medi el rango y fijalo (docs/guide/03, cap. 3.20).
+{{- end }}
+{{- if and (eq .Values.masterKey.provider "env") }}
+
+AVISO: la master key va por variable de entorno (masterKey.allowEnvInProduction=true). Preferi provider file.
+{{- end }}
+
+Estado:
+  kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+{{- if eq .Values.topology "standalone" }}
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "guardian.cname" (dict "ctx" . "c" "standalone") }}
+{{- else }}
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "guardian.cname" (dict "ctx" . "c" "auth-server") }}
+{{- end }}
+
+Humo (sin ingress):
+{{- if eq .Values.topology "standalone" }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "guardian.cname" (dict "ctx" . "c" "standalone") }} 3000:{{ .Values.standalone.service.port }}
+{{- else }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "guardian.cname" (dict "ctx" . "c" "auth-server") }} 3000:{{ .Values.authServer.service.port }}
+{{- end }}
+  curl -fsS http://127.0.0.1:3000/health/ready
+  curl -fsS http://127.0.0.1:3000/.well-known/openid-configuration
+
+URLs publicas configuradas:
+  issuer:        {{ .Values.config.issuerUrl }}
+  login-ui:      {{ .Values.config.loginUiUrl }}
+  admin-console: {{ .Values.config.adminConsoleUrl }}
+{{- if not .Values.ingress.enabled }}
+
+El ingress esta apagado (ingress.enabled=false): expone los Services con tu propio balanceador o activalo
+con ingress.className (traefik en k3s, nginx).
+{{- end }}
+{{- if and (eq .Values.topology "split") .Values.seed.enabled }}
+
+Seed: se ejecuto como hook post-install. Apagalo (seed.enabled=false) en el siguiente upgrade.
+{{- end }}
+{{- if and (eq .Values.topology "standalone") .Values.seed.enabled }}
+
+Seed: corre al arrancar (SEED_ON_START). Apagalo (seed.enabled=false) tras el primer arranque.
+{{- end }}

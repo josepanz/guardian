@@ -1,0 +1,32 @@
+# Valores de prueba (CI y desarrollo del chart). Todo es de ejemplo: example.com y claves FALSAS.
+topology: split
+config:
+  issuerUrl: https://auth.example.com
+  loginUiUrl: https://login.example.com
+  adminConsoleUrl: https://admin.example.com
+  corsAllowedOrigins: [https://app.example.com]
+  trustedProxies: 10.42.0.0/16
+  notify:
+    emailFrom: no-reply@example.com
+    smtp: { host: smtp.example.com }
+secrets:
+  existingSecret: guardian-secrets
+masterKey:
+  existingSecret: guardian-master-keys
+redis:
+  enabled: true
+authServer:
+  replicaCount: 2
+ingress:
+  enabled: true
+  className: nginx
+  annotations: { cert-manager.io/cluster-issuer: letsencrypt }
+networkPolicy:
+  enabled: true
+seed:
+  enabled: true
+  adminEmail: admin@example.com
+  existingSecret: guardian-seed
+loginUi:
+  customCss: |
+    [data-gd-screen="login"] .gd-button { text-transform: uppercase; }

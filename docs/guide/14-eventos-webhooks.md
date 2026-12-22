@@ -77,26 +77,81 @@ El cuerpo es JSON (`Content-Type: application/json`) con este sobre; **ningún c
 | `tenant`     | `publicId` del tenant.                                                                                                                                  |
 | `data`       | Cuerpo propio del evento (tabla siguiente). `id` es el `publicId` del usuario.                                                                          |
 
-**Catálogo cerrado (versión 1).** El alta y la edición del webhook rechazan (**422** `WEBHOOK_INVALID`, razones `events`, `events.unknown`, `events.duplicate`) todo lo que no esté aquí. El comodín `user.*` suscribe toda la familia, incluidos los tipos que se agreguen más adelante. `GET /v1/admin/tenants/:t/webhooks/events` devuelve este catálogo (lo usa la pantalla).
+**Catálogo cerrado (versión 1).** El alta y la edición del webhook rechazan (**422** `WEBHOOK_INVALID`, razones `events`, `events.unknown`, `events.duplicate`) todo lo que no esté aquí. Los comodines `user.*` y `role.*` suscriben toda la familia, incluidos los tipos que se agreguen más adelante. `GET /v1/admin/tenants/:t/webhooks/events` devuelve este catálogo (lo usa la pantalla).
 
-| Evento                  | Cuándo se emite                                                                                                                                                                  | `data`                                                                                         | Datos personales       |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------- |
-| `user.created`          | Alta por administración (`origin: "admin"`), importación masiva (`"import"`), autoregistro (`"self_registration"`) o JIT (`"jit"`)                                               | `id`, `email`, `displayName`, `status`, `emailVerified`, `origin`                              | `email`, `displayName` |
-| `user.updated`          | Un administrador cambia `displayName` o `status`                                                                                                                                 | `id`, `changes` (lista: `displayName`, `status`), `status`                                     | no                     |
-| `user.deleted`          | Borrado lógico por administración                                                                                                                                                | `id`                                                                                           | no                     |
-| `user.restored`         | Restauración (vuelve `disabled`)                                                                                                                                                 | `id`, `status`                                                                                 | no                     |
-| `user.locked`           | El login supera `LOGIN_MAX_FAILED_ATTEMPTS` y la cuenta se bloquea (una vez por bloqueo)                                                                                         | `id`, `lockedUntil` (ISO 8601)                                                                 | no                     |
-| `user.unlocked`         | Se quita un bloqueo vigente: hoy, al confirmar un reset de contraseña (`reason: "password_reset"`)                                                                               | `id`, `reason`                                                                                 | no                     |
-| `user.email_verified`   | La persona confirma su correo (activa la cuenta pendiente)                                                                                                                       | `id`, `status`                                                                                 | no                     |
-| `user.password_changed` | Reset por enlace (`via: "reset"`) o cambio desde "Mi cuenta" (`via: "self_service"`)                                                                                             | `id`, `via`                                                                                    | no                     |
-| `user.mfa_enrolled`     | Se activa un factor MFA (`factor`: `totp`, `email`, `sms` o `webauthn`)                                                                                                          | `id`, `factor`                                                                                 | no                     |
-| `user.mfa_removed`      | La persona elimina un factor desde "Mi cuenta"                                                                                                                                   | `id`, `factor`                                                                                 | no                     |
-| `user.roles_changed`    | Se asigna o quita un rol (`change`: `assigned`, `unassigned`) o se quitan todos al sacarla del tenant (`all_removed`); también por JIT                                           | `id`, `change`, `roleId`, `roleName` (`null` con `all_removed`)                                | no                     |
-| `consent.accepted`      | La persona acepta la versión vigente de un documento legal obligatorio: en el login (`terms`) o al crear la cuenta (una fila y un evento por documento, en la misma transacción) | `id`, `documentType` (`terms` o `privacy`), `documentId`, `version`, `acceptedAt` (ISO 8601)   | no                     |
-| `session.revoked`       | Se revoca una sesión, por **cualquier** camino (tabla de motivos abajo), en la misma transacción que la revocación                                                               | `sessionId`, `userId`, `clientId` (solo si la sesión tiene cliente), `reason`, `at` (ISO 8601) | no                     |
-| `webhook.test`          | Lo envía el botón "Enviar prueba" (solo a ese endpoint, sin importar su suscripción)                                                                                             | `message`                                                                                      | no                     |
+| Evento                  | Cuándo se emite                                                                                                                                                                   | `data`                                                                                                                                                           | Datos personales       |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `user.created`          | Alta por administración (`origin: "admin"`), importación masiva (`"import"`), autoregistro (`"self_registration"`) o JIT (`"jit"`)                                                | `id`, `email`, `displayName`, `status`, `emailVerified`, `origin`                                                                                                | `email`, `displayName` |
+| `user.updated`          | Un administrador cambia `displayName` o `status`                                                                                                                                  | `id`, `changes` (lista: `displayName`, `status`), `status`                                                                                                       | no                     |
+| `user.deleted`          | Borrado lógico por administración                                                                                                                                                 | `id`                                                                                                                                                             | no                     |
+| `user.disabled`         | El usuario pasa a `disabled`: un administrador lo deshabilita (`reason: "admin"`) o lo borra estando activo (`"deleted"`). Se emite **además** de `user.updated` / `user.deleted` | `id`, `reason`, `at` (ISO 8601)                                                                                                                                  | no                     |
+| `user.enabled`          | Un administrador vuelve a `active` un usuario `disabled` (`reason: "admin"`). Se emite **además** de `user.updated`                                                               | `id`, `reason`, `at` (ISO 8601)                                                                                                                                  | no                     |
+| `user.restored`         | Restauración (vuelve `disabled`)                                                                                                                                                  | `id`, `status`                                                                                                                                                   | no                     |
+| `user.locked`           | El login supera `LOGIN_MAX_FAILED_ATTEMPTS` y la cuenta se bloquea (una vez por bloqueo)                                                                                          | `id`, `lockedUntil` (ISO 8601)                                                                                                                                   | no                     |
+| `user.unlocked`         | Se quita un bloqueo vigente: hoy, al confirmar un reset de contraseña (`reason: "password_reset"`)                                                                                | `id`, `reason`                                                                                                                                                   | no                     |
+| `user.email_verified`   | La persona confirma su correo (activa la cuenta pendiente)                                                                                                                        | `id`, `status`                                                                                                                                                   | no                     |
+| `user.password_changed` | Reset por enlace (`via: "reset"`) o cambio desde "Mi cuenta" (`via: "self_service"`)                                                                                              | `id`, `via`                                                                                                                                                      | no                     |
+| `user.mfa_enrolled`     | Se activa un factor MFA (`factor`: `totp`, `email`, `sms` o `webauthn`)                                                                                                           | `id`, `factor`                                                                                                                                                   | no                     |
+| `user.mfa_removed`      | La persona elimina un factor desde "Mi cuenta"                                                                                                                                    | `id`, `factor`                                                                                                                                                   | no                     |
+| `user.roles_changed`    | Se asigna o quita un rol (`change`: `assigned`, `unassigned`) o se quitan todos al sacarla del tenant (`all_removed`); también por JIT                                            | `id`, `change`, `roleId`, `roleName` (`null` con `all_removed`)                                                                                                  | no                     |
+| `role.changed`          | Un rol se crea, edita (nombre, descripción, estado, privilegiado, permisos o su política MFA por rol del tenant), borra o restaura                                                | `id` (público del rol), `name`, `change` (`created`, `updated`, `deleted`, `restored`), `permissions` (claves resultantes; `[]` si `deleted` o `restored`), `at` | no                     |
+| `consent.accepted`      | La persona acepta la versión vigente de un documento legal obligatorio: en el login (`terms`) o al crear la cuenta (una fila y un evento por documento, en la misma transacción)  | `id`, `documentType` (`terms` o `privacy`), `documentId`, `version`, `acceptedAt` (ISO 8601)                                                                     | no                     |
+| `session.revoked`       | Se revoca una sesión, por **cualquier** camino (tabla de motivos abajo), en la misma transacción que la revocación                                                                | `sessionId`, `userId`, `clientId` (solo si la sesión tiene cliente), `reason`, `at` (ISO 8601)                                                                   | no                     |
+| `webhook.test`          | Lo envía el botón "Enviar prueba" (solo a ese endpoint, sin importar su suscripción)                                                                                              | `message`                                                                                                                                                        | no                     |
 
 `consent.accepted` (oleada 19d) lleva `id` = el `publicId` de la persona (y es el `subject` del evento), `documentId` = el id público del documento legal (el mismo de la API de administración, [4b.23](04b-api-administracion.md#23-documentos-legales-y-aceptación-de-términos-por-tenant-oleada-19d)) y la versión aceptada: **sin correo ni nombre** (para eso consultás la API de administración con el permiso `legal:users`). No tiene comodín de familia: se suscribe por su nombre exacto. Es el evento para sincronizar el consentimiento legal con un CRM o un archivo de cumplimiento.
+
+`user.disabled` y `user.enabled` (oleada 21a) son eventos propios, no alias: se emiten **además** de `user.updated` (que sigue llevando `changes: ["status"]`), una sola vez por cambio real de estado (repetir `disabled` sobre un usuario ya deshabilitado no emite). Hoy el estado solo lo cambia la administración (editar o borrar); por eso `reason` es `admin` o `deleted`. Restaurar un usuario lo deja `disabled` pero no emite `user.disabled` (ya lo estaba; ver `user.restored`). El comodín `user.*` los cubre.
+
+`role.changed` (oleada 21a) avisa de que **lo que un rol concede cambió**, sin decir a quién: lleva el `publicId` del rol, el nombre, el tipo de cambio y la lista **resultante** de claves de permiso. **No hay usuarios ni datos personales**. Crear, editar y reemplazar permisos emiten `created` / `updated`; borrar, `deleted` (con `permissions: []`: el borrado quita asignaciones y permisos); restaurar, `restored` (con `permissions: []`: restaurar no repone nada). La política MFA por rol vive en `settings.mfa.roles` del tenant (clave: nombre del rol): al cambiarla por `PATCH /v1/admin/tenants/:t`, cada rol cuya política difiere emite `updated`. El comodín `role.*` los cubre.
+
+Ejemplo de `role.changed`:
+
+```json
+{
+  "id": "4c1f0e9a-7d2b-4b1e-9a55-3f6d2b8e7c10",
+  "type": "role.changed",
+  "version": 1,
+  "occurredAt": "2027-01-05T14:03:22.114Z",
+  "sequence": 413,
+  "tenant": "t-demo",
+  "data": {
+    "id": "Rk9pQe3rWl1uVn5xTb0yA",
+    "name": "soporte",
+    "change": "updated",
+    "permissions": ["roles:read", "users:read"],
+    "at": "2027-01-05T14:03:22.114Z"
+  }
+}
+```
+
+Y de `user.disabled`:
+
+```json
+{
+  "id": "7a2d9c41-0b5e-4f3a-8c17-5e9d1a6b2f33",
+  "type": "user.disabled",
+  "version": 1,
+  "occurredAt": "2027-01-05T14:03:22.114Z",
+  "sequence": 414,
+  "tenant": "t-demo",
+  "data": { "id": "Hq7yXc2VnT0aPbLm9RkWe", "reason": "admin", "at": "2027-01-05T14:03:22.114Z" }
+}
+```
+
+### Resincronizar permisos en una app consumidora
+
+Los tokens ya emitidos conservan los permisos con los que nacieron hasta que vencen: tu app no se entera sola de un cambio. La receta recomendada, de menor a mayor costo:
+
+| Evento recibido      | Qué hacer en tu app                                                                                                                                                                                                   |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `user.disabled`      | Cortá el acceso ya: marcá al usuario (`id`) como deshabilitado, cerrá sus sesiones propias y rechazá sus tokens aunque no hayan vencido (lista de denegación por `sub` hasta el vencimiento máximo del access token). |
+| `user.enabled`       | Quitá la marca; el usuario deberá iniciar sesión de nuevo.                                                                                                                                                            |
+| `session.revoked`    | Cerrá la sesión propia asociada a `sessionId` (o a `userId` + `clientId`).                                                                                                                                            |
+| `user.roles_changed` | Invalidá la caché de permisos del usuario `id` y, si ya no debería tener acceso, cerrá su sesión para que el próximo login traiga el token nuevo.                                                                     |
+| `role.changed`       | Invalidá la caché de permisos **de todos los usuarios con ese rol** (`name`/`id`) y, si guardás una copia de los permisos del rol, reemplazala por `permissions`.                                                     |
+
+Reglas prácticas: tratá todo evento como **pista, no como verdad** (puede llegar tarde o desordenado, ver [14.6](#146-idempotencia-y-orden)); ante la duda, consultá el estado actual por la API de administración (`GET .../users/:id`, `GET .../roles/:id`) y aplicá "último gana" por `occurredAt`. Si tu app valida los tokens con las claves públicas y no guarda estado, acortá la vida del access token y usá estos eventos solo para cortar sesiones.
 
 `session.revoked` (oleada 20a) avisa a tu sistema de que una sesión dejó de valer: es el evento para cerrar la sesión propia de tu aplicación o alertar de un cierre inesperado. Lleva `sessionId` (el `sid` público de los tokens), `userId` (el `publicId` de la persona, también el `subject` del evento), `clientId` (el `client_id` del protocolo, si la sesión nació en un cliente) y `reason`. **No hay `id` ni datos personales**, y nunca IP, user-agent ni tokens. Se emite **una vez por sesión** realmente revocada: revocar otra vez una sesión que ya estaba revocada no genera un evento nuevo. No hay comodín de familia: se suscribe por su nombre exacto.
 
@@ -151,13 +206,14 @@ Tu receptor debe, en este orden: (1) verificar la firma y el reloj (±300 s) y c
 
 ## 14.5 Respuestas, reintentos y tiempos
 
-| Tu respuesta                                 | Qué hace guardian                                                                               |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `2xx` (o `3xx`: no se siguen redirecciones)  | `delivered`. Fin.                                                                               |
-| `408`, `425`, `429`, `5xx`, timeout o red    | Reintenta con espera creciente. Respeta `Retry-After` (acotado por `backoffMaxMs`).             |
-| Otro `4xx` (400, 401, 403, 404, 410, 422...) | **Permanente**: `failed` sin reintentar. Corregí el receptor y **reentregá**.                   |
-| Host fuera de `OUTBOUND_ALLOWED_HOSTS`       | `failed` (`HOST_NOT_ALLOWED`): no sale nunca a un host no permitido.                            |
-| Circuito abierto hacia tu host               | No gasta intento: se revisa cuando el circuito se enfría (`OUTBOUND_BREAKER_COOLDOWN_SECONDS`). |
+| Tu respuesta                                            | Qué hace guardian                                                                                                        |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `2xx` (o `3xx`: no se siguen redirecciones)             | `delivered`. Fin.                                                                                                        |
+| `408`, `425`, `429`, `5xx`, timeout o red               | Reintenta con espera creciente. Respeta `Retry-After` (acotado por `backoffMaxMs`).                                      |
+| Otro `4xx` (400, 401, 403, 404, 410, 422...)            | **Permanente**: `failed` sin reintentar. Corregí el receptor y **reentregá**.                                            |
+| Host fuera de `OUTBOUND_ALLOWED_HOSTS`                  | `failed` (`HOST_NOT_ALLOWED`): no sale nunca a un host no permitido.                                                     |
+| Destino con IP no pública (loopback, privada, metadata) | `failed` (`DESTINATION_NOT_ALLOWED`): anti-SSRF por IP ([12.12](12-operacion.md#1212-salida-a-la-red-anti-ssrf-por-ip)). |
+| Circuito abierto hacia tu host                          | No gasta intento: se revisa cuando el circuito se enfría (`OUTBOUND_BREAKER_COOLDOWN_SECONDS`).                          |
 
 El tiempo de espera tras el intento `n` es `min(backoffMaxMs, backoffBaseMs × 2^(n-1))` con "equal jitter" (entre la mitad y el total). Con los valores por defecto del webhook (`backoffBaseMs` 500, `backoffMaxMs` 30000, `maxRetries` 5):
 

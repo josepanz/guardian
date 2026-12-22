@@ -71,6 +71,11 @@ export function collectStartupWarnings(config: AppConfig): string[] {
       );
     }
   }
+  if (config.outbound.allowPrivateCidrs.length > 0) {
+    warnings.push(
+      "OUTBOUND_ALLOW_PRIVATE_CIDRS: la salida puede llegar a redes no públicas; limitá los CIDR al mínimo (anti-SSRF)",
+    );
+  }
   if (config.startup.migrateOnStart) {
     warnings.push(
       "MIGRATE_ON_START=true: migra al arrancar bajo advisory lock; con varias réplicas conviene el Job de migración aparte",

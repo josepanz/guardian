@@ -4,6 +4,7 @@
 import { verifyRequestSignature, webhookSigningKey } from "@josepanz/guardian-core";
 import {
   api,
+  ensurePermission,
   makeRole,
   makeUser,
   seedAdminTenant,
@@ -97,7 +98,10 @@ describe("eventos de negocio por webhook (e2e, sin base)", () => {
       const types = (cat.events as JsonObject[]).map((e) => e.type);
       expect(types).toContain("user.created");
       expect(types).not.toContain("webhook.test");
-      expect(cat.wildcards).toEqual(["user.*"]);
+      expect(cat.wildcards).toEqual(["user.*", "role.*"]);
+      expect(types).toEqual(
+        expect.arrayContaining(["user.disabled", "user.enabled", "role.changed"]),
+      );
       for (const events of [["client.updated"], ["MAL"], ["webhook.test"]]) {
         const r = await admin
           .post(`${tp(a)}/webhooks`, { name: "x", url: HOOK, events })
@@ -192,6 +196,7 @@ describe("eventos de negocio por webhook (e2e, sin base)", () => {
         "user.created",
         "user.updated",
         "user.deleted",
+        "user.disabled",
         "user.restored",
       ]);
       expect(t.prisma.webhookEvent.rows[1]?.payload).toMatchObject({ changes: ["displayName"] });
@@ -209,6 +214,92 @@ describe("eventos de negocio por webhook (e2e, sin base)", () => {
       const changes = t.prisma.webhookEvent.rows.map((r) => (r.payload as JsonObject).change);
       expect(changes).toEqual(["assigned", "unassigned"]);
       expect(t.prisma.webhookEvent.rows[0]?.payload).toMatchObject({ roleName: "soporte" });
+    });
+  });
+
+  describe("user.disabled / user.enabled / role.changed (21a)", () => {
+    const events = (type: string) =>
+      t.prisma.webhookEvent.rows.filter((r) => r.type === type) as {
+        subject: string;
+        payload: JsonObject;
+      }[];
+
+    it("deshabilitar y habilitar emiten el evento propio ADEMÁS de user.updated", async () => {
+      await hook(["user.*"]);
+      const u = bodyOf(await createUser(nextEmail()));
+      const path = `${tp(a)}/users/${String(u.id)}`;
+      await admin.patch(path, { status: "disabled" }).expect(200);
+      await admin.patch(path, { displayName: "Otra" }).expect(200);
+      await admin.patch(path, { status: "disabled" }).expect(200); // sin cambio: no emite
+      await admin.patch(path, { status: "active" }).expect(200);
+      expect(events("user.updated")).toHaveLength(3);
+      expect(events("user.disabled")).toHaveLength(1);
+      expect(events("user.enabled")).toHaveLength(1);
+      const [d] = events("user.disabled");
+      expect(d?.subject).toBe(String(u.id));
+      expect(d?.payload).toMatchObject({ id: String(u.id), reason: "admin" });
+      expect(typeof d?.payload.at).toBe("string");
+      expect(events("user.enabled")[0]?.payload).toMatchObject({ reason: "admin" });
+    });
+
+    it("borrar un usuario activo emite user.disabled con reason deleted", async () => {
+      await hook(["user.disabled"]);
+      const u = bodyOf(await createUser(nextEmail()));
+      await admin.delete(`${tp(a)}/users/${String(u.id)}`).expect(204);
+      expect(events("user.disabled")).toHaveLength(1);
+      expect(events("user.disabled")[0]?.payload).toMatchObject({ reason: "deleted" });
+    });
+
+    it("role.changed: crear, editar, permisos, borrar y restaurar; sin datos de usuarios", async () => {
+      await hook(["role.*"]);
+      for (const key of ["users:read", "roles:read"]) await ensurePermission(t, key);
+      const roles = `${tp(a)}/roles`;
+      const created = bodyOf(
+        await admin
+          .post(roles, { name: "mesa-ayuda", permissions: ["users:read", "roles:read"] })
+          .expect(201),
+      );
+      const path = `${roles}/${String(created.id)}`;
+      await admin.patch(path, { description: "Soporte" }).expect(200);
+      await admin.put(`${path}/permissions`, { permissions: ["users:read"] }).expect(200);
+      await admin.delete(path).expect(204);
+      await admin.post(`${path}/restore`).expect(200);
+      const rows = events("role.changed");
+      expect(rows.map((r) => r.payload.change)).toEqual([
+        "created",
+        "updated",
+        "updated",
+        "deleted",
+        "restored",
+      ]);
+      expect(rows[0]?.payload).toMatchObject({
+        id: String(created.id),
+        name: "mesa-ayuda",
+        permissions: ["roles:read", "users:read"],
+      });
+      expect(rows[2]?.payload.permissions).toEqual(["users:read"]);
+      expect(rows[3]?.payload.permissions).toEqual([]);
+      expect(rows[4]?.payload.permissions).toEqual([]); // restaurar no repone permisos
+      expect(JSON.stringify(rows.map((r) => r.payload))).not.toContain("@");
+    });
+
+    it("role.changed también por el MFA por rol (settings.mfa.roles del tenant)", async () => {
+      await hook(["role.changed"]);
+      await makeRole(t, a.tenant.id, "auditor", ["users:read"]);
+      await admin
+        .patch(tp(a), { mfa: { mode: "optional", roles: { auditor: { mode: "required" } } } })
+        .expect(200);
+      expect(events("role.changed")).toHaveLength(1);
+      expect(events("role.changed")[0]?.payload).toMatchObject({
+        name: "auditor",
+        change: "updated",
+        permissions: ["users:read"],
+      });
+      // El mismo documento otra vez no cambia ningún rol: no emite.
+      await admin
+        .patch(tp(a), { mfa: { mode: "required", roles: { auditor: { mode: "required" } } } })
+        .expect(200);
+      expect(events("role.changed")).toHaveLength(1);
     });
   });
 

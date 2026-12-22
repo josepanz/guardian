@@ -11,6 +11,9 @@ export const BASE_ENV: RawEnv = {
   LOG_LEVEL: "error",
   // El despachador de webhooks se dispara a mano en los tests (determinismo).
   WEBHOOKS_DISPATCH_ENABLED: "false",
+  // Los IdP, LDAP y verificadores simulados escuchan en loopback: se habilita explícitamente. Las
+  // pruebas anti-SSRF lo vacían (`OUTBOUND_ALLOW_PRIVATE_CIDRS: ""`).
+  OUTBOUND_ALLOW_PRIVATE_CIDRS: "127.0.0.0/8,::1/128",
 };
 
 export function testConfig(overrides: RawEnv = {}): AppConfig {

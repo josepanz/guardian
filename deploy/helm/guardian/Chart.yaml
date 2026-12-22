@@ -1,0 +1,18 @@
+apiVersion: v2
+name: guardian
+description: Servidor de identidad guardian (OAuth 2.1 y OIDC) con login-ui y admin-console, en varias piezas o en una sola imagen
+type: application
+# `version` y `appVersion` los mantiene scripts/set-version.mjs en cada release estable (lockstep con las
+# imagenes ghcr.io/josepanz/guardian-*): el tag de imagen por defecto es `appVersion`, nunca `latest`.
+version: 1.10.0
+appVersion: "1.10.0"
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/josepanz/guardian
+sources:
+  - https://github.com/josepanz/guardian
+keywords:
+  - identity
+  - oauth2
+  - oidc
+  - authentication
+  - security

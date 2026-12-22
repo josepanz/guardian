@@ -2,6 +2,8 @@
 
 Los paquetes `@josepanz/guardian-*` se publican en **GitHub Packages** (registro privado, scope `@josepanz`). Requieren Node `^22.24.0 || >=24.24.0`. Todos comparten versión (lockstep).
 
+> Si el dueño activó la publicación en npmjs (ver [Publicar en registros públicos](PUBLICACION.md)), basta `npm install @josepanz/guardian-<paquete>` sin `.npmrc` ni token.
+
 ## 1. Acceso al registro
 
 Un token personal (classic) con el permiso `read:packages`, **solo por entorno**:

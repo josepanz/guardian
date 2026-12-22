@@ -1,0 +1,100 @@
+# guardian en UN host con Docker: la imagen `guardian-standalone` (auth-server + login-ui + admin-console, un solo
+# origen) y PostgreSQL. Sin Redis: una sola instancia (con mas de una, Redis es obligatorio; ver guia 01).
+# Master key y contrasena del admin por ARCHIVO (secretos de compose); la contrasena de la base va en `.env`
+# porque la URL de conexion se arma con ella. Nada de esto se commitea (deploy/docker/.gitignore).
+#
+#   cd deploy/docker
+#   mkdir -p secrets && umask 077
+#   openssl rand -hex 32 > secrets/guardian_root_v1        # master key: guardala TAMBIEN fuera del host
+#   printf '%s' 'una-contrasena-de-12-a-128-caracteres' > secrets/guardian_admin_password
+#   cp compose.standalone.env.example .env                 # y completalo (ver el archivo)
+#   docker compose -f compose.standalone.yaml up -d --wait
+#
+# TLS y dominio van DELANTE (Caddy, nginx, Traefik, un balanceador): ISSUER_URL debe ser https en produccion.
+# Para probarlo en local sin TLS: GUARDIAN_NODE_ENV=development y GUARDIAN_PUBLIC_URL=http://localhost:3000.
+name: guardian-standalone
+
+services:
+  postgres:
+    image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    environment:
+      POSTGRES_USER: guardian
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: guardian
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U guardian -d guardian"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 512m
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  guardian:
+    # Tag de release (se actualiza solo en cada version estable). Nunca `latest`.
+    image: ghcr.io/josepanz/guardian-standalone:1.10.0
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${GUARDIAN_NODE_ENV:-production}
+      PORT: "3000"
+      HOME: /tmp # la CLI de Prisma (MIGRATE_ON_START) escribe su cache en HOME
+      GUARDIAN_DATABASE_URL: postgresql://guardian:${POSTGRES_PASSWORD}@postgres:5432/guardian?schema=public&connection_limit=5
+      # Un solo origen: las tres URL son la misma (https, sin barra final).
+      ISSUER_URL: ${GUARDIAN_PUBLIC_URL:?define GUARDIAN_PUBLIC_URL en .env}
+      LOGIN_UI_URL: ${GUARDIAN_PUBLIC_URL}
+      ADMIN_CONSOLE_URL: ${GUARDIAN_PUBLIC_URL}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      # IP/CIDR del proxy que esta delante (cap. 3.20). Vacio = no se confia en X-Forwarded-For.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      MASTER_KEY_PROVIDER: file
+      MASTER_KEY_FILES: 1:/run/secrets/guardian_root_v1
+      MIGRATE_ON_START: "true"
+      SEED_ON_START: ${SEED_ON_START:-false}
+      GUARDIAN_SEED_TENANT_SLUG: platform
+      GUARDIAN_SEED_CONFIRM: platform
+      GUARDIAN_SEED_ADMIN_EMAIL: ${GUARDIAN_SEED_ADMIN_EMAIL:-}
+      GUARDIAN_SEED_ADMIN_PASSWORD_FILE: /run/secrets/guardian_admin_password
+      NOTIFY_SMS_PROVIDERS: none
+      NOTIFY_EMAIL_PROVIDERS: ${NOTIFY_EMAIL_PROVIDERS:-smtp}
+      NOTIFY_EMAIL_FROM: ${NOTIFY_EMAIL_FROM:?define NOTIFY_EMAIL_FROM en .env}
+      SMTP_HOST: ${SMTP_HOST:?define SMTP_HOST en .env}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    secrets: [guardian_root_v1, guardian_admin_password]
+    ports:
+      - "127.0.0.1:3000:3000" # el proxy TLS apunta aca; no se publica a Internet directo
+    networks: [internal]
+    healthcheck:
+      test:
+        - CMD
+        - /nodejs/bin/node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 120s # el primer arranque migra
+    mem_limit: 512m
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+secrets:
+  guardian_root_v1:
+    file: ./secrets/guardian_root_v1
+  guardian_admin_password:
+    file: ./secrets/guardian_admin_password
+
+volumes:
+  pgdata:
+
+networks:
+  internal:

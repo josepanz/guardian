@@ -4,6 +4,7 @@
 import { isIP } from "node:net";
 import { assertOriginAllowlist } from "@josepanz/guardian-core";
 import Joi from "joi";
+import { parseCidrs } from "../../common/ip-policy";
 import { buildCaptchaConfig, captchaKeys } from "./captcha.schema";
 import { LOGIN_LIMITS, type Range } from "./login-limits";
 import { buildStartupConfig, buildUiConfig, standaloneKeys } from "./standalone.schema";
@@ -131,6 +132,7 @@ const schema = Joi.object<Record<string, unknown>>({
     .max(86_400)
     .default(300),
   OUTBOUND_ALLOWED_HOSTS: Joi.string().allow("").default(""),
+  OUTBOUND_ALLOW_PRIVATE_CIDRS: Joi.string().allow("").default(""),
   // Atestación de app (oleada 20c): cuenta de servicio de Google para decodificar tokens de Play
   // Integrity. Archivo (preferido) o JSON en la variable; sin ninguna, Android no se puede verificar.
   PLAY_INTEGRITY_SERVICE_ACCOUNT_FILE: Joi.string().max(1024).optional(),
@@ -366,6 +368,14 @@ export function parseEnv(input: RawEnv): AppConfig {
   if (!outboundHosts.every((h) => /^[a-z0-9.-]+(:[0-9]{1,5})?$/.test(h))) {
     problems.push("OUTBOUND_ALLOWED_HOSTS: se espera host o host:puerto, sin esquema ni path");
   }
+  const allowPrivateCidrs = csv(str("OUTBOUND_ALLOW_PRIVATE_CIDRS") ?? "");
+  try {
+    parseCidrs(allowPrivateCidrs);
+  } catch {
+    problems.push(
+      "OUTBOUND_ALLOW_PRIVATE_CIDRS: se espera una lista de CIDR (10.0.0.0/8, ::1/128)",
+    );
+  }
   if (
     str("PLAY_INTEGRITY_SERVICE_ACCOUNT_FILE") !== undefined &&
     str("PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON") !== undefined
@@ -487,6 +497,7 @@ export function parseEnv(input: RawEnv): AppConfig {
     },
     outbound: {
       allowedHosts: outboundHosts,
+      allowPrivateCidrs,
       timeoutMs: env.OUTBOUND_TIMEOUT_MS as number,
       maxResponseBytes: env.OUTBOUND_MAX_RESPONSE_BYTES as number,
       breakerFailures: env.OUTBOUND_BREAKER_FAILURES as number,
