@@ -264,6 +264,8 @@ export function ClientsPage() {
           onDeleted={() => {
             setSelected(undefined);
             clients.reload();
+            // El detalle se desmonta al borrar: el aviso lo muestra la lista.
+            void lifecycle.run(() => Promise.resolve(), t("clients.deleted"));
           }}
         />
       )}

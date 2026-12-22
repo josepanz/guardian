@@ -125,3 +125,24 @@ export function pendingRestart(info: import("@playwright/test").TestInfo, what: 
   info.annotations.push({ type: "pendiente-verificar-en-demo", description: what });
   console.log(`PENDIENTE DE VERIFICAR EN DEMO (tras reinicio): ${what}`);
 }
+
+/**
+ * Espera un aviso que depende de un arreglo reciente: si no aparece, anota "pendiente de verificar en
+ * la demo" en vez de fallar (la demo en ejecución puede ser anterior al arreglo).
+ */
+export async function expectNoticeOrPending(
+  page: Page,
+  info: import("@playwright/test").TestInfo,
+  notice: RegExp,
+  what: string,
+): Promise<void> {
+  const seen = await page
+    .getByRole("status")
+    .filter({ hasText: notice })
+    .waitFor({ timeout: 4000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  if (!seen) pendingRestart(info, what);
+}

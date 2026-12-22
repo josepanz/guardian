@@ -189,6 +189,21 @@ describe("clients y credenciales", () => {
     });
   });
 
+  it("eliminar el client confirma, cierra el detalle y el aviso queda visible en la lista", async () => {
+    const user = userEvent.setup();
+    const { calls } = mount(
+      "/clients",
+      server((c) => (c.method === "DELETE" ? { status: 204 } : undefined)),
+    );
+    await user.click(await screen.findByRole("button", { name: "Credenciales de Mi integrador" }));
+    await user.click(await screen.findByRole("button", { name: "Eliminar client Mi integrador" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar" }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "DELETE")).toBe(true);
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("Client eliminado.");
+  });
+
   it("suspende el client y ofrece reactivarlo", async () => {
     const user = userEvent.setup();
     mount(
