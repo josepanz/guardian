@@ -200,3 +200,9 @@ export function writeTotpState(state: TotpState, who: AdminIdentity = QA_ADMIN):
   mkdirSync(join(OUT_DIR, ".."), { recursive: true });
   writeFileSync(who.totpFile, JSON.stringify(state));
 }
+
+/** Id público de un tenant de la demo por su slug (ver support/tenant-id.mjs). */
+export function tenantPublicId(slug: string): string {
+  const script = fileURLToPath(new URL("./tenant-id.mjs", import.meta.url));
+  return execFileSync(process.execPath, [script, slug], { encoding: "utf8" }).trim();
+}

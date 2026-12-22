@@ -57,6 +57,9 @@ body {
 .gd-shell {
   display: grid;
   grid-template-columns: 13rem minmax(0, 1fr);
+  /* Barra y menú a su alto natural; el resto es del contenido (sin esto, en una pantalla corta las filas
+     `auto` se reparten el espacio libre y la barra superior se estira). */
+  grid-template-rows: auto 1fr;
   grid-template-areas:
     "top top"
     "nav main";
@@ -585,6 +588,7 @@ fieldset {
 @media (max-width: 56rem) {
   .gd-shell {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
     grid-template-areas:
       "top"
       "nav"
