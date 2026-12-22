@@ -16,9 +16,22 @@ export const RUN_ID = process.env.WALK_RUN_ID ?? String(Date.now());
 export const BASE = process.env.WALK_BASE_URL ?? "http://localhost:3000";
 
 const secret = (name: string): string => readFileSync(join(DEMO_DIR, name), "utf8").trim();
-export const QA_ADMIN = {
+export interface AdminIdentity {
+  readonly email: string;
+  readonly password: () => string;
+  /** Archivo del secreto TOTP (se enrola la primera vez); fuera del repo. */
+  readonly totpFile: string;
+}
+export const QA_ADMIN: AdminIdentity = {
   email: "qa.admin@example.com",
   password: () => secret(".qa-admin-password"),
+  totpFile: join(OUT_DIR, "..", ".qa-admin-totp.json"),
+};
+/** Segundo admin de QA (aprobaciones maker-checker); lo crea `support/qa-admin2.mjs`. */
+export const QA_ADMIN2: AdminIdentity = {
+  email: "qa.admin2@example.com",
+  password: () => readFileSync(join(OUT_DIR, "..", ".qa-admin2-password"), "utf8").trim(),
+  totpFile: join(OUT_DIR, "..", ".qa-admin2-totp.json"),
 };
 export const DEMO_PASSWORD = (): string => secret(".demo-users-password");
 
@@ -169,22 +182,21 @@ export async function pace(key: string): Promise<void> {
 }
 
 // --- TOTP persistente de qa.admin (se enrola una vez; el secreto queda en un archivo local fuera del repo)
-const TOTP_FILE = join(OUT_DIR, "..", ".qa-admin-totp.json");
 
 export interface TotpState {
   secret: string;
   lastStep: number;
 }
 
-export function readTotpState(): TotpState | undefined {
+export function readTotpState(who: AdminIdentity = QA_ADMIN): TotpState | undefined {
   try {
-    return JSON.parse(readFileSync(TOTP_FILE, "utf8")) as TotpState;
+    return JSON.parse(readFileSync(who.totpFile, "utf8")) as TotpState;
   } catch {
     return undefined;
   }
 }
 
-export function writeTotpState(state: TotpState): void {
+export function writeTotpState(state: TotpState, who: AdminIdentity = QA_ADMIN): void {
   mkdirSync(join(OUT_DIR, ".."), { recursive: true });
-  writeFileSync(TOTP_FILE, JSON.stringify(state));
+  writeFileSync(who.totpFile, JSON.stringify(state));
 }
