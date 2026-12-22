@@ -7,7 +7,15 @@ import { text } from "../api/forms";
 import { query, tenantPath } from "../api/http";
 import { arrayOf, page } from "../api/parse";
 import { resource, role, roleGrant, type Resource, type Role, type RoleGrant } from "../api/models";
-import { ActionStatus, Area, Check, ConfirmButton, Select, Section } from "../components/ui";
+import {
+  ActionStatus,
+  Area,
+  Check,
+  ConfirmButton,
+  Select,
+  Section,
+  TableScroll,
+} from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
@@ -95,40 +103,42 @@ export function ResourceDetail(props: {
       >
         <Tour id="resources" />
         <p className="gd-hint">{t("resources.audHint")}</p>
-        <table className="gd-table">
-          <caption>{t("resources.catalogCaption", { identifier: detail.identifier })}</caption>
-          <thead>
-            <tr>
-              <th scope="col">{t("resources.col.key")}</th>
-              <th scope="col">{t("resources.col.description")}</th>
-              <th scope="col">{t("resources.col.actions")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {detail.permissions.map((p) => (
-              <tr key={p.id}>
-                <td>
-                  <code>{p.key}</code>
-                </td>
-                <td>{p.description?.[lang] ?? p.description?.es ?? t("common.none")}</td>
-                <td>
-                  {canUpdate && (
-                    <ConfirmButton
-                      label={t("resources.deletePermissionLabel", { key: p.key })}
-                      onConfirm={() => {
-                        void action
-                          .run(async () => {
-                            await api.delete(`${base}/permissions/${encodeURIComponent(p.id)}`);
-                          }, t("resources.permissionDeleted"))
-                          .then(reload);
-                      }}
-                    />
-                  )}
-                </td>
+        <TableScroll>
+          <table className="gd-table">
+            <caption>{t("resources.catalogCaption", { identifier: detail.identifier })}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{t("resources.col.key")}</th>
+                <th scope="col">{t("resources.col.description")}</th>
+                <th scope="col">{t("resources.col.actions")}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {detail.permissions.map((p) => (
+                <tr key={p.id}>
+                  <td>
+                    <code>{p.key}</code>
+                  </td>
+                  <td>{p.description?.[lang] ?? p.description?.es ?? t("common.none")}</td>
+                  <td>
+                    {canUpdate && (
+                      <ConfirmButton
+                        label={t("resources.deletePermissionLabel", { key: p.key })}
+                        onConfirm={() => {
+                          void action
+                            .run(async () => {
+                              await api.delete(`${base}/permissions/${encodeURIComponent(p.id)}`);
+                            }, t("resources.permissionDeleted"))
+                            .then(reload);
+                        }}
+                      />
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
         {canUpdate && (
           <form
             onSubmit={(e) => {

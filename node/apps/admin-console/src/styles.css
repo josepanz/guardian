@@ -56,7 +56,7 @@ body {
 
 .gd-shell {
   display: grid;
-  grid-template-columns: 13rem 1fr;
+  grid-template-columns: 13rem minmax(0, 1fr);
   grid-template-areas:
     "top top"
     "nav main";
@@ -69,6 +69,7 @@ body {
 .gd-topbar {
   grid-area: top;
   display: flex;
+  flex-wrap: wrap;
   gap: 1rem;
   align-items: center;
   justify-content: space-between;
@@ -78,6 +79,8 @@ body {
 }
 
 .gd-who {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--gd-muted);
   margin-left: auto;
 }
@@ -111,6 +114,7 @@ body {
 
 .gd-main {
   grid-area: main;
+  min-width: 0;
   padding: calc(1.5rem * var(--gd-spacing));
   max-width: 80rem;
 }
@@ -194,6 +198,7 @@ td {
 }
 
 .gd-field {
+  min-width: 0;
   display: grid;
   gap: 0.25rem;
   margin: 0 0 0.75rem;
@@ -209,6 +214,8 @@ td {
 
 .gd-input,
 .gd-select {
+  max-width: 100%;
+  min-width: 0;
   font: inherit;
   padding: 0.5rem 0.6rem;
   border: 1px solid var(--gd-muted);
@@ -477,6 +484,7 @@ fieldset {
 }
 
 .gd-infotip-button {
+  position: relative;
   inline-size: 1.4rem;
   block-size: 1.4rem;
   padding: 0;
@@ -552,4 +560,116 @@ fieldset {
   margin: 0 0 0.25rem;
   color: var(--gd-muted);
   font-size: 0.8rem;
+}
+
+/* Tablas anchas: el scroll horizontal queda dentro del contenedor, nunca en el documento. */
+.gd-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.gd-table-scroll > .gd-table {
+  min-width: 36rem;
+}
+
+.gd-modal .gd-table-scroll > .gd-table {
+  min-width: 28rem;
+}
+
+.gd-code,
+.gd-main pre {
+  max-width: 100%;
+}
+
+/* Móvil y tablet: una columna, menú en tira con scroll propio, objetivos táctiles >= 44 px. */
+@media (max-width: 56rem) {
+  .gd-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "top"
+      "nav"
+      "main";
+  }
+
+  .gd-topbar {
+    gap: 0.5rem 0.75rem;
+  }
+
+  .gd-who {
+    flex: 1 1 100%;
+    order: 3;
+    margin-left: 0;
+  }
+
+  .gd-nav {
+    padding: 0.5rem;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--gd-muted);
+  }
+
+  .gd-nav ul {
+    display: flex;
+    gap: 0.25rem;
+  }
+
+  .gd-nav a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+
+  .gd-main {
+    padding: calc(1rem * var(--gd-spacing)) 0.75rem;
+  }
+
+  .gd-branding {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gd-preview {
+    position: static;
+  }
+
+  .gd-field {
+    max-width: none;
+  }
+}
+
+@media (max-width: 40rem) {
+  .gd-button,
+  .gd-input,
+  .gd-select,
+  .gd-tab {
+    min-height: 44px;
+  }
+
+  .gd-check {
+    min-height: 44px;
+  }
+
+  .gd-check input[type="checkbox"],
+  .gd-check input[type="radio"] {
+    inline-size: 1.4rem;
+    block-size: 1.4rem;
+  }
+
+  .gd-filters,
+  .gd-actions,
+  .gd-row-actions {
+    gap: 0.5rem;
+  }
+
+  .gd-modal-backdrop {
+    padding: 0.5rem;
+  }
+}
+
+/* Área táctil de 44 px del botón de ayuda sin agrandar el círculo visible. */
+@media (max-width: 40rem) {
+  .gd-infotip-button::after {
+    content: "";
+    position: absolute;
+    inset: -11px;
+  }
 }

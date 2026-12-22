@@ -400,3 +400,31 @@ h3 {
   border: 2px solid var(--gd-accent);
   border-radius: var(--gd-radius);
 }
+
+/* Documentos legales del alta: la leyenda se lee como título del grupo. */
+fieldset legend {
+  padding: 0 0.25rem;
+  font-weight: 600;
+}
+
+/* Móvil: objetivos táctiles de al menos 44 px (WCAG 2.5.5) sin cambiar la identidad visual. */
+@media (max-width: 40rem) {
+  .gd-input,
+  .gd-select,
+  .gd-lang-select,
+  .gd-button {
+    min-height: 44px;
+  }
+
+  .gd-links {
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+  }
+
+  .gd-links a,
+  .gd-card a:not(.gd-button) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

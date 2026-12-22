@@ -2,7 +2,7 @@
 // horaria (solo horas con actividad), con filtros de rango, acción, hostname, navegador y sistema.
 import { useEffect, useMemo, useState } from "react";
 import { query, tenantPath } from "../api/http";
-import { Alert, Section, Select } from "../components/ui";
+import { Alert, Section, Select, TableScroll } from "../components/ui";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 import { Tour } from "../tour/Tour";
@@ -175,31 +175,33 @@ export function CaptchaAnalyticsPanel(props: {
               <dd>{percent(summary.escalationRate, locale)}</dd>
             </div>
           </dl>
-          <table className="gd-table">
-            <caption>{t("captchaSite.analytics.series")}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{t("captchaSite.analytics.hour")}</th>
-                <th scope="col">{t("captchaSite.analytics.issued")}</th>
-                <th scope="col">{t("captchaSite.analytics.solved")}</th>
-                <th scope="col">{t("captchaSite.analytics.failed")}</th>
-                <th scope="col">{t("captchaSite.analytics.redeemed")}</th>
-                <th scope="col">{t("captchaSite.analytics.escalated")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {summary.rows.map((r) => (
-                <tr key={r.bucket}>
-                  <th scope="row">{when(r.bucket)}</th>
-                  <td>{r.issued}</td>
-                  <td>{r.solved}</td>
-                  <td>{r.failed}</td>
-                  <td>{r.redeemed}</td>
-                  <td>{r.escalated}</td>
+          <TableScroll>
+            <table className="gd-table">
+              <caption>{t("captchaSite.analytics.series")}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{t("captchaSite.analytics.hour")}</th>
+                  <th scope="col">{t("captchaSite.analytics.issued")}</th>
+                  <th scope="col">{t("captchaSite.analytics.solved")}</th>
+                  <th scope="col">{t("captchaSite.analytics.failed")}</th>
+                  <th scope="col">{t("captchaSite.analytics.redeemed")}</th>
+                  <th scope="col">{t("captchaSite.analytics.escalated")}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {summary.rows.map((r) => (
+                  <tr key={r.bucket}>
+                    <th scope="row">{when(r.bucket)}</th>
+                    <td>{r.issued}</td>
+                    <td>{r.solved}</td>
+                    <td>{r.failed}</td>
+                    <td>{r.redeemed}</td>
+                    <td>{r.escalated}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
         </>
       )}
     </Section>

@@ -12,7 +12,7 @@ import {
 } from "../api/models";
 import { ApiError, query, tenantPath } from "../api/http";
 import { ExportCsvButton } from "../components/ExportCsvButton";
-import { ActionStatus, DataTable, Field, Section } from "../components/ui";
+import { ActionStatus, DataTable, Field, Section, TableScroll } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
@@ -81,29 +81,31 @@ function DiffDialog(props: { readonly entry: DataAuditEntry; readonly onClose: (
             table: entry.table,
           })}
         </h2>
-        <table className="gd-table gd-diff">
-          <caption>{t("dataAudit.diffCaption")}</caption>
-          <thead>
-            <tr>
-              <th scope="col">{t("dataAudit.diff.column")}</th>
-              <th scope="col">{t("dataAudit.diff.before")}</th>
-              <th scope="col">{t("dataAudit.diff.after")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {diffRows(entry).map((r) => (
-              <tr key={r.column}>
-                <th scope="row">{r.column}</th>
-                <td>
-                  <code>{r.before}</code>
-                </td>
-                <td>
-                  <code>{r.after}</code>
-                </td>
+        <TableScroll>
+          <table className="gd-table gd-diff">
+            <caption>{t("dataAudit.diffCaption")}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{t("dataAudit.diff.column")}</th>
+                <th scope="col">{t("dataAudit.diff.before")}</th>
+                <th scope="col">{t("dataAudit.diff.after")}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {diffRows(entry).map((r) => (
+                <tr key={r.column}>
+                  <th scope="row">{r.column}</th>
+                  <td>
+                    <code>{r.before}</code>
+                  </td>
+                  <td>
+                    <code>{r.after}</code>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
         {entry.traceId !== null && (
           <p className="gd-hint">
             {t("dataAudit.traceBefore")} <code>{entry.traceId}</code>

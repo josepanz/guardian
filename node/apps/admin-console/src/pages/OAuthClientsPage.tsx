@@ -22,6 +22,7 @@ import {
   SecretOnce,
   Select,
   stateLabel,
+  TableScroll,
 } from "../components/ui";
 import { useI18n } from "../i18n/I18nProvider";
 import type { Translate } from "../i18n";
@@ -620,29 +621,31 @@ function Credentials(props: {
       <ActionStatus action={action} />
       {usesSecret && (
         <>
-          <table className="gd-table">
-            <caption>{t("oauthClients.secrets")}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{t("oauthClients.generation")}</th>
-                <th scope="col">{t("oauthClients.endsIn")}</th>
-                <th scope="col">{t("integ.status")}</th>
-                <th scope="col">{t("oauthClients.validUntil")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {client.secrets.map((s) => (
-                <tr key={s.generation}>
-                  <td>{s.generation}</td>
-                  <td>
-                    <code>…{s.hint}</code>
-                  </td>
-                  <td>{s.status}</td>
-                  <td>{when(s.graceUntil)}</td>
+          <TableScroll>
+            <table className="gd-table">
+              <caption>{t("oauthClients.secrets")}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{t("oauthClients.generation")}</th>
+                  <th scope="col">{t("oauthClients.endsIn")}</th>
+                  <th scope="col">{t("integ.status")}</th>
+                  <th scope="col">{t("oauthClients.validUntil")}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {client.secrets.map((s) => (
+                  <tr key={s.generation}>
+                    <td>{s.generation}</td>
+                    <td>
+                      <code>…{s.hint}</code>
+                    </td>
+                    <td>{s.status}</td>
+                    <td>{when(s.graceUntil)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
           <form
             onSubmit={(e) => {
               void rotate(e);
@@ -665,46 +668,48 @@ function Credentials(props: {
       )}
       {usesJwk && (
         <>
-          <table className="gd-table">
-            <caption>{t("oauthClients.publicKeys")}</caption>
-            <thead>
-              <tr>
-                <th scope="col">kid</th>
-                <th scope="col">{t("oauthClients.alg")}</th>
-                <th scope="col">{t("integ.status")}</th>
-                <th scope="col">{t("oauthClients.expires")}</th>
-                <th scope="col">{t("integ.actions")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {client.jwks.map((k) => (
-                <tr key={k.kid}>
-                  <td>
-                    <code>{k.kid}</code>
-                  </td>
-                  <td>{k.alg}</td>
-                  <td>{k.status}</td>
-                  <td>{when(k.expiresAt)}</td>
-                  <td>
-                    {k.status === "active" && (
-                      <ConfirmButton
-                        label={t("oauthClients.retireLabel", { kid: k.kid })}
-                        onConfirm={() => {
-                          void action.run(async () => {
-                            const res = await api.post(
-                              `${path}/jwks/${encodeURIComponent(k.kid)}/retire`,
-                              {},
-                            );
-                            apply(res.body);
-                          }, t("oauthClients.retired"));
-                        }}
-                      />
-                    )}
-                  </td>
+          <TableScroll>
+            <table className="gd-table">
+              <caption>{t("oauthClients.publicKeys")}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">kid</th>
+                  <th scope="col">{t("oauthClients.alg")}</th>
+                  <th scope="col">{t("integ.status")}</th>
+                  <th scope="col">{t("oauthClients.expires")}</th>
+                  <th scope="col">{t("integ.actions")}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {client.jwks.map((k) => (
+                  <tr key={k.kid}>
+                    <td>
+                      <code>{k.kid}</code>
+                    </td>
+                    <td>{k.alg}</td>
+                    <td>{k.status}</td>
+                    <td>{when(k.expiresAt)}</td>
+                    <td>
+                      {k.status === "active" && (
+                        <ConfirmButton
+                          label={t("oauthClients.retireLabel", { kid: k.kid })}
+                          onConfirm={() => {
+                            void action.run(async () => {
+                              const res = await api.post(
+                                `${path}/jwks/${encodeURIComponent(k.kid)}/retire`,
+                                {},
+                              );
+                              apply(res.body);
+                            }, t("oauthClients.retired"));
+                          }}
+                        />
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
           <form
             onSubmit={(e) => {
               void addJwk(e);
