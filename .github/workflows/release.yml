@@ -372,8 +372,10 @@ jobs:
       # Firma keyless (OIDC) del chart.
       id-token: write
     env:
-      HELM_VERSION: "4.3.3"
-      HELM_SHA256: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
+      # Helm 3 para el push: Helm 4 sube el manifiesto a ghcr pero falla al etiquetarlo
+      # ("failed to perform Tag on destination: not found"). lint/template siguen con Helm 4.
+      HELM_VERSION: "3.22.2"
+      HELM_SHA256: ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -398,8 +400,13 @@ jobs:
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           echo "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          set -o pipefail
           helm push "dist/guardian-${VERSION}.tgz" "oci://ghcr.io/${owner}/charts" 2>&1 | tee push.log
           digest="$(sed -n 's/^Digest: //p' push.log)"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::helm push no informó un digest válido"
+            exit 1
+          fi
           echo "ref=ghcr.io/${owner}/charts/guardian@${digest}" >> "$GITHUB_OUTPUT"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Firma keyless del chart (cosign)
