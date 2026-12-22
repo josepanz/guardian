@@ -45,6 +45,7 @@ import {
   AuthorizeRedirectError,
   AuthorizeRequestService,
   readAuthorizeParams,
+  type UiLocale,
   type AuthorizeParams,
 } from "./authorize-request.service";
 import {
@@ -170,9 +171,10 @@ export class InteractionService {
     };
   }
 
-  private loginUiUrl(path: string, id: string): string {
+  private loginUiUrl(path: string, id: string, uiLocale?: UiLocale | null): string {
     const url = new URL(`${this.config.oauth.loginUiUrl}${path}`);
     url.searchParams.set("interaction_id", id);
+    if (uiLocale !== undefined && uiLocale !== null) url.searchParams.set("lang", uiLocale);
     return url.toString();
   }
 
@@ -191,7 +193,7 @@ export class InteractionService {
     };
     const toLogin = async (path: string): Promise<BeginResult> => {
       const created = await this.createRow(client, params, undefined);
-      return { url: this.loginUiUrl(path, created.id), ...cookieOf(created) };
+      return { url: this.loginUiUrl(path, created.id, params.uiLocale), ...cookieOf(created) };
     };
     const session = await this.sso.resolve(client.tenantId, cookieHeader);
     const age =
@@ -229,7 +231,7 @@ export class InteractionService {
           userId: user.id,
           amr: session.amr,
         });
-        return { url: this.loginUiUrl("/stepup", stepUp.id), ...cookieOf(stepUp) };
+        return { url: this.loginUiUrl("/stepup", stepUp.id, params.uiLocale), ...cookieOf(stepUp) };
       }
     }
     const consented =
@@ -254,10 +256,10 @@ export class InteractionService {
     });
     const id = row.id;
     const url = termsPending
-      ? this.loginUiUrl("/terms", id)
+      ? this.loginUiUrl("/terms", id, params.uiLocale)
       : consented
         ? this.resumeNext(id).resumeUrl
-        : this.loginUiUrl("/consent", id);
+        : this.loginUiUrl("/consent", id, params.uiLocale);
     return { url, ...cookieOf(row) };
   }
 
