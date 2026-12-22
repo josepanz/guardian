@@ -82,6 +82,11 @@ export class UpdateTenantDto {
   @IsBoolean()
   passkeyLogin?: boolean;
 
+  /** Autoregistro de cuentas (`settings.registration.enabled`): apagado por defecto. */
+  @IsOptional()
+  @IsBoolean()
+  registrationEnabled?: boolean;
+
   /** Perfil de firma de tokens del tenant (spec/PQ-PROFILES): `classic` por defecto. */
   @IsOptional()
   @IsIn(["classic", "hybrid", "pq"])

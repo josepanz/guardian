@@ -22,6 +22,7 @@ export interface Tenant {
   readonly status: string;
   readonly createdAt: string;
   readonly passkeyLogin: boolean;
+  readonly registrationEnabled: boolean;
   readonly tokenProfile: string;
   readonly mfa: Json | null;
   readonly deletedAt: string | null;
@@ -33,6 +34,7 @@ export const tenant: Parser<Tenant> = obj<Tenant>({
   status: str,
   createdAt: str,
   passkeyLogin: withDefault(bool, false),
+  registrationEnabled: withDefault(bool, false),
   tokenProfile: withDefault(str, "classic"),
   mfa: (v) => record(v) ?? null,
   deletedAt: withDefault(strOrNull, null),

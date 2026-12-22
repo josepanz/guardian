@@ -26,6 +26,9 @@ const es = {
   "tenants.status.active": "Activo",
   "tenants.status.suspended": "Suspendido",
   "tenants.passkeyLogin": "Login sin contraseña con passkey",
+  "tenants.registrationEnabled": "Permitir que las personas creen su cuenta (autoregistro)",
+  "tenants.registrationHint":
+    'Con el autoregistro apagado (por defecto) el login no ofrece "Crear cuenta" y el registro responde 404.',
   "tenants.mfaMode": "Modo MFA",
   "tenants.mfa.factors": "Factores permitidos (ninguno tildado = sin cambios)",
   "tenants.mfa.role": "Rol con política propia (opcional)",
@@ -229,6 +232,9 @@ const en: Pack<typeof es>["en"] = {
   "tenants.status.active": "Active",
   "tenants.status.suspended": "Suspended",
   "tenants.passkeyLogin": "Passwordless login with passkey",
+  "tenants.registrationEnabled": "Let people create their own account (self-registration)",
+  "tenants.registrationHint":
+    'With self-registration off (the default) the login does not offer "Create account" and sign-up answers 404.',
   "tenants.mfaMode": "MFA mode",
   "tenants.mfa.factors": "Allowed factors (none checked = no changes)",
   "tenants.mfa.role": "Role with its own policy (optional)",
@@ -428,6 +434,9 @@ const pt: Pack<typeof es>["pt"] = {
   "tenants.status.active": "Ativo",
   "tenants.status.suspended": "Suspenso",
   "tenants.passkeyLogin": "Login sem senha com passkey",
+  "tenants.registrationEnabled": "Permitir que as pessoas criem a própria conta (autorregistro)",
+  "tenants.registrationHint":
+    'Com o autorregistro desligado (padrão) o login não oferece "Criar conta" e o cadastro responde 404.',
   "tenants.mfaMode": "Modo MFA",
   "tenants.mfa.factors": "Fatores permitidos (nenhum marcado = sem alterações)",
   "tenants.mfa.role": "Papel com política própria (opcional)",

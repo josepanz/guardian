@@ -40,12 +40,17 @@ export interface TenantView {
   readonly mfa: Record<string, unknown> | null;
   /** Login sin contraseña con passkey habilitado para el tenant. */
   readonly passkeyLogin: boolean;
+  /** Autoregistro de cuentas habilitado (`settings.registration.enabled`). */
+  readonly registrationEnabled: boolean;
   /** Perfil de firma de tokens del tenant (los clientes lo pueden pisar). */
   readonly tokenProfile: "classic" | "hybrid" | "pq";
 }
 
 const viewMfa = (settings: unknown): Record<string, unknown> | null =>
   isRecord(settings) && isRecord(settings.mfa) ? settings.mfa : null;
+
+const viewRegistration = (settings: unknown): boolean =>
+  isRecord(settings) && isRecord(settings.registration) && settings.registration.enabled === true;
 
 const view = (t: Tenant): TenantView => ({
   id: t.publicId,
@@ -56,6 +61,7 @@ const view = (t: Tenant): TenantView => ({
   deletedAt: t.deletedAt?.toISOString() ?? null,
   mfa: viewMfa(t.settings),
   passkeyLogin: parseAuthSettings(t.settings).passkeyLogin,
+  registrationEnabled: viewRegistration(t.settings),
   tokenProfile: t.tokenProfile,
 });
 
@@ -183,6 +189,7 @@ export class AdminTenantsService implements OnModuleInit {
       status?: "active" | "suspended" | undefined;
       mfa?: Record<string, unknown> | undefined;
       passkeyLogin?: boolean | undefined;
+      registrationEnabled?: boolean | undefined;
       tokenProfile?: "classic" | "hybrid" | "pq" | undefined;
     },
   ): Promise<TenantView> {
@@ -208,7 +215,10 @@ export class AdminTenantsService implements OnModuleInit {
       const reasons = tenantMfaReasons(input.mfa);
       if (reasons.length > 0) throw new PolicyViolationException("TENANT_INVALID", reasons);
     }
-    const touchesSettings = input.mfa !== undefined || input.passkeyLogin !== undefined;
+    const touchesSettings =
+      input.mfa !== undefined ||
+      input.passkeyLogin !== undefined ||
+      input.registrationEnabled !== undefined;
     const row = touchesSettings
       ? await this.prisma.tenant.findFirst({ where: { id: caller.tenantId } })
       : null;
@@ -227,6 +237,14 @@ export class AdminTenantsService implements OnModuleInit {
                 auth: {
                   ...(isRecord(current.auth) ? current.auth : {}),
                   passkeyLogin: input.passkeyLogin,
+                },
+              }),
+          ...(input.registrationEnabled === undefined
+            ? {}
+            : {
+                registration: {
+                  ...(isRecord(current.registration) ? current.registration : {}),
+                  enabled: input.registrationEnabled,
                 },
               }),
         };

@@ -104,6 +104,9 @@ export function TenantsPage() {
       ...(typeof name === "string" && name.trim() !== current.name ? { name: name.trim() } : {}),
       ...(typeof status === "string" && status !== current.status ? { status } : {}),
       passkeyLogin: data.get("passkeyLogin") === "on",
+      ...((data.get("registrationEnabled") === "on") !== current.registrationEnabled
+        ? { registrationEnabled: data.get("registrationEnabled") === "on" }
+        : {}),
       ...(typeof profile === "string" && profile !== current.tokenProfile
         ? { tokenProfile: profile }
         : {}),
@@ -244,6 +247,12 @@ export function TenantsPage() {
               name="passkeyLogin"
               defaultChecked={editing.passkeyLogin}
             />
+            <Check
+              label={t("tenants.registrationEnabled")}
+              name="registrationEnabled"
+              defaultChecked={editing.registrationEnabled}
+            />
+            <p className="gd-hint">{t("tenants.registrationHint")}</p>
             <Select
               label={t("tenants.mfaMode")}
               name="mode"
