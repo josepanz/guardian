@@ -97,6 +97,30 @@ pnpm exec vitest run test/e2e/captcha-red-team.e2e-spec.ts --maxWorkers=1 --cove
 
 Corre también en CI con el resto de los e2e, y con `E2E_REAL_DB=1` contra PostgreSQL y Redis reales.
 
+### Pentest antes de desplegar
+
+El kit [`docs/security/pentest/`](../security/pentest/README.md) permite que tu equipo pruebe guardian en un entorno propio y descartable antes de producción: [alcance y reglas](../security/pentest/ALCANCE.md), [checklist ASVS 5.0 nivel 2](../security/pentest/CHECKLIST-ASVS-L2.md) con evidencia del código y [plan de pruebas manuales](../security/pentest/PLAN-DE-PRUEBAS.md) priorizado por riesgo.
+
+**En local** (compose, sin tocar nada real):
+
+```bash
+export GUARDIAN_SEED_ADMIN_EMAIL=admin@example.com
+export GUARDIAN_SEED_ADMIN_PASSWORD="$(openssl rand -base64 24)"
+export GUARDIAN_ROOT_V1="$(openssl rand -hex 32)" POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+F="-f docker-compose.yml -f deploy/docker/compose.pentest.yaml"
+docker compose $F --profile standalone up -d --build --wait
+node scripts/pentest-api-checks.mjs http://127.0.0.1:3000     # API sin credenciales (401/403, CORS, discovery, JWKS)
+docker compose $F --profile standalone down -v
+```
+
+**En CI** (efímero, enmascara los secretos y sube los reportes como artefacto):
+
+```bash
+gh workflow run pentest.yml --ref <rama>
+```
+
+`.github/workflows/pentest.yml` corre a pedido y una vez por semana (no en cada PR): levanta la imagen `standalone` desde el código, ejecuta `scripts/pentest-api-checks.mjs`, OWASP ZAP baseline sobre login-ui y admin-console (imagen fijada por versión y digest, reglas y excepciones justificadas en `.zap/rules.tsv`) y la batería red-team del captcha de arriba. No usa `zap-api-scan` (el servidor no publica un OpenAPI), ni `testssl` (prueba por HTTP): TLS, HSTS y `TRUSTED_PROXIES` se verifican en tu staging (caso PT-37 del plan). Criterio de salida: 0 críticos o altos abiertos y plan para los medios.
+
 ### Un solo servicio (imagen `standalone`)
 
 Si corrés `guardian-standalone` (capítulo [1](01-instalacion.md#despliegue-en-un-solo-servicio-free-tier)): el arranque registra `Startup` con el avance de `migrate deploy` y del seed (solo estados y conteos); un fallo sale con código 1 y la plataforma reinicia el servicio. `/health/live` es el chequeo del contenedor; `/health/ready` informa `redis: "memory"` cuando no hay Redis. Sin Redis y con una instancia, los contadores en memoria se reinician con cada arranque (incluido el cold start). Memoria: el heap de V8 está acotado con `NODE_OPTIONS=--max-old-space-size=320`; si el servicio reinicia por OOM, bajá `connection_limit` o subí el plan antes de subir el heap.
