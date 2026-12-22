@@ -1,0 +1,19 @@
+# Humo en kind (ci-deploy.yml): standalone con Postgres del cluster. La master key NO esta aca: el workflow la
+# genera por corrida (--set-string secrets.masterKeys.v1=...). La clave de la base es un placeholder de CI.
+topology: standalone
+config:
+  issuerUrl: https://auth.example.com
+  loginUiUrl: https://auth.example.com
+  adminConsoleUrl: https://auth.example.com
+  notify:
+    smsProviders: none
+    emailFrom: no-reply@example.com
+    smtp: { host: smtp.example.com }
+secrets:
+  create: true
+  values:
+    databaseUrl: postgresql://guardian:ci-only-placeholder@postgres:5432/guardian?schema=public&connection_limit=5
+standalone:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 512Mi }

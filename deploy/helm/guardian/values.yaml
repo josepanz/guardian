@@ -1,0 +1,230 @@
+# Valores del chart de guardian. Todo lo que no tiene un default seguro (URLs publicas, Secret, correo)
+# se pide: el chart falla al renderizar con un mensaje claro en vez de desplegar algo a medias.
+# Guia completa: docs/guide/01-instalacion.md ("Elegi tu plataforma") y README.md de este chart.
+
+# `split`: tres Deployments (auth-server, login-ui, admin-console) en tres hosts, migracion como Job.
+# `standalone`: UNA imagen y un Deployment (auth-server sirviendo las dos UIs en el mismo origen).
+topology: split
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  registry: ghcr.io
+  # Vacio = appVersion del chart (el tag de la release). Nunca `latest` (el chart lo rechaza).
+  tag: ""
+  pullPolicy: IfNotPresent
+# Para registros privados: [{ name: mi-secret }]
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# ---- Configuracion no secreta -------------------------------------------------------------------------
+config:
+  # https, sin barra final ni path. En `split` son TRES hosts distintos (los del ingress salen de aca);
+  # en `standalone` las tres URL son la misma.
+  issuerUrl: ""
+  loginUiUrl: ""
+  adminConsoleUrl: ""
+  # Origenes https de tus apps (CORS). Lista de `https://host[:puerto]`.
+  corsAllowedOrigins: []
+  # IP/CIDR del proxy o balanceador que esta DELANTE de guardian (cap. 3.20 de la guia). Vacio = no se confia
+  # en X-Forwarded-For: todos los usuarios llegan con la IP del proxy y comparten el limite de login.
+  # Nunca 0.0.0.0/0. Referencias: ingress-nginx y Traefik en el cluster -> el CIDR de pods (p. ej. 10.42.0.0/16
+  # en k3s, 10.244.0.0/16 en kind); Render/Fly/Railway -> el rango MEDIDO (no se publica); NLB/ALB -> su subred.
+  trustedProxies: ""
+  logLevel: info
+  # Variables adicionales NO secretas (nombre: valor). Las sensibles van en el Secret.
+  extraEnv: {}
+  notify:
+    # `none` apaga el canal a proposito (el servidor en produccion exige decidirlo).
+    smsProviders: none
+    emailProviders: smtp
+    emailFrom: ""
+    smtp:
+      host: ""
+      port: 587
+  # Origenes extra de la CSP de las UIs (https://host[:puerto] separados por espacios, sin comodines).
+  csp:
+    styleOrigins: ""
+    fontOrigins: ""
+    imgOrigins: ""
+
+# ---- Master key ---------------------------------------------------------------------------------------
+masterKey:
+  # `file` (recomendado): un archivo por version montado desde un Secret. `db`: ROOT cifradas en la base con
+  # KEK por archivo. `env`: solo si aceptas la variable de entorno en produccion (allowEnvInProduction).
+  provider: file
+  allowEnvInProduction: false
+  # Secret con las claves como archivos (v1, v2... o kek_v1 para `db`). Prioridad: existingSecret >
+  # externalSecret > secrets.masterKeys (create).
+  existingSecret: ""
+  mountPath: /run/secrets/master
+  # Vacio = `1:<mountPath>/v1`. Formato `version:ruta,version:ruta`.
+  files: ""
+  # Solo provider `db`. Vacio = `1:<mountPath>/kek_v1`.
+  kekFiles: ""
+  bootstrap: false
+  externalSecret:
+    enabled: false
+    # [{ secretKey: v1, remoteRef: { key: guardian/master-key, property: v1 } }]
+    data: []
+
+# ---- Secretos -----------------------------------------------------------------------------------------
+# Prioridad: existingSecret > externalSecret > create. `create` guarda los valores en tu values (y en el
+# release de Helm): sirve para probar, NO para produccion.
+secrets:
+  # Secret ya creado (sealed-secrets, sops, a mano). Claves: GUARDIAN_DATABASE_URL (obligatoria),
+  # GUARDIAN_REDIS_URL, SMTP_USER, SMTP_PASSWORD y GUARDIAN_ROOT_V<n> si provider=env.
+  existingSecret: ""
+  externalSecret:
+    enabled: false
+    refreshInterval: 1h
+    secretStoreRef:
+      name: ""
+      kind: ClusterSecretStore
+    # [{ secretKey: GUARDIAN_DATABASE_URL, remoteRef: { key: guardian/db, property: url } }]
+    data: []
+  create: false
+  # Solo con create=true.
+  values:
+    databaseUrl: ""
+    redisUrl: ""
+    smtpUser: ""
+    smtpPassword: ""
+  # Solo con create=true: { v1: "<64 hex>" }. `file`/`db`: archivos del Secret de master keys;
+  # `env`: GUARDIAN_ROOT_V1.
+  masterKeys: {}
+
+redis:
+  # true = el Secret trae GUARDIAN_REDIS_URL. OBLIGATORIO con mas de una replica del servidor (rate limit,
+  # feed de revocaciones y anti-replay compartidos): el chart falla si hay >1 replica sin Redis.
+  enabled: false
+
+# ---- Migraciones --------------------------------------------------------------------------------------
+migration:
+  enabled: true
+  # Clave del Secret con la URL que usa la migracion (usa una conexion DIRECTA si GUARDIAN_DATABASE_URL pasa
+  # por un pooler de transaccion: p. ej. MIGRATE_DATABASE_URL).
+  databaseUrlKey: GUARDIAN_DATABASE_URL
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  image:
+    repository: josepanz/guardian-auth-server-migrate
+    tag: ""
+    digest: ""
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+
+# Primer arranque: tenant de plataforma y primer administrador (idempotente). Apagalo despues del primero.
+seed:
+  enabled: false
+  tenantSlug: platform
+  adminEmail: ""
+  # Secret con la clave `admin-password` (12 a 128 caracteres) y opcionalmente `seed.json`.
+  existingSecret: ""
+
+# ---- Componentes --------------------------------------------------------------------------------------
+authServer:
+  replicaCount: 1
+  image:
+    repository: josepanz/guardian-auth-server
+    tag: ""
+    digest: ""
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 512Mi }
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+  service:
+    type: ClusterIP
+    port: 80
+
+loginUi:
+  replicaCount: 1
+  image:
+    repository: josepanz/guardian-login-ui
+    tag: ""
+    digest: ""
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { cpu: 200m, memory: 128Mi }
+  # Contenido de /theme/custom.css (vacio = el de la imagen). Contrato: docs/THEMING.md.
+  customCss: ""
+
+adminConsole:
+  replicaCount: 1
+  image:
+    repository: josepanz/guardian-admin-console
+    tag: ""
+    digest: ""
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { cpu: 200m, memory: 128Mi }
+  customCss: ""
+
+standalone:
+  replicaCount: 1
+  image:
+    repository: josepanz/guardian-standalone
+    tag: ""
+    digest: ""
+  # Migra con advisory lock antes de escuchar (varias replicas: seguro, pero un fallo tumba a todas).
+  migrateOnStart: true
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 512Mi }
+  service:
+    type: ClusterIP
+    port: 80
+
+# Tareas de mantenimiento (solo `split`; en `standalone` la purga corre dentro del proceso).
+maintenance:
+  enabled: true
+  purgeSchedule: "17 * * * *"
+  masterKeysSyncSchedule: "0 3 * * *"
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { cpu: 500m, memory: 384Mi }
+
+# ---- Red ----------------------------------------------------------------------------------------------
+ingress:
+  enabled: false
+  # `traefik` (k3s), `nginx`, etc. Vacio = la clase por defecto del cluster.
+  className: ""
+  # Ej. cert-manager: { cert-manager.io/cluster-issuer: letsencrypt }. El SSE del feed de revocaciones
+  # necesita sin buffering (nginx: nginx.ingress.kubernetes.io/proxy-buffering: "off").
+  annotations: {}
+  tls:
+    enabled: true
+    # Vacio = `<release>-guardian-tls` (lo llena cert-manager si lo usas).
+    secretName: ""
+
+networkPolicy:
+  enabled: false
+  # Namespace del ingress controller que puede entrar (nginx: ingress-nginx; k3s/Traefik: kube-system).
+  ingressNamespace: ingress-nginx
+  # Destinos privados permitidos para Postgres (5432), Redis (6379) y SMTP (587/465).
+  privateCidrs: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+  # Reglas de egress adicionales (formato NetworkPolicy) para el servidor, p. ej. un Postgres fuera de esos CIDR.
+  extraEgress: []
+
+pdb:
+  enabled: true
+  minAvailable: 1
+
+scheduling:
+  topologySpread: true
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+podAnnotations: {}

@@ -35,7 +35,8 @@ writeFileSync(gradleProps, props);
 
 // Tag de las imagenes `ghcr.io/josepanz/guardian-*` en los despliegues de ejemplo: SOLO en versiones
 // estables (sin sufijo -pre) y SOLO si el tag vigente es x.y.z (los `beta`, `next` y `0.0.0-set-by-deploy`
-// de los overlays no se tocan). Archivos: render.yaml, fly.toml.example y los kustomization de deploy/k8s.
+// de los overlays no se tocan). Archivos: render.yaml, fly.toml.example, deploy/docker/compose.standalone.yaml, los kustomization de deploy/k8s y
+// `version`/`appVersion` de deploy/helm/guardian/Chart.yaml (el tag de imagen del chart es su appVersion).
 // El promotion-gate (.github/workflows/promotion-gate.yml) acepta estos cambios como "de release" solo
 // si cambia unicamente la linea del tag: si se agregan patrones aca, se agregan alli.
 function* kustomizations(dir) {
@@ -62,9 +63,14 @@ if (!version.includes("-")) {
   for (const f of ["render.yaml", "fly.toml.example"]) {
     changed += setImageTags(join(root, "deploy", "paas", f), inline);
   }
+  changed += setImageTags(join(root, "deploy", "docker", "compose.standalone.yaml"), inline);
   for (const f of kustomizations(join(root, "deploy", "k8s"))) {
     changed += setImageTags(f, kustomize);
   }
+  // Chart de Helm: version y appVersion en lockstep (solo si hoy son x.y.z).
+  const chart = join(root, "deploy", "helm", "guardian", "Chart.yaml");
+  changed += setImageTags(chart, /^(version: )(\d+\.\d+\.\d+)()$/m);
+  changed += setImageTags(chart, /^(appVersion: ")(\d+\.\d+\.\d+)(")$/m);
   console.log(`Tags de imagen actualizados en ${changed} archivo(s) de deploy/.`);
 }
 console.log(`Versión ${version} aplicada.`);

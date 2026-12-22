@@ -42,7 +42,9 @@ module.exports = {
                 // Tag de las imagenes en los despliegues de ejemplo (scripts/set-version.mjs, solo estables).
                 "deploy/paas/render.yaml",
                 "deploy/paas/fly.toml.example",
+                "deploy/docker/compose.standalone.yaml",
                 "deploy/k8s/**/kustomization.yaml",
+                "deploy/helm/guardian/Chart.yaml",
               ],
               message: "chore(release): ${nextRelease.version} [skip ci]",
             },

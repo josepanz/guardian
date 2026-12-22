@@ -21,12 +21,20 @@ function fixture() {
   put("deploy/paas/render.yaml", "      url: ghcr.io/josepanz/guardian-standalone:1.0.0\n");
   put("deploy/paas/fly.toml.example", '  image = "ghcr.io/josepanz/guardian-standalone:1.0.0"\n');
   put(
+    "deploy/docker/compose.standalone.yaml",
+    "    image: ghcr.io/josepanz/guardian-standalone:1.0.0\n    mem_limit: 512m\n",
+  );
+  put(
     "deploy/k8s/base/kustomization.yaml",
     "    newTag: 0.0.0 # guardian-auth-server\n    name: ghcr.io/josepanz/guardian-login-ui\n",
   );
   put(
     "deploy/k8s/overlays/prod/kustomization.yaml",
     "    newTag: 0.0.0-set-by-deploy # guardian-auth-server\n    newTag: beta # guardian-login-ui\n",
+  );
+  put(
+    "deploy/helm/guardian/Chart.yaml",
+    '# version y appVersion los mantiene set-version\nversion: 1.0.0\nappVersion: "1.0.0"\nkubeVersion: ">=1.27.0-0"\n',
   );
   return { root, read: (rel) => readFileSync(join(root, rel), "utf8") };
 }
@@ -41,6 +49,10 @@ test("estable: reescribe el tag de imagen y solo los tags x.y.z", () => {
     assert.match(f.read("deploy/paas/render.yaml"), /guardian-standalone:1\.11\.0\n$/);
     assert.match(f.read("deploy/paas/fly.toml.example"), /guardian-standalone:1\.11\.0"\n$/);
     assert.match(
+      f.read("deploy/docker/compose.standalone.yaml"),
+      /guardian-standalone:1\.11\.0\n    mem_limit: 512m\n$/,
+    );
+    assert.match(
       f.read("deploy/k8s/base/kustomization.yaml"),
       /newTag: 1\.11\.0 # guardian-auth-server/,
     );
@@ -48,6 +60,10 @@ test("estable: reescribe el tag de imagen y solo los tags x.y.z", () => {
     assert.match(prod, /newTag: 0\.0\.0-set-by-deploy # /);
     assert.match(prod, /newTag: beta # /);
     assert.match(f.read("java/gradle.properties"), /^version=1\.11\.0$/m);
+    const chart = f.read("deploy/helm/guardian/Chart.yaml");
+    assert.match(chart, /^version: 1\.11\.0$/m);
+    assert.match(chart, /^appVersion: "1\.11\.0"$/m);
+    assert.match(chart, /^kubeVersion: ">=1\.27\.0-0"$/m);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
@@ -58,8 +74,12 @@ test("prerelease: no toca los tags de imagen", () => {
   try {
     run(f.root, "1.11.0-rc.1");
     assert.match(f.read("deploy/paas/render.yaml"), /:1\.0\.0\n$/);
+    assert.match(f.read("deploy/docker/compose.standalone.yaml"), /:1\.0\.0\n/);
     assert.match(f.read("deploy/k8s/base/kustomization.yaml"), /newTag: 0\.0\.0 #/);
     assert.match(f.read("java/gradle.properties"), /^version=1\.11\.0-rc\.1$/m);
+    const chart = f.read("deploy/helm/guardian/Chart.yaml");
+    assert.match(chart, /^version: 1\.0\.0$/m);
+    assert.match(chart, /^appVersion: "1\.0\.0"$/m);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
