@@ -243,6 +243,46 @@ describe("API de administración (e2e, sin base)", () => {
       await asAdmin().get(path).expect(404); // suspendido = invisible
     });
 
+    it("un tenant suspendido solo se puede reactivar o eliminar; el resto sigue siendo 404", async () => {
+      const created = bodyOf(
+        await asAdmin().post("/v1/admin/tenants", { slug: "theta", name: "T" }).expect(201),
+      );
+      const path = `/v1/admin/tenants/${String(created.id)}`;
+      await asAdmin().patch(path, { status: "suspended" }).expect(200);
+      // Otras operaciones: 404 (también un PATCH que mezcla estado y nombre).
+      await asAdmin().get(path).expect(404);
+      await asAdmin().get(`${path}/users`).expect(404);
+      await asAdmin().patch(path, { name: "Otro" }).expect(404);
+      await asAdmin().patch(path, { status: "active", name: "Otro" }).expect(404);
+      // Reactivar.
+      expect(bodyOf(await asAdmin().patch(path, { status: "active" }).expect(200))).toMatchObject({
+        status: "active",
+        name: "T",
+      });
+      await asAdmin().get(path).expect(200);
+      // Eliminar un suspendido.
+      await asAdmin().patch(path, { status: "suspended" }).expect(200);
+      await asAdmin().delete(path).expect(204);
+      expect(t.prisma.tenant.rows.find((x) => x.slug === "theta")).toMatchObject({
+        status: "deleted",
+      });
+    });
+
+    it("sin tenants:update no se reactiva un suspendido (403)", async () => {
+      const created = bodyOf(
+        await asAdmin().post("/v1/admin/tenants", { slug: "iota", name: "I" }).expect(201),
+      );
+      const path = `/v1/admin/tenants/${String(created.id)}`;
+      await asAdmin().patch(path, { status: "suspended" }).expect(200);
+      const row = t.prisma.tenant.rows.find((x) => x.slug === "iota");
+      const user = await makeUser(t, a.tenant.id, "sinupdate@example.com");
+      if (row !== undefined) {
+        await t.prisma.tenantMembership.create({ data: { tenantId: row.id, userId: user.id } });
+      }
+      const token = await tokenFor(t, user, a.tenant);
+      await api(t, token).patch(path, { status: "active" }).expect(403);
+    });
+
     it("sin tenants:create no se puede crear", async () => {
       const user = await makeUser(t, a.tenant.id, "sincrear@example.com");
       const token = await tokenFor(t, user, a.tenant);

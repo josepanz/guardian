@@ -186,7 +186,17 @@ export class AdminTenantsService implements OnModuleInit {
       tokenProfile?: "classic" | "hybrid" | "pq" | undefined;
     },
   ): Promise<TenantView> {
-    await this.get(caller.tenantId);
+    const current0 = await this.prisma.tenant.findFirst({
+      where: { id: caller.tenantId, deletedAt: null },
+    });
+    if (current0 === null) return notFound();
+    // Un tenant suspendido solo admite cambiar el estado (reactivarlo): el resto es 404.
+    if (
+      current0.status !== "active" &&
+      Object.entries(input).some(([k, v]) => k !== "status" && v !== undefined)
+    ) {
+      return notFound();
+    }
     if (input.tokenProfile === "hybrid" && this.config.signing.alg !== "ES256") {
       // `hybrid` firma ES256 con la clave clásica: con RS256 no se puede cumplir (fallo cerrado).
       throw new PolicyViolationException("TENANT_INVALID", ["tokenProfile.hybrid"]);
