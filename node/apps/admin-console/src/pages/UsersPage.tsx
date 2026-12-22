@@ -27,7 +27,7 @@ import { UsersImport } from "./UsersImport";
 const q = (cursor: string | undefined): string => query({ cursor });
 
 export function UsersPage() {
-  const { api, can, tenantId } = useSession();
+  const { api, can, tenantId, operatingTenant } = useSession();
   const { t, when } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const fetchUsers = (c: string | undefined) =>
@@ -104,7 +104,7 @@ export function UsersPage() {
           ]}
         />
         <DataTable
-          caption={t("users.caption", { tenant: tenantId })}
+          caption={t("users.caption", { tenant: operatingTenant.name })}
           list={users}
           rowKey={(u) => u.id}
           columns={[

@@ -66,7 +66,8 @@ const REASON_KEYS = {
 
 function reasonText(t: Translate, reason: string): string {
   const keys: Readonly<Record<string, MessageKey>> = REASON_KEYS;
-  return Object.hasOwn(keys, reason) ? t(keys[reason] as MessageKey) : reason;
+  const key = Object.hasOwn(keys, reason) ? keys[reason] : undefined;
+  return key === undefined ? reason : t(key);
 }
 
 /** Mensaje genérico por estado HTTP: el cuerpo del servidor nunca llega a la pantalla. */

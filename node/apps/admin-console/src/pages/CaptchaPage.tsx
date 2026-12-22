@@ -25,7 +25,7 @@ import { useSession } from "../state/session";
 import { Tour } from "../tour/Tour";
 
 export function CaptchaPage(props: { readonly navigate?: (path: string) => void }) {
-  const { api, can, tenantId } = useSession();
+  const { api, can, tenantId, operatingTenant } = useSession();
   const { t, when, locale } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const [graceHours, setGraceHours] = useState("");
@@ -115,7 +115,7 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
           </>
         )}
         <DataTable
-          caption={t("captcha.caption", { tenant: tenantId })}
+          caption={t("captcha.caption", { tenant: operatingTenant.name })}
           list={list}
           rowKey={(s) => s.id}
           columns={[

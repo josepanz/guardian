@@ -57,7 +57,7 @@ function secretsList(t: Translate, issued: IssuedSecrets): { label: string; valu
 }
 
 export function ClientsPage() {
-  const { api, can, tenantId } = useSession();
+  const { api, can, tenantId, operatingTenant } = useSession();
   const { t, when } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const fetchClients = (c: string | undefined) =>
@@ -161,7 +161,7 @@ export function ClientsPage() {
           ]}
         />
         <DataTable
-          caption={t("clients.caption", { tenant: tenantId })}
+          caption={t("clients.caption", { tenant: operatingTenant.name })}
           list={clients}
           rowKey={(c) => c.id}
           columns={[
@@ -213,7 +213,7 @@ export function ClientsPage() {
       </Section>
       <Section title={t("clients.profiles")} tour="clients-profiles">
         <DataTable
-          caption={t("clients.profilesCaption", { tenant: tenantId })}
+          caption={t("clients.profilesCaption", { tenant: operatingTenant.name })}
           list={profiles}
           rowKey={(p) => p.id}
           columns={[

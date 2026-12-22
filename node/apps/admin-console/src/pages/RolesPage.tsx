@@ -32,7 +32,7 @@ const splitKeys = (raw: string): string[] =>
     .filter((k) => k !== "");
 
 export function RolesPage() {
-  const { api, can, tenantId } = useSession();
+  const { api, can, tenantId, operatingTenant } = useSession();
   const { t } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const fetchRoles = (c: string | undefined) =>
@@ -123,7 +123,7 @@ export function RolesPage() {
           ]}
         />
         <DataTable
-          caption={t("roles.caption", { tenant: tenantId })}
+          caption={t("roles.caption", { tenant: operatingTenant.name })}
           list={list}
           rowKey={(r) => r.id}
           columns={[

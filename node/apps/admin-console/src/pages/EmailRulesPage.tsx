@@ -41,7 +41,7 @@ export function EmailRulesPage() {
 }
 
 function RulesetList(props: { readonly onOpen: (code: string) => void }) {
-  const { api, can, tenantId } = useSession();
+  const { api, can, tenantId, operatingTenant } = useSession();
   const { t } = useI18n();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
@@ -127,7 +127,7 @@ function RulesetList(props: { readonly onOpen: (code: string) => void }) {
         </div>
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption={t("emailRules.caption", { tenant: tenantId })}
+          caption={t("emailRules.caption", { tenant: operatingTenant.name })}
           list={list}
           rowKey={(r) => r.id}
           columns={[

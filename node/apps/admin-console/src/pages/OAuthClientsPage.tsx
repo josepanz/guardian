@@ -246,7 +246,7 @@ interface Once {
 }
 
 export function OAuthClientsPage() {
-  const { api, can, tenantId } = useSession();
+  const { api, can, tenantId, operatingTenant } = useSession();
   const { t } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
@@ -345,7 +345,7 @@ export function OAuthClientsPage() {
       <Section title={t("route.oauth-clients")}>
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption={t("oauthClients.caption", { tenant: tenantId })}
+          caption={t("oauthClients.caption", { tenant: operatingTenant.name })}
           list={list}
           rowKey={(c) => c.id}
           columns={[

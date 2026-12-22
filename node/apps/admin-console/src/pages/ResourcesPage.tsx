@@ -27,7 +27,7 @@ import { ResourceDetail } from "./ResourceDetail";
 import { parsePermissionLines } from "./resource-draft";
 
 export function ResourcesPage() {
-  const { api, can, tenantId } = useSession();
+  const { api, can, tenantId, operatingTenant } = useSession();
   const { t } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const fetchPage = (c: string | undefined, includeDeleted: boolean) =>
@@ -85,7 +85,7 @@ export function ResourcesPage() {
           ]}
         />
         <DataTable
-          caption={t("resources.caption", { tenant: tenantId })}
+          caption={t("resources.caption", { tenant: operatingTenant.name })}
           list={list}
           rowKey={(r) => r.id}
           columns={[

@@ -80,7 +80,7 @@ function LegalAcceptances(props: { readonly document: LegalDocument }) {
 }
 
 export function LegalPage() {
-  const { api, can, tenantId } = useSession();
+  const { api, can, tenantId, operatingTenant } = useSession();
   const { t, when } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
@@ -136,7 +136,7 @@ export function LegalPage() {
         <p className="gd-hint">{t("legal.intro")}</p>
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption={t("legal.caption", { tenant: tenantId })}
+          caption={t("legal.caption", { tenant: operatingTenant.name })}
           list={list}
           rowKey={(d) => d.id}
           columns={[

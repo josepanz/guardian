@@ -26,7 +26,8 @@ function useActionLabel(): (code: string) => string {
   const { t } = useI18n();
   return (code) => {
     const keys: Readonly<Record<string, MessageKey>> = ACTION_LABELS;
-    return Object.hasOwn(keys, code) ? t(keys[code] as MessageKey) : code;
+    const key = Object.hasOwn(keys, code) ? keys[code] : undefined;
+    return key === undefined ? code : t(key);
   };
 }
 
