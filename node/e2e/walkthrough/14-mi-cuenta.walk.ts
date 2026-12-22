@@ -190,7 +190,7 @@ test("Mi cuenta: TOTP, passkey, código por correo, recuperación y quitar un m�
       .catch(() => false)
   ) {
     await settle(page, 800);
-    const fresh = readFileSync(LOG, "utf8").slice(mark);
+    const fresh = readFileSync(LOG).subarray(mark).toString("utf8");
     const code = /template=\w+ channel=email to=\S+[\s\S]*?\b(\d{6})\b/.exec(fresh)?.[1];
     if (code === undefined) {
       pendingRestart(info, "F3: el proveedor console escribe el código OTP en el log");
