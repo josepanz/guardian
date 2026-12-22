@@ -88,6 +88,7 @@ flowchart LR
 - **Desplegar guardian en cualquier lado (Docker, Helm, k3s, Rancher, PaaS):** [1, Elegí tu plataforma](01-instalacion.md#elegí-tu-plataforma).
 - **Desplegar guardian en un free-tier (Render, Fly.io...) con una sola imagen:** [1](01-instalacion.md#despliegue-en-un-solo-servicio-free-tier) y [3.19](03-configuracion.md).
 - **Levantar guardian en local y probarlo:** [1](01-instalacion.md) (compose), [3](03-configuracion.md) (variables mínimas), [5](05-flujos.md) (authorization code con PKCE).
+- **Publicar en registros públicos (npmjs, Maven Central, ghcr, chart OCI):** [docs/PUBLICACION.md](../PUBLICACION.md).
 - **Llevarlo a producción:** [1](01-instalacion.md) (checklist de producción), [2](02-base-de-datos.md), [3](03-configuracion.md), [12](12-operacion.md).
 - **Integrar una aplicación:** [10](10-modos-de-integracion.md) para elegir el modo, después [9](09-librerias-node.md) o [8](08-librerias-java.md) y el caso que corresponda en [11](11-casos.md).
 - **Personalizar la marca:** [7](07-theming.md) y [6](06-pantallas.md).
