@@ -204,7 +204,10 @@ export class AdminSourcesService {
           if (!(parsed.protocol === "ldap:" && config.startTls === true))
             problems.push(`config.${key}`);
         }
-        if (key !== "authorizationEndpoint") this.outbound.assertHostAllowed(parsed.host);
+        if (key !== "authorizationEndpoint") {
+          this.outbound.assertHostAllowed(parsed.host);
+          this.outbound.assertDestinationShape(parsed);
+        }
       } catch {
         problems.push(`config.${key}`);
       }
