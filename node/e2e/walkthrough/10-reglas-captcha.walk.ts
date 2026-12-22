@@ -22,7 +22,7 @@ test.afterAll(async () => {
   await context.close();
 });
 
-test("reglas de email: ruleset, regla, probar un email, alias, suspender y reactivar", async () => {
+test("reglas de email: ruleset, regla, probar un email, alias, suspender y reactivar", async ({}, info) => {
   await page.goto("/email-rules");
   await act(page, async () => {
     await page.getByRole("textbox", { name: "Código (slug)" }).fill(CODE);
@@ -79,12 +79,15 @@ test("reglas de email: ruleset, regla, probar un email, alias, suspender y react
       .last()
       .selectOption("deny");
     await page.getByRole("button", { name: "Guardar política de alias" }).click();
-    await expect(
-      page.getByRole("status").filter({ hasText: /Política de alias guardada/ }),
-    ).toBeVisible({
-      timeout: 6000,
-    });
+    await page.getByRole("combobox", { name: /Política de alias/ }).waitFor();
   });
+  await expectNoticeOrPending(
+    page,
+    info,
+    /Política de alias guardada/,
+    "aviso al guardar la política de alias (el panel se remonta)",
+  );
+  await expect(page.getByText("Política de alias: Rechazar alias")).toBeVisible();
   await page.getByRole("button", { name: "Suspender", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: /Ruleset suspendido/ })).toBeVisible();
   await shot(page, "reglas-email-suspendido");
@@ -167,7 +170,7 @@ test("captcha: sitio, rotar secreta y sitekey, configurar (revisión + motivo), 
   ).toBeVisible();
   await settle(page);
   await shot(page, "captcha-config");
-  await page.getByLabel("Puntos de riesgo por fallo").fill("20");
+  await page.getByRole("spinbutton", { name: "Puntos de riesgo por fallo" }).fill("25");
   await page.getByLabel("Ligar desafío y token a la IP del cliente").check();
   await page.getByRole("button", { name: "Revisar cambios" }).click();
   await expect(page.getByText("Cambios a guardar")).toBeVisible();
