@@ -40,16 +40,18 @@ test("rol: crear, editar permisos, política MFA obligatoria con TOTP, inactivar
       .getByLabel("Permisos (uno por línea o separados por coma)")
       .fill("audit:read\ndata-audit:read");
     await page.getByRole("button", { name: "Guardar permisos" }).click();
-    await expect(page.getByRole("status").filter({ hasText: /Permisos actualizados/ })).toBeVisible(
-      {
-        timeout: 6000,
-      },
-    );
+    // el editor se cierra al guardar: la fila queda con 2 permisos
+    await expect(
+      page
+        .getByRole("row", { name: new RegExp(ROLE) })
+        .getByRole("cell", { name: "2", exact: true }),
+    ).toBeVisible({ timeout: 6000 });
   });
   await shot(page, "roles-permisos-editados");
+  await page.getByRole("button", { name: `Permisos de ${ROLE}` }).click();
   await act(page, async () => {
     await page.getByLabel("Modo MFA del rol").selectOption("required");
-    await page.getByRole("checkbox", { name: "App autenticadora" }).check();
+    await page.getByRole("checkbox", { name: "Aplicación TOTP" }).check();
     await page.getByRole("button", { name: "Guardar MFA del rol" }).click();
     await expect(
       page.getByRole("status").filter({ hasText: /Política MFA del rol guardada/ }),
@@ -120,12 +122,24 @@ test("login con el rol que exige MFA: la persona enrola TOTP en el acto y entra"
   const later = pg.getByRole("button", { name: "Más tarde" });
   const codes = pg.getByRole("list", { name: "Códigos de recuperación" });
   const me = pg.getByRole("heading", { level: 1, name: "Mi cuenta" });
-  await expect(codes.or(later).or(me)).toBeVisible();
-  if (await codes.isVisible()) {
-    await shot(pg, "login-enrolar-codigos-recuperacion");
-    await pg.getByRole("button", { name: /Ya los guardé/ }).click();
+  // Tras el alta del factor: códigos de recuperación, términos pendientes y/o aviso, en ese orden.
+  for (let i = 0; i < 6 && !(await me.isVisible().catch(() => false)); i++) {
+    if (await codes.isVisible().catch(() => false)) {
+      await shot(pg, "login-enrolar-codigos-recuperacion");
+      await pg.getByRole("button", { name: /Ya los guardé/ }).click();
+    } else if (
+      await pg
+        .getByLabel(/Acepto/)
+        .isVisible()
+        .catch(() => false)
+    ) {
+      await pg.getByLabel(/Acepto/).check();
+      await pg.getByRole("button", { name: "Aceptar y continuar" }).click();
+    } else if (await later.isVisible().catch(() => false)) {
+      await later.click();
+    }
+    await pg.waitForTimeout(600);
   }
-  if (await later.isVisible().catch(() => false)) await later.click();
   await expect(me).toBeVisible();
   await settle(pg);
   await shot(pg, "login-enrolar-listo-mi-cuenta");
@@ -160,12 +174,12 @@ test("quitar el rol, borrar y restaurar el usuario; borrar y restaurar el rol", 
 
   await page.goto("/roles");
   await confirmDelete(page, `Eliminar ${ROLE}`);
-  await expect(page.getByRole("status").filter({ hasText: /Rol eliminado/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: new RegExp(ROLE) })).toHaveCount(0);
   await includeDeleted(page, true);
   await shot(page, "roles-eliminado-visible");
   await act(page, async () => {
     await page.getByRole("button", { name: `Restaurar ${ROLE}`, exact: true }).click();
-    await expect(page.getByRole("status").filter({ hasText: /Rol restaurado/ })).toBeVisible({
+    await expect(page.getByRole("button", { name: `Eliminar ${ROLE}`, exact: true })).toBeVisible({
       timeout: 6000,
     });
   });
