@@ -98,7 +98,9 @@ describe("anti-SSRF de la salida (e2e, sin base)", () => {
         const r = await admin
           .post(`${tp()}/webhooks`, { name: "x", url, events: ["user.created"] })
           .expect(422);
-        expect(bodyOf(r).reasons, url).toContain("url");
+        expect(bodyOf(r).reasons, url).toEqual([
+          expect.stringMatching(/^url\.(scheme|host|destination)$/),
+        ]);
       }
     });
 

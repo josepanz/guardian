@@ -34,6 +34,12 @@ const corePt: { readonly [K in keyof typeof core]: string } = {
   "session.login": "Entrar",
   "err.trace": " (rastreio {id})",
   "err.invalidReasons": "Os dados não são válidos ({reasons}).",
+  "reason.url.format": "a URL não é válida (deve ser absoluta, sem usuário nem fragmento)",
+  "reason.url.scheme": "a URL deve ser https (http só para localhost e fora de produção)",
+  "reason.url.query": "a URL não pode ter parâmetros (?…)",
+  "reason.url.host":
+    "o host não está na lista de destinos permitidos do servidor (OUTBOUND_ALLOWED_HOSTS)",
+  "reason.url.destination": "o destino não é público (localhost, rede interna ou IP privado)",
   "err.invalid": "Os dados não são válidos.",
   "err.forbidden": "Você não tem permissão para esta operação.",
   "err.notFound": "Não existe ou não pertence a este tenant.",

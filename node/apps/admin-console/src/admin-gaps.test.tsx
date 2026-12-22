@@ -366,6 +366,23 @@ describe("webhooks", () => {
     expect(screen.queryByText("CLAVE-HMAC")).not.toBeInTheDocument();
   });
 
+  it("un 422 por la URL muestra la razón cerrada traducida, no el código crudo", async () => {
+    const user = userEvent.setup();
+    mount("/webhooks", (c) => {
+      if (c.path === `${T}/webhooks/events`) return { status: 200, body: CATALOG };
+      return c.method === "GET"
+        ? page([])
+        : { status: 422, body: { code: "WEBHOOK_INVALID", reasons: ["url.host"] } };
+    });
+    await user.type(await screen.findByLabelText("Nombre del webhook"), "Eventos");
+    await user.type(screen.getByLabelText("URL del receptor"), "https://otro.example.org/in");
+    await user.click(await screen.findByLabelText("Usuario creado (user.created)"));
+    await user.click(screen.getByRole("button", { name: "Crear webhook" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("lista de destinos permitidos");
+    expect(alert).not.toHaveTextContent("url.host");
+  });
+
   it("rotar la clave pide confirmación y muestra la nueva; pausar y restaurar (con clave nueva)", async () => {
     const user = userEvent.setup();
     const dead = hook({ id: "w-2", name: "Viejo", status: "disabled", deletedAt: DEL });

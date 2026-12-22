@@ -21,7 +21,7 @@ import {
   type StepUpChallenge,
 } from "../api/http";
 import { me as parseMe, type Me } from "../api/models";
-import type { Translate } from "../i18n";
+import type { MessageKey, Translate } from "../i18n";
 import { useI18n } from "../i18n/I18nProvider";
 
 interface SessionValue {
@@ -47,13 +47,27 @@ export function useSession(): SessionValue {
   return v;
 }
 
+/** Razones cerradas del servidor con texto propio; el resto se muestra como código. */
+const REASON_KEYS = {
+  "url.format": "reason.url.format",
+  "url.scheme": "reason.url.scheme",
+  "url.query": "reason.url.query",
+  "url.host": "reason.url.host",
+  "url.destination": "reason.url.destination",
+} as const satisfies Record<string, MessageKey>;
+
+function reasonText(t: Translate, reason: string): string {
+  const keys: Readonly<Record<string, MessageKey>> = REASON_KEYS;
+  return Object.hasOwn(keys, reason) ? t(keys[reason] as MessageKey) : reason;
+}
+
 /** Mensaje genérico por estado HTTP: el cuerpo del servidor nunca llega a la pantalla. */
 export function messageFor(t: Translate, e: unknown): string {
   const status = e instanceof ApiError ? e.status : 0;
   const trace =
     e instanceof ApiError && e.traceId !== undefined ? t("err.trace", { id: e.traceId }) : "";
   if (status === 422 && e instanceof ApiError && e.reasons.length > 0)
-    return `${t("err.invalidReasons", { reasons: e.reasons.join(", ") })}${trace}`;
+    return `${t("err.invalidReasons", { reasons: e.reasons.map((r) => reasonText(t, r)).join("; ") })}${trace}`;
   if (status === 400 || status === 422) return `${t("err.invalid")}${trace}`;
   if (status === 403) return `${t("err.forbidden")}${trace}`;
   if (status === 404) return `${t("err.notFound")}${trace}`;

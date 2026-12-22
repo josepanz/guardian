@@ -33,6 +33,13 @@ const coreEn: { readonly [K in keyof typeof core]: string } = {
   "session.login": "Sign in",
   "err.trace": " (trace {id})",
   "err.invalidReasons": "The data is not valid ({reasons}).",
+  "reason.url.format": "the URL is not valid (it must be absolute, with no user info or fragment)",
+  "reason.url.scheme": "the URL must be https (http only to localhost and outside production)",
+  "reason.url.query": "the URL cannot carry query parameters (?…)",
+  "reason.url.host":
+    "the host is not in the server's allowed destinations (OUTBOUND_ALLOWED_HOSTS)",
+  "reason.url.destination":
+    "the destination is not public (localhost, internal network or private IP)",
   "err.invalid": "The data is not valid.",
   "err.forbidden": "You do not have permission for this operation.",
   "err.notFound": "It does not exist or does not belong to this tenant.",

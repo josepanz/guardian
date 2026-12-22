@@ -109,6 +109,38 @@ export class AdminWebhooksService {
     return row ?? notFound();
   }
 
+  /**
+   * Razón cerrada por la que la URL no sirve (la pantalla la traduce): `url.format` (no es una URL
+   * absoluta válida o lleva usuario/fragmento), `url.scheme` (no https; http solo a loopback fuera
+   * de producción), `url.query` (lleva query), `url.host` (fuera de OUTBOUND_ALLOWED_HOSTS) o
+   * `url.destination` (localhost, *.internal, IP no pública).
+   */
+  private urlProblem(raw: string): string | undefined {
+    let u: URL;
+    try {
+      u = new URL(raw);
+    } catch {
+      return "url.format";
+    }
+    if (u.username !== "" || u.password !== "" || u.hash !== "" || raw.includes("#")) {
+      return "url.format";
+    }
+    if (!/^https?:$/.test(u.protocol)) return "url.format";
+    if (!isValidRedirectUri(raw, this.config.isProduction)) return "url.scheme";
+    if (u.search !== "") return "url.query";
+    try {
+      this.outbound.assertHostAllowed(u.host);
+    } catch {
+      return "url.host";
+    }
+    try {
+      this.outbound.assertDestinationShape(u);
+    } catch {
+      return "url.destination";
+    }
+    return undefined;
+  }
+
   private problems(
     i: Pick<
       CreateWebhookInput,
@@ -119,18 +151,8 @@ export class AdminWebhooksService {
   ): string[] {
     const out: string[] = [];
     if (i.name.trim() === "" || i.name.length > 120) out.push("name");
-    let urlOk = isValidRedirectUri(i.url, this.config.isProduction);
-    if (urlOk) {
-      try {
-        const u = new URL(i.url);
-        if (u.search !== "") urlOk = false;
-        this.outbound.assertHostAllowed(u.host);
-        this.outbound.assertDestinationShape(u); // localhost, *.internal, IP literal no pública
-      } catch {
-        urlOk = false;
-      }
-    }
-    if (!urlOk) out.push("url");
+    const urlReason = this.urlProblem(i.url);
+    if (urlReason !== undefined) out.push(urlReason);
     // Catálogo cerrado (18c): tipos conocidos y comodines de familia (`user.*`).
     if (checkEvents) out.push(...eventProblems(i.events, MAX_EVENTS));
     const base = i.backoffBaseMs ?? 500;

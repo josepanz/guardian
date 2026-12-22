@@ -37,6 +37,12 @@ export const core = {
   // Errores por estado HTTP
   "err.trace": " (traza {id})",
   "err.invalidReasons": "Los datos no son válidos ({reasons}).",
+  "reason.url.format": "la URL no es válida (debe ser absoluta, sin usuario ni fragmento)",
+  "reason.url.scheme": "la URL debe ser https (http solo hacia localhost y fuera de producción)",
+  "reason.url.query": "la URL no puede llevar parámetros (?…)",
+  "reason.url.host":
+    "el host no está en la lista de destinos permitidos del servidor (OUTBOUND_ALLOWED_HOSTS)",
+  "reason.url.destination": "el destino no es público (localhost, red interna o IP privada)",
   "err.invalid": "Los datos no son válidos.",
   "err.forbidden": "No tenés permiso para esta operación.",
   "err.notFound": "No existe o no es de este tenant.",
