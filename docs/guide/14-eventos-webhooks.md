@@ -206,13 +206,14 @@ Tu receptor debe, en este orden: (1) verificar la firma y el reloj (±300 s) y c
 
 ## 14.5 Respuestas, reintentos y tiempos
 
-| Tu respuesta                                 | Qué hace guardian                                                                               |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `2xx` (o `3xx`: no se siguen redirecciones)  | `delivered`. Fin.                                                                               |
-| `408`, `425`, `429`, `5xx`, timeout o red    | Reintenta con espera creciente. Respeta `Retry-After` (acotado por `backoffMaxMs`).             |
-| Otro `4xx` (400, 401, 403, 404, 410, 422...) | **Permanente**: `failed` sin reintentar. Corregí el receptor y **reentregá**.                   |
-| Host fuera de `OUTBOUND_ALLOWED_HOSTS`       | `failed` (`HOST_NOT_ALLOWED`): no sale nunca a un host no permitido.                            |
-| Circuito abierto hacia tu host               | No gasta intento: se revisa cuando el circuito se enfría (`OUTBOUND_BREAKER_COOLDOWN_SECONDS`). |
+| Tu respuesta                                            | Qué hace guardian                                                                                                        |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `2xx` (o `3xx`: no se siguen redirecciones)             | `delivered`. Fin.                                                                                                        |
+| `408`, `425`, `429`, `5xx`, timeout o red               | Reintenta con espera creciente. Respeta `Retry-After` (acotado por `backoffMaxMs`).                                      |
+| Otro `4xx` (400, 401, 403, 404, 410, 422...)            | **Permanente**: `failed` sin reintentar. Corregí el receptor y **reentregá**.                                            |
+| Host fuera de `OUTBOUND_ALLOWED_HOSTS`                  | `failed` (`HOST_NOT_ALLOWED`): no sale nunca a un host no permitido.                                                     |
+| Destino con IP no pública (loopback, privada, metadata) | `failed` (`DESTINATION_NOT_ALLOWED`): anti-SSRF por IP ([12.12](12-operacion.md#1212-salida-a-la-red-anti-ssrf-por-ip)). |
+| Circuito abierto hacia tu host                          | No gasta intento: se revisa cuando el circuito se enfría (`OUTBOUND_BREAKER_COOLDOWN_SECONDS`).                          |
 
 El tiempo de espera tras el intento `n` es `min(backoffMaxMs, backoffBaseMs × 2^(n-1))` con "equal jitter" (entre la mitad y el total). Con los valores por defecto del webhook (`backoffBaseMs` 500, `backoffMaxMs` 30000, `maxRetries` 5):
 
