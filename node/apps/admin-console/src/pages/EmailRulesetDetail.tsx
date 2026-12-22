@@ -319,7 +319,10 @@ export function EmailRulesetDetail(props: {
         root={root}
         ruleset={ruleset}
         write={write}
-        onChanged={afterChange}
+        onChanged={(notice) => {
+          void action.run(() => Promise.resolve(), notice);
+          afterChange();
+        }}
       />
 
       <Section title={t("emailRules.rules.title", { code })} tour="emailrules-rules">

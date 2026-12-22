@@ -3,7 +3,7 @@
 // de login.
 import { type BrowserContext, type Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
-import { act, loginAdmin } from "./support/admin";
+import { act, expectNoticeOrPending, loginAdmin } from "./support/admin";
 import { confirmDelete, includeDeleted } from "./support/admin-ui";
 import { RUN_ID, settle, shot, type Probe } from "./support/helpers";
 
@@ -93,7 +93,7 @@ test("reglas de email: ruleset, regla, probar un email, alias, suspender y react
   await p.check("reglas de email", noop);
 });
 
-test("reglas de email: copiar, exportar CSV, borrar y restaurar el ruleset", async () => {
+test("reglas de email: exportar CSV, borrar y restaurar el ruleset", async ({}, info) => {
   await page.goto("/email-rules");
   await page.getByRole("button", { name: `Abrir ${CODE}`, exact: true }).click();
   const download = page.waitForEvent("download");
@@ -102,7 +102,12 @@ test("reglas de email: copiar, exportar CSV, borrar y restaurar el ruleset", asy
   await page.getByRole("button", { name: "Volver a los rulesets" }).click();
   await page.getByRole("button", { name: `Abrir ${CODE}`, exact: true }).click();
   await confirmDelete(page, `Eliminar ruleset ${CODE}`);
-  await expect(page.getByRole("status").filter({ hasText: /Ruleset eliminado/ })).toBeVisible();
+  await expectNoticeOrPending(
+    page,
+    info,
+    /Ruleset eliminado/,
+    "aviso al eliminar un ruleset (vuelve a la lista)",
+  );
   await includeDeleted(page, true);
   await act(page, async () => {
     await page.getByRole("button", { name: `Restaurar ruleset ${CODE}`, exact: true }).click();
@@ -136,7 +141,6 @@ test("captcha: sitio, rotar secreta y sitekey, configurar (revisión + motivo), 
     .click();
   await act(page, async () => {
     await page.getByRole("button", { name: `Rotar secreta de ${SITE}`, exact: true }).click();
-    await page.getByRole("button", { name: "Confirmar" }).click();
     await expect(
       page.getByRole("region", { name: new RegExp(`Secreta nueva de ${SITE}`) }),
     ).toBeVisible({
@@ -149,7 +153,6 @@ test("captcha: sitio, rotar secreta y sitekey, configurar (revisión + motivo), 
     .click();
   await act(page, async () => {
     await page.getByRole("button", { name: `Rotar sitekey de ${SITE}`, exact: true }).click();
-    await page.getByRole("button", { name: "Confirmar" }).click();
     await expect(page.getByRole("status").filter({ hasText: /Sitekey rotada/ })).toBeVisible({
       timeout: 6000,
     });

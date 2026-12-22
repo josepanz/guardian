@@ -446,6 +446,8 @@ describe("reglas de email: alias, motivo y dueños (oleada 16a)", () => {
     await waitFor(() => {
       expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ aliasPolicy: "deny" });
     });
+    // El detalle se recarga y remonta el panel: el aviso tiene que seguir a la vista.
+    expect(await screen.findByText("Política de alias guardada.")).toBeInTheDocument();
   });
 
   it("dueños: multi-selección de API Clients y envío de la lista; conserva los guardados que no están en la lista", async () => {
