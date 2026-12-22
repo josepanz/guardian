@@ -1,6 +1,6 @@
 {
   "name": "@josepanz/guardian-express",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "Middlewares Express para guardian.",
   "license": "Apache-2.0",
   "type": "module",
