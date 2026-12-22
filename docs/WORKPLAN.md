@@ -1144,4 +1144,12 @@ Hecho: eventos `user.disabled`/`user.enabled`/`role.changed` y blueprints con ta
 - [x] `Cross-Origin-Embedder-Policy: credentialless` en las UIs (auth-server y nginx); el frame del captcha responde `Cross-Origin-Resource-Policy: cross-origin`.
 - [x] "Crear una cuenta" solo se ofrece si el tenant tiene autoregistro (`registrationEnabled` en la vista de la interacción).
 - [x] Responsive de admin-console y login-ui: sin scroll horizontal del documento en 390/768/1440 px, tablas con scroll contenido, menú en tira, objetivos táctiles de 44 px.
-- [ ] Pendiente de decisión: reactivar un tenant suspendido desde la consola (hoy responde 404 porque la guarda solo resuelve tenants activos).
+- [x] Reactivar y eliminar un tenant suspendido desde la consola: la guarda resuelve un tenant ajeno suspendido solo para `PATCH` con únicamente `status` (`tenants:update`) y `DELETE` (`tenants:delete`); el resto sigue en 404. Auditado; tests unit y e2e.
+- [x] Autoregistro (`settings.registration.enabled`) con casilla en la edición del tenant (`registrationEnabled` en el PATCH y en la vista), es/en/pt.
+- [x] Proveedor de notificaciones `console`: fuera de producción escribe en el log el destinatario enmascarado y el contenido del mensaje (OTP, enlaces); con la config de producción nunca escribe secretos.
+- [x] Webhooks: la validación de la URL responde razones cerradas (`url.format`, `url.scheme`, `url.query`, `url.host`, `url.destination`) y la consola las muestra traducidas.
+- [x] Aprobaciones con etiquetas legibles (es/en/pt) y el código como respaldo; "operando sobre" y los títulos de tablas muestran nombre y slug del tenant, no su id.
+- [x] Login-ui: los enlaces de aviso en Mi cuenta tienen estilo de botón sin subrayado.
+- [x] Avisos que se perdían al cerrarse el detalle (roles, API clients, rulesets de email, política de alias) ahora quedan visibles; la barra superior de la consola ya no se estira en pantallas cortas.
+- [x] Segunda pasada del recorrido con matriz de cobertura (`D:\guardian-qa\recorrido\MATRIZ.md`): webhooks con receptor local, clientes OAuth de cada tipo, consentimiento y device flow, enrolado de TOTP por rol, recursos y M2M, emisores, consumers, API clients, reglas de email, captcha, legales, branding, claves de firma, aprobaciones con dos admins, permisos (carla y sin rol), Mi cuenta completa y exportaciones CSV.
+- [ ] Verificar en la demo tras recompilar y reiniciar lo que la corrida anota como `pendiente-verificar-en-demo` (reactivar tenant, casilla de autoregistro, códigos en el log, razones de URL, etiquetas de aprobaciones, nombre del tenant, avisos).

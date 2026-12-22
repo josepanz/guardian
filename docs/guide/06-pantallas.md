@@ -303,7 +303,7 @@ Resumen de la sesión (`gd-profile`): cuenta, tenant de origen, tenant sobre el 
 
 ### Tenants — `admin-tenants`
 
-Alta (`slug`, `name`), edición (nombre, estado, MFA, passkey y **perfil de firma de tokens**: `classic`, `hybrid` o `pq`, con el aviso de que cambiarlo invalida los access tokens vigentes), activar/suspender (`PATCH`), eliminación lógica y restauración. Permisos de escritura: `tenants:create`, `tenants:update`, `tenants:delete`. Endpoints: `GET|POST /v1/admin/tenants`, `PATCH|DELETE /v1/admin/tenants/:id`, `POST /v1/admin/tenants/:id/restore`.
+Alta (`slug`, `name`), edición (nombre, estado, MFA, passkey, **autoregistro de cuentas** y **perfil de firma de tokens**: `classic`, `hybrid` o `pq`, con el aviso de que cambiarlo invalida los access tokens vigentes), activar/suspender (`PATCH`), eliminación lógica y restauración. La casilla de autoregistro solo se manda si cambió. Un tenant suspendido se puede reactivar o eliminar desde la lista (el servidor lo permite únicamente para eso). "Operar sobre" cambia el tenant de trabajo: el encabezado ("operando sobre Nombre (slug)"), el Inicio y los títulos de las tablas muestran el **nombre** del tenant, nunca su id opaco. Permisos de escritura: `tenants:create`, `tenants:update`, `tenants:delete`. Endpoints: `GET|POST /v1/admin/tenants`, `PATCH|DELETE /v1/admin/tenants/:id`, `POST /v1/admin/tenants/:id/restore`.
 
 ### Usuarios — `admin-users`
 
@@ -468,7 +468,7 @@ Cambios de configuración (tabla, registro, actor, rango) con el diff antes/desp
 
 ### Aprobaciones — `admin-approvals`
 
-Arriba, la **política de doble control del tenant**: si está activo (o rige la variable de entorno) y para qué acciones (`tenant.create`, `role.assign`, `permission.grant`, `notification-provider.create|update`); las de master key son siempre obligatorias y se listan aparte. Guardar o volver a los valores por defecto exige `maker-checker:configure` y step-up. Debajo, las solicitudes pendientes: aprobar o rechazar (permiso `maker-checker:approve`); el solicitante no puede aprobar lo suyo. Endpoints bajo `/v1/admin/tenants/:tenantId/maker-checker` (y `.../policy`).
+Arriba, la **política de doble control del tenant**: si está activo (o rige la variable de entorno) y para qué acciones (`tenant.create`, `role.assign`, `permission.grant`, `notification-provider.create|update`); las de master key son siempre obligatorias y se listan aparte. Las acciones se muestran con una etiqueta legible en es/en/pt ("Asignar rol", "Otorgar permiso"…) y, si llegara una acción desconocida, con su código. Guardar o volver a los valores por defecto exige `maker-checker:configure` y step-up. Debajo, las solicitudes pendientes: aprobar o rechazar (permiso `maker-checker:approve`); el solicitante no puede aprobar lo suyo. Endpoints bajo `/v1/admin/tenants/:tenantId/maker-checker` (y `.../policy`).
 
 ### Ejemplos de `custom.css` para la consola
 

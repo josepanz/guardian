@@ -2,6 +2,7 @@
 // términos, aviso de nombre faltante y pantallas sueltas (sin interacción, logout, error, device).
 import { type Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
+import { pendingRestart } from "./support/admin";
 import { BASE, RUN_ID, issueToken, pace, probe, settle, shot } from "./support/helpers";
 
 const FRESH = `walk.${RUN_ID}@example.com`;
@@ -68,7 +69,7 @@ test("registro: crear cuenta y volver al login; recuperación de contraseña y v
 
 test("cuenta nueva: registro, verificación de correo, aviso de nombre y Mi cuenta", async ({
   page,
-}) => {
+}, info) => {
   const p = probe(page);
   await openLogin(page);
   await page.getByRole("link", { name: "Crear una cuenta" }).click();
@@ -101,7 +102,13 @@ test("cuenta nueva: registro, verificación de correo, aviso de nombre y Mi cuen
   // Los documentos obligatorios ya se aceptaron al registrarse: no vuelve a pedir los términos.
   await expect(page.getByRole("heading", { name: "Antes de continuar" })).toBeVisible();
   await shot(page, "aviso-nombre-faltante");
-  await page.getByRole("link", { name: "Completar mi nombre" }).click();
+  // F7: el enlace de la acción tiene estilo de botón, sin subrayado
+  const complete = page.getByRole("link", { name: "Completar mi nombre" });
+  const decoration = await complete.evaluate((el) => getComputedStyle(el).textDecorationLine);
+  if (decoration !== "none") {
+    pendingRestart(info, "F7: 'Completar mi nombre' con estilo de botón sin subrayado");
+  }
+  await complete.click();
   await expect(page.getByRole("heading", { level: 1, name: "Mi cuenta" })).toBeVisible();
   await p.check("cuenta nueva", {
     allowHttp: [/^401 GET .*\/v1\/(me|session\/csrf)/, /^4\d\d /],

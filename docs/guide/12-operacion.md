@@ -680,20 +680,44 @@ Usá el rango más chico posible; el servidor arranca con una advertencia si no 
 
 ## Recorrido de QA con Playwright (demo local)
 
-`node/e2e/walkthrough/` es un proyecto Playwright **aparte de los e2e del pipeline** (no corre en el CI): recorre contra una demo ya levantada (`http://localhost:3000`, UIs servidas por el auth-server) todas las pantallas de login-ui, Mi cuenta y admin-console, con capturas de página completa, y falla si encuentra errores de consola, respuestas HTTP >= 400 inesperadas, claves i18n sin traducir o scroll horizontal en móvil (390 px), tablet (768 px) y escritorio (1440 px).
+`node/e2e/walkthrough/` es un proyecto Playwright **aparte de los e2e del pipeline** (no corre en el CI): recorre contra una demo ya levantada (`http://localhost:3000`, UIs servidas por el auth-server) todas las pantallas y funciones de login-ui, Mi cuenta y admin-console, con capturas de página completa, y falla si encuentra errores de consola, respuestas HTTP >= 400 inesperadas, claves i18n sin traducir o scroll horizontal en móvil (390 px), tablet (768 px) y escritorio (1440 px).
 
 ```bash
 pnpm --filter ./e2e exec playwright test -c walkthrough/playwright.config.ts
+# un archivo: ... playwright test -c walkthrough/playwright.config.ts 05-webhooks
 # o: pnpm --filter ./e2e walkthrough
 ```
+
+| Archivo                           | Qué recorre                                                                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `01-login-ui`                     | Login es/en/pt, registro, recuperación, verificación de correo, términos, aviso de nombre, pantallas sueltas                                     |
+| `02-account`                      | Mi cuenta con un usuario común: perfil, TOTP, step-up, contraseña, segundo factor en el login                                                    |
+| `03-admin`                        | Barrido de TODAS las secciones del menú y las acciones principales de cada una                                                                   |
+| `04-responsive`                   | Los 3 anchos en login-ui, Mi cuenta, secciones y pantallas de detalle de la consola                                                              |
+| `05-webhooks`                     | Receptor local (127.0.0.1:4010) que valida la firma GRS-1: crear, entrega OK y fallida, reentregar, rotar el secreto, pausar, borrar y restaurar |
+| `06-oauth-clients`                | Clientes web, SPA, nativo y M2M creados desde la consola: secreto de una vez, MFA, acceso, atestación, rotación, borrar y restaurar              |
+| `07-consent-device`               | `authorize` real hasta el consentimiento y el code (permitir y denegar) y el device flow completo (aprobar y rechazar)                           |
+| `08-roles-users`                  | Roles (permisos, MFA por rol), usuarios (rol, borrar, restaurar) y el enrolado de TOTP exigido por el rol en el login                            |
+| `09-integraciones`                | Recursos y permisos (roles y clientes M2M), emisores de confianza, consumers, sources y API clients                                              |
+| `10-reglas-captcha`               | Reglas de email (reglas, probar, alias, suspender, exportar), captcha (sitio, configuración con revisión y motivo) y política de login           |
+| `11-gobierno`                     | Tenants (autoregistro, "operar sobre", suspender y reactivar), documentos legales, branding visto en login-ui, claves de firma                   |
+| `12-aprobaciones`                 | Maker-checker con DOS administradores (qa.admin pide, qa.admin2 aprueba o rechaza; la autoaprobación se rechaza)                                 |
+| `13-permisos`                     | carla.ruiz (rol de consulta) y gabriela.rios (sin rol): no ven secciones ni datos, la API responde 401/403/404 y nada de `acme`                  |
+| `14-mi-cuenta`                    | Mi cuenta completa: nombre, idioma, TOTP, passkey (autenticador virtual), código por correo, recuperación, sesiones, contraseña                  |
+| `15-exportaciones-mantenimiento`  | CSV de todas las pantallas que lo ofrecen (sin secretos) y mantenimiento (purga, master keys, cadena de auditoría)                               |
+| `99-login-errores`, `999-resumen` | Errores de login (mensaje único anti-enumeración) y el cierre: falla si algún chequeo dejó hallazgos                                             |
+
+La **matriz de cobertura** (pantalla × función, con el archivo que la cubre) vive junto a las capturas: `D:\guardian-qa\recorrido\MATRIZ.md`. Lo que depende de un arreglo reciente anota `pendiente-verificar-en-demo` (se ve en la salida de la corrida) en vez de fallar si la demo en ejecución es anterior: tras recompilar y reiniciar, la misma corrida lo verifica.
 
 | Variable           | Para qué                                                                                             |
 | ------------------ | ---------------------------------------------------------------------------------------------------- |
 | `WALK_BASE_URL`    | Origen de la demo (por defecto `http://localhost:3000`)                                              |
-| `WALK_DEMO_DIR`    | Carpeta con `.qa-admin-password`, `.demo-users-password`, `demo.env` y `ui/`                         |
+| `WALK_DEMO_DIR`    | Carpeta con `.qa-admin-password`, `.demo-users-password`, `demo.env`, `server.log` y `ui/`           |
 | `WALK_OUT_DIR`     | Capturas y `hallazgos.jsonl` (por defecto `D:\guardian-qa\recorrido\capturas`)                       |
 | `WALK_RESULTS_DIR` | Artefactos de Playwright (por defecto `D:\guardian-qa\recorrido\test-results`)                       |
 | `WALK_UI_BUILD=1`  | Sirve los assets de las UIs desde `node/apps/*/dist` sin reiniciar la demo (solo para el responsive) |
-| `WALK_KEEP=1`      | No borra capturas ni hallazgos de la corrida anterior (encadenar corridas)                           |
+| `WALK_KEEP=1`      | No borra capturas ni hallazgos de la corrida anterior (encadenar corridas o correr un solo archivo)  |
 
-Detalles que conviene saber: el proveedor de notificaciones `console` nunca escribe los códigos en el log, así que `support/issue-token.mjs` emite el token de verificación o de reset como lo haría el servidor (HMAC con la master key de desarrollo) y lo inserta en la base de la demo; `support/demo-prepare.mjs` habilita el autoregistro del tenant `demo` (no hay pantalla de admin para ese ajuste). Los intentos de login fallidos suman al bloqueo por IP del servidor, por eso `99-login-errores.walk.ts` va último y hace pocos; no repetir la corrida en ráfaga. qa.admin enrola TOTP la primera vez y guarda el secreto en `D:\guardian-qa\recorrido\.qa-admin-totp.json`.
+**Requisitos de la demo.** `OUTBOUND_ALLOWED_HOSTS=127.0.0.1:4010` y `OUTBOUND_ALLOW_PRIVATE_CIDRS=127.0.0.0/8` (el receptor de webhooks vive dentro del test y se cierra al terminar); el tenant `demo` con los usuarios del seed de la demo (`ana.gomez`, `carla.ruiz`, `gabriela.rios`…) y el tenant `acme`. `support/qa-admin2.mjs` crea (idempotente) al segundo administrador `qa.admin2` y guarda su contraseña en `D:\guardian-qa\recorrido\.qa-admin2-password`; cada admin enrola TOTP la primera vez y guarda el secreto en `.qa-admin-totp.json` / `.qa-admin2-totp.json` (fuera del repo). Los datos de prueba llevan el prefijo `walk-` o `walk.` y se borran al final de cada recorrido; los datos semilla no se tocan. Nunca se usa `admin@example.com`.
+
+Detalles que conviene saber: con el proveedor de notificaciones `console` de **antes** de este arreglo los códigos no se escribían en el log, así que `support/issue-token.mjs` emite el token de verificación o de reset como lo haría el servidor (HMAC con la master key de desarrollo) y lo inserta en la base de la demo; hoy `console` los escribe fuera de producción (ver [3](03-configuracion.md)) y `14-mi-cuenta` lee el código OTP del log. `support/demo-prepare.mjs` habilita el autoregistro del tenant `demo` (también se puede desde Tenants → editar). Los intentos de login fallidos suman al bloqueo por IP del servidor, por eso `99-login-errores.walk.ts` va último y hace pocos; no repetir la corrida en ráfaga.

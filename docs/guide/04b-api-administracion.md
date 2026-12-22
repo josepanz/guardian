@@ -302,9 +302,12 @@ El catálogo vive en `src/modules/authz/permission-catalog.ts`. Formato `recurso
   "deletedAt": null,
   "mfa": null,
   "passkeyLogin": false,
+  "registrationEnabled": false,
   "tokenProfile": "classic"
 }
 ```
+
+`registrationEnabled` es el autoregistro de cuentas (`settings.registration.enabled`): apagado por defecto; con él apagado el login no ofrece "Crear una cuenta" y el alta pública responde 404.
 
 | Operación | Cuerpo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -320,6 +323,10 @@ curl -sS -X POST "$ISSUER/v1/admin/tenants" \
 - **201** con el `TenantView` si el maker-checker no está activo. Al crear, el servidor arma en una transacción: fuente `internal`, rol `admin` (con `ADMIN_PERMISSIONS`) y a quien llama como primer miembro.
 - **202** `{ "status": "pending", "requestId": "Mq5xC9bR3tY7nVd2KfLhS" }` si el maker-checker está activo (`MAKER_CHECKER_ENABLED` o `settings.makerChecker.enabled` en el tenant de origen). Otra persona debe aprobar (sección 14).
 - Errores: 409 (slug duplicado), 401 (step-up).
+
+**Cambios del cuerpo de `Modificar`.** `registrationEnabled` (boolean) enciende o apaga el autoregistro sin tocar el resto de `settings` (auditoría `CONFIG_UPDATED`; la ruta exige step-up).
+
+**Tenant suspendido.** Un tenant `suspended` es invisible para cualquier operación (404), con dos excepciones para quien tiene permiso de plataforma sobre él: `PATCH` con **solo** `status` (`tenants:update`, para reactivarlo; mezclar `status` con otro campo responde 404) y `DELETE` (`tenants:delete`, para eliminarlo). Las dos quedan auditadas (`CONFIG_UPDATED` y `CONFIG_DELETED`).
 
 `DELETE /v1/admin/tenants/:tenantId` es lógico (`status: deleted`). El guard no resuelve tenants borrados, por eso la restauración usa un parámetro distinto, `POST /v1/admin/tenants/:deletedTenant/restore` (permiso evaluado en el tenant de origen de quien llama, que además debe ser miembro del borrado): 200 con el tenant `active`, 404 si es ajeno o inexistente, 409 si no estaba borrado.
 
@@ -1350,7 +1357,7 @@ curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/webhooks" -H "Authorization: Beare
 # 201 {"id":"...","signingKey":{"kid":"v1.wh_...","key":"<base64url>","generation":1}, ...}
 ```
 
-Error: **422** `WEBHOOK_INVALID` con `reasons` (`name`, `url`, `events`, `events.unknown`, `events.duplicate`, `maxRetries`, `backoffBaseMs`, `backoffMaxMs`).
+Error: **422** `WEBHOOK_INVALID` con `reasons` (`name`, la URL con una razón cerrada: `url.format` (no es una URL absoluta válida o lleva usuario o fragmento), `url.scheme` (no es https; http solo hacia loopback fuera de producción), `url.query` (lleva query), `url.host` (fuera de `OUTBOUND_ALLOWED_HOSTS`) o `url.destination` (localhost, `*.internal` o IP no pública), `events`, `events.unknown`, `events.duplicate`, `maxRetries`, `backoffBaseMs`, `backoffMaxMs`).
 
 ### 19.1 Catálogo, entregas, reentrega y prueba (18c)
 

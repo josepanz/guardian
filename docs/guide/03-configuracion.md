@@ -182,6 +182,8 @@ Si en la base hay proveedores activos del canal, ganan sobre estas variables (ve
 
 En producción, sin ningún proveedor real configurado (ni en base ni en entorno) el canal falla cerrado; `console` es solo para desarrollo.
 
+**El proveedor `console` en desarrollo y demo.** Fuera de producción escribe en el log el destinatario **enmascarado** (`a***@example.com`), el asunto y el **contenido del mensaje**: el código OTP, el enlace de verificación de correo o el de reinicio de contraseña. Sirve para probar los flujos sin un servidor de correo (buscá la línea `template=… channel=… to=…` en el log). En producción el proveedor no se registra (el arranque falla si la cadena lo pide) y, si por error se construyera con la configuración de producción, solo registra plantilla y destinatario enmascarado, nunca códigos ni enlaces.
+
 ### Apagar el SMS a propósito: `NOTIFY_SMS_PROVIDERS=none`
 
 Un despliegue chico (free-tier, una app que no usa SMS) no necesita un proveedor de SMS. Con `NOTIFY_SMS_PROVIDERS=none` el canal queda **apagado a propósito**: el arranque en producción no exige proveedor de SMS (se registra una sola vez `canal sms apagado (NOTIFY_SMS_PROVIDERS=none)`) y el factor `sms` deja de existir para todos:
