@@ -1,3 +1,17 @@
+## [1.11.0](https://github.com/josepanz/guardian/compare/v1.10.0...v1.11.0) (2026-12-22)
+
+### Features
+
+* **auth-server:** eventos de webhook user.disabled, user.enabled y role.changed ([cd4860f](https://github.com/josepanz/guardian/commit/cd4860f928ebc23fc870324393c3693981e16695))
+* **deploy:** chart de Helm con topologias split y standalone ([4d7edc8](https://github.com/josepanz/guardian/commit/4d7edc880e6fad7dcf3901bc0e1c448ce3a450d9))
+* **deploy:** compose standalone con Postgres y secretos por archivo ([7ac6b7d](https://github.com/josepanz/guardian/commit/7ac6b7d3f6bef7318b8eb92306591c94377f6b96))
+* **deploy:** tag de imagen automatico y TRUSTED_PROXIES en render y fly ([70ebeb8](https://github.com/josepanz/guardian/commit/70ebeb858e2d68b358c8cc7e56da1f4ce6578df8))
+* **java:** firma GPG opcional y bundle para Maven Central ([29a31f3](https://github.com/josepanz/guardian/commit/29a31f3051cc7660a16fac77b7b959eb06a6423b))
+
+### Bug Fixes
+
+* **auth-server:** bloquear SSRF por resolucion DNS en la salida HTTP ([6d80b19](https://github.com/josepanz/guardian/commit/6d80b191830cf5cb3869cd156555ca5c422aad22))
+
 ## [1.10.0](https://github.com/josepanz/guardian/compare/v1.9.0...v1.10.0) (2026-12-21)
 
 ### Features
