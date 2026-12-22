@@ -122,6 +122,7 @@ export function RolesPage() {
             { header: t("roles.col.status"), value: (r) => stateLabel(t, r.status, r.deletedAt) },
           ]}
         />
+        {editing === undefined && <ActionStatus action={edit} />}
         <DataTable
           caption={t("roles.caption", { tenant: operatingTenant.name })}
           list={list}

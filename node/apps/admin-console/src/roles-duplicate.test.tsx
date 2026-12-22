@@ -106,3 +106,26 @@ describe("duplicar rol", () => {
     expect(screen.getByRole("checkbox", { name: /Privilegiado/ })).not.toBeChecked();
   });
 });
+
+describe("avisos de las acciones del rol", () => {
+  it("guardar permisos cierra el editor y el resultado sigue visible en la lista", async () => {
+    const user = userEvent.setup();
+    mount("/roles", (c) => {
+      if (c.method === "PUT") return { status: 200, body: soporte };
+      return c.method === "GET" ? page([soporte]) : undefined;
+    });
+    await user.click(await screen.findByRole("button", { name: "Permisos de soporte" }));
+    await user.click(screen.getByRole("button", { name: "Guardar permisos" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Permisos actualizados.");
+  });
+
+  it("inactivar un rol informa el resultado aunque no haya editor abierto", async () => {
+    const user = userEvent.setup();
+    mount("/roles", (c) => {
+      if (c.method === "PATCH") return { status: 200, body: { ...soporte, status: "disabled" } };
+      return c.method === "GET" ? page([soporte]) : undefined;
+    });
+    await user.click(await screen.findByRole("button", { name: "Inactivar soporte" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Rol inactivado.");
+  });
+});

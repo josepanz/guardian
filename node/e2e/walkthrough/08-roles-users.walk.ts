@@ -28,7 +28,7 @@ test("rol: crear, editar permisos, política MFA obligatoria con TOTP, inactivar
   await act(page, async () => {
     await page.getByLabel("Nombre del rol").fill(ROLE);
     await page.getByLabel("Descripción", { exact: true }).fill("Rol del recorrido con MFA");
-    await page.getByRole("textbox", { name: "Permisos iniciales" }).fill("users:read");
+    await page.getByRole("textbox", { name: "Permisos iniciales" }).fill("audit:read");
     await page.getByRole("button", { name: "Crear rol" }).click();
     await expect(page.getByRole("button", { name: `Permisos de ${ROLE}` })).toBeVisible({
       timeout: 6000,
@@ -38,7 +38,7 @@ test("rol: crear, editar permisos, política MFA obligatoria con TOTP, inactivar
   await act(page, async () => {
     await page
       .getByLabel("Permisos (uno por línea o separados por coma)")
-      .fill("users:read\nroles:read");
+      .fill("audit:read\ndata-audit:read");
     await page.getByRole("button", { name: "Guardar permisos" }).click();
     await expect(page.getByRole("status").filter({ hasText: /Permisos actualizados/ })).toBeVisible(
       {
