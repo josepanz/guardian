@@ -13,7 +13,7 @@ const message: OutboundMessage = {
   notification: {
     channel: "email",
     to: "ana@example.com",
-    template: "email_verification",
+    template: "email-verification",
     tenantSlug: "demo",
     vars: { code: "123456" },
   },
@@ -51,7 +51,7 @@ describe("ConsoleNotificationAdapter", () => {
   it("con la config de producción nunca escribe códigos ni enlaces", async () => {
     await new ConsoleNotificationAdapter({ isProduction: true } as AppConfig).send(message);
     const out = lines.join("\n");
-    expect(out).toContain("template=email_verification");
+    expect(out).toContain("template=email-verification");
     expect(out).not.toContain("123456");
     expect(out).not.toContain("reset?t=");
   });
