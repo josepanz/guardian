@@ -52,7 +52,10 @@ function download(name: string, content: string): void {
   URL.revokeObjectURL(url);
 }
 
-export function EmailRulesetDetail(props: { readonly code: string; readonly onBack: () => void }) {
+export function EmailRulesetDetail(props: {
+  readonly code: string;
+  readonly onBack: (notice?: string) => void;
+}) {
   const { api, can, tenantId } = useSession();
   const { t, when } = useI18n();
   const { code } = props;
@@ -109,7 +112,13 @@ export function EmailRulesetDetail(props: { readonly code: string; readonly onBa
     return (
       <>
         <Alert message={loadError} />
-        <button type="button" className="gd-button gd-button--secondary" onClick={props.onBack}>
+        <button
+          type="button"
+          className="gd-button gd-button--secondary"
+          onClick={() => {
+            props.onBack();
+          }}
+        >
           {t("emailRules.back")}
         </button>
         {loadError === undefined && <p>{t("common.loading")}</p>}
@@ -175,7 +184,13 @@ export function EmailRulesetDetail(props: { readonly code: string; readonly onBa
   return (
     <>
       <ActionStatus action={action} />
-      <button type="button" className="gd-button gd-button--secondary" onClick={props.onBack}>
+      <button
+        type="button"
+        className="gd-button gd-button--secondary"
+        onClick={() => {
+          props.onBack();
+        }}
+      >
         {t("emailRules.back")}
       </button>
       <Section
@@ -253,7 +268,7 @@ export function EmailRulesetDetail(props: { readonly code: string; readonly onBa
                     await api.delete(root);
                   }, t("emailRules.rulesetDeleted"))
                   .then((ok) => {
-                    if (ok) props.onBack();
+                    if (ok) props.onBack(t("emailRules.rulesetDeleted"));
                   });
               }}
             />

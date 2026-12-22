@@ -8,6 +8,7 @@ import { query, tenantPath } from "../api/http";
 import { page } from "../api/parse";
 import {
   ActionStatus,
+  Notice,
   Area,
   DataTable,
   Field,
@@ -26,21 +27,35 @@ import { EmailRulesetDetail } from "./EmailRulesetDetail";
 
 export function EmailRulesPage() {
   const [open, setOpen] = useState<string | undefined>(undefined);
+  // Aviso de lo hecho en el detalle (p. ej. eliminar): el detalle se cierra y la lista lo muestra.
+  const [notice, setNotice] = useState<string | undefined>(undefined);
   if (open !== undefined) {
     return (
       <EmailRulesetDetail
         key={open}
         code={open}
-        onBack={() => {
+        onBack={(message) => {
+          setNotice(message);
           setOpen(undefined);
         }}
       />
     );
   }
-  return <RulesetList onOpen={setOpen} />;
+  return (
+    <RulesetList
+      notice={notice}
+      onOpen={(code) => {
+        setNotice(undefined);
+        setOpen(code);
+      }}
+    />
+  );
 }
 
-function RulesetList(props: { readonly onOpen: (code: string) => void }) {
+function RulesetList(props: {
+  readonly onOpen: (code: string) => void;
+  readonly notice?: string | undefined;
+}) {
   const { api, can, tenantId, operatingTenant } = useSession();
   const { t } = useI18n();
   const [q, setQ] = useState("");
@@ -89,6 +104,7 @@ function RulesetList(props: { readonly onOpen: (code: string) => void }) {
   return (
     <>
       <ActionStatus action={action} />
+      <Notice message={props.notice} />
       <Section title={t("route.email-rules")} tour="emailrules-list">
         <Tour id="email-rules-list" />
         <div className="gd-filters">
