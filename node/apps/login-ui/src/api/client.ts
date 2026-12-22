@@ -33,6 +33,8 @@ export interface InteractionView {
   }[];
   /** El tenant permite entrar sin contraseña con una passkey. */
   readonly passkeyLogin: boolean;
+  /** El tenant permite el autoregistro: sin esto no se ofrece "Crear una cuenta". */
+  readonly registrationEnabled: boolean;
 }
 
 export type NextStep =
@@ -157,6 +159,7 @@ function parseView(v: unknown): InteractionView | undefined {
     client: { name: v.client.name },
     federation,
     passkeyLogin: v.passkeyLogin === true,
+    registrationEnabled: v.registrationEnabled === true,
   };
 }
 

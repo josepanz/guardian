@@ -11,10 +11,15 @@ import { fakeFetch, VIEW, type Handler } from "./test/fakeServer";
 
 const ID = "interaction-id-0123456789";
 
-function setup(pathname: string, search: string, handler: Handler = () => undefined) {
+function setup(
+  pathname: string,
+  search: string,
+  handler: Handler = () => undefined,
+  view: object = VIEW,
+) {
   const srv = fakeFetch((c) => {
     if (c.path.endsWith("/branding")) return { status: 404 };
-    if (c.path === `/v1/interactions/${ID}`) return { status: 200, body: VIEW };
+    if (c.path === `/v1/interactions/${ID}`) return { status: 200, body: view };
     return handler(c);
   });
   // La URL real acompaña a la ruta inicial (el selector la actualiza con replaceState).
@@ -95,6 +100,15 @@ describe("enlaces que conservan la interacción", () => {
       expect(url.searchParams.get("tenant")).toBe("demo");
       expect(url.searchParams.get("lang")).toBe("en");
     }
+  });
+
+  it("login: sin autoregistro en el tenant no ofrece 'Crear una cuenta'", async () => {
+    setup("/login", `?interaction_id=${ID}&lang=es`, () => undefined, {
+      ...VIEW,
+      registrationEnabled: false,
+    });
+    await screen.findByRole("link", { name: "Olvidé mi contraseña" });
+    expect(screen.queryByRole("link", { name: /Crear una cuenta/i })).not.toBeInTheDocument();
   });
 
   it.each(["/register", "/reset", "/verify-email"])(

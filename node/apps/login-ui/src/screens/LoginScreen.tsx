@@ -268,9 +268,11 @@ export function LoginScreen(props: {
         <a href={screenLink("/reset", { interactionId, tenant: view.tenant.slug, lang })}>
           {t("login.forgot")}
         </a>
-        <a href={screenLink("/register", { interactionId, tenant: view.tenant.slug, lang })}>
-          {t("login.register")}
-        </a>
+        {view.registrationEnabled && (
+          <a href={screenLink("/register", { interactionId, tenant: view.tenant.slug, lang })}>
+            {t("login.register")}
+          </a>
+        )}
       </nav>
     </Layout>
   );

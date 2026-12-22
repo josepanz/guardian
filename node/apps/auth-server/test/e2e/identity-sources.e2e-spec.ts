@@ -383,6 +383,8 @@ describe("oidc-federation (IdP falso con jose)", () => {
     );
     expect(view.federation).toEqual([{ id: source.publicId, name: "idp-externo" }]);
     expect(JSON.stringify(view)).not.toMatch(/clientId|tokenEndpoint|secret/);
+    // Sin `settings.registration.enabled` el tenant no ofrece "Crear una cuenta".
+    expect(view.registrationEnabled).toBe(false);
   });
 
   it("flujo completo: PKCE + state + nonce, JIT, sesión SSO y código para el cliente", async () => {

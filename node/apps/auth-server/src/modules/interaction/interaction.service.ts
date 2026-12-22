@@ -25,7 +25,7 @@ import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { LegalService, toPublic, type LegalDocumentPublic } from "../legal/legal.service";
 import { providerOf, type FederationProvider } from "../federation/federation-provider";
-import { asConfig } from "../identity/source-config";
+import { asConfig, cfgBool, cfgObject } from "../identity/source-config";
 import { AuthenticationService } from "../identity/authentication.service";
 import { ACR_MFA, acrFromAmr, acrLevel, requestedAcrLevel } from "../mfa/acr";
 import { clientRequiresMfa, parseClientMfa } from "../mfa/mfa-policy";
@@ -93,6 +93,8 @@ export interface InteractionView {
   }[];
   /** El tenant permite entrar sin contraseña con una passkey (solo en el paso `login`). */
   readonly passkeyLogin: boolean;
+  /** El tenant permite el autoregistro (la pantalla solo ofrece "Crear una cuenta" si es `true`). */
+  readonly registrationEnabled: boolean;
 }
 
 /** Resultado de un login: el siguiente paso de la UI y, si aplica, la cookie SSO a fijar. */
@@ -410,6 +412,9 @@ export class InteractionService {
         };
       }),
       passkeyLogin: step === "login" && parseAuthSettings(i.tenant.settings).passkeyLogin,
+      registrationEnabled:
+        step === "login" &&
+        cfgBool(cfgObject(asConfig(i.tenant.settings), "registration"), "enabled") === true,
     };
   }
 
