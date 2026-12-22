@@ -54,7 +54,7 @@ describe("paso de aviso tras el login", () => {
     expect(status).toHaveTextContent("Tu contraseña vence en 10 días");
     expect(screen.getByRole("link", { name: "Cambiar ahora" })).toHaveAttribute(
       "href",
-      "/account#account-password",
+      "/account?lang=es#account-password",
     );
     expect(calls.some((c) => c.path.endsWith("/notices"))).toBe(true);
     expect(go).not.toHaveBeenCalled();
@@ -93,7 +93,7 @@ describe("paso de aviso tras el login", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("no tiene un nombre");
     expect(screen.getByRole("link", { name: "Completar mi nombre" })).toHaveAttribute(
       "href",
-      "/account#account-profile",
+      "/account?lang=es#account-profile",
     );
     expect(screen.queryByRole("link", { name: "Cambiar ahora" })).not.toBeInTheDocument();
   });

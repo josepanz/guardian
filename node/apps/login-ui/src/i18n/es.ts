@@ -82,6 +82,11 @@ export const es = {
   "error.title": "Algo salió mal",
   "error.body": "No pudimos completar la solicitud. Volvé a la aplicación e intentá de nuevo.",
   "error.ref": "Código de referencia: {ref}",
+  "lang.label": "Idioma",
+  "login.entry.title": "Iniciá sesión desde la aplicación",
+  "login.entry.body":
+    "Para iniciar sesión, abrí la aplicación a la que querés ingresar: ella te traerá de vuelta acá. Si querés administrar tu cuenta, entrá a Mi cuenta.",
+  "login.entry.account": "Ir a Mi cuenta",
   "logout.title": "Cerrar sesión",
   "logout.body": "¿Querés cerrar tu sesión?",
   "logout.confirm": "Cerrar sesión",

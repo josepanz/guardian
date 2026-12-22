@@ -85,6 +85,11 @@ export const pt: Messages = {
   "error.title": "Algo deu errado",
   "error.body": "Não foi possível concluir a solicitação. Volte ao aplicativo e tente novamente.",
   "error.ref": "Código de referência: {ref}",
+  "lang.label": "Idioma",
+  "login.entry.title": "Faça login a partir do aplicativo",
+  "login.entry.body":
+    "Para fazer login, abra o aplicativo que você quer acessar: ele trará você de volta aqui. Para gerenciar sua conta, acesse Minha conta.",
+  "login.entry.account": "Ir para Minha conta",
   "logout.title": "Sair",
   "logout.body": "Deseja sair?",
   "logout.confirm": "Sair",

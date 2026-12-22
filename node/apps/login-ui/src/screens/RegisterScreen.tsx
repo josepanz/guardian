@@ -9,6 +9,7 @@ import { Field } from "../components/Field";
 import { Layout } from "../components/Layout";
 import { LegalDocuments } from "../components/LegalDocuments";
 import { useI18n } from "../i18n/I18nProvider";
+import { screenLink } from "../links";
 import { reasonKeys } from "./PasswordFields";
 
 export function RegisterScreen(props: {
@@ -17,7 +18,7 @@ export function RegisterScreen(props: {
   readonly interactionId: string | undefined;
 }) {
   const { api, tenant, interactionId } = props;
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [errors, setErrors] = useState<readonly string[]>([]);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -39,10 +40,7 @@ export function RegisterScreen(props: {
       cancelled = true;
     };
   }, [api, tenant]);
-  const back =
-    interactionId === undefined
-      ? "/login"
-      : `/login?interaction_id=${encodeURIComponent(interactionId)}`;
+  const back = screenLink("/login", { interactionId, lang });
 
   async function submit(event: SyntheticEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();

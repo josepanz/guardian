@@ -57,6 +57,7 @@ body {
 }
 
 .gd-page {
+  position: relative;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -82,6 +83,27 @@ body {
   left: 0.5rem;
   top: 0.5rem;
   z-index: 10;
+}
+
+/* Selector de idioma: discreto, arriba a la derecha de cada pantalla. */
+.gd-lang {
+  position: absolute;
+  top: calc(0.75rem * var(--gd-spacing));
+  right: calc(0.75rem * var(--gd-spacing));
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--gd-muted);
+}
+
+.gd-lang-select {
+  font: inherit;
+  color: var(--gd-text);
+  background: var(--gd-surface);
+  border: 1px solid var(--gd-muted);
+  border-radius: var(--gd-radius);
+  padding: 0.2rem 0.4rem;
 }
 
 .gd-card {

@@ -83,6 +83,11 @@ export const en: Messages = {
   "error.title": "Something went wrong",
   "error.body": "We could not complete the request. Go back to the application and try again.",
   "error.ref": "Reference code: {ref}",
+  "lang.label": "Language",
+  "login.entry.title": "Sign in from the application",
+  "login.entry.body":
+    "To sign in, open the application you want to access: it will bring you back here. If you want to manage your account, go to My account.",
+  "login.entry.account": "Go to My account",
   "logout.title": "Sign out",
   "logout.body": "Do you want to sign out?",
   "logout.confirm": "Sign out",

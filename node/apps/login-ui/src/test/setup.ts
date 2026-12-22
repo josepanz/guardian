@@ -7,5 +7,8 @@ Object.defineProperty(navigator, "language", { value: "es-AR", configurable: tru
 
 afterEach(() => {
   cleanup();
+  // El selector de idioma guarda la preferencia y toca `?lang=`: cada test parte limpio.
+  window.localStorage.clear();
+  window.history.replaceState(null, "", "/");
   document.documentElement.removeAttribute("style");
 });

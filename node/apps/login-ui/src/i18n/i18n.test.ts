@@ -36,3 +36,13 @@ describe("i18n", () => {
     expect(t("login.submit")).toBe("Ingresar");
   });
 });
+
+describe("detectLang con preferencia guardada", () => {
+  it("prioridad: query > preferencia guardada > navegador > español", () => {
+    expect(detectLang("?lang=en", "es-AR", "pt")).toBe("en");
+    expect(detectLang("", "es-AR", "pt")).toBe("pt");
+    expect(detectLang("?lang=xx", "en-US", "pt")).toBe("pt");
+    expect(detectLang("", "en-US", undefined)).toBe("en");
+    expect(detectLang("", "fr", undefined)).toBe("es");
+  });
+});
