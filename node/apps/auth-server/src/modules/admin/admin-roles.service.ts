@@ -289,6 +289,7 @@ export class AdminRolesService implements OnModuleInit {
         for (const p of perms) {
           await tx.rolePermission.create({ data: { roleId: created.id, permissionId: p.id } });
         }
+        await this.emitRoleChanged(tx, caller.tenantId, created, "created");
         return created;
       });
       await this.record(caller, "roles.create", `role:${role.publicId}`);
@@ -315,14 +316,18 @@ export class AdminRolesService implements OnModuleInit {
     const role = await this.findRole(caller.tenantId, publicId);
     if (role.system) throw new ConflictException();
     try {
-      const updated = await this.prisma.role.update({
-        where: { id: role.id },
-        data: {
-          ...(input.name === undefined ? {} : { name: input.name }),
-          ...(input.description === undefined ? {} : { description: input.description }),
-          ...(input.privileged === undefined ? {} : { privileged: input.privileged }),
-          ...(input.status === undefined ? {} : { status: input.status }),
-        },
+      const updated = await this.prisma.$transaction(async (tx) => {
+        const row = await tx.role.update({
+          where: { id: role.id },
+          data: {
+            ...(input.name === undefined ? {} : { name: input.name }),
+            ...(input.description === undefined ? {} : { description: input.description }),
+            ...(input.privileged === undefined ? {} : { privileged: input.privileged }),
+            ...(input.status === undefined ? {} : { status: input.status }),
+          },
+        });
+        await this.emitRoleChanged(tx, caller.tenantId, row, "updated");
+        return row;
       });
       await this.record(caller, "roles.update", `role:${updated.publicId}`);
       return await this.roleView(updated);
@@ -349,6 +354,7 @@ export class AdminRolesService implements OnModuleInit {
       for (const p of perms) {
         await tx.rolePermission.create({ data: { roleId: role.id, permissionId: p.id } });
       }
+      await this.emitRoleChanged(tx, caller.tenantId, role, "updated");
     });
     await this.record(caller, "roles.permissions", `role:${role.publicId}`);
     return this.toRoleView(
@@ -369,6 +375,7 @@ export class AdminRolesService implements OnModuleInit {
         where: { id: role.id },
         data: { status: "deleted", deletedAt: this.clock.nowDate() },
       });
+      await this.emitRoleChanged(tx, caller.tenantId, role, "deleted");
     });
     await this.record(caller, "roles.delete", `role:${role.publicId}`);
   }
@@ -378,9 +385,13 @@ export class AdminRolesService implements OnModuleInit {
     const role = await this.findRole(caller.tenantId, publicId, true);
     if (role.deletedAt === null) throw new ConflictException();
     try {
-      const restored = await this.prisma.role.update({
-        where: { id: role.id },
-        data: { status: "active", deletedAt: null },
+      const restored = await this.prisma.$transaction(async (tx) => {
+        const row = await tx.role.update({
+          where: { id: role.id },
+          data: { status: "active", deletedAt: null },
+        });
+        await this.emitRoleChanged(tx, caller.tenantId, row, "restored");
+        return row;
       });
       await this.record(caller, "roles.restore", `role:${restored.publicId}`);
       return await this.roleView(restored);
@@ -458,6 +469,41 @@ export class AdminRolesService implements OnModuleInit {
         update: { expiresAt, assignedBy: `user:${assignedBy}` },
       });
       await this.emitRolesChanged(tx, tenantId, userId, roleId, "assigned");
+    });
+  }
+
+  /**
+   * Evento `role.changed` (21a) en la misma transacción que el cambio. `permissions` es la lista
+   * RESULTANTE leída dentro de la transacción (vacía si el rol se borró); sin datos de usuarios.
+   * Público porque el MFA por rol vive en `settings.mfa.roles` del tenant y lo emite también ese camino.
+   */
+  async emitRoleChanged(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    role: Pick<Role, "id" | "publicId" | "name">,
+    change: "created" | "updated" | "deleted" | "restored",
+  ): Promise<void> {
+    const keys: string[] = [];
+    if (change !== "deleted") {
+      const links = await tx.rolePermission.findMany({ where: { roleId: role.id } });
+      const perms =
+        links.length === 0
+          ? []
+          : await tx.permission.findMany({
+              where: { id: { in: links.map((l) => l.permissionId) } },
+            });
+      keys.push(...perms.map((p) => p.key));
+    }
+    await this.events.emit(tx, {
+      tenantId,
+      type: "role.changed",
+      data: {
+        id: role.publicId,
+        name: role.name,
+        change,
+        permissions: keys.sort(),
+        at: this.clock.nowDate().toISOString(),
+      },
     });
   }
 

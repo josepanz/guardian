@@ -58,6 +58,8 @@ export class LdapIdentitySource implements IdentitySource {
         return FAIL; // sin TLS no se mandan contraseñas en producción
       }
       this.outbound.assertHostAllowed(target.host);
+      this.outbound.assertDestinationShape(target);
+      await this.outbound.assertResolvedAllowed(target.hostname);
       return await this.outbound.guarded(target.host.toLowerCase(), () =>
         this.run(c, source, url, baseDn),
       );

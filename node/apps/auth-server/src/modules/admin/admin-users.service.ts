@@ -7,6 +7,7 @@ import type { User } from "@prisma/client";
 import { hashPassword } from "@josepanz/guardian-core";
 import type { AdminPrincipal } from "../../common/auth/principal";
 import { PolicyViolationException } from "../../common/http/problem.exceptions";
+import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { EmailRuleFlowsService } from "../email-rules/email-rule-flows.service";
@@ -54,6 +55,7 @@ export class AdminUsersService {
     private readonly audit: AuditService,
     private readonly emailFlows: EmailRuleFlowsService,
     private readonly events: WebhookEventsService,
+    private readonly clock: ClockService,
   ) {}
 
   private async find(tenantId: string, publicId: string, withDeleted = false): Promise<User> {
@@ -173,6 +175,7 @@ export class AdminUsersService {
         : []),
       ...(input.status !== undefined && input.status !== user.status ? ["status"] : []),
     ];
+    const statusChanged = changes.includes("status");
     const updated = await this.prisma.$transaction(async (tx) => {
       const row = await tx.user.update({
         where: { id: user.id },
@@ -188,6 +191,15 @@ export class AdminUsersService {
           subject: row.publicId,
           data: { id: row.publicId, changes, status: row.status },
         });
+        // Habilitar/deshabilitar (21a): evento propio además de `user.updated`.
+        if (statusChanged && input.status !== undefined) {
+          await this.events.emit(tx, {
+            tenantId: caller.tenantId,
+            type: input.status === "disabled" ? "user.disabled" : "user.enabled",
+            subject: row.publicId,
+            data: { id: row.publicId, reason: "admin", at: this.clock.nowDate().toISOString() },
+          });
+        }
       }
       return row;
     });
@@ -199,6 +211,7 @@ export class AdminUsersService {
   async remove(caller: AdminPrincipal, publicId: string): Promise<void> {
     const user = await this.find(caller.tenantId, publicId);
     if (user.id === caller.userId) throw new ConflictException();
+    const wasDisabled = user.status === "disabled";
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: user.id },
@@ -210,6 +223,15 @@ export class AdminUsersService {
         subject: user.publicId,
         data: { id: user.publicId },
       });
+      // Borrar deja al usuario `disabled`: quien corta accesos escucha `user.disabled`.
+      if (!wasDisabled) {
+        await this.events.emit(tx, {
+          tenantId: caller.tenantId,
+          type: "user.disabled",
+          subject: user.publicId,
+          data: { id: user.publicId, reason: "deleted", at: this.clock.nowDate().toISOString() },
+        });
+      }
     });
     await this.sessions.revokeAllForUser(user.id, "admin");
     await this.record(caller, "delete", user);

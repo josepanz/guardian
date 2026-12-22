@@ -62,6 +62,10 @@ Fuera del alcance:
 
 Seguimos divulgación coordinada: publicamos el advisory y el parche juntos, con CVE cuando corresponda. Se reconoce públicamente a quien reporta, salvo que prefiera el anonimato.
 
+## Pentest antes de desplegar
+
+Quien despliega guardian puede probarlo con su propio equipo **antes** de producción: el kit en [`docs/security/pentest/`](docs/security/pentest/README.md) trae el alcance y las reglas ([ALCANCE](docs/security/pentest/ALCANCE.md)), el estado frente a OWASP ASVS 5.0 nivel 2 con evidencia del código ([CHECKLIST-ASVS-L2](docs/security/pentest/CHECKLIST-ASVS-L2.md)) y casos manuales priorizados ([PLAN-DE-PRUEBAS](docs/security/pentest/PLAN-DE-PRUEBAS.md)). El workflow `pentest.yml` corre una parte de forma automática en un entorno efímero. Es para sistemas propios; los hallazgos **en guardian** se reportan por el canal privado de arriba.
+
 ## Buenas prácticas para quien despliega guardian
 
 - Usar un `MasterKeyProvider` respaldado por KMS o Vault; `env` es solo para desarrollo y emite un warning.

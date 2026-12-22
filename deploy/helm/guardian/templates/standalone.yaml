@@ -1,0 +1,96 @@
+{{- if include "guardian.isStandalone" . }}
+{{- $c := "standalone" }}
+{{- $ctx := dict "ctx" . "c" $c }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "guardian.cname" $ctx }}
+  labels:
+    {{- include "guardian.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ .Values.standalone.replicaCount }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "guardian.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "guardian.labels" $ctx | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "guardian.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      {{- include "guardian.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "guardian.podSecurityContext" (dict "uid" 65532 "fsGroup" true) | nindent 8 }}
+      {{- include "guardian.spread" (dict "ctx" . "c" $c "replicas" .Values.standalone.replicaCount) | nindent 6 }}
+      {{- include "guardian.scheduling" . | nindent 6 }}
+      containers:
+        - name: standalone
+          image: {{ include "guardian.image" (dict "ctx" . "image" .Values.standalone.image) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 3000
+          {{- include "guardian.serverEnvFrom" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.standalone.resources | nindent 12 }}
+          securityContext:
+            {{- include "guardian.containerSecurityContext" . | nindent 12 }}
+          # El primer arranque migra (y siembra): se le da hasta 5 minutos antes de que liveness actue.
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          volumeMounts:
+            {{- include "guardian.serverMounts" . | nindent 12 }}
+            {{- if .Values.seed.enabled }}
+            - name: seed
+              mountPath: /run/secrets/seed
+              readOnly: true
+            {{- end }}
+      volumes:
+        {{- include "guardian.serverVolumes" . | nindent 8 }}
+        {{- if .Values.seed.enabled }}
+        - name: seed
+          secret:
+            secretName: {{ .Values.seed.existingSecret }}
+            defaultMode: 0440
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "guardian.cname" $ctx }}
+  labels:
+    {{- include "guardian.labels" $ctx | nindent 4 }}
+spec:
+  type: {{ .Values.standalone.service.type }}
+  selector:
+    {{- include "guardian.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.standalone.service.port }}
+      targetPort: http
+{{- end }}

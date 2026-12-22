@@ -1354,7 +1354,7 @@ Error: **422** `WEBHOOK_INVALID` con `reasons` (`name`, `url`, `events`, `events
 
 ### 19.1 Catálogo, entregas, reentrega y prueba (18c)
 
-`GET .../webhooks/events` devuelve `{ version, events: [{ type, version, fields, pii }], wildcards: ["user.*"] }` (`pii` lista los campos personales de `data`; `webhook.test` no se suscribe y no figura).
+`GET .../webhooks/events` devuelve `{ version, events: [{ type, version, fields, pii }], wildcards: ["user.*", "role.*"] }` (`pii` lista los campos personales de `data`; `webhook.test` no se suscribe y no figura).
 
 `DeliveryView`: `{ id, eventId, type, status, attempts, nextAttemptAt, lastAttemptAt, deliveredAt, lastStatus, lastError, manual, createdAt }`. `status`: `pending`, `delivered`, `failed` (dead-letter: reintentos agotados o error permanente) o `discarded` (endpoint borrado o evento fuera de catálogo). `lastError` es un **código estable** (`HTTP_503`, `TIMEOUT`, `NETWORK`, `HOST_NOT_ALLOWED`, `RETRIES_EXHAUSTED`, `ENDPOINT_DELETED`...), nunca texto del receptor.
 

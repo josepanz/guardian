@@ -1,0 +1,51 @@
+{{- if and (not (include "guardian.isStandalone" .)) .Values.migration.enabled }}
+{{- $ctx := dict "ctx" . "c" "migrate" }}
+# Hook pre-install/pre-upgrade: corre `prisma migrate deploy` ANTES de actualizar los Deployments. Si falla,
+# el release falla y los pods viejos siguen sirviendo. Las migraciones deben ser compatibles hacia atras.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "guardian.cname" $ctx }}
+  labels:
+    {{- include "guardian.labels" $ctx | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migration.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migration.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "guardian.labels" $ctx | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "guardian.hookServiceAccountName" . }}
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      {{- include "guardian.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "guardian.podSecurityContext" (dict "uid" 65532 "fsGroup" false) | nindent 8 }}
+      {{- include "guardian.scheduling" . | nindent 6 }}
+      containers:
+        - name: migrate
+          image: {{ include "guardian.image" (dict "ctx" . "image" .Values.migration.image) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: GUARDIAN_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "guardian.secretName" . }}
+                  key: {{ .Values.migration.databaseUrlKey }}
+          resources:
+            {{- toYaml .Values.migration.resources | nindent 12 }}
+          securityContext:
+            {{- include "guardian.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+{{- end }}

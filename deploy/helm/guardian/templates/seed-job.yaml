@@ -1,0 +1,58 @@
+{{- if and (not (include "guardian.isStandalone" .)) .Values.seed.enabled }}
+{{- $ctx := dict "ctx" . "c" "seed" }}
+# Hook post-install/post-upgrade: seed idempotente (tenant de plataforma y primer administrador).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "guardian.cname" $ctx }}
+  labels:
+    {{- include "guardian.labels" $ctx | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        {{- include "guardian.labels" $ctx | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "guardian.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      {{- include "guardian.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- include "guardian.podSecurityContext" (dict "uid" 65532 "fsGroup" true) | nindent 8 }}
+      {{- include "guardian.scheduling" . | nindent 6 }}
+      containers:
+        - name: seed
+          image: {{ include "guardian.image" (dict "ctx" . "image" .Values.authServer.image) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/nodejs/bin/node", "dist/cli/seed.js"]
+          {{- include "guardian.serverEnvFrom" . | nindent 10 }}
+          env:
+            - { name: GUARDIAN_SEED_TENANT_SLUG, value: {{ .Values.seed.tenantSlug | quote }} }
+            - { name: GUARDIAN_SEED_CONFIRM, value: {{ .Values.seed.tenantSlug | quote }} }
+            - { name: GUARDIAN_SEED_ADMIN_EMAIL, value: {{ .Values.seed.adminEmail | quote }} }
+            - { name: GUARDIAN_SEED_ADMIN_PASSWORD_FILE, value: /run/secrets/seed/admin-password }
+            - { name: GUARDIAN_SEED_FILE, value: /run/secrets/seed/seed.json }
+            - { name: GUARDIAN_SEED_FILE_OPTIONAL, value: "true" }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: 500m, memory: 384Mi }
+          securityContext:
+            {{- include "guardian.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            {{- include "guardian.serverMounts" . | nindent 12 }}
+            - name: seed
+              mountPath: /run/secrets/seed
+              readOnly: true
+      volumes:
+        {{- include "guardian.serverVolumes" . | nindent 8 }}
+        - name: seed
+          secret:
+            secretName: {{ .Values.seed.existingSecret }}
+            defaultMode: 0440
+{{- end }}

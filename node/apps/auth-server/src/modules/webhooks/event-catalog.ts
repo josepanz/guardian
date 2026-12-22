@@ -36,6 +36,9 @@ export const EVENT_CATALOG: readonly EventDefinition[] = [
   ev("user.restored", ["id", "status"]),
   ev("user.locked", ["id", "lockedUntil"]),
   ev("user.unlocked", ["id", "reason"]),
+  // Habilitar/deshabilitar (oleada 21a): se emiten ADEMÁS de `user.updated`; `reason` cerrado.
+  ev("user.disabled", ["id", "reason", "at"]),
+  ev("user.enabled", ["id", "reason", "at"]),
   ev("user.email_verified", ["id", "status"]),
   ev("user.password_changed", ["id", "via"]),
   ev("user.mfa_enrolled", ["id", "factor"]),
@@ -45,12 +48,14 @@ export const EVENT_CATALOG: readonly EventDefinition[] = [
   ev("consent.accepted", ["id", "documentType", "documentId", "version", "acceptedAt"]),
   // Sesión revocada (oleada 20a): ids públicos, motivo cerrado y fecha; sin IP, user-agent ni tokens.
   ev("session.revoked", ["sessionId", "userId", "clientId", "reason", "at"]),
+  // Cambio de un rol (oleada 21a): id público, nombre, tipo de cambio y permisos resultantes; sin usuarios.
+  ev("role.changed", ["id", "name", "change", "permissions", "at"]),
 ];
 
 export const TEST_EVENT_TYPE = "webhook.test";
 export const TEST_EVENT: EventDefinition = ev(TEST_EVENT_TYPE, ["message"]);
 
-export const WILDCARDS: readonly string[] = ["user.*"];
+export const WILDCARDS: readonly string[] = ["user.*", "role.*"];
 
 const BY_TYPE = new Map(EVENT_CATALOG.map((e) => [e.type, e]));
 

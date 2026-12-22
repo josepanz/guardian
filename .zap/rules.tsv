@@ -1,0 +1,14 @@
+# Reglas de OWASP ZAP (baseline) para guardian. Formato: <id>TAB<IGNORE|INFO|WARN|FAIL>TAB<nota>.
+# Por omision toda alerta pasiva es WARN (queda en el reporte, no corta el workflow). FAIL corta.
+# Cada IGNORE lleva su motivo. Documentacion: docs/security/pentest/ALCANCE.md.
+#
+# --- FAIL: controles que guardian garantiza y no deben regresar ---
+10038	FAIL	(Content Security Policy Header Not Set)
+10055	FAIL	(CSP: comodin, unsafe-inline o unsafe-eval)
+10020	FAIL	(Anti-clickjacking: falta frame-ancestors o X-Frame-Options)
+10021	FAIL	(X-Content-Type-Options Header Missing)
+10010	FAIL	(Cookie sin HttpOnly)
+90022	FAIL	(Application Error Disclosure: trazas o detalles internos)
+# --- IGNORE con motivo ---
+10049	IGNORE	(Storable and Cacheable Content: los assets con hash se sirven inmutables a proposito; index.html es no-cache)
+10098	IGNORE	(Cross-Domain Misconfiguration: solo /.well-known/* es publico, sin cookies y con ACAO *; ver cors.middleware.ts. Lo demas se prueba en pentest-api-checks.mjs)

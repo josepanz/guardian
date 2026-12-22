@@ -97,6 +97,30 @@ pnpm exec vitest run test/e2e/captcha-red-team.e2e-spec.ts --maxWorkers=1 --cove
 
 Corre también en CI con el resto de los e2e, y con `E2E_REAL_DB=1` contra PostgreSQL y Redis reales.
 
+### Pentest antes de desplegar
+
+El kit [`docs/security/pentest/`](../security/pentest/README.md) permite que tu equipo pruebe guardian en un entorno propio y descartable antes de producción: [alcance y reglas](../security/pentest/ALCANCE.md), [checklist ASVS 5.0 nivel 2](../security/pentest/CHECKLIST-ASVS-L2.md) con evidencia del código y [plan de pruebas manuales](../security/pentest/PLAN-DE-PRUEBAS.md) priorizado por riesgo.
+
+**En local** (compose, sin tocar nada real):
+
+```bash
+export GUARDIAN_SEED_ADMIN_EMAIL=admin@example.com
+export GUARDIAN_SEED_ADMIN_PASSWORD="$(openssl rand -base64 24)"
+export GUARDIAN_ROOT_V1="$(openssl rand -hex 32)" POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+F="-f docker-compose.yml -f deploy/docker/compose.pentest.yaml"
+docker compose $F --profile standalone up -d --build --wait
+node scripts/pentest-api-checks.mjs http://127.0.0.1:3000     # API sin credenciales (401/403, CORS, discovery, JWKS)
+docker compose $F --profile standalone down -v
+```
+
+**En CI** (efímero, enmascara los secretos y sube los reportes como artefacto):
+
+```bash
+gh workflow run pentest.yml --ref <rama>
+```
+
+`.github/workflows/pentest.yml` corre a pedido y una vez por semana (no en cada PR): levanta la imagen `standalone` desde el código, ejecuta `scripts/pentest-api-checks.mjs`, OWASP ZAP baseline sobre login-ui y admin-console (imagen fijada por versión y digest, reglas y excepciones justificadas en `.zap/rules.tsv`) y la batería red-team del captcha de arriba. No usa `zap-api-scan` (el servidor no publica un OpenAPI), ni `testssl` (prueba por HTTP): TLS, HSTS y `TRUSTED_PROXIES` se verifican en tu staging (caso PT-37 del plan). Criterio de salida: 0 críticos o altos abiertos y plan para los medios.
+
 ### Un solo servicio (imagen `standalone`)
 
 Si corrés `guardian-standalone` (capítulo [1](01-instalacion.md#despliegue-en-un-solo-servicio-free-tier)): el arranque registra `Startup` con el avance de `migrate deploy` y del seed (solo estados y conteos); un fallo sale con código 1 y la plataforma reinicia el servicio. `/health/live` es el chequeo del contenedor; `/health/ready` informa `redis: "memory"` cuando no hay Redis. Sin Redis y con una instancia, los contadores en memoria se reinician con cada arranque (incluido el cold start). Memoria: el heap de V8 está acotado con `NODE_OPTIONS=--max-old-space-size=320`; si el servicio reinicia por OOM, bajá `connection_limit` o subí el plan antes de subir el heap.
@@ -620,3 +644,36 @@ Todo lo demás (MD5 o SHA sin sal, phpass de WordPress, formatos propietarios) *
 | 401 `insufficient_user_authentication`                       | La importación pide MFA reciente (step-up): reautenticá con `acr_values=mfa&max_age=900`                                     |
 | 413                                                          | El cuerpo supera `BODY_LIMIT_BYTES`: subilo (p. ej. `2097152`) o partí el archivo en lotes más chicos                        |
 | 409                                                          | Carrera con otra alta del mismo correo: no quedó nada a medias, repetí el archivo                                            |
+
+## 12.12 Salida a la red: anti-SSRF por IP
+
+La salida del auth-server (IdP, verificador remoto, HIBP, Play Integrity, webhooks, captcha por gateway) aplica **dos** controles:
+
+1. **Allowlist por nombre** (`OUTBOUND_ALLOWED_HOSTS`): sin ella no sale nada.
+2. **Bloqueo por IP** (oleada 21e): la conexión resuelve el nombre y **rechaza el destino si CUALQUIERA de las direcciones no es pública**. Se bloquean loopback (`127/8`, `::1`), privadas RFC 1918, CGNAT `100.64/10`, link-local `169.254/16` (metadata cloud) y `fe80::/10`, ULA `fc00::/7`, `0.0.0.0/8`, `::`, multicast, broadcast, documentación y benchmark, y Teredo. Las formas IPv6 que embeben una IPv4 (`::ffff:a.b.c.d`, NAT64 `64:ff9b::/96`, 6to4 `2002::/16`) se evalúan por esa IPv4.
+
+```mermaid
+flowchart LR
+  A[URL] --> B{host en allowlist?}
+  B -- no --> X1[HOST_NOT_ALLOWED]
+  B -- sí --> C{localhost, *.internal o IP literal no pública?}
+  C -- sí --> X2[DESTINATION_NOT_ALLOWED]
+  C -- no --> D[lookup: resolver y validar todas las IP]
+  D -- alguna no pública --> X2
+  D -- todas públicas --> E[conectar a esa IP, SNI y Host de la URL]
+```
+
+**Anti DNS-rebinding.** El `lookup` del socket es el que valida y el que entrega la IP: el socket se conecta exactamente a una dirección ya aprobada, sin una segunda resolución entre la validación y la conexión. Las redirecciones siguen prohibidas.
+
+**Qué ve el admin.** Al crear o editar un webhook (y fuentes LDAP/OIDC, proveedores SMTP/Infobip) una URL con IP literal no pública, `localhost`, `*.internal` o `metadata.google.internal` da `422` con la razón `url` (o `config.<campo>`, `SETTING_INVALID:<campo>`). En la entrega, el fallo es `DESTINATION_NOT_ALLOWED` en `lastError`; **nunca** se informa la IP resuelta. LDAP no permite fijar el `lookup`: se resuelve y valida justo antes de conectar (queda una ventana mínima; contiene la NetworkPolicy de egress).
+
+**Excepción para redes propias.** `OUTBOUND_ALLOW_PRIVATE_CIDRS` (lista de CIDR, vacía por defecto) habilita un LDAP, relay SMTP o IdP interno:
+
+```bash
+OUTBOUND_ALLOWED_HOSTS=ldap.corp.example.com:636,idp.example.org
+OUTBOUND_ALLOW_PRIVATE_CIDRS=10.20.0.0/16
+```
+
+Usá el rango más chico posible; el servidor arranca con una advertencia si no está vacía. Nunca incluyas `169.254.0.0/16`. Los tests e2e habilitan el loopback con esta misma variable.
+
+**Fuera de este control.** El SMTP del operador (variables `SMTP_*`) y Redis/PostgreSQL son configuración del operador, no de un admin de tenant; los protege la NetworkPolicy de egress.

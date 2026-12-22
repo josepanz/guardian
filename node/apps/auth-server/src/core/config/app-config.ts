@@ -148,6 +148,11 @@ export interface AppConfig {
   readonly outbound: {
     /** `host` o `host:puerto` permitidos; vacío = ninguna salida (fallo cerrado). */
     readonly allowedHosts: readonly string[];
+    /**
+     * CIDR de redes no públicas a las que SÍ se permite salir (LDAP/SMTP/IdP interno). Vacío =
+     * ninguna: loopback, privadas, link-local y metadata cloud quedan bloqueadas (anti-SSRF).
+     */
+    readonly allowPrivateCidrs: readonly string[];
     readonly timeoutMs: number;
     readonly maxResponseBytes: number;
     readonly breakerFailures: number;

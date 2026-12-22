@@ -5,6 +5,7 @@ import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 plugins {
     `java-library`
     `maven-publish`
+    signing
     id("com.diffplug.spotless")
 }
 
@@ -127,11 +128,22 @@ publishing {
                 scm {
                     url.set("https://github.com/josepanz/guardian")
                     connection.set("scm:git:https://github.com/josepanz/guardian.git")
+                    developerConnection.set("scm:git:ssh://git@github.com/josepanz/guardian.git")
+                }
+                issueManagement {
+                    system.set("GitHub")
+                    url.set("https://github.com/josepanz/guardian/issues")
                 }
             }
         }
     }
     repositories {
+        // Staging local para Maven Central (Central Portal): `publishAllPublicationsToCentralStagingRepository`
+        // deja el layout Maven con checksums; el workflow de release lo comprime y lo sube (docs/PUBLICACION.md).
+        maven {
+            name = "CentralStaging"
+            url = uri(rootProject.layout.buildDirectory.dir("central-staging"))
+        }
         maven {
             name = "GitHubPackages"
             url = uri("https://maven.pkg.github.com/josepanz/guardian")
@@ -141,4 +153,16 @@ publishing {
             }
         }
     }
+}
+
+// Firma GPG (Maven Central la exige). Solo con SIGNING_KEY (armored) en el entorno o -PsigningKey; sin clave
+// (builds locales y CI normales) la firma se omite y nada falla.
+val signingKey = providers.environmentVariable("SIGNING_KEY").orElse(providers.gradleProperty("signingKey"))
+val signingPassword = providers.environmentVariable("SIGNING_PASSWORD").orElse(providers.gradleProperty("signingPassword"))
+signing {
+    isRequired = signingKey.isPresent
+    if (signingKey.isPresent) {
+        useInMemoryPgpKeys(signingKey.get(), signingPassword.orNull)
+    }
+    sign(publishing.publications["maven"])
 }
