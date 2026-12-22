@@ -1,7 +1,9 @@
 # CI de despliegue: hadolint, docker compose config, kustomize de los 3 overlays y build de las 4 imagenes;
 # ademas construye la imagen `guardian-standalone` (un solo servicio) y la prueba con 512 MB y dos instancias;
 # ademas levanta el stack con compose (perfil full), espera los healthchecks (humo extremo a extremo) y corre
-# `guardian-seed` dentro de la imagen distroless (perfil seed), dos veces para probar que es idempotente.
+# `guardian-seed` dentro de la imagen distroless (perfil seed), dos veces para probar que es idempotente;
+# ademas valida el chart de Helm (lint, template de las dos topologias, kubeconform sobre el chart y los overlays
+# de kustomize) y lo instala de verdad en kind (humo con la imagen standalone y Postgres).
 name: ci-deploy
 
 on:
@@ -68,6 +70,16 @@ jobs:
           docker compose --profile core config -q
           docker compose --profile full config -q
           docker compose --profile standalone config -q
+      - name: compose.standalone.yaml (config con valores de ejemplo)
+        run: |
+          d="$(mktemp -d)"
+          cp deploy/docker/compose.standalone.yaml "$d/"
+          mkdir "$d/secrets"
+          touch "$d/secrets/guardian_root_v1" "$d/secrets/guardian_admin_password"
+          cp deploy/docker/compose.standalone.env.example "$d/.env"
+          # Placeholder de CI (no es una credencial real).
+          sed -i 's/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=ci-only-placeholder/' "$d/.env"
+          docker compose -f "$d/compose.standalone.yaml" config -q
       - name: kustomize de los 3 overlays
         run: |
           for env in dev qa prod; do
@@ -81,6 +93,72 @@ jobs:
             'resources: [../prod]' 'components: [../../components/seed]' > "$tmp/kustomization.yaml"
           kubectl kustomize "$tmp" | grep -q 'name: guardian-seed$'
           rm -rf "$tmp"
+
+  helm:
+    name: helm lint, template y kubeconform
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      HELM_VERSION: "4.3.3"
+      HELM_SHA256: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
+      KUBECONFORM_VERSION: "0.8.0"
+      KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+      # Version de Kubernetes contra la que se validan los esquemas (la misma que el nodo de kind).
+      K8S_VERSION: "1.35.0"
+      CHART: deploy/helm/guardian
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: helm y kubeconform (binarios oficiales con checksum)
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fsSLO "https://get.helm.sh/helm-v${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm-v${HELM_VERSION}-linux-amd64.tar.gz" | sha256sum -c -
+          tar -xzf "helm-v${HELM_VERSION}-linux-amd64.tar.gz" -C "$HOME/bin" --strip-components=1 linux-amd64/helm
+          curl -fsSLO "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  kubeconform-linux-amd64.tar.gz" | sha256sum -c -
+          tar -xzf kubeconform-linux-amd64.tar.gz -C "$HOME/bin" kubeconform
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: helm lint --strict (valores de prueba de las dos topologias y con HPA y ExternalSecret)
+        run: |
+          for f in split-values standalone-values split-hpa-external-values; do
+            helm lint "$CHART" --strict -f "$CHART/ci/$f.yaml"
+          done
+          helm lint "$CHART" --strict -f "$CHART/ci/kind-values.yaml" \
+            --set-string secrets.masterKeys.v1=0000000000000000000000000000000000000000000000000000000000000000
+      - name: El chart rechaza configuraciones inseguras o incompletas
+        run: |
+          # Cada caso DEBE fallar al renderizar.
+          must_fail() {
+            if helm template t "$CHART" "$@" > /dev/null 2>&1; then
+              echo "::error::deberia fallar y no fallo: helm template $*"; exit 1
+            fi
+          }
+          sa="-f $CHART/ci/standalone-values.yaml"
+          must_fail                                                  # sin URL ni Secret
+          must_fail $sa --set redis.enabled=false                    # 2 replicas sin Redis
+          must_fail $sa --set masterKey.provider=env                 # env sin allowEnvInProduction
+          must_fail $sa --set image.tag=latest                       # tag latest
+          must_fail $sa --set secrets.existingSecret=                # sin fuente de secretos
+          must_fail $sa --set authServer.autoscaling.enabled=true    # HPA en standalone
+          must_fail -f "$CHART/ci/split-values.yaml" --set config.loginUiUrl=https://auth.example.com
+      - name: helm template de las dos topologias y kubeconform -strict
+        run: |
+          for f in split-values standalone-values split-hpa-external-values; do
+            helm template t "$CHART" --namespace guardian -f "$CHART/ci/$f.yaml" > "/tmp/$f.yaml"
+            echo "== $f: $(grep -c '^kind:' "/tmp/$f.yaml") recursos"
+            # ExternalSecret es un CRD (no hay esquema en el catalogo por defecto): se omite solo ese tipo.
+            kubeconform -strict -summary -kubernetes-version "$K8S_VERSION" -ignore-missing-schemas "/tmp/$f.yaml"
+          done
+      - name: kubeconform -strict de los overlays de kustomize
+        run: |
+          for env in dev qa prod; do
+            kubectl kustomize "deploy/k8s/overlays/$env" \
+              | kubeconform -strict -summary -kubernetes-version "$K8S_VERSION" -ignore-missing-schemas -
+          done
 
   images:
     name: build de imagenes y humo con compose
@@ -243,3 +321,122 @@ jobs:
       - name: Bajar
         if: always()
         run: docker rm -f guardian-a guardian-b
+
+  kind-smoke:
+    name: chart de Helm en kind (standalone) y humo
+    needs: [helm, gate]
+    if: ${{ !cancelled() && needs.helm.result == 'success' && needs.gate.outputs.heavy != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    env:
+      HELM_VERSION: "4.3.3"
+      HELM_SHA256: 6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
+      KIND_VERSION: "0.33.0"
+      KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+      KIND_NODE: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
+      POSTGRES_IMAGE: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+      IMAGE: local/josepanz/guardian-standalone:ci
+      CHART: deploy/helm/guardian
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: helm y kind (binarios oficiales con checksum)
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fsSLO "https://get.helm.sh/helm-v${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm-v${HELM_VERSION}-linux-amd64.tar.gz" | sha256sum -c -
+          tar -xzf "helm-v${HELM_VERSION}-linux-amd64.tar.gz" -C "$HOME/bin" --strip-components=1 linux-amd64/helm
+          curl -fsSLO "https://github.com/kubernetes-sigs/kind/releases/download/v${KIND_VERSION}/kind-linux-amd64"
+          echo "${KIND_SHA256}  kind-linux-amd64" | sha256sum -c -
+          install -m 0755 kind-linux-amd64 "$HOME/bin/kind"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Construir la imagen standalone (cache compartida con el job standalone)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/docker/standalone.Dockerfile
+          target: runtime
+          load: true
+          tags: ${{ env.IMAGE }}
+          build-args: |
+            VERSION=0.0.0-ci
+            REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=standalone
+      - name: Cluster kind
+        run: |
+          kind create cluster --name guardian --image "$KIND_NODE" --wait 120s
+          kind load docker-image "$IMAGE" --name guardian
+      - name: Postgres pineado dentro del cluster
+        run: |
+          kubectl apply -f - <<EOF
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata: { name: postgres }
+          spec:
+            replicas: 1
+            selector: { matchLabels: { app: postgres } }
+            template:
+              metadata: { labels: { app: postgres } }
+              spec:
+                containers:
+                  - name: postgres
+                    image: ${POSTGRES_IMAGE}
+                    env:
+                      - { name: POSTGRES_USER, value: guardian }
+                      # Placeholder de CI (no es una credencial real).
+                      - { name: POSTGRES_PASSWORD, value: ci-only-placeholder }
+                      - { name: POSTGRES_DB, value: guardian }
+                    ports: [{ containerPort: 5432 }]
+                    readinessProbe:
+                      exec: { command: [pg_isready, -U, guardian, -d, guardian] }
+                      periodSeconds: 3
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata: { name: postgres }
+          spec:
+            selector: { app: postgres }
+            ports: [{ port: 5432 }]
+          EOF
+          kubectl rollout status deploy/postgres --timeout=180s
+      - name: Instalar el chart (topology standalone, migra al arrancar)
+        run: |
+          # Master key efimera por corrida: nunca una constante en el repo.
+          ROOT_KEY="$(openssl rand -hex 32)"
+          echo "::add-mask::$ROOT_KEY"
+          helm install guardian "$CHART" -f "$CHART/ci/kind-values.yaml" \
+            --set image.registry=local --set image.tag=ci \
+            --set-string "secrets.masterKeys.v1=$ROOT_KEY" \
+            --wait --timeout 8m
+      - name: Humo - /health/ready, discovery y contexto de seguridad (readOnlyRootFilesystem)
+        run: |
+          kubectl port-forward svc/guardian-standalone 3000:80 > /tmp/pf.log 2>&1 &
+          pf=$!
+          trap 'kill $pf 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:3000/health/ready > /dev/null 2>&1 && break
+            [ "$i" = 30 ] && { echo "::error::/health/ready no respondio"; cat /tmp/pf.log; exit 1; }
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3000/health/ready
+          curl -fsS http://127.0.0.1:3000/.well-known/openid-configuration | grep -q '"issuer":"https://auth.example.com"'
+          curl -fsS http://127.0.0.1:3000/.well-known/jwks.json | grep -q '"keys"'
+          test "$(kubectl get deploy guardian-standalone -o jsonpath='{.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem}')" = true
+          kubectl logs deploy/guardian-standalone | grep -i 'prisma migrate deploy'
+      - name: Reinicio (la migracion al arrancar es idempotente)
+        run: |
+          kubectl rollout restart deploy/guardian-standalone
+          kubectl rollout status deploy/guardian-standalone --timeout=300s
+      - name: Diagnostico si falla
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl describe pods -l app.kubernetes.io/instance=guardian || true
+          kubectl logs deploy/guardian-standalone --tail=150 || true
+      - name: Bajar el cluster
+        if: always()
+        run: kind delete cluster --name guardian
