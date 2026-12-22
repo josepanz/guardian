@@ -310,12 +310,17 @@ export function AccountScreen(props: {
                 days={me.passwordDaysRemaining ?? 0}
                 expiresAt={me.passwordExpiresAt}
               />{" "}
-              <a href="#account-password">{t("account.password.change")}</a>
+              <a className="gd-button gd-button--secondary" href="#account-password">
+                {t("account.password.change")}
+              </a>
             </Notice>
           )}
           {me.missingName && (
             <Notice>
-              {t("notice.name")} <a href="#account-profile">{t("notice.completeName")}</a>
+              {t("notice.name")}{" "}
+              <a className="gd-button gd-button--secondary" href="#account-profile">
+                {t("notice.completeName")}
+              </a>
             </Notice>
           )}
         </section>

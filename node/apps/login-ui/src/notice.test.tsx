@@ -1,6 +1,8 @@
 // Avisos no bloqueantes (jsdom): paso `notice` tras el login (contraseña por vencer, nombre
 // faltante), "Más tarde" continúa el flujo, nada se muestra sin autenticar, y en "Mi cuenta" el
 // banner de vencimiento, el aviso de nombre y la edición del nombre.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -189,6 +191,13 @@ describe("Mi cuenta: avisos y nombre", () => {
     expect(within(banner).getByRole("link", { name: "Completar mi nombre" })).toHaveAttribute(
       "href",
       "#account-profile",
+    );
+    // estilo de botón (sin el subrayado de un enlace suelto) y el CSS lo quita de los <a> botón
+    expect(within(banner).getByRole("link", { name: "Completar mi nombre" })).toHaveClass(
+      "gd-button",
+    );
+    expect(readFileSync(join(process.cwd(), "src", "styles.css"), "utf8")).toMatch(
+      /a\.gd-button\s*\{[^}]*text-decoration:\s*none/,
     );
     expect(screen.getByText("Sin nombre")).toBeInTheDocument();
     expect(screen.queryByLabelText("Correo electrónico")).not.toBeInTheDocument();

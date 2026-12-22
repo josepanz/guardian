@@ -181,6 +181,13 @@ label {
   cursor: pointer;
 }
 
+/* Un enlace con aspecto de botón: sin subrayado y centrado, igual que el <button>. */
+a.gd-button {
+  display: inline-block;
+  text-align: center;
+  text-decoration: none;
+}
+
 .gd-button--secondary {
   background: transparent;
   color: var(--gd-primary);
@@ -437,4 +444,10 @@ fieldset legend {
     align-items: center;
     min-height: 44px;
   }
+}
+
+/* Acción dentro de un aviso: botón compacto junto al texto. */
+.gd-notice .gd-button {
+  margin-inline-start: 0.5rem;
+  padding: 0.35rem 0.9rem;
 }
