@@ -416,6 +416,16 @@ fieldset legend {
     min-height: 44px;
   }
 
+  .gd-check {
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .gd-check input[type="checkbox"] {
+    inline-size: 1.4rem;
+    block-size: 1.4rem;
+  }
+
   .gd-links {
     flex-wrap: wrap;
     gap: 0.25rem 1rem;

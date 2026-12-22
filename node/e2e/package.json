@@ -10,8 +10,9 @@
   },
   "scripts": {
     "test:e2e": "playwright test",
+    "walkthrough": "playwright test -c walkthrough/playwright.config.ts",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p walkthrough"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

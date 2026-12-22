@@ -677,3 +677,23 @@ OUTBOUND_ALLOW_PRIVATE_CIDRS=10.20.0.0/16
 Usá el rango más chico posible; el servidor arranca con una advertencia si no está vacía. Nunca incluyas `169.254.0.0/16`. Los tests e2e habilitan el loopback con esta misma variable.
 
 **Fuera de este control.** El SMTP del operador (variables `SMTP_*`) y Redis/PostgreSQL son configuración del operador, no de un admin de tenant; los protege la NetworkPolicy de egress.
+
+## Recorrido de QA con Playwright (demo local)
+
+`node/e2e/walkthrough/` es un proyecto Playwright **aparte de los e2e del pipeline** (no corre en el CI): recorre contra una demo ya levantada (`http://localhost:3000`, UIs servidas por el auth-server) todas las pantallas de login-ui, Mi cuenta y admin-console, con capturas de página completa, y falla si encuentra errores de consola, respuestas HTTP >= 400 inesperadas, claves i18n sin traducir o scroll horizontal en móvil (390 px), tablet (768 px) y escritorio (1440 px).
+
+```bash
+pnpm --filter ./e2e exec playwright test -c walkthrough/playwright.config.ts
+# o: pnpm --filter ./e2e walkthrough
+```
+
+| Variable           | Para qué                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------- |
+| `WALK_BASE_URL`    | Origen de la demo (por defecto `http://localhost:3000`)                                              |
+| `WALK_DEMO_DIR`    | Carpeta con `.qa-admin-password`, `.demo-users-password`, `demo.env` y `ui/`                         |
+| `WALK_OUT_DIR`     | Capturas y `hallazgos.jsonl` (por defecto `D:\guardian-qa\recorrido\capturas`)                       |
+| `WALK_RESULTS_DIR` | Artefactos de Playwright (por defecto `D:\guardian-qa\recorrido\test-results`)                       |
+| `WALK_UI_BUILD=1`  | Sirve los assets de las UIs desde `node/apps/*/dist` sin reiniciar la demo (solo para el responsive) |
+| `WALK_KEEP=1`      | No borra capturas ni hallazgos de la corrida anterior (encadenar corridas)                           |
+
+Detalles que conviene saber: el proveedor de notificaciones `console` nunca escribe los códigos en el log, así que `support/issue-token.mjs` emite el token de verificación o de reset como lo haría el servidor (HMAC con la master key de desarrollo) y lo inserta en la base de la demo; `support/demo-prepare.mjs` habilita el autoregistro del tenant `demo` (no hay pantalla de admin para ese ajuste). Los intentos de login fallidos suman al bloqueo por IP del servidor, por eso `99-login-errores.walk.ts` va último y hace pocos; no repetir la corrida en ráfaga. qa.admin enrola TOTP la primera vez y guarda el secreto en `D:\guardian-qa\recorrido\.qa-admin-totp.json`.

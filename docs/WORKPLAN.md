@@ -1136,3 +1136,12 @@ Respondé con el reporte del §5.12.
 Hecho: eventos `user.disabled`/`user.enabled`/`role.changed` y blueprints con tag automático (21a); despliegue en cualquier plataforma con Helm, compose, PaaS y guía de decisión (21b); publicación opcional en npmjs, Maven Central y chart OCI (21c); kit de pentest y su automatización (21d); anti-SSRF por IP con pinning (21e).
 
 **Sin validar en vivo en toda la oleada** (no hay Docker ni Kubernetes en el equipo de desarrollo; todo lo siguiente lo certifica el CI o una prueba manual del dueño): humo de `kind` con `HOME=/tmp` y `readOnlyRootFilesystem` (21b), `docker compose` de `compose.standalone.yaml` y de `compose.pentest.yaml`, Railway y Koyeb contra las plataformas reales (21b), subidas reales a npmjs, Central Portal y ghcr y el campo `deploymentState` del portal (21c), la primera corrida de `pentest.yml` y su `.zap/rules.tsv` (21d). El pentest en sí lo hace el equipo del dueño con este kit antes de desplegar; hasta que cierre con el criterio de salida de `ALCANCE.md` no se despliega.
+
+### Recorrido de QA, responsive y arreglos de front (rama `fix/login-ui-idioma-enlaces`)
+
+- [x] Recorrido Playwright completo (`node/e2e/walkthrough/`, ver capítulo 12): login-ui, Mi cuenta y admin-console en es/en, con capturas y chequeos de consola, HTTP e i18n.
+- [x] "Ver diff" de la auditoría de datos se abre en un diálogo modal accesible (foco, Escape, cerrar).
+- [x] `Cross-Origin-Embedder-Policy: credentialless` en las UIs (auth-server y nginx); el frame del captcha responde `Cross-Origin-Resource-Policy: cross-origin`.
+- [x] "Crear una cuenta" solo se ofrece si el tenant tiene autoregistro (`registrationEnabled` en la vista de la interacción).
+- [x] Responsive de admin-console y login-ui: sin scroll horizontal del documento en 390/768/1440 px, tablas con scroll contenido, menú en tira, objetivos táctiles de 44 px.
+- [ ] Pendiente de decisión: reactivar un tenant suspendido desde la consola (hoy responde 404 porque la guarda solo resuelve tenants activos).
