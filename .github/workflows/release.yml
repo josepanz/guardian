@@ -412,4 +412,8 @@ jobs:
       - name: Firma keyless del chart (cosign)
         env:
           REF: ${{ steps.push.outputs.ref }}
-        run: cosign sign --yes "$REF"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # cosign no lee la sesión de `helm registry login`: necesita la suya para subir la firma.
+          echo "$GH_TOKEN" | cosign login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          cosign sign --yes "$REF"
