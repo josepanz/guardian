@@ -160,6 +160,7 @@ describe("captcha: script, frame y rate limit", () => {
       expect(csp).not.toMatch(/frame-ancestors[^;]*(^|\s)\*(\s|;|$)/);
       expect(csp).toContain("worker-src blob:");
       expect(frame.headers["x-frame-options"]).toBeUndefined();
+      expect(frame.headers["cross-origin-resource-policy"]).toBe("cross-origin");
       expect(frame.text).toContain('data-parent-origin="https://app.example.org"');
 
       for (const origin of ["https://evil.example.com", "http://app.example.org", "javascript:1"]) {

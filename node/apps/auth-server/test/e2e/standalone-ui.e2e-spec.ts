@@ -40,6 +40,7 @@ describe("modo standalone: SERVE_UI=true (e2e, sin base)", () => {
       expect(res.headers["x-content-type-options"]).toBe("nosniff");
       expect(res.headers["referrer-policy"]).toBe("no-referrer");
       expect(res.headers["cross-origin-opener-policy"]).toBe("same-origin");
+      expect(res.headers["cross-origin-embedder-policy"]).toBe("credentialless");
       expect(res.headers["permissions-policy"]).toBe("camera=(), microphone=(), geolocation=()");
     }
   });
