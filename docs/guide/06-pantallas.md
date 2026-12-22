@@ -47,7 +47,7 @@ Es una SPA React servida por nginx. El estado vive en la URL: el `interaction_id
 | `/device`                 | Código de un dispositivo | `device`                                          |
 | `/error` y cualquier otra | Error genérico           | `error`                                           |
 
-**Idiomas:** login-ui, el widget de captcha, las notificaciones y los nombres de auditoría están en `es`, `en` y `pt` (portugués de Brasil). Se elige por `?lang=` o por el idioma del navegador, y el respaldo es `es`.
+**Idiomas:** login-ui, el widget de captcha, las notificaciones y los nombres de auditoría están en `es`, `en` y `pt` (portugués de Brasil). Prioridad de elección: `?lang=` de la URL > preferencia guardada > idioma del navegador > `es`. Todas las pantallas de login-ui, incluida Mi cuenta, muestran arriba a la derecha un **selector de idioma** (`<label>` + `<select class="gd-lang-select">`, cada opción en su propio idioma: Español, English, Português). Al cambiarlo, la pantalla se traduce sin recargar, `<html lang>` se actualiza, se guarda la preferencia y se reescribe `lang` en la URL (`history.replaceState`) conservando `interaction_id`, `tenant`, `token` y el resto; al pasar de pantalla el idioma viaja en la URL. La preferencia es lo único que login-ui guarda en el navegador: `localStorage`, clave `guardian.lang`, validada contra `es`/`en`/`pt` al leer y al escribir (una guarda estática fija que solo `src/i18n/preference.ts` toca el almacenamiento). Si el cliente OAuth manda `ui_locales` en `/oauth2/authorize`, el servidor agrega `lang=<primer idioma soportado>` a la redirección a login-ui (ver [4a](04a-api-publica.md#get-oauth2authorize)). La consola de administración ya tenía su propio selector (ver 6.2).
 
 Textos personalizables en todas las pantallas de login-ui (por idioma `es`/`en`/`pt`, hasta 200 caracteres): `loginTitle`, `loginSubtitle`, `consentTitle` y `footer`. El resto de los textos sale de los diccionarios de la app. Tokens: los de la tabla de `docs/THEMING.md` (paleta, `radius`, `spacing`, `shadow`, `buttonStyle`, `logoPosition`, `logoUrl`, fuente).
 
@@ -94,6 +94,8 @@ sequenceDiagram
   margin-top: 1.5rem;
 }
 ```
+
+**Enlaces que conservan la interacción.** "Olvidé mi contraseña" (`/reset`) y "Crear cuenta" (`/register`) llevan `interaction_id`, `tenant` y `lang`; los "Volver a iniciar sesión" de registro, restablecimiento y verificación de correo regresan a `/login?interaction_id=…&lang=…`. Si se entra a `/login` **sin** `interaction_id` (URL tipeada, marcador viejo) no se muestra el error genérico sino "Iniciá sesión desde la aplicación", con un único enlace a **Mi cuenta** (`/account`, ruta fija del mismo origen: ningún parámetro de la URL se usa como destino, así que no hay open redirect). El resto de las pantallas con interacción (`/consent`, `/terms`, `/notice`, `/mfa`, `/mfa/enroll`, `/stepup`) sin `interaction_id` siguen mostrando el error genérico.
 
 ### Registro (`/register?tenant=<slug>`) — `login`
 

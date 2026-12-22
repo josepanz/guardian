@@ -80,7 +80,7 @@ Las variables inline que pone el branding **ganan** a las del CSS por defecto; p
 
 ## 5. Clases estables
 
-**login-ui** (raíz `.gd-page`): `gd-page`, `gd-skip-link`, `gd-card`, `gd-card--wide`, `gd-logo`, `gd-title`, `gd-footer`, `gd-field`, `gd-input`, `gd-field-error`, `gd-button`, `gd-button--secondary`, `gd-actions`, `gd-links`, `gd-alert`, `gd-alert-region`, `gd-notice`, `gd-hint`, `gd-muted`, `gd-federation`, `gd-passkey`, `gd-captcha`, `gd-methods`, `gd-qr`, `gd-recovery-codes`, `gd-list`, `gd-profile`, `gd-scopes`, `gd-stepup`.
+**login-ui** (raíz `.gd-page`): `gd-page`, `gd-skip-link`, `gd-card`, `gd-card--wide`, `gd-logo`, `gd-title`, `gd-footer`, `gd-lang`, `gd-lang-label`, `gd-lang-select`, `gd-field`, `gd-input`, `gd-field-error`, `gd-button`, `gd-button--secondary`, `gd-actions`, `gd-links`, `gd-alert`, `gd-alert-region`, `gd-notice`, `gd-hint`, `gd-muted`, `gd-federation`, `gd-passkey`, `gd-captcha`, `gd-methods`, `gd-qr`, `gd-recovery-codes`, `gd-list`, `gd-profile`, `gd-scopes`, `gd-stepup`.
 
 **admin-console** (raíz `.gd-shell`): `gd-shell`, `gd-topbar`, `gd-who`, `gd-nav`, `gd-main`, `gd-skip-link`, `gd-title`, `gd-card`, `gd-logo`, `gd-table`, `gd-field`, `gd-input`, `gd-select`, `gd-check`, `gd-button`, `gd-button--secondary`, `gd-button--danger`, `gd-actions`, `gd-row-actions`, `gd-confirm`, `gd-filters`, `gd-chips`, `gd-alert`, `gd-alert-region`, `gd-alert-inline`, `gd-notice`, `gd-hint`, `gd-stepup`, `gd-secret`, `gd-secret-row`, `gd-profile`, `gd-branding`, `gd-preview`, `gd-diff`, `gd-label-row`, `gd-infotip`, `gd-infotip-button`, `gd-infotip-text`, `gd-tour-overlay`, `gd-tour-spot`, `gd-tour-popover`, `gd-tour-title`, `gd-tour-progress`.
 

@@ -187,6 +187,8 @@ Los estados públicos son 400, 401, 403, 404, 405, 409, 413, 415, 422, 429 y 503
 
 Públicos, `Cache-Control: public, max-age=300`. El segundo es el RFC 8414 (sin los campos exclusivos de OIDC). Anuncian solo lo implementado.
 
+**`ui_locales`:** lista separada por espacios en orden de preferencia (`pt-BR fr en`); se compara la parte primaria de cada etiqueta contra la lista cerrada `es`/`en`/`pt` (máx. 256 caracteres). El primero soportado se guarda con la interacción y se agrega como `lang` a las redirecciones a login-ui (`/login?interaction_id=…&lang=pt`); si ninguno está soportado, no se agrega nada y login-ui usa su propia detección. Un idioma elegido a mano en la pantalla prevalece sobre el del navegador pero no sobre el `lang` explícito de la URL.
+
 ```bash
 curl -s https://auth.example.com/.well-known/openid-configuration
 ```
@@ -293,6 +295,7 @@ Inicia authorization code con **PKCE S256 obligatorio**. Siempre responde `302`;
 | `prompt`                                  | No            | `none`, `login`, `consent`, `select_account` (`none` no se combina con otros)     |
 | `max_age`                                 | No            | Entero; exige autenticación más reciente                                          |
 | `acr_values`                              | No            | `urn:guardian:acr:1`, `:2` o `:3`                                                 |
+| `ui_locales`                              | No            | Idiomas preferidos (OIDC Core §3.1.2.1); el primero en `es`/`en`/`pt` se propaga  |
 | `resource` / `audience`                   | No            | Audiencia del access token (RFC 8707); un recurso registrado agrega `permissions` |
 | `dpop_jkt`                                | No            | Thumbprint DPoP de 43 caracteres base64url                                        |
 | `request_uri`                             | No            | Referencia obtenida en `/oauth2/par`                                              |
@@ -802,7 +805,7 @@ curl -sS https://auth.example.com/v1/native/login/start \
        "code_challenge_method":"S256","state":"st-1","nonce":"n-1"}'
 ```
 
-Cuerpo: `client_id` y `redirect_uri` (exacta, o loopback con puerto variable), `code_challenge` (43 a 128) y `code_challenge_method` (**solo `S256`**) son obligatorios; `scope`, `state`, `nonce`, `acr_values` y `prompt` (`login`; `none` da `login_required`; `consent` y `select_account` no existen sin pantallas) son opcionales; `ui_locales` se acepta y se ignora.
+Cuerpo: `client_id` y `redirect_uri` (exacta, o loopback con puerto variable), `code_challenge` (43 a 128) y `code_challenge_method` (**solo `S256`**) son obligatorios; `scope`, `state`, `nonce`, `acr_values` y `prompt` (`login`; `none` da `login_required`; `consent` y `select_account` no existen sin pantallas) son opcionales; `ui_locales` se acepta y se ignora (solo aplica al `/authorize` de navegador).
 
 ```json
 {
