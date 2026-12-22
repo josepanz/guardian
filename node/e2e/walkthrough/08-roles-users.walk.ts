@@ -5,6 +5,7 @@ import { expect, test } from "./support/fixtures";
 import { totp } from "../tests/helpers";
 import { act, loginAdmin } from "./support/admin";
 import { confirmDelete, includeDeleted } from "./support/admin-ui";
+import { WIDTHS, audit } from "./support/responsive";
 import { RUN_ID, pace, probe, settle, shot, type Probe } from "./support/helpers";
 
 const ROLE = `walk-rolmfa-${RUN_ID}`;
@@ -112,6 +113,11 @@ test("login con el rol que exige MFA: la persona enrola TOTP en el acto y entra"
   }
   await expect(enroll).toBeVisible();
   await shot(pg, "login-enrolar-mfa-exigido");
+  for (const w of WIDTHS) {
+    await pg.setViewportSize({ width: w.width, height: w.height });
+    await audit(pg, "login-enrolar-mfa", w);
+  }
+  await pg.setViewportSize({ width: 1280, height: 720 });
   await pg.getByRole("button", { name: "App autenticadora" }).click();
   const secret = ((await pg.locator("code").first().textContent()) ?? "").trim();
   expect(secret).toMatch(/^[A-Z2-7]{16,}$/);

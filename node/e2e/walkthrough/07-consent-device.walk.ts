@@ -6,6 +6,7 @@ import { type Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { loginAdmin } from "./support/admin";
 import { createOAuthClient } from "./support/admin-ui";
+import { WIDTHS, audit } from "./support/responsive";
 import { BASE, DEMO_PASSWORD, RUN_ID, pace, probe, settle, shot } from "./support/helpers";
 
 const CALLBACK = "http://127.0.0.1:4002/callback";
@@ -117,6 +118,12 @@ test("consentimiento: authorize -> login -> pantalla de consentimiento -> permit
   await expect(page.getByText(NAME).first()).toBeVisible();
   await expect(page.getByText("Permisos solicitados")).toBeVisible();
   await shot(page, "consentimiento");
+  // responsive de la pantalla de consentimiento en los 3 anchos
+  for (const w of WIDTHS) {
+    await page.setViewportSize({ width: w.width, height: w.height });
+    await audit(page, "consentimiento", w);
+  }
+  await page.setViewportSize({ width: 1366, height: 900 });
   await page.getByRole("button", { name: "Permitir" }).click();
   await page.waitForURL((u) => u.toString().startsWith(CALLBACK));
   const cb = new URL(page.url());
