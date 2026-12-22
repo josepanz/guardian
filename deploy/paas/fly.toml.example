@@ -1,7 +1,7 @@
 # fly.toml de EJEMPLO para guardian en un solo servicio (imagen `guardian-standalone`). Copialo a fly.toml.
 #   fly launch --no-deploy --copy-config
 #   fly secrets set GUARDIAN_DATABASE_URL='postgresql://USUARIO:CLAVE@HOST:5432/DB?sslmode=require&connection_limit=5' \
-#       GUARDIAN_ROOT_V1="$(openssl rand -hex 32)" \
+#       GUARDIAN_ROOT_V1="$(openssl rand -hex 32)" TRUSTED_PROXIES='<rango medido, cap. 3.20>' \
 #       GUARDIAN_SEED_ADMIN_EMAIL=admin@example.com GUARDIAN_SEED_ADMIN_PASSWORD='(12 a 128 caracteres)'
 #   fly deploy
 # Los secretos NUNCA van en este archivo. Dominio de ejemplo: example.com (reemplazalo por el tuyo).
@@ -9,7 +9,7 @@ app = "guardian-example"
 primary_region = "iad"
 
 [build]
-  image = "ghcr.io/OWNER/guardian-standalone:1.0.0"
+  image = "ghcr.io/josepanz/guardian-standalone:1.10.0"
 
 [env]
   NODE_ENV = "production"
@@ -23,6 +23,10 @@ primary_region = "iad"
   GUARDIAN_SEED_TENANT_SLUG = "platform"
   GUARDIAN_SEED_CONFIRM = "platform"
   NODE_OPTIONS = "--max-old-space-size=320"
+  # TRUSTED_PROXIES va como secreto o variable segun lo MEDIDO en tu app (docs/guide/03, cap. 3.20): Fly Proxy
+  # agrega Fly-Client-IP y X-Forwarded-For; medi el salto con un servicio "echo" y fija un CIDR angosto
+  # (nunca 0.0.0.0/0): `fly secrets set TRUSTED_PROXIES='<rango medido>'`. Si falta, el servidor no confia en
+  # X-Forwarded-For: todos los usuarios comparten la IP del proxy y el mismo limite de intentos de login.
   # Sin SMS: canal apagado a proposito. El email es obligatorio en produccion (SMTP de un proveedor gratuito;
   # SMTP_USER y SMTP_PASSWORD van como secretos: `fly secrets set`).
   NOTIFY_SMS_PROVIDERS = "none"

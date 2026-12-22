@@ -1,0 +1,16 @@
+{{- /* Con una sola replica un PDB con minAvailable 1 bloquea los drains de nodo: solo se crea con mas de una. */ -}}
+{{- if and .Values.pdb.enabled (gt (int (include "guardian.serverMaxReplicas" .)) 1) }}
+{{- $c := ternary "standalone" "auth-server" (eq .Values.topology "standalone") }}
+{{- $ctx := dict "ctx" . "c" $c }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "guardian.cname" $ctx }}
+  labels:
+    {{- include "guardian.labels" $ctx | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "guardian.selectorLabels" $ctx | nindent 6 }}
+{{- end }}

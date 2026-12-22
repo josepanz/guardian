@@ -74,7 +74,7 @@ jobs:
           files="$(git diff --name-only "$dev_sha" "$HEAD_SHA")"
           say "- Archivos distintos entre develop@${dev_sha:0:9} y el head: $(echo "$files" | grep -c . || true)"
           if [ -z "$files" ]; then say "- Sin diferencias de archivos."; finish false; fi
-          release_re='^(CHANGELOG\.md|.+/CHANGELOG\.md|node/(apps|packages)/[^/]+/package\.json|node/package\.json|java/gradle\.properties)$'
+          release_re='^(CHANGELOG\.md|.+/CHANGELOG\.md|node/(apps|packages)/[^/]+/package\.json|node/package\.json|java/gradle\.properties|deploy/paas/render\.yaml|deploy/paas/fly\.toml\.example|deploy/docker/compose\.standalone\.yaml|deploy/k8s/.+/kustomization\.yaml|deploy/helm/guardian/Chart\.yaml)$'
           other="$(echo "$files" | grep -Ev "$release_re" || true)"
           if [ -n "$other" ]; then
             say "- Hay archivos que no son de release:"; say '```'; say "$(echo "$other" | head -20)"; say '```'
@@ -85,6 +85,11 @@ jobs:
             case "$f" in
               */package.json) pat='^[+-]  "version": ' ;;
               java/gradle.properties) pat='^[+-]version=' ;;
+              # Tag de imagen (set-version.mjs, solo estables): unicamente la linea del tag x.y.z.
+              deploy/paas/render.yaml|deploy/paas/fly.toml.example|deploy/docker/compose.standalone.yaml) pat='^[+-].*ghcr\.io/josepanz/guardian-[a-z-]+:[0-9]+\.[0-9]+\.[0-9]+"?$' ;;
+              # Chart de Helm: unicamente version y appVersion (x.y.z).
+              deploy/helm/guardian/Chart.yaml) pat='^[+-](version: [0-9]+\.[0-9]+\.[0-9]+|appVersion: "[0-9]+\.[0-9]+\.[0-9]+")$' ;;
+              deploy/k8s/*/kustomization.yaml|deploy/k8s/*/*/kustomization.yaml) pat='^[+-] +newTag: [0-9]+\.[0-9]+\.[0-9]+ # guardian-[a-z-]+$' ;;
               *) continue ;;
             esac
             bad="$(git diff -U0 "$dev_sha" "$HEAD_SHA" -- "$f" | grep -E '^[+-]' | grep -Ev '^(\+\+\+|---)' | grep -Ev "$pat" || true)"

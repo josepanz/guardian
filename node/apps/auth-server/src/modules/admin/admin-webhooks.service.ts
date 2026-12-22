@@ -125,6 +125,7 @@ export class AdminWebhooksService {
         const u = new URL(i.url);
         if (u.search !== "") urlOk = false;
         this.outbound.assertHostAllowed(u.host);
+        this.outbound.assertDestinationShape(u); // localhost, *.internal, IP literal no pública
       } catch {
         urlOk = false;
       }

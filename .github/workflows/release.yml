@@ -2,6 +2,9 @@
 # en ghcr con SBOM CycloneDX, firma cosign keyless y attestation de provenance.
 #   develop -> X.Y.Z-beta.N (canal beta)        qa -> X.Y.Z-rc.N (canal next)
 #   master  -> release estable X.Y.Z (CHANGELOG y versiones commiteados de vuelta con [skip ci]).
+# Registros publicos (APAGADOS por defecto): npmjs (PUBLISH_NPMJS + NPM_TOKEN) y Maven Central
+# (PUBLISH_MAVEN_CENTRAL + MAVEN_CENTRAL_* + SIGNING_*). Ver docs/PUBLICACION.md.
+# El chart de Helm se publica como OCI en ghcr.io/<owner>/charts en todos los canales.
 # El estable exige ademas la variable de repo STABLE_RELEASE_ENABLED=true (interruptor de emergencia).
 name: release
 
@@ -92,6 +95,66 @@ jobs:
           CHANNEL: ${{ needs.version.outputs.channel }}
         run: pnpm --filter "./packages/*" publish --no-git-checks --access restricted --tag "$CHANNEL"
 
+  publish-npmjs:
+    name: npm (npmjs.org, publico)
+    needs: version
+    # Apagado hasta que el dueno cree la variable PUBLISH_NPMJS=true y el secreto NPM_TOKEN (docs/PUBLICACION.md).
+    if: needs.version.outputs.version != '' && vars.PUBLISH_NPMJS == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Provenance (attestation firmada por OIDC) exigida por --provenance.
+      id-token: write
+    steps:
+      - name: Verificar el secreto NPM_TOKEN
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "::error::PUBLISH_NPMJS=true pero falta el secreto NPM_TOKEN"; exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ needs.version.outputs.version }}
+          persist-credentials: false
+      - run: corepack enable pnpm
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          registry-url: https://registry.npmjs.org
+      - name: Aplicar la version lockstep
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: node scripts/set-version.mjs "$VERSION"
+      - name: Instalar y compilar las librerias
+        working-directory: node
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter "./packages/*" build
+      - name: Apuntar publishConfig a npmjs (acceso publico)
+        # publishConfig del repo apunta a GitHub Packages (restricted); aqui se sobreescribe solo en el
+        # arbol de trabajo del job. Las apps (node/apps/*) son private y no se publican.
+        run: |
+          node -e '
+          const fs=require("fs"),path=require("path");
+          for (const d of fs.readdirSync("node/packages")) {
+            const f=path.join("node/packages",d,"package.json");
+            if (!fs.existsSync(f)) continue;
+            const j=JSON.parse(fs.readFileSync(f,"utf8"));
+            if (j.private) continue;
+            j.publishConfig={...j.publishConfig,registry:"https://registry.npmjs.org/",access:"public"};
+            fs.writeFileSync(f,JSON.stringify(j,null,2)+"\n");
+          }'
+      - name: Publicar con provenance y dist-tag igual al canal (beta, next o latest)
+        working-directory: node
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          CHANNEL: ${{ needs.version.outputs.channel }}
+        run: >
+          pnpm --filter "./packages/*" publish --no-git-checks --access public --provenance
+          --tag "$CHANNEL"
+
   publish-maven:
     name: maven (github packages)
     needs: version
@@ -121,6 +184,75 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew publish -Pversion="$VERSION" --max-workers=2 --stacktrace
+
+  publish-maven-central:
+    name: maven central (publico)
+    needs: version
+    # Apagado hasta que el dueno cree PUBLISH_MAVEN_CENTRAL=true y los secretos (docs/PUBLICACION.md).
+    if: needs.version.outputs.version != '' && vars.PUBLISH_MAVEN_CENTRAL == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Verificar los secretos
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          for v in MAVEN_CENTRAL_USERNAME MAVEN_CENTRAL_PASSWORD SIGNING_KEY SIGNING_PASSWORD; do
+            if [ -z "${!v}" ]; then
+              echo "::error::PUBLISH_MAVEN_CENTRAL=true pero falta el secreto $v"; exit 1
+            fi
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ needs.version.outputs.version }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - uses: ./.github/actions/maven-central-mirror
+      - name: Construir y firmar el bundle (pom, jar, sources, javadoc, .asc y checksums)
+        working-directory: java
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew centralBundle -Pversion="$VERSION" --max-workers=2 --stacktrace
+      - name: Subir al Central Portal (publicacion automatica, IRREVERSIBLE)
+        working-directory: java
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        run: |
+          token="$(printf '%s:%s' "$MAVEN_CENTRAL_USERNAME" "$MAVEN_CENTRAL_PASSWORD" | base64 -w0)"
+          echo "::add-mask::$token"
+          id="$(curl -fsS -X POST \
+            -H "Authorization: Bearer $token" \
+            -F "bundle=@build/central-bundle/central-bundle.zip" \
+            "https://central.sonatype.com/api/v1/publisher/upload?name=guardian-${VERSION}&publishingType=AUTOMATIC")"
+          echo "deployment id: $id"
+          # Espera el resultado de la validacion: PUBLISHING/PUBLISHED es exito; FAILED corta el job.
+          for i in $(seq 1 40); do
+            state="$(curl -fsS -X POST -H "Authorization: Bearer $token" \
+              "https://central.sonatype.com/api/v1/publisher/status?id=$id" |
+              sed -n 's/.*"deploymentState" *: *"\([A-Z]*\)".*/\1/p')"
+            echo "estado: $state"
+            case "$state" in
+              PUBLISHING|PUBLISHED) exit 0 ;;
+              FAILED) echo "::error::Central Portal rechazo el bundle (ver el deployment $id)"; exit 1 ;;
+            esac
+            sleep 15
+          done
+          echo "::error::tiempo agotado esperando la validacion del Central Portal"; exit 1
 
   publish-images:
     name: imagen ${{ matrix.image }}
@@ -227,3 +359,57 @@ jobs:
           subject-name: ${{ steps.name.outputs.ref }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+
+  publish-chart:
+    name: chart de helm (oci)
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      # Firma keyless (OIDC) del chart.
+      id-token: write
+    env:
+      # Helm 3 para el push: Helm 4 sube el manifiesto a ghcr pero falla al etiquetarlo
+      # ("failed to perform Tag on destination: not found"). lint/template siguen con Helm 4.
+      HELM_VERSION: "3.22.2"
+      HELM_SHA256: ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ needs.version.outputs.version }}
+          persist-credentials: false
+      - name: helm (binario oficial con checksum)
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fsSLO "https://get.helm.sh/helm-v${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm-v${HELM_VERSION}-linux-amd64.tar.gz" | sha256sum -c -
+          tar -xzf "helm-v${HELM_VERSION}-linux-amd64.tar.gz" -C "$HOME/bin" --strip-components=1 linux-amd64/helm
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: Empaquetar con la version del release (chart y appVersion)
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: helm package deploy/helm/guardian --version "$VERSION" --app-version "$VERSION" --destination dist
+      - name: Publicar en oci://ghcr.io/<owner>/charts
+        id: push
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          set -o pipefail
+          helm push "dist/guardian-${VERSION}.tgz" "oci://ghcr.io/${owner}/charts" 2>&1 | tee push.log
+          digest="$(sed -n 's/^Digest: //p' push.log)"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::helm push no informó un digest válido"
+            exit 1
+          fi
+          echo "ref=ghcr.io/${owner}/charts/guardian@${digest}" >> "$GITHUB_OUTPUT"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Firma keyless del chart (cosign)
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+        run: cosign sign --yes "$REF"

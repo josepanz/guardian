@@ -1,0 +1,25 @@
+topology: split
+config:
+  issuerUrl: https://auth.example.com
+  loginUiUrl: https://login.example.com
+  adminConsoleUrl: https://admin.example.com
+  notify:
+    emailFrom: no-reply@example.com
+    smtp: { host: smtp.example.com }
+secrets:
+  externalSecret:
+    enabled: true
+    secretStoreRef: { name: vault, kind: ClusterSecretStore }
+    data:
+      - { secretKey: GUARDIAN_DATABASE_URL, remoteRef: { key: guardian/db, property: url } }
+      - { secretKey: GUARDIAN_REDIS_URL, remoteRef: { key: guardian/redis, property: url } }
+masterKey:
+  provider: db
+  externalSecret:
+    enabled: true
+    data:
+      - { secretKey: kek_v1, remoteRef: { key: guardian/kek, property: v1 } }
+redis:
+  enabled: true
+authServer:
+  autoscaling: { enabled: true }

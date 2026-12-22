@@ -1,0 +1,120 @@
+{{- if not (include "guardian.isStandalone" .) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "guardian.fullname" . }}-ui-csp
+  labels:
+    {{- include "guardian.labels" (dict "ctx" . "c" "ui-csp") | nindent 4 }}
+data:
+  GUARDIAN_CSP_STYLE_ORIGINS: {{ .Values.config.csp.styleOrigins | quote }}
+  GUARDIAN_CSP_FONT_ORIGINS: {{ .Values.config.csp.fontOrigins | quote }}
+  GUARDIAN_CSP_IMG_ORIGINS: {{ .Values.config.csp.imgOrigins | quote }}
+{{- range $c, $v := dict "login-ui" .Values.loginUi "admin-console" .Values.adminConsole }}
+{{- $ctx := dict "ctx" $ "c" $c }}
+{{- $name := include "guardian.cname" $ctx }}
+{{- if $v.customCss }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-theme
+  labels:
+    {{- include "guardian.labels" $ctx | nindent 4 }}
+data:
+  custom.css: |
+    {{- $v.customCss | nindent 4 }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "guardian.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ $v.replicaCount }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "guardian.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "guardian.labels" $ctx | nindent 8 }}
+      annotations:
+        checksum/csp: {{ toJson $.Values.config.csp | sha256sum }}
+        {{- if $v.customCss }}
+        checksum/theme: {{ $v.customCss | sha256sum }}
+        {{- end }}
+        {{- with $.Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "guardian.serviceAccountName" $ }}
+      automountServiceAccountToken: false
+      {{- include "guardian.imagePullSecrets" $ | nindent 6 }}
+      securityContext:
+        {{- include "guardian.podSecurityContext" (dict "uid" 101 "fsGroup" false) | nindent 8 }}
+      {{- include "guardian.spread" (dict "ctx" $ "c" $c "replicas" $v.replicaCount) | nindent 6 }}
+      {{- include "guardian.scheduling" $ | nindent 6 }}
+      containers:
+        - name: nginx
+          image: {{ include "guardian.image" (dict "ctx" $ "image" $v.image) | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: AUTH_SERVER_UPSTREAM
+              value: http://{{ include "guardian.cname" (dict "ctx" $ "c" "auth-server") }}:{{ $.Values.authServer.service.port }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "guardian.fullname" $ }}-ui-csp
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          volumeMounts:
+            - { name: conf, mountPath: /etc/nginx/conf.d }
+            - { name: cache, mountPath: /var/cache/nginx }
+            - { name: tmp, mountPath: /tmp }
+            {{- if $v.customCss }}
+            - { name: theme, mountPath: /usr/share/nginx/html/theme, readOnly: true }
+            {{- end }}
+      volumes:
+        - { name: conf, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
+        - { name: cache, emptyDir: { sizeLimit: 64Mi } }
+        - { name: tmp, emptyDir: { sizeLimit: 16Mi } }
+        {{- if $v.customCss }}
+        - { name: theme, configMap: { name: {{ $name }}-theme } }
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "guardian.labels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "guardian.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - { name: http, port: 80, targetPort: http }
+{{- end }}
+{{- end }}

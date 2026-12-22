@@ -1,0 +1,54 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "guardian.fullname" . }}-config
+  labels:
+    {{- include "guardian.labels" (dict "ctx" . "c" "config") | nindent 4 }}
+data:
+  NODE_ENV: production
+  PORT: "3000"
+  LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  ISSUER_URL: {{ .Values.config.issuerUrl | quote }}
+  LOGIN_UI_URL: {{ .Values.config.loginUiUrl | quote }}
+  ADMIN_CONSOLE_URL: {{ .Values.config.adminConsoleUrl | quote }}
+  CORS_ALLOWED_ORIGINS: {{ join "," .Values.config.corsAllowedOrigins | quote }}
+  TRUSTED_PROXIES: {{ .Values.config.trustedProxies | quote }}
+  MASTER_KEY_PROVIDER: {{ .Values.masterKey.provider | quote }}
+  MASTER_KEY_ALLOW_ENV_IN_PRODUCTION: {{ .Values.masterKey.allowEnvInProduction | quote }}
+  {{- if eq .Values.masterKey.provider "file" }}
+  MASTER_KEY_FILES: {{ default (printf "1:%s/v1" .Values.masterKey.mountPath) .Values.masterKey.files | quote }}
+  {{- end }}
+  {{- if eq .Values.masterKey.provider "db" }}
+  GUARDIAN_KEK_FILES: {{ default (printf "1:%s/kek_v1" .Values.masterKey.mountPath) .Values.masterKey.kekFiles | quote }}
+  GUARDIAN_MASTER_KEY_BOOTSTRAP: {{ .Values.masterKey.bootstrap | quote }}
+  {{- end }}
+  NOTIFY_SMS_PROVIDERS: {{ .Values.config.notify.smsProviders | quote }}
+  NOTIFY_EMAIL_PROVIDERS: {{ .Values.config.notify.emailProviders | quote }}
+  {{- if eq .Values.config.notify.emailProviders "smtp" }}
+  NOTIFY_EMAIL_FROM: {{ .Values.config.notify.emailFrom | quote }}
+  SMTP_HOST: {{ .Values.config.notify.smtp.host | quote }}
+  SMTP_PORT: {{ .Values.config.notify.smtp.port | quote }}
+  {{- end }}
+  {{- if include "guardian.isStandalone" . }}
+  SERVE_UI: "true"
+  UI_STATIC_DIR: /app/ui
+  MIGRATE_ON_START: {{ .Values.standalone.migrateOnStart | quote }}
+  # La CLI de Prisma de la migracion al arrancar escribe su cache en HOME (filesystem de solo lectura).
+  HOME: /tmp
+  GUARDIAN_CSP_STYLE_ORIGINS: {{ .Values.config.csp.styleOrigins | quote }}
+  GUARDIAN_CSP_FONT_ORIGINS: {{ .Values.config.csp.fontOrigins | quote }}
+  GUARDIAN_CSP_IMG_ORIGINS: {{ .Values.config.csp.imgOrigins | quote }}
+  {{- if .Values.seed.enabled }}
+  SEED_ON_START: "true"
+  GUARDIAN_SEED_TENANT_SLUG: {{ .Values.seed.tenantSlug | quote }}
+  GUARDIAN_SEED_CONFIRM: {{ .Values.seed.tenantSlug | quote }}
+  GUARDIAN_SEED_ADMIN_EMAIL: {{ .Values.seed.adminEmail | quote }}
+  GUARDIAN_SEED_ADMIN_PASSWORD_FILE: /run/secrets/seed/admin-password
+  {{- end }}
+  {{- else }}
+  # La purga corre en el CronJob, no en cada pod.
+  PURGE_ENABLED: {{ not .Values.maintenance.enabled | quote }}
+  {{- end }}
+  {{- range $k, $v := .Values.config.extraEnv }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}

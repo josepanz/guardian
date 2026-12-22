@@ -10,7 +10,7 @@ services:
     image:
       # Imagen publicada con cada release (mismo numero de version que las otras cuatro). Si tu paquete de ghcr
       # es privado, agrega las credenciales del registro en el panel de Render.
-      url: ghcr.io/OWNER/guardian-standalone:1.0.0
+      url: ghcr.io/josepanz/guardian-standalone:1.10.0
     plan: free
     # Render inyecta PORT; el servidor lo lee. Sin Redis, sin disco: una sola instancia.
     numInstances: 1
@@ -53,6 +53,13 @@ services:
         sync: false # admin@example.com
       - key: GUARDIAN_SEED_ADMIN_PASSWORD
         sync: false # entre 12 y 128 caracteres; sin valor por defecto
+      # IP reales de los usuarios (rate limit de login, captcha, allowedIps). Render NO publica el rango de
+      # entrada de su balanceador (si suele ser privado, tipo 10.x): MEDILO con un servicio "echo" descartable
+      # en Render y copia el rango (CIDR angosto) que ves como origen de la conexion (docs/guide/03, cap. 3.20).
+      # Nunca 0.0.0.0/0. Si queda VACIO el servidor no confia en X-Forwarded-For: todos los usuarios llegan con
+      # la IP del balanceador, comparten el mismo limite de intentos de login y un solo atacante bloquea a todos.
+      - key: TRUSTED_PROXIES
+        sync: false # 10.0.0.0/8 (EJEMPLO: reemplazalo por lo medido)
       # Heap de V8 para ~512 MB (viene en la imagen; se deja explicito para poder ajustarlo).
       - key: NODE_OPTIONS
         value: --max-old-space-size=320

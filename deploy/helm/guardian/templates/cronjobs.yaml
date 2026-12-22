@@ -1,0 +1,48 @@
+{{- if and (not (include "guardian.isStandalone" .)) .Values.maintenance.enabled }}
+{{- range $name, $spec := dict "purge" (dict "schedule" $.Values.maintenance.purgeSchedule "cmd" "purge") "master-keys-retire" (dict "schedule" $.Values.maintenance.masterKeysSyncSchedule "cmd" "master-keys-sync") }}
+{{- $ctx := dict "ctx" $ "c" $name }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "guardian.cname" $ctx }}
+  labels:
+    {{- include "guardian.labels" $ctx | nindent 4 }}
+spec:
+  schedule: {{ $spec.schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            {{- include "guardian.labels" $ctx | nindent 12 }}
+        spec:
+          serviceAccountName: {{ include "guardian.serviceAccountName" $ }}
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          {{- include "guardian.imagePullSecrets" $ | nindent 10 }}
+          securityContext:
+            {{- include "guardian.podSecurityContext" (dict "uid" 65532 "fsGroup" true) | nindent 12 }}
+          {{- include "guardian.scheduling" $ | nindent 10 }}
+          containers:
+            - name: task
+              image: {{ include "guardian.image" (dict "ctx" $ "image" $.Values.authServer.image) | quote }}
+              imagePullPolicy: {{ $.Values.image.pullPolicy }}
+              command: ["/nodejs/bin/node", "dist/cli/maintenance.js", {{ $spec.cmd | quote }}]
+              {{- include "guardian.serverEnvFrom" $ | nindent 14 }}
+              resources:
+                {{- toYaml $.Values.maintenance.resources | nindent 16 }}
+              securityContext:
+                {{- include "guardian.containerSecurityContext" $ | nindent 16 }}
+              volumeMounts:
+                {{- include "guardian.serverMounts" $ | nindent 16 }}
+          volumes:
+            {{- include "guardian.serverVolumes" $ | nindent 12 }}
+{{- end }}
+{{- end }}
