@@ -645,10 +645,12 @@ describe("política de doble control y reglas de mapeo", () => {
       if (c.path === `${T}/maker-checker/policy`) return c.method === "PUT" ? POLICY : POLICY;
       return page([]);
     });
-    expect(await screen.findByText(/master-key.rotate, master-key.retire/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Rotar la master key, Retirar la master key/),
+    ).toBeInTheDocument();
     await user.click(screen.getByLabelText("Doble control activo"));
-    await user.click(screen.getByLabelText("role.assign"));
-    await user.click(screen.getByLabelText("permission.grant"));
+    await user.click(screen.getByLabelText("Asignar rol"));
+    await user.click(screen.getByLabelText("Otorgar permiso"));
     await user.click(screen.getByRole("button", { name: "Guardar política" }));
     await waitFor(() => {
       expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
