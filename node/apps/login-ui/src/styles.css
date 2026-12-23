@@ -392,6 +392,8 @@ h3 {
 
 .gd-profile dd {
   margin: 0;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .gd-notice {

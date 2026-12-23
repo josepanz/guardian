@@ -542,4 +542,10 @@ describe("Mi cuenta: cerrar sesión", () => {
       /@media \(max-width: 40rem\) \{ \.gd-account-logout \.gd-button \{ inline-size: 100%;/,
     );
   });
+
+  it("el perfil parte los textos largos (un correo largo no genera scroll horizontal en móvil)", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/styles.css"), "utf8").replace(/\s+/g, " ");
+    expect(css).toMatch(/\.gd-profile dd \{[^}]*overflow-wrap: anywhere/);
+    expect(css).toMatch(/\.gd-profile dd \{[^}]*min-inline-size: 0/);
+  });
 });
