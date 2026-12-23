@@ -7,6 +7,8 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import type { NextFunction, Request, Response } from "express";
 import helmet from "helmet";
 import { grsRawBodyMiddleware, rawBodySaver } from "@josepanz/guardian-core";
+import { jsonVerify } from "../common/http/json-depth";
+import { rejectNulMiddleware } from "../common/http/reject-nul.middleware";
 import { createCorsMiddleware } from "../common/http/cors.middleware";
 import { requestContextMiddleware } from "../common/http/request-context.middleware";
 import type { AppConfig } from "../core/config";
@@ -50,17 +52,18 @@ export function configureApp(app: NestExpressApplication, config: AppConfig): vo
     }),
   );
   app.use(createCorsMiddleware(config.http.corsAllowedOrigins));
+  app.use(rejectNulMiddleware);
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader("Cache-Control", "no-store");
     next();
   });
   // Modo un solo servicio (opt-in): las UIs compiladas, en el mismo origen y con su propia CSP.
   if (config.ui.enabled) app.use(createStaticUiMiddleware(config.ui));
-  // GRS-1 firma el hash del cuerpo EXACTO: JSON y urlencoded lo conservan con `rawBodySaver` (verify
-  // del parser) y cualquier otro content-type (multipart, binario...) lo captura este middleware,
+  // GRS-1 firma el hash del cuerpo EXACTO: JSON (con tope de anidamiento) y urlencoded lo conservan con
+  // `rawBodySaver` (verify del parser) y cualquier otro content-type (multipart, binario...) lo captura este middleware,
   // que va ANTES de los parsers y solo actúa en requests firmadas con GRS-1.
   app.use(grsRawBodyMiddleware({ limitBytes: config.http.bodyLimitBytes }));
-  app.useBodyParser("json", { limit: config.http.bodyLimitBytes, verify: rawBodySaver });
+  app.useBodyParser("json", { limit: config.http.bodyLimitBytes, verify: jsonVerify });
   app.useBodyParser("urlencoded", {
     limit: config.http.bodyLimitBytes,
     extended: false,
