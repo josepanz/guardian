@@ -3,6 +3,14 @@
 export { GuardianHttp, type FetchFn, type GuardianHttpOptions } from "./http.js";
 export { hasPermission, permissionMatches } from "./permissions.js";
 export {
+  attributeLabel,
+  sessionAttributes,
+  type AttributeType,
+  type AttributeValue,
+  type SelfAttributeField,
+  type SessionAttributes,
+} from "./attributes.js";
+export {
   GuardianProvider,
   RequirePermission,
   useGuardian,
