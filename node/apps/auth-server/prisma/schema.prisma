@@ -136,6 +136,7 @@ enum EmailRuleEffect {
 enum MapAction {
   assign_role
   add_claim
+  set_attribute
 
   @@map("map_action")
 }
@@ -303,6 +304,8 @@ model Tenant {
   name            String
   status          TenantStatus @default(active)
   settings        Json?
+  // Atributos extensibles del integrador (oleada 22): validados contra `attribute_definition`.
+  attributes      Json         @default("{}")
   // Perfil de firma de tokens del tenant; un cliente lo puede pisar con el suyo.
   tokenProfile    TokenProfile @default(classic) @map("token_profile")
   createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -318,26 +321,27 @@ model Tenant {
   checksum        String?
   changeSignature String?      @map("change_signature")
 
-  users            User[]
-  memberships      TenantMembership[]
-  identitySources  IdentitySource[]
-  identityRules    IdentitySourceRule[]
-  mapRules         IdentitySourceMapRule[]
-  clients          Client[]
-  sources          Source[]
-  consumers        Consumer[]
-  apiClients       ApiClient[]
-  clientProfiles   ClientProfile[]
-  roles            Role[]
-  captchaSites     CaptchaSite[]
-  webhookEndpoints WebhookEndpoint[]
-  webhookEvents    WebhookEvent[]
-  emailRulesets    EmailRuleset[]
-  emailRules       EmailRule[]
-  makerCheckerReqs MakerCheckerRequest[]
-  trustedIssuers   TrustedIssuer[]
-  resourceServers  ResourceServer[]
-  legalDocuments   LegalDocument[]
+  users                User[]
+  memberships          TenantMembership[]
+  identitySources      IdentitySource[]
+  identityRules        IdentitySourceRule[]
+  mapRules             IdentitySourceMapRule[]
+  clients              Client[]
+  sources              Source[]
+  consumers            Consumer[]
+  apiClients           ApiClient[]
+  clientProfiles       ClientProfile[]
+  roles                Role[]
+  captchaSites         CaptchaSite[]
+  webhookEndpoints     WebhookEndpoint[]
+  webhookEvents        WebhookEvent[]
+  emailRulesets        EmailRuleset[]
+  emailRules           EmailRule[]
+  makerCheckerReqs     MakerCheckerRequest[]
+  trustedIssuers       TrustedIssuer[]
+  resourceServers      ResourceServer[]
+  legalDocuments       LegalDocument[]
+  attributeDefinitions AttributeDefinition[]
 
   @@map("tenant")
 }
@@ -358,6 +362,8 @@ model User {
   // Claims agregados por las reglas `map` de su fuente de identidad (oleada 14f); se resincronizan en
   // cada login y solo salen en los tokens si su nombre sigue en la allowlist.
   mappedClaims     Json       @default("{}") @map("mapped_claims")
+  // Atributos extensibles del integrador (oleada 22): validados contra `attribute_definition`.
+  attributes       Json       @default("{}")
   createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt        DateTime?  @map("deleted_at") @db.Timestamptz(3)
@@ -558,6 +564,8 @@ model Client {
   // Atestación de app del login nativo (oleada 20c): `{ mode: off|shadow|enforce, android?, ios? }`.
   // Nulo = `off` (sin atestación). Solo tiene efecto en clientes nativos de confianza.
   attestation               Json?
+  // Atributos extensibles del integrador (oleada 22): validados contra `attribute_definition`.
+  attributes                Json             @default("{}")
   createdAt                 DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt                 DateTime?        @map("deleted_at") @db.Timestamptz(3)
@@ -1038,6 +1046,8 @@ model Role {
   // Rol de administración: asignarlo exige maker-checker cuando está activo.
   privileged      Boolean      @default(false)
   status          ConfigStatus @default(active)
+  // Atributos extensibles del integrador (oleada 22): validados contra `attribute_definition`.
+  attributes      Json         @default("{}")
   deletedAt       DateTime?    @map("deleted_at") @db.Timestamptz(3)
   createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1134,9 +1144,11 @@ model UserPermission {
 }
 
 model TenantMembership {
-  tenantId  String   @map("tenant_id") @db.Uuid
-  userId    String   @map("user_id") @db.Uuid
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  tenantId   String   @map("tenant_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  // Atributos extensibles del integrador (oleada 22): validados contra `attribute_definition`.
+  attributes Json     @default("{}")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1613,6 +1625,8 @@ model ResourceServer {
   name            String
   description     String?
   status          ConfigStatus @default(active)
+  // Atributos extensibles del integrador (oleada 22): validados contra `attribute_definition`.
+  attributes      Json         @default("{}")
   deletedAt       DateTime?    @map("deleted_at") @db.Timestamptz(3)
   createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -2157,4 +2171,48 @@ model AppAttestKey {
 
   @@unique([clientId, keyId])
   @@map("app_attest_key")
+}
+
+// ------------------------------------------------------------------ atributos extensibles (oleada 22)
+
+// Esquema de un atributo extensible de una entidad de un tenant. `label` = `{ es, en, pt }`; `claim` =
+// `{ name, scope }` (sale en el access token bajo el claim `ext`). Borrado lógico + restore.
+model AttributeDefinition {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  publicId        String    @unique @default(nanoid()) @map("public_id")
+  tenantId        String    @map("tenant_id") @db.Uuid
+  // user | tenant | membership | client | role | resource
+  entity          String
+  key             String
+  label           Json
+  // string | number | integer | boolean | date | enum | string_list
+  type            String
+  required        Boolean   @default(false)
+  defaultValue    Json?     @map("default_value")
+  maxLength       Int?      @map("max_length")
+  minValue        Float?    @map("min_value")
+  maxValue        Float?    @map("max_value")
+  pattern         String?
+  options         String[]
+  // admin | self (self solo para `user`)
+  editableBy      String    @default("admin") @map("editable_by")
+  pii             Boolean   @default(false)
+  claim           Json?
+  position        Int       @default(100)
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdBy       String?   @map("created_by")
+  lastChangedAt   DateTime? @map("last_changed_at") @db.Timestamptz(3)
+  lastChangedBy   String?   @map("last_changed_by")
+  changedReason   String?   @map("changed_reason")
+  audVersion      Int       @default(1) @map("aud_version")
+  checksum        String?
+  changeSignature String?   @map("change_signature")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  // Único parcial (tenant_id, entity, key WHERE deleted_at IS NULL) solo en SQL: migración 20270107000100.
+  @@index([tenantId, entity])
+  @@map("attribute_definition")
 }
