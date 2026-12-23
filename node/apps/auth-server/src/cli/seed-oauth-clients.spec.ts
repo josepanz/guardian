@@ -148,6 +148,19 @@ describe("oauthClients del seed", () => {
     expect(parse({}).problems[0]).toContain("debe ser una lista");
   });
 
+  it("m2m: sin `scopes` lleva como scopes las claves de sus permisos; con `scopes` respeta los del seed", () => {
+    const m2m = (scopes?: string[]) => ({
+      kind: "m2m",
+      clientId: "m-scopes",
+      secretEnv: "EXAMPLE_M2M_SECRET",
+      permissions: { [API]: ["orders:read", "orders:write"] },
+      ...(scopes === undefined ? {} : { scopes }),
+    });
+    const env = { EXAMPLE_M2M_SECRET: SECRET };
+    expect(parse([m2m()], env).out[0]?.scopes).toEqual(["orders:read", "orders:write"]);
+    expect(parse([m2m(["api"])], env).out[0]?.scopes).toEqual(["api"]);
+  });
+
   it("m2m: solo permisos del catálogo de recursos declarados, y no usa redirects", () => {
     const { problems } = parse([
       { kind: "m2m", clientId: "m-uno", permissions: { "https://otra.example.com": ["x:y"] } },
@@ -268,6 +281,7 @@ describe("oauthClients del seed", () => {
         type: "confidential",
         grantTypes: ["client_credentials"],
         audiences: [API],
+        scopes: ["orders:read"], // sin `scopes` en el seed: client_credentials funciona de entrada
         tokenEndpointAuthMethod: "client_secret_basic",
       });
       expect(first.secrets).toEqual([
