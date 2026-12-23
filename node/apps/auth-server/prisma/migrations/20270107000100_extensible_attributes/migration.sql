@@ -63,7 +63,7 @@ CREATE INDEX "attribute_definition_tenant_id_entity_idx" ON "attribute_definitio
 CREATE UNIQUE INDEX "attribute_definition_tenant_entity_key_live_key"
   ON "attribute_definition" ("tenant_id", "entity", "key") WHERE "deleted_at" IS NULL;
 
--- Auditoría de datos: el valor de un atributo marcado `pii` NUNCA queda en old_data/new_data (se guarda
+-- Auditoría de datos (conserva las reglas por nombre de la migración 20261222000000): el valor de un atributo marcado `pii` NUNCA queda en old_data/new_data (se guarda
 -- `***`). Se enmascara toda clave que tenga alguna definición `pii` del tenant, viva o borrada.
 CREATE OR REPLACE FUNCTION "fn_guardian_data_audit_redact"(p_table TEXT, p_row JSONB) RETURNS JSONB
 LANGUAGE sql STABLE AS $$
@@ -71,7 +71,7 @@ LANGUAGE sql STABLE AS $$
     SELECT coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) AS j
     FROM jsonb_each(p_row) AS e
     WHERE e.key !~ '(_hash|_block|_encrypted)$'
-      AND e.key !~ '^secret'
+      AND e.key !~ '^(secret|wrapped)'
       AND NOT EXISTS (
         SELECT 1 FROM "data_audit_redaction" r WHERE r.table_name = p_table AND r.column_name = e.key
       )
