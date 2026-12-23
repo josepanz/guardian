@@ -1089,6 +1089,8 @@ Solo con `MASTER_KEY_PROVIDER=db` se puede rotar y retirar desde la API (otro pr
 
 Todas exigen **step-up**. Aprobar **cualquier** pedido de maker-checker (no solo estas dos acciones) exige además step-up reciente en quien aprueba (MFA y `auth_time` ≤ 900 s): `401 insufficient_user_authentication` si no. Rechazar no lo exige.
 
+**Aprobar y ejecutar son una sola operación.** Si al aprobar el ejecutor falla (por ejemplo, un `slug` de tenant que ya existe: 409), el pedido **no** queda aprobado: vuelve a `pending`, la respuesta es el error del ejecutor y el pedido muestra `lastError` (código cerrado como `HTTP_409` o el código de la regla de negocio, nunca datos del pedido) y `attempts` (cuántas aprobaciones se intentaron). Se puede reintentar la aprobación (otra persona, o la misma, después de corregir la causa) o rechazarlo. El intento fallido queda en la auditoría como `MAKER_CHECKER_APPROVAL_FAILED` (`outcome: failure`). Entre la decisión y el fin de la ejecución el pedido figura `approved` unos instantes; si el proceso muriera justo en ese tramo habría que reponerlo a mano (caso no esperable, la reversión es inmediata).
+
 ```mermaid
 sequenceDiagram
   participant A as Admin (maker)

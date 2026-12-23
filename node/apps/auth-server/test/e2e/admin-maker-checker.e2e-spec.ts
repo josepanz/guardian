@@ -166,6 +166,48 @@ describe("maker-checker (e2e, sin base)", () => {
       await checker.get(`/v1/admin/tenants/${String(created?.publicId)}/users`).expect(404);
     });
 
+    it("si el ejecutor falla (slug repetido, 409) el pedido sigue pendiente con el error registrado, se puede reintentar y se audita el intento", async () => {
+      const first = String(
+        bodyOf(await maker.post("/v1/admin/tenants", { slug: "dupe", name: "Dupe" }).expect(202))
+          .requestId,
+      );
+      const second = String(
+        bodyOf(await maker.post("/v1/admin/tenants", { slug: "dupe", name: "Dupe 2" }).expect(202))
+          .requestId,
+      );
+      await checker.post(`${requests(a.tenant)}/${first}/approve`).expect(200);
+      await checker.post(`${requests(a.tenant)}/${second}/approve`).expect(409);
+      const row = (): Row | undefined =>
+        t.prisma.makerCheckerRequest.rows.find((r) => r.publicId === second);
+      expect(row()).toMatchObject({
+        status: "pending",
+        decidedBy: null,
+        decidedAt: null,
+        lastErrorCode: "HTTP_409",
+        attempts: 1,
+      });
+      expect(t.prisma.tenant.rows.filter((x) => x.slug === "dupe")).toHaveLength(1);
+      // sigue visible como pendiente, con el código cerrado y sin datos del pedido
+      const list = bodyOf(await checker.get(`${requests(a.tenant)}?status=pending`).expect(200));
+      const view = (list.items as unknown[]).map(asObject).find((r) => r.id === second);
+      expect(view).toMatchObject({ status: "pending", lastError: "HTTP_409", attempts: 1 });
+      // el intento fallido queda en la auditoría (outcome failure) y no como aprobación
+      const failed = t.prisma.auditEvent.rows.filter(
+        (e) => e.action === "maker-checker.approve" && e.outcome === "failure",
+      );
+      expect(failed).toHaveLength(1);
+      expect(failed[0]).toMatchObject({
+        code: "MAKER_CHECKER_APPROVAL_FAILED",
+        reason: "tenant.create:HTTP_409",
+      });
+      // reintento: sigue fallando igual (otro 409) y cuenta el intento; otro checker también puede
+      await checker2.post(`${requests(a.tenant)}/${second}/approve`).expect(409);
+      expect(row()).toMatchObject({ status: "pending", attempts: 2 });
+      // y se puede rechazar para cerrarlo
+      await checker.post(`${requests(a.tenant)}/${second}/reject`).expect(200);
+      expect(row()).toMatchObject({ status: "rejected" });
+    });
+
     it("quien no tiene maker-checker:approve no puede decidir (403)", async () => {
       const weak = await makeUser(t, a.tenant.id, "debil@alfa.example.com");
       const role = await makeRole(t, a.tenant.id, "ver-pedidos", ["maker-checker:read"]);

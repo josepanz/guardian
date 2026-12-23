@@ -1153,3 +1153,11 @@ Hecho: eventos `user.disabled`/`user.enabled`/`role.changed` y blueprints con ta
 - [x] Avisos que se perdían al cerrarse el detalle (roles, API clients, rulesets de email, política de alias) ahora quedan visibles; la barra superior de la consola ya no se estira en pantallas cortas.
 - [x] Segunda pasada del recorrido con matriz de cobertura (`D:\guardian-qa\recorrido\MATRIZ.md`): webhooks con receptor local, clientes OAuth de cada tipo, consentimiento y device flow, enrolado de TOTP por rol, recursos y M2M, emisores, consumers, API clients, reglas de email, captcha, legales, branding, claves de firma, aprobaciones con dos admins, permisos (carla y sin rol), Mi cuenta completa y exportaciones CSV.
 - [ ] Verificar en la demo tras recompilar y reiniciar lo que la corrida anota como `pendiente-verificar-en-demo` (reactivar tenant, casilla de autoregistro, códigos en el log, razones de URL, etiquetas de aprobaciones, nombre del tenant, avisos).
+
+## Oleada 22 (1.12.0)
+
+### Cierre de QA y pentest
+
+Corrige y documenta las observaciones O-1 a O-9 de [`security/pentest/RESULTADOS-2026-12-22.md`](security/pentest/RESULTADOS-2026-12-22.md) y los arreglos de UI del recorrido de QA.
+
+- [x] O-7 — Maker-checker: aprobar y ejecutar van juntos. Si el ejecutor falla (p. ej. `slug` de tenant repetido, 409) el pedido vuelve a `pending` con `lastError` (código cerrado, sin datos del pedido) y `attempts`; se puede reintentar la aprobación o rechazar. El intento fallido se audita (`MAKER_CHECKER_APPROVAL_FAILED`, outcome `failure`). Migración `20270106000000_maker_checker_retry`. Test e2e del 409 por slug duplicado.
