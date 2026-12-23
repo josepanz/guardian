@@ -196,7 +196,8 @@ public final class Grs1 {
   }
 
   /**
-   * Query canónica (GRS-1 §2.2): pares ordenados de forma estable por nombre (los valores repetidos conservan su orden); {@code +} no es espacio.
+   * Query canónica (GRS-1 §2.2): pares ordenados de forma estable por nombre (los valores repetidos
+   * conservan su orden); {@code +} no es espacio.
    *
    * @param query query sin el {@code ?}
    * @return query canónica

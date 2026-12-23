@@ -195,9 +195,9 @@ public final class Principal {
   }
 
   /**
-   * Atributos extensibles del usuario que guardian emite bajo el claim {@code ext} (solo si el cliente
-   * pidió el scope del campo): valores {@code String}, {@code Number}, {@code Boolean} o {@code
-   * List<String>}. Los claims estándar no viajan acá: no pueden ser pisados por un atributo.
+   * Atributos extensibles del usuario que guardian emite bajo el claim {@code ext} (solo si el
+   * cliente pidió el scope del campo): valores {@code String}, {@code Number}, {@code Boolean} o
+   * {@code List<String>}. Los claims estándar no viajan acá: no pueden ser pisados por un atributo.
    *
    * @return mapa inmutable, vacío si el token no trae {@code ext}
    */
