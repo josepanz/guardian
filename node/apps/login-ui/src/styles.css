@@ -446,6 +446,19 @@ fieldset legend {
   }
 }
 
+/* Cerrar sesión: separado del último formulario (no queda pegado a "Cambiar contraseña"). */
+.gd-account-logout {
+  margin-block-start: calc(2rem * var(--gd-spacing));
+  padding-block-start: calc(1rem * var(--gd-spacing));
+  border-block-start: 1px solid var(--gd-muted);
+}
+
+@media (max-width: 40rem) {
+  .gd-account-logout .gd-button {
+    inline-size: 100%;
+  }
+}
+
 /* Acción dentro de un aviso: botón compacto junto al texto. */
 .gd-notice .gd-button {
   margin-inline-start: 0.5rem;

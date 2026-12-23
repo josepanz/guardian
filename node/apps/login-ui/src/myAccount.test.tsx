@@ -6,6 +6,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { AccountApi, parseStepUp } from "./api/account";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 const startRegistration = vi.fn<(o: unknown) => Promise<unknown>>();
 vi.mock("@simplewebauthn/browser", () => ({
@@ -388,6 +390,21 @@ describe("Mi cuenta: sesiones y contraseña", () => {
         true,
       );
     });
+    // la revocada sale de la lista al instante: queda solo la actual, y ya no hay "las demás"
+    await waitFor(() => {
+      expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    });
+    expect(screen.queryByRole("button", { name: "Cerrar las demás sesiones" })).toBeNull();
+  });
+
+  it("cierra las demás sesiones con una sola llamada", async () => {
+    const user = userEvent.setup();
+    const { calls } = setup((c) =>
+      c.path === "/v1/me/sessions/revoke-others"
+        ? { status: 200, body: { revoked: 1 } }
+        : undefined,
+    );
+    await screen.findByRole("list", { name: "Sesiones abiertas" });
     await user.click(screen.getByRole("button", { name: "Cerrar las demás sesiones" }));
     await waitFor(() => {
       expect(calls.some((c) => c.path === "/v1/me/sessions/revoke-others")).toBe(true);
@@ -438,5 +455,91 @@ describe("Mi cuenta: sesiones y contraseña", () => {
       expect(go).toHaveBeenCalledWith("/logout");
     });
     expect(calls.some((c) => c.method === "POST" && c.path === "/oauth2/logout")).toBe(true);
+  });
+});
+
+describe("Mi cuenta: la lista de sesiones se actualiza al instante", () => {
+  const ONLY_CURRENT = { items: SESSIONS.items.filter((s) => s.current) };
+
+  it("tras cerrar las demás, la lista queda con la actual y se vuelve a leer del servidor", async () => {
+    const user = userEvent.setup();
+    let revoked = false;
+    const { calls } = setup((c) => {
+      if (c.path === "/v1/me/sessions/revoke-others") {
+        revoked = true;
+        return { status: 200, body: { revoked: 1 } };
+      }
+      if (c.method === "GET" && c.path === "/v1/me/sessions" && revoked) {
+        return { status: 200, body: ONLY_CURRENT };
+      }
+      return undefined;
+    });
+    const list = await screen.findByRole("list", { name: "Sesiones abiertas" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Cerrar las demás sesiones" }));
+    await waitFor(() => {
+      expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    });
+    expect(within(list).getByText(/Mi App · esta sesión/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cerrar las demás sesiones" })).toBeNull();
+    // y se refrescó de verdad después de la acción
+    const order = calls.map((c) => `${c.method} ${c.path}`);
+    const at = order.indexOf("POST /v1/me/sessions/revoke-others");
+    expect(order.slice(at + 1)).toContain("GET /v1/me/sessions");
+  });
+
+  it("aunque el servidor siga devolviendo la sesión revocada (lectura atrasada), no reaparece", async () => {
+    const user = userEvent.setup();
+    setup((c) =>
+      c.path === "/v1/me/sessions/revoke-others"
+        ? { status: 200, body: { revoked: 1 } }
+        : undefined,
+    ); // GET /v1/me/sessions sigue trayendo las dos
+    const list = await screen.findByRole("list", { name: "Sesiones abiertas" });
+    await user.click(screen.getByRole("button", { name: "Cerrar las demás sesiones" }));
+    await screen.findByText(/Cerramos la sesión/);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list).queryByText(/Otra App/)).toBeNull();
+  });
+
+  it("cerrar una sesión puntual también la saca al instante", async () => {
+    const user = userEvent.setup();
+    setup((c) =>
+      c.method === "DELETE" && c.path === "/v1/me/sessions/s-old" ? { status: 204 } : undefined,
+    );
+    const list = await screen.findByRole("list", { name: "Sesiones abiertas" });
+    const rows = within(list).getAllByRole("listitem");
+    await user.click(within(need(rows.at(1))).getByRole("button", { name: "Cerrar" }));
+    await waitFor(() => {
+      expect(within(list).queryByText(/Otra App/)).toBeNull();
+    });
+  });
+});
+
+describe("Mi cuenta: cerrar sesión", () => {
+  it("el botón va aparte de «Cambiar contraseña», en su propio bloque al final, y cierra sesión", async () => {
+    const user = userEvent.setup();
+    const { go } = setup((c) => (c.path === "/oauth2/logout" ? { status: 204 } : undefined));
+    const logout = await screen.findByRole("button", { name: "Cerrar sesión" });
+    const change = screen.getByRole("button", { name: "Cambiar contraseña" });
+    const block = logout.closest(".gd-account-logout");
+    expect(block).not.toBeNull();
+    // no comparte contenedor con el formulario de contraseña y viene después
+    expect(block?.contains(change)).toBe(false);
+    expect(change.compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(change.closest("form")?.contains(logout)).toBe(false);
+    await user.click(logout);
+    await waitFor(() => {
+      expect(go).toHaveBeenCalledWith("/logout");
+    });
+  });
+
+  it("la hoja de estilos separa el bloque (margen y filete) y lo estira en móvil", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/styles.css"), "utf8").replace(/\s+/g, " ");
+    expect(css).toMatch(/\.gd-account-logout \{[^}]*margin-block-start: calc\(2rem/);
+    expect(css).toMatch(/\.gd-account-logout \{[^}]*border-block-start: 1px solid/);
+    expect(css).toMatch(
+      /@media \(max-width: 40rem\) \{ \.gd-account-logout \.gd-button \{ inline-size: 100%;/,
+    );
   });
 });

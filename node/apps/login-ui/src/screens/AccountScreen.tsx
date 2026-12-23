@@ -81,6 +81,9 @@ export function AccountScreen(props: {
   const [phase, setPhase] = useState<Phase>("loading");
   const [me, setMe] = useState<Me | undefined>(undefined);
   const [sessions, setSessions] = useState<readonly AccountSession[]>([]);
+  // Sesiones que ESTA pantalla ya revocó: salen de la lista al instante y no vuelven aunque una lectura
+  // posterior (réplica, caché intermedia) todavía las traiga; una sesión revocada no resucita.
+  const [revoked, setRevoked] = useState<ReadonlySet<string>>(() => new Set());
   const [legal, setLegal] = useState<MyLegal | undefined>(undefined);
   const [wizard, setWizard] = useState<Wizard>({ kind: "none" });
   const [codes, setCodes] = useState<readonly string[] | undefined>(undefined);
@@ -281,6 +284,7 @@ export function AccountScreen(props: {
   }
 
   const usable = me.mfa.factors.filter((f) => f.usable);
+  const visibleSessions = sessions.filter((s) => !revoked.has(s.id));
   const back = (
     <button
       type="button"
@@ -583,7 +587,7 @@ export function AccountScreen(props: {
       <section aria-labelledby="account-sessions">
         <h2 id="account-sessions">{t("account.sessions")}</h2>
         <ul className="gd-list" aria-label={t("account.sessions")}>
-          {sessions.map((s) => (
+          {visibleSessions.map((s) => (
             <li key={s.id}>
               <span>
                 {s.client ?? t("account.session.unknown")}
@@ -601,6 +605,7 @@ export function AccountScreen(props: {
                       go("/logout"); // revocar la sesión actual es cerrar sesión
                       return;
                     }
+                    setRevoked((prev) => new Set(prev).add(s.id));
                     setNotice(t("account.session.revoked"));
                     await refresh();
                   });
@@ -611,7 +616,7 @@ export function AccountScreen(props: {
             </li>
           ))}
         </ul>
-        {sessions.length > 1 && (
+        {visibleSessions.length > 1 && (
           <button
             type="button"
             className="gd-button gd-button--secondary"
@@ -619,6 +624,12 @@ export function AccountScreen(props: {
             onClick={() => {
               void run(async () => {
                 await api.revokeOthers();
+                // al instante: todas menos la actual salen de la lista, sin esperar la relectura
+                setRevoked((prev) => {
+                  const next = new Set(prev);
+                  for (const other of visibleSessions) if (!other.current) next.add(other.id);
+                  return next;
+                });
                 setNotice(t("account.session.revoked"));
                 await refresh();
               });
@@ -656,19 +667,21 @@ export function AccountScreen(props: {
         </section>
       )}
 
-      <button
-        type="button"
-        className="gd-button gd-button--secondary"
-        disabled={busy}
-        onClick={() => {
-          void run(async () => {
-            await api.logout();
-            go("/logout");
-          });
-        }}
-      >
-        {t("account.logout")}
-      </button>
+      <div className="gd-account-logout">
+        <button
+          type="button"
+          className="gd-button gd-button--secondary"
+          disabled={busy}
+          onClick={() => {
+            void run(async () => {
+              await api.logout();
+              go("/logout");
+            });
+          }}
+        >
+          {t("account.logout")}
+        </button>
+      </div>
     </Layout>
   );
 }
