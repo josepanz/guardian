@@ -177,8 +177,7 @@ describe("maker-checker (e2e, sin base)", () => {
       );
       await checker.post(`${requests(a.tenant)}/${first}/approve`).expect(200);
       await checker.post(`${requests(a.tenant)}/${second}/approve`).expect(409);
-      const row = (): Row | undefined =>
-        t.prisma.makerCheckerRequest.rows.find((r) => r.publicId === second);
+      const row = () => t.prisma.makerCheckerRequest.rows.find((r) => r.publicId === second);
       expect(row()).toMatchObject({
         status: "pending",
         decidedBy: null,

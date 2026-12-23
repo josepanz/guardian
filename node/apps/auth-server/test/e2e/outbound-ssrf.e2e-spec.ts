@@ -73,7 +73,10 @@ describe("anti-SSRF de la salida (e2e, sin base)", () => {
 
     it("OutboundService.request rechaza cada destino interno sin abrir conexión", async () => {
       for (const url of targets()) {
-        await expect(outbound.request(url, { skipAllowlist: true }), url).rejects.toMatchObject({
+        await expect(
+          outbound.request(url, { skipAllowlist: true, purpose: "webhook" }),
+          url,
+        ).rejects.toMatchObject({
           code: "DESTINATION_NOT_ALLOWED",
         });
       }
@@ -82,9 +85,9 @@ describe("anti-SSRF de la salida (e2e, sin base)", () => {
 
     it("localhost y *.internal se rechazan por nombre aunque estén en la allowlist", async () => {
       for (const url of ["http://localhost:8080/", "https://metadata.google.internal/x"]) {
-        await expect(outbound.request(url, { skipAllowlist: true })).rejects.toBeInstanceOf(
-          OutboundError,
-        );
+        await expect(
+          outbound.request(url, { skipAllowlist: true, purpose: "webhook" }),
+        ).rejects.toBeInstanceOf(OutboundError);
       }
     });
 
@@ -155,7 +158,9 @@ describe("anti-SSRF de la salida (e2e, sin base)", () => {
         OUTBOUND_ALLOW_PRIVATE_CIDRS: "127.0.0.0/8",
         OUTBOUND_ALLOWED_HOSTS: `127.0.0.1:${String(port)}`,
       });
-      const res = await t.app.get(OutboundService).request(`http://127.0.0.1:${String(port)}/ok`);
+      const res = await t.app
+        .get(OutboundService)
+        .request(`http://127.0.0.1:${String(port)}/ok`, { purpose: "webhook" });
       expect(res.status).toBe(204);
       expect(hits).toBe(1);
     });
@@ -166,7 +171,9 @@ describe("anti-SSRF de la salida (e2e, sin base)", () => {
         OUTBOUND_ALLOWED_HOSTS: `127.0.0.1:${String(port)}`,
       });
       await expect(
-        t.app.get(OutboundService).request(`http://127.0.0.1:${String(port)}/ok`),
+        t.app
+          .get(OutboundService)
+          .request(`http://127.0.0.1:${String(port)}/ok`, { purpose: "webhook" }),
       ).rejects.toMatchObject({ code: "DESTINATION_NOT_ALLOWED" });
       expect(hits).toBe(0);
     });

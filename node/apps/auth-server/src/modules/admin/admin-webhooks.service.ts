@@ -129,7 +129,7 @@ export class AdminWebhooksService {
     if (!isValidRedirectUri(raw, this.config.isProduction)) return "url.scheme";
     if (u.search !== "") return "url.query";
     try {
-      this.outbound.assertHostAllowed(u.host);
+      this.outbound.assertUrlAllowed(u);
     } catch {
       return "url.host";
     }

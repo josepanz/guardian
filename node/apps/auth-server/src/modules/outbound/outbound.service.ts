@@ -40,6 +40,21 @@ export class OutboundError extends Error {
   }
 }
 
+const DEFAULT_PORTS: Readonly<Record<string, number>> = {
+  "http:": 80,
+  "https:": 443,
+  "ldap:": 389,
+  "ldaps:": 636,
+};
+/** Tope de circuit breakers en memoria (uno por tenant, propósito y destino). */
+const MAX_BREAKERS = 10_000;
+
+/** Puerto efectivo de la URL: el explícito o el de por defecto de su esquema. */
+export function effectivePort(url: URL): number {
+  if (url.port !== "") return Number(url.port);
+  return DEFAULT_PORTS[url.protocol] ?? 0;
+}
+
 type Resolver = (hostname: string, family: number) => Promise<LookupAddress[]>;
 
 const systemResolver: Resolver = (hostname, family) =>
@@ -98,7 +113,27 @@ export interface OutboundResponse {
   readonly body: Uint8Array;
 }
 
-export interface OutboundRequest {
+/**
+ * Para qué sale la llamada. Junto con el tenant y el destino aísla el circuit breaker: un tenant o una
+ * función que falla no deja sin servicio a otro que use el mismo `host:puerto`.
+ */
+export type OutboundPurpose =
+  | "webhook"
+  | "idp-token"
+  | "idp-jwks"
+  | "verifier"
+  | "ldap"
+  | "attestation"
+  | "captcha-gateway"
+  | "hibp";
+
+export interface BreakerScope {
+  /** Identificador del tenant dueño de la llamada; ausente = llamada de plataforma. */
+  readonly tenant?: string | undefined;
+  readonly purpose: OutboundPurpose;
+}
+
+export interface OutboundRequest extends BreakerScope {
   readonly method?: "GET" | "POST";
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: string;
@@ -162,39 +197,55 @@ export class OutboundService {
     return isDestinationShapeAllowed(url, this.allowPrivate);
   }
 
-  /** `host:puerto` normalizado de una URL (o de `host:puerto` ya armado). */
+  /** `host:puerto` normalizado de una URL (el puerto es el efectivo, también el de por defecto). */
   static destinationOf(url: URL): string {
-    return url.host.toLowerCase();
+    return `${url.hostname.toLowerCase()}:${String(effectivePort(url))}`;
   }
 
-  /** Lanza si el destino (`host` o `host:puerto`) no está en la allowlist. */
-  assertHostAllowed(hostPort: string): void {
-    const wanted = hostPort.toLowerCase();
-    const bare = wanted.replace(/:\d+$/, "");
+  /**
+   * Lanza si el destino de `url` no está en la allowlist. Regla de puertos (O-3): una entrada
+   * `host:puerto` permite SOLO ese puerto; una entrada `host` (sin puerto) permite solo los puertos
+   * por defecto del esquema (http 80, https 443, ldap 389, ldaps 636). Con las dos formas para el
+   * mismo host valen ambas. Un puerto arbitrario de un host permitido ya no se acepta.
+   */
+  assertUrlAllowed(url: URL): void {
+    const host = url.hostname.toLowerCase();
+    const port = effectivePort(url);
     const allowed = this.config.outbound.allowedHosts;
-    if (!allowed.includes(wanted) && !allowed.includes(bare)) {
-      throw new OutboundError("HOST_NOT_ALLOWED");
-    }
+    const byPort = allowed.includes(`${host}:${String(port)}`);
+    const byDefault = allowed.includes(host) && port === DEFAULT_PORTS[url.protocol];
+    if (!byPort && !byDefault) throw new OutboundError("HOST_NOT_ALLOWED");
   }
 
-  private breakerFor(destination: string): CircuitBreaker {
-    let breaker = this.breakers.get(destination);
+  private breakerFor(scope: BreakerScope, destination: string): CircuitBreaker {
+    const key = `${scope.tenant ?? "platform"}|${scope.purpose}|${destination}`;
+    let breaker = this.breakers.get(key);
     if (breaker === undefined) {
+      this.evictClosedBreakers();
       breaker = new CircuitBreaker(
         this.config.outbound.breakerFailures,
         this.config.outbound.breakerCooldownSeconds * 1000,
       );
-      this.breakers.set(destination, breaker);
+      this.breakers.set(key, breaker);
     }
     return breaker;
   }
 
+  /** Acota el mapa (los destinos los eligen los tenants): al pasar el tope descarta los cerrados. */
+  private evictClosedBreakers(): void {
+    if (this.breakers.size < MAX_BREAKERS) return;
+    for (const [key, b] of this.breakers) {
+      if (!b.isOpen) this.breakers.delete(key);
+      if (this.breakers.size < MAX_BREAKERS / 2) return;
+    }
+  }
+
   /**
-   * Ejecuta `call` bajo el circuit breaker del destino (para protocolos que no son HTTP, como
-   * LDAP). Un lanzamiento cuenta como fallo; un retorno, como éxito.
+   * Ejecuta `call` bajo el circuit breaker de (tenant, propósito, destino) (para protocolos que no
+   * son HTTP, como LDAP). Un lanzamiento cuenta como fallo; un retorno, como éxito.
    */
-  async guarded<T>(destination: string, call: () => Promise<T>): Promise<T> {
-    const breaker = this.breakerFor(destination);
+  async guarded<T>(scope: BreakerScope, destination: string, call: () => Promise<T>): Promise<T> {
+    const breaker = this.breakerFor(scope, destination);
     const now = this.clock.nowDate().getTime();
     if (!breaker.tryAcquire(now)) throw new OutboundError("CIRCUIT_OPEN");
     try {
@@ -207,7 +258,7 @@ export class OutboundService {
     }
   }
 
-  async request(rawUrl: string, req: OutboundRequest = {}): Promise<OutboundResponse> {
+  async request(rawUrl: string, req: OutboundRequest): Promise<OutboundResponse> {
     let url: URL;
     try {
       url = new URL(rawUrl);
@@ -218,9 +269,9 @@ export class OutboundService {
     if (!secure && (this.config.isProduction || url.protocol !== "http:")) {
       throw new OutboundError("INSECURE_URL");
     }
-    if (req.skipAllowlist !== true) this.assertHostAllowed(OutboundService.destinationOf(url));
+    if (req.skipAllowlist !== true) this.assertUrlAllowed(url);
     this.assertDestinationShape(url);
-    return this.guarded(OutboundService.destinationOf(url), () => this.send(url, req));
+    return this.guarded(req, OutboundService.destinationOf(url), () => this.send(url, req));
   }
 
   /** Petición HTTP(S) con `lookup` de pinning; el host y el SNI siguen siendo los de la URL. */

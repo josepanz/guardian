@@ -271,12 +271,15 @@ describe("ldap (servidor ldapjs en proceso)", () => {
       expect(await src.authenticate(c2, row2)).toEqual({ ok: false });
       expect(await src.authenticate(c2, row2)).toEqual({ ok: false });
       const { OutboundService } = await import("../../src/modules/outbound/outbound.service");
+      const ldapScope = { tenant: w2.tenant.id, purpose: "ldap" } as const;
+      const probe = new URL(`ldap://${downHost}`);
+      const dest = OutboundService.destinationOf(probe);
       await expect(
-        t2.app.get(OutboundService).guarded(downHost, () => Promise.resolve(1)),
+        t2.app.get(OutboundService).guarded(ldapScope, dest, () => Promise.resolve(1)),
       ).rejects.toMatchObject({ code: "CIRCUIT_OPEN" });
       t2.clock.advanceSeconds(31); // vence el enfriamiento: deja pasar una prueba
       await expect(
-        t2.app.get(OutboundService).guarded(downHost, () => Promise.resolve(1)),
+        t2.app.get(OutboundService).guarded(ldapScope, dest, () => Promise.resolve(1)),
       ).resolves.toBe(1);
     } finally {
       await t2.app.close();

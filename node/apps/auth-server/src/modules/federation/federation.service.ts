@@ -480,6 +480,8 @@ export class FederationService {
       method: "POST",
       headers,
       body: form.toString(),
+      tenant: source.tenantId,
+      purpose: "idp-token",
     });
     const body = res.status === 200 ? jsonObjectOf(res) : undefined;
     const idToken = body?.id_token;
@@ -550,7 +552,10 @@ export class FederationService {
     const now = this.clock.nowDate().getTime();
     const cached = this.jwksCache.get(source.id);
     if (cached !== undefined && cached.until > now) return cached.keys;
-    const res = await this.outbound.request(uri);
+    const res = await this.outbound.request(uri, {
+      tenant: source.tenantId,
+      purpose: "idp-jwks",
+    });
     const keys = res.status === 200 ? publicJwksFrom(jsonObjectOf(res)) : [];
     if (keys.length === 0) throw new GuardianError("FEDERATION_JWKS");
     this.jwksCache.set(source.id, {
