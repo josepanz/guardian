@@ -1161,3 +1161,4 @@ Hecho: eventos `user.disabled`/`user.enabled`/`role.changed` y blueprints con ta
 Corrige y documenta las observaciones O-1 a O-9 de [`security/pentest/RESULTADOS-2026-12-22.md`](security/pentest/RESULTADOS-2026-12-22.md) y los arreglos de UI del recorrido de QA.
 
 - [x] O-7 — Maker-checker: aprobar y ejecutar van juntos. Si el ejecutor falla (p. ej. `slug` de tenant repetido, 409) el pedido vuelve a `pending` con `lastError` (código cerrado, sin datos del pedido) y `attempts`; se puede reintentar la aprobación o rechazar. El intento fallido se audita (`MAKER_CHECKER_APPROVAL_FAILED`, outcome `failure`). Migración `20270106000000_maker_checker_retry`. Test e2e del 409 por slug duplicado.
+- [x] O-8 — Federación: un callback sin cookie de binding (o con la de otra transacción) ya no consume la transacción ni borra la cookie; el binding se verifica antes de consumir. Tests e2e actualizados (el dueño completa el login después del intento ajeno).

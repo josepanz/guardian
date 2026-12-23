@@ -294,6 +294,8 @@ export class FederationService {
     if (tx === null) return this.fail(undefined);
     const cookieName = bindingCookieName(tx.stateHash);
     const outcome = await this.completeTx(tx, query, parseCookies(cookieHeader)[cookieName]);
+    // Un callback que no trae la cookie del dueño NO consume la transacción (ni borra su cookie).
+    if (outcome.kept) return { ok: false, redirectUrl: outcome.redirectUrl };
     return { ...outcome, clearCookie: serializeBindingCookie(cookieName, "", 0) };
   }
 
@@ -301,14 +303,10 @@ export class FederationService {
     tx: FederationTransaction,
     query: { code?: string; error?: string; user?: string },
     binding: string | undefined,
-  ): Promise<FederationOutcome> {
+  ): Promise<FederationOutcome & { readonly kept?: true }> {
     const { code } = query;
     if (tx.expiresAt.getTime() <= this.clock.nowDate().getTime()) return this.fail(undefined);
-    const claimed = await this.prisma.federationTransaction.updateMany({
-      where: { id: tx.id, usedAt: null },
-      data: { usedAt: this.clock.nowDate() },
-    });
-    if (claimed.count === 0) return this.fail(undefined);
+    if (tx.usedAt !== null) return this.fail(undefined);
 
     let secret: TxSecret;
     try {
@@ -325,7 +323,8 @@ export class FederationService {
       return this.fail(undefined);
     }
     // Login CSRF: el navegador que vuelve del IdP debe ser el que inició el flujo. Sin cookie o con
-    // otra, se descarta sin tocar el código ni revelar la interacción (error genérico, tx ya consumida).
+    // otra, se descarta sin tocar el código ni revelar la interacción (error genérico) y SIN consumir
+    // la transacción: quien conozca el `state` no puede invalidar el login del dueño (DoS dirigido).
     const presented =
       binding === undefined || binding === ""
         ? []
@@ -333,8 +332,14 @@ export class FederationService {
     if (!bindingMatches(secret.binding, presented)) {
       this.logger.warn("federation-binding-mismatch");
       await this.auditBindingMismatch(tx, secret.interactionId);
-      return this.fail(undefined);
+      return { ...this.fail(undefined), kept: true };
     }
+    // Solo con el binding correcto se consume (un solo uso; la carrera la gana quien actualiza).
+    const claimed = await this.prisma.federationTransaction.updateMany({
+      where: { id: tx.id, usedAt: null },
+      data: { usedAt: this.clock.nowDate() },
+    });
+    if (claimed.count === 0) return this.fail(undefined);
     const back = secret.interactionId;
     if (query.error !== undefined || code === undefined || code === "") return this.fail(back);
     try {

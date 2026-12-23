@@ -506,7 +506,13 @@ describe("oidc-federation (IdP falso con jose)", () => {
       const dump = JSON.stringify(events[0]);
       expect(dump).not.toContain(flow.state);
       expect(dump).not.toContain(flow.cookie.split("=")[1] ?? "x");
-      // la transacción quedó consumida: ni con la cookie correcta se puede reintentar
+      // la transacción NO se consumió ni se borró la cookie: quien conoce el `state` no puede
+      // invalidar el login del dueño, que sigue pudiendo completarlo con su cookie
+      expect([res.headers["set-cookie"] ?? []].flat()).toHaveLength(0);
+      const owner = await callback({ code: flow.code, state: flow.state }, flow.cookie).expect(302);
+      expect(ssoSet(owner)).toBe(true);
+      expect(env.t.prisma.user.rows.some((u) => u.externalId === "cs-1")).toBe(true);
+      // y ya consumida con éxito: un segundo uso falla
       expectFailure(await callback({ code: flow.code, state: flow.state }, flow.cookie));
     });
 
@@ -518,6 +524,13 @@ describe("oidc-federation (IdP falso con jose)", () => {
       expectFailure(await callback({ code: b.code, state: b.state }, forged));
       expect(env.t.prisma.user.rows.some((u) => String(u.externalId).startsWith("cs-2"))).toBe(
         false,
+      );
+      // los intentos con cookie ajena o falsa no consumieron las transacciones: sus dueños entran
+      expect(ssoSet(await callback({ code: a.code, state: a.state }, a.cookie).expect(302))).toBe(
+        true,
+      );
+      expect(ssoSet(await callback({ code: b.code, state: b.state }, b.cookie).expect(302))).toBe(
+        true,
       );
     });
 
