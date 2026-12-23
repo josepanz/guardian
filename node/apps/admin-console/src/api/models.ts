@@ -26,6 +26,8 @@ export interface Tenant {
   readonly tokenProfile: string;
   readonly mfa: Json | null;
   readonly deletedAt: string | null;
+  /** Atributos extensibles declarados por el tenant (oleada 22). */
+  readonly attributes: Json;
 }
 export const tenant: Parser<Tenant> = obj<Tenant>({
   id: str,
@@ -38,6 +40,7 @@ export const tenant: Parser<Tenant> = obj<Tenant>({
   tokenProfile: withDefault(str, "classic"),
   mfa: (v) => record(v) ?? null,
   deletedAt: withDefault(strOrNull, null),
+  attributes: withDefault(record, {}),
 });
 
 export interface User {
@@ -48,6 +51,8 @@ export interface User {
   readonly emailVerified: boolean;
   readonly lastLoginAt: string | null;
   readonly deletedAt: string | null;
+  /** Atributos extensibles declarados por el tenant (oleada 22). */
+  readonly attributes: Json;
 }
 export const user: Parser<User> = obj<User>({
   id: str,
@@ -57,6 +62,7 @@ export const user: Parser<User> = obj<User>({
   emailVerified: bool,
   lastLoginAt: strOrNull,
   deletedAt: withDefault(strOrNull, null),
+  attributes: withDefault(record, {}),
 });
 
 export interface Role {
@@ -68,6 +74,8 @@ export interface Role {
   readonly permissions: readonly string[];
   readonly status: string;
   readonly deletedAt: string | null;
+  /** Atributos extensibles declarados por el tenant (oleada 22). */
+  readonly attributes: Json;
 }
 export const role: Parser<Role> = obj<Role>({
   id: str,
@@ -78,6 +86,7 @@ export const role: Parser<Role> = obj<Role>({
   permissions: strings,
   status: withDefault(str, "active"),
   deletedAt: withDefault(strOrNull, null),
+  attributes: withDefault(record, {}),
 });
 
 export interface Permission {
@@ -626,6 +635,8 @@ export interface OAuthClient {
   readonly attestation: ClientAttestationView | null;
   readonly secrets: readonly OAuthSecret[];
   readonly jwks: readonly OAuthJwk[];
+  /** Atributos extensibles declarados por el tenant (oleada 22). */
+  readonly attributes: Json;
 }
 export interface ClientAttestationView {
   readonly mode: string;
@@ -698,6 +709,7 @@ export const oauthClient: Parser<OAuthClient> = obj<OAuthClient>({
   attestation: withDefault<OAuthClient["attestation"]>(clientAttestation, null),
   secrets: withDefault(arrayOf(oauthSecret), []),
   jwks: withDefault(arrayOf(oauthJwk), []),
+  attributes: withDefault(record, {}),
 });
 
 export interface TrustedIssuer {
@@ -918,6 +930,8 @@ export interface Resource {
   readonly permissionsCount: number;
   /** Solo en el detalle. */
   readonly permissions: readonly ResourcePermission[];
+  /** Atributos extensibles declarados por el tenant (oleada 22). */
+  readonly attributes: Json;
 }
 export const resource: Parser<Resource> = obj<Resource>({
   id: str,
@@ -928,6 +942,7 @@ export const resource: Parser<Resource> = obj<Resource>({
   deletedAt: withDefault(strOrNull, null),
   permissionsCount: withDefault(num, 0),
   permissions: withDefault(arrayOf(resourcePermission), []),
+  attributes: withDefault(record, {}),
 });
 
 /** Documento legal versionado del tenant (términos o privacidad). */
@@ -1007,3 +1022,78 @@ export const clientResourcePermissions: Parser<ClientResourcePermissions> =
     name: str,
     permissions: strings,
   });
+
+// ------------------------------------------------------------------ atributos extensibles (oleada 22)
+
+export const ATTRIBUTE_ENTITIES = [
+  "user",
+  "tenant",
+  "membership",
+  "client",
+  "role",
+  "resource",
+] as const;
+export type AttributeEntity = (typeof ATTRIBUTE_ENTITIES)[number];
+
+export const ATTRIBUTE_TYPES = [
+  "string",
+  "number",
+  "integer",
+  "boolean",
+  "date",
+  "enum",
+  "string_list",
+] as const;
+export type AttributeType = (typeof ATTRIBUTE_TYPES)[number];
+
+/** Definición de un campo extensible (la forma que devuelve `/attribute-definitions`). */
+export interface AttributeDefinition {
+  readonly id: string;
+  readonly entity: string;
+  readonly key: string;
+  readonly label: Readonly<Record<string, string>>;
+  readonly type: string;
+  readonly required: boolean;
+  readonly defaultValue: unknown;
+  readonly maxLength: number | null;
+  readonly min: number | null;
+  readonly max: number | null;
+  readonly pattern: string | null;
+  readonly options: readonly string[];
+  readonly editableBy: string;
+  readonly pii: boolean;
+  readonly claim: { readonly name: string; readonly scope: string } | null;
+  readonly position: number;
+  readonly deletedAt: string | null;
+}
+export const attributeDefinition: Parser<AttributeDefinition> = obj<AttributeDefinition>({
+  id: str,
+  entity: str,
+  key: str,
+  label: withDefault((v) => {
+    const r = record(v);
+    if (r === undefined) return undefined;
+    return Object.fromEntries(
+      Object.entries(r).flatMap(([k, x]) => (typeof x === "string" ? [[k, x]] : [])),
+    );
+  }, {}),
+  type: str,
+  required: withDefault(bool, false),
+  defaultValue: (v) => v ?? null,
+  maxLength: withDefault(numOrNull, null),
+  min: withDefault(numOrNull, null),
+  max: withDefault(numOrNull, null),
+  pattern: withDefault(strOrNull, null),
+  options: withDefault(strings, []),
+  editableBy: withDefault(str, "admin"),
+  pii: withDefault(bool, false),
+  claim: withDefault<AttributeDefinition["claim"]>((v) => {
+    if (v === null) return null;
+    const r = record(v);
+    const name = r === undefined ? undefined : str(r.name);
+    const scope = r === undefined ? undefined : str(r.scope);
+    return name === undefined || scope === undefined ? undefined : { name, scope };
+  }, null),
+  position: withDefault(num, 100),
+  deletedAt: withDefault(strOrNull, null),
+});

@@ -106,7 +106,7 @@ test("usuarios: crear, detalle, editar, deshabilitar/habilitar e importar en sim
   await shot(page, "admin-usuarios-detalle");
   // Importar en simulación: valida sin crear nada.
   await page.goto("/users");
-  await page.getByLabel("Archivo JSON").setInputFiles({
+  await page.getByLabel("Archivo (JSON o CSV)").setInputFiles({
     name: "usuarios.json",
     mimeType: "application/json",
     buffer: Buffer.from(

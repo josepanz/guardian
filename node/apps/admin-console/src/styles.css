@@ -819,3 +819,31 @@ fieldset {
 .gd-perm-picker .gd-check {
   overflow-wrap: anywhere;
 }
+
+/* Atributos extensibles (oleada 22): formulario generado desde el esquema y vista previa. */
+.gd-attributes {
+  padding: calc(0.75rem * var(--gd-spacing));
+}
+
+.gd-attributes legend {
+  padding: 0 0.4rem;
+  font-weight: 600;
+}
+
+.gd-attributes .gd-field {
+  min-width: 0;
+}
+
+.gd-attributes-preview {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px dashed var(--gd-muted);
+  border-radius: var(--gd-radius);
+  background: var(--gd-bg);
+  color: var(--gd-text);
+  overflow-wrap: anywhere;
+}
+
+.gd-attributes-preview h3 {
+  margin: 0 0 0.25rem;
+}

@@ -3,6 +3,7 @@
 // el token que se pide con `resource=<identificador>` lleva solo los permisos de ESE recurso. Quitar
 // un permiso del catálogo o cambiar una asignación exige step-up (lo atiende la sesión).
 import { useEffect, useState, type SyntheticEvent } from "react";
+import { AttributesEditor } from "../components/AttributeFields";
 import { text } from "../api/forms";
 import { query, tenantPath } from "../api/http";
 import { arrayOf, page } from "../api/parse";
@@ -159,6 +160,15 @@ export function ResourceDetail(props: {
           </form>
         )}
       </Section>
+      <AttributesEditor
+        key={`attrs-${detail.id}`}
+        entity="resource"
+        path={`/resources/${encodeURIComponent(detail.id)}`}
+        name={detail.identifier}
+        current={detail.attributes}
+        canWrite={canUpdate}
+        onSaved={props.onChanged}
+      />
       <Section title={t("resources.grantsTitle")} tour="resources-grants">
         <p className="gd-hint">{t("resources.grantsHint")}</p>
         <ul>

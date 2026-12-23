@@ -2,6 +2,7 @@
 // factor y modo MFA, y selección del tenant sobre el que opera el resto de la consola. Cambiar la
 // política MFA o crear tenants exige step-up: el aviso global ofrece reautenticar.
 import { useState, type SyntheticEvent } from "react";
+import { AttributesEditor } from "../components/AttributeFields";
 import { checked, text } from "../api/forms";
 import { page, record } from "../api/parse";
 import { query } from "../api/http";
@@ -281,6 +282,18 @@ export function TenantsPage() {
             </button>
           </form>
         </Section>
+      )}
+      {editing !== undefined && (
+        <AttributesEditor
+          key={`attrs-${editing.id}`}
+          entity="tenant"
+          owner={editing.id}
+          path=""
+          name={editing.name}
+          current={editing.attributes}
+          canWrite={can("tenants:update")}
+          onSaved={list.reload}
+        />
       )}
       {can("tenants:create") && (
         <Section title={t("tenants.new")}>

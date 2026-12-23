@@ -16,7 +16,7 @@ const handler =
   };
 
 const upload = async (user: ReturnType<typeof userEvent.setup>, content: string): Promise<void> => {
-  const input = await screen.findByLabelText("Archivo JSON");
+  const input = await screen.findByLabelText("Archivo (JSON o CSV)");
   await user.upload(input, new File([content], "usuarios.json", { type: "application/json" }));
 };
 

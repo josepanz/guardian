@@ -66,7 +66,23 @@ const REASON_KEYS = {
 
 const UNKNOWN_PERMISSION = "permission.unknown:";
 
+// Razones de los atributos extensibles (oleada 22): `<clave>.<razón>` por campo o `attributes.<razón>`.
+const ATTRIBUTE_REASON =
+  /^([a-z][a-z0-9_]{0,39})\.(unknown|type|required|maxLength|min|max|pattern|option|items|readonly)$/;
+const ATTRIBUTE_GLOBAL: Readonly<Record<string, MessageKey>> = {
+  "attributes.tooLarge": "reason.attr.tooLarge",
+  "attributes.tooMany": "reason.attr.tooMany",
+  "attributes.key": "reason.attr.badKey",
+  "attributes.type": "reason.attr.generic",
+};
+
 function reasonText(t: Translate, reason: string): string {
+  const global = Object.hasOwn(ATTRIBUTE_GLOBAL, reason) ? ATTRIBUTE_GLOBAL[reason] : undefined;
+  if (global !== undefined) return t(global);
+  const attr = ATTRIBUTE_REASON.exec(reason);
+  if (attr?.[1] !== undefined && attr[2] !== undefined) {
+    return t(`reason.attr.${attr[2]}` as MessageKey, { key: attr[1] });
+  }
   if (reason.startsWith(UNKNOWN_PERMISSION)) {
     return t("reason.permission.unknown", { key: reason.slice(UNKNOWN_PERMISSION.length) });
   }

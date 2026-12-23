@@ -7,6 +7,7 @@ import { captchaSite } from "./groups/captcha-site";
 import { branding } from "./groups/branding";
 import { identity } from "./groups/identity";
 import { emailRules } from "./groups/email-rules";
+import { attributes } from "./groups/attributes";
 import { legal } from "./groups/legal";
 import { resources } from "./groups/resources";
 import { help } from "./groups/help";
@@ -117,5 +118,6 @@ export const en: Messages = {
   ...emailRules.en,
   ...resources.en,
   ...legal.en,
+  ...attributes.en,
   ...help.en,
 };

@@ -16,6 +16,7 @@ export type RouteName =
   | "email-rules"
   | "resources"
   | "legal"
+  | "attributes"
   | "consumers"
   | "sources"
   | "captcha"
@@ -119,6 +120,13 @@ export const ROUTES: readonly RouteDef[] = [
     titleKey: "route.legal",
     screenId: "admin-legal",
     permission: "legal:read",
+  },
+  {
+    name: "attributes",
+    path: "/attributes",
+    titleKey: "route.attributes",
+    screenId: "admin-attributes",
+    permission: "attributes:read",
   },
   {
     name: "consumers",

@@ -5,6 +5,7 @@ import { captchaConfig } from "./groups/captcha-config";
 import { captchaEscalation } from "./groups/captcha-escalation";
 import { captchaGuard } from "./groups/captcha-guard";
 import { captchaSite } from "./groups/captcha-site";
+import { attributes } from "./groups/attributes";
 import { branding } from "./groups/branding";
 import { identity } from "./groups/identity";
 import { emailRules } from "./groups/email-rules";
@@ -123,6 +124,7 @@ export const es = {
   ...emailRules.es,
   ...resources.es,
   ...legal.es,
+  ...attributes.es,
   ...help.es,
 } as const;
 

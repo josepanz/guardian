@@ -2,6 +2,9 @@
 // permisos y baja. Un rol marcado como privilegiado dispara maker-checker al asignarse. Los roles de
 // sistema no se pueden borrar (lo impone el backend).
 import { useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { AttributeFields, AttributesEditor } from "../components/AttributeFields";
+import { readAttributes } from "../attributes/attribute-form";
+import { useAttributeDefs } from "../hooks/useAttributeDefs";
 import { page } from "../api/parse";
 import { role, type Role } from "../api/models";
 import { query, tenantPath } from "../api/http";
@@ -40,6 +43,7 @@ export function RolesPage() {
     { readonly of: Role; readonly nonce: number } | undefined
   >(undefined);
   const [editing, setEditing] = useState<Role | undefined>(undefined);
+  const attrDefs = useAttributeDefs("role");
   const create = useAction();
   const edit = useAction();
   const newRole = useRef<HTMLDivElement>(null);
@@ -58,6 +62,7 @@ export function RolesPage() {
     const name = data.get("name");
     const description = data.get("description");
     const permissions = splitPermissionFields(data.getAll("permissions"));
+    const attributes = readAttributes(attrDefs, data, undefined);
     if (typeof name !== "string") return;
     const ok = await create.run(async () => {
       await api.post(tenantPath(tenantId, "/roles"), {
@@ -67,6 +72,7 @@ export function RolesPage() {
           : {}),
         privileged: data.get("privileged") === "on",
         permissions,
+        ...(Object.keys(attributes).length > 0 ? { attributes } : {}),
       });
     }, t("roles.created"));
     if (ok) {
@@ -236,6 +242,17 @@ export function RolesPage() {
           {can("tenants:update") && <RoleMfaForm key={editing.id} roleName={editing.name} />}
         </Section>
       )}
+      {editing !== undefined && !editing.system && (
+        <AttributesEditor
+          key={`attrs-${editing.id}`}
+          entity="role"
+          path={`/roles/${encodeURIComponent(editing.id)}`}
+          name={editing.name}
+          current={editing.attributes}
+          canWrite={can("roles:update")}
+          onSaved={list.reload}
+        />
+      )}
       {can("roles:create") && (
         <Section title={t("roles.new")} tour="roles-create">
           <div ref={newRole}>
@@ -285,6 +302,7 @@ export function RolesPage() {
                 selected={template?.of.permissions ?? []}
                 help={t("help.roles.permissions")}
               />
+              <AttributeFields defs={attrDefs} />
               <ActionStatus action={create} />
               <button className="gd-button" type="submit" disabled={create.busy}>
                 {t("roles.createButton")}

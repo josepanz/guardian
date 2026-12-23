@@ -76,7 +76,7 @@ const es = {
   "users.import.title": "Importar usuarios",
   "users.import.hint":
     'Subí un archivo JSON con hasta {max} usuarios (una lista o {"users": [...]}). Cada fila lleva username, y opcionalmente email, name, phone, passwordHash, emailVerified y roles. Los hashes heredados (bcrypt, PBKDF2, scrypt) se migran a Argon2id en el primer ingreso. Pide confirmar con MFA.',
-  "users.import.file": "Archivo JSON",
+  "users.import.file": "Archivo (JSON o CSV)",
   "users.import.dryRun": "Simulación (valida sin crear nada)",
   "users.import.button": "Importar",
   "users.import.noFile": "Elegí un archivo JSON.",
@@ -290,7 +290,7 @@ const en: Pack<typeof es>["en"] = {
   "users.import.title": "Import users",
   "users.import.hint":
     'Upload a JSON file with up to {max} users (a list or {"users": [...]}). Each row has username, and optionally email, name, phone, passwordHash, emailVerified and roles. Legacy hashes (bcrypt, PBKDF2, scrypt) are migrated to Argon2id on first sign-in. Requires MFA confirmation.',
-  "users.import.file": "JSON file",
+  "users.import.file": "File (JSON or CSV)",
   "users.import.dryRun": "Dry run (validate without creating anything)",
   "users.import.button": "Import",
   "users.import.noFile": "Choose a JSON file.",
@@ -501,7 +501,7 @@ const pt: Pack<typeof es>["pt"] = {
   "users.import.title": "Importar usuários",
   "users.import.hint":
     'Envie um arquivo JSON com até {max} usuários (uma lista ou {"users": [...]}). Cada linha tem username e, opcionalmente, email, name, phone, passwordHash, emailVerified e roles. Os hashes legados (bcrypt, PBKDF2, scrypt) são migrados para Argon2id no primeiro acesso. Exige confirmação com MFA.',
-  "users.import.file": "Arquivo JSON",
+  "users.import.file": "Arquivo (JSON ou CSV)",
   "users.import.dryRun": "Simulação (valida sem criar nada)",
   "users.import.button": "Importar",
   "users.import.noFile": "Escolha um arquivo JSON.",

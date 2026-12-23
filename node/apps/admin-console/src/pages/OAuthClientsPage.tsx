@@ -5,6 +5,9 @@
 // API Client no aparecen: se administran en "Clients".
 import { ResourceAllowlist, RESOURCE_ALLOW_FIELD } from "./ResourceAllowlist";
 import { useState, type SyntheticEvent } from "react";
+import { AttributeFields, AttributesEditor } from "../components/AttributeFields";
+import { readAttributes } from "../attributes/attribute-form";
+import { useAttributeDefs } from "../hooks/useAttributeDefs";
 import { checked, lines, text, words } from "../api/forms";
 import { oauthClient, type OAuthClient } from "../api/models";
 import { page, record, str } from "../api/parse";
@@ -263,6 +266,7 @@ export function OAuthClientsPage() {
   const [appType, setAppType] = useState<ApplicationKind>("web");
   const [kind, setKind] = useState<"public" | "confidential">("public");
   const [formKey, setFormKey] = useState(0);
+  const attrDefs = useAttributeDefs("client");
   const action = useAction();
   const base = (id: string): string => tenantPath(tenantId, `/clients/${encodeURIComponent(id)}`);
 
@@ -283,6 +287,7 @@ export function OAuthClientsPage() {
         return;
       }
     }
+    const attributes = readAttributes(attrDefs, data, undefined);
     const ok = await action.run(async () => {
       const res = await api.post(tenantPath(tenantId, "/clients"), {
         name: text(data, "name"),
@@ -308,6 +313,7 @@ export function OAuthClientsPage() {
         ...(text(data, "profile") === "" ? {} : { tokenProfile: text(data, "profile") }),
         ...mfaBody(data),
         ...(publicJwk === undefined ? {} : { publicJwk }),
+        ...(Object.keys(attributes).length > 0 ? { attributes } : {}),
       });
       const secret = str(record(res.body)?.secret);
       if (secret !== undefined) {
@@ -473,6 +479,17 @@ export function OAuthClientsPage() {
             }}
           />
         )}
+      {selected?.deletedAt === null && (
+        <AttributesEditor
+          key={`attrs-${selected.id}`}
+          entity="client"
+          path={`/clients/${encodeURIComponent(selected.id)}`}
+          name={selected.name}
+          current={selected.attributes}
+          canWrite={can("clients:update")}
+          onSaved={reload}
+        />
+      )}
       {selected !== undefined && (
         <Credentials
           key={selected.id}
@@ -554,6 +571,7 @@ export function OAuthClientsPage() {
               options={mfaModeOptions(t)}
             />
             <MfaFactorChecks />
+            <AttributeFields defs={attrDefs} />
             <button className="gd-button" type="submit" disabled={action.busy}>
               {t("oauthClients.createButton")}
             </button>
