@@ -163,7 +163,7 @@ console.log(result.valid, result.generation);
 
 ### 9.3.3 Requests firmadas (GRS-1)
 
-Firma método, ruta canónica, query ordenada, cabeceras elegidas (siempre `host`), `ts`, `nonce` y hash SHA-256 del cuerpo crudo. Algoritmos: `hmac`, `es256`, `ed25519`, `mldsa65`. Anti-replay: el nonce se consume en un `NonceStore` con TTL de 2 × skew; sin store (o caído) la request se rechaza (`STORE_UNAVAILABLE`, 503). El skew por defecto es `DEFAULT_SKEW_SECONDS` = 300.
+Firma método, ruta canónica, query (ordenada por clave; los valores repetidos de una clave conservan su orden y quedan firmados: cambio de canonicalización de 1.12, ver [spec/GRS-1.md](../../spec/GRS-1.md) §2.2 y §7), cabeceras elegidas (siempre `host`), `ts`, `nonce` y hash SHA-256 del cuerpo crudo. Algoritmos: `hmac`, `es256`, `ed25519`, `mldsa65`. Anti-replay: el nonce se consume en un `NonceStore` con TTL de 2 × skew; sin store (o caído) la request se rechaza (`STORE_UNAVAILABLE`, 503). El skew por defecto es `DEFAULT_SKEW_SECONDS` = 300.
 
 | Función                                                                       | Qué hace                                                                                                                                                                          |
 | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -382,7 +382,10 @@ def grs_vectors():
     for q, d in [
         ("", "query vacía"),
         ("b=2&a=1", "orden por clave"),
-        ("a=2&a=1&a=10", "query repetida: se ordena por valor (bytes) dentro de la misma clave"),
+        ("a=2&a=1&a=10", "query repetida: los valores conservan el orden de aparición (no se ordenan)"),
+        ("b=1&a=2&b=0&a=1&c=9&b=2", "claves repetidas intercaladas: orden estable por clave, valores en su orden"),
+        ("a=1&a=2", "valores repetidos en orden ascendente"),
+        ("a=2&a=1", "los mismos valores repetidos en otro orden dan otro canonical"),
         ("a=1&&b=2&", "pares vacíos se ignoran"),
         ("flag&x=", "clave sin '=' equivale a valor vacío"),
         ("q=a+b&r=a%20b", "'+' literal se codifica %2B; %20 queda %20"),
@@ -453,6 +456,10 @@ def grs_vectors():
     v.add("grs1-verify", "firma ES256 alterada", vin(req(), tam_e), neg=True)
     v.add("grs1-verify", "firma Ed25519 con otro mensaje (body alterado)", vin(req("GET", "/v1/items?limit=10", b"x"), a_d), neg=True)
     v.add("grs1-verify", "query alterada tras firmar", vin(req("GET", "/v1/items?limit=11"), a_h), neg=True)
+    a_rep = signed("GRS1-HMAC-SHA256", hm, "wh-1", req("GET", "/v1/items?a=1&a=2&b=0"))
+    v.add("grs1-verify", "query con valores repetidos: misma firma y mismo orden de valores", vin(req("GET", "/v1/items?a=1&a=2&b=0"), a_rep))
+    v.add("grs1-verify", "query con claves reordenadas (valores repetidos en el mismo orden) sigue válida", vin(req("GET", "/v1/items?b=0&a=1&a=2"), a_rep))
+    v.add("grs1-verify", "query con los valores repetidos invertidos (a=2&a=1) invalida la firma", vin(req("GET", "/v1/items?a=2&a=1&b=0"), a_rep), neg=True)
     v.add("grs1-verify", "método alterado tras firmar", vin(req("DELETE", "/v1/items?limit=10"), a_h), neg=True)
     v.add("grs1-verify", "header firmado alterado", vin(req(headers=[["Host", "evil.example.com"], ["Content-Type", "application/json"]]), a_h), neg=True)
     v.add("grs1-verify", "kid desconocido", vin(req(), a_h.replace("kid=wh-1", "kid=nope")), neg=True)

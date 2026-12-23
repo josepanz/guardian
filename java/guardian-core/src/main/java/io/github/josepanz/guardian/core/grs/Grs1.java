@@ -196,7 +196,7 @@ public final class Grs1 {
   }
 
   /**
-   * Query canónica (GRS-1 §2.2): pares ordenados por (nombre, valor); {@code +} no es espacio.
+   * Query canónica (GRS-1 §2.2): pares ordenados de forma estable por nombre (los valores repetidos conservan su orden); {@code +} no es espacio.
    *
    * @param query query sin el {@code ?}
    * @return query canónica
@@ -223,8 +223,8 @@ public final class Grs1 {
         new Comparator<String[]>() {
           @Override
           public int compare(String[] a, String[] b) {
-            int c = a[0].compareTo(b[0]);
-            return c != 0 ? c : a[1].compareTo(b[1]);
+            // Orden estable por nombre: los valores repetidos conservan su orden de aparición.
+            return a[0].compareTo(b[0]);
           }
         });
     StringBuilder sb = new StringBuilder();
