@@ -90,7 +90,7 @@ export interface MakerCheckerView {
 export function failureCode(err: unknown): string {
   if (err instanceof PolicyViolationException && /^[A-Z0-9_]{1,48}$/.test(err.code))
     return err.code;
-  if (err instanceof HttpException) return `HTTP_${err.getStatus()}`;
+  if (err instanceof HttpException) return `HTTP_${String(err.getStatus())}`;
   return "EXECUTION_FAILED";
 }
 
@@ -189,7 +189,7 @@ export class MakerCheckerService {
       requestedBy: r.requestedBy,
       decidedBy: r.decidedBy,
       lastError: r.lastErrorCode ?? null,
-      attempts: r.attempts ?? 0,
+      attempts: r.attempts,
       expiresAt: r.expiresAt.toISOString(),
       createdAt: r.createdAt.toISOString(),
     };

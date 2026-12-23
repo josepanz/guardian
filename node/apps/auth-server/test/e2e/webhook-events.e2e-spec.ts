@@ -317,8 +317,8 @@ describe("eventos de negocio por webhook (e2e, sin base)", () => {
       const { calls } = await setup();
       vi.spyOn(outbound, "request").mockImplementation((_url, init) => {
         calls.push({
-          headers: init?.headers as Record<string, string>,
-          body: String(init?.body),
+          headers: init.headers as Record<string, string>,
+          body: String(init.body),
         });
         return Promise.resolve(res(204));
       });
@@ -428,7 +428,7 @@ describe("eventos de negocio por webhook (e2e, sin base)", () => {
       const ids: string[] = [];
       const attempts: string[] = [];
       const spy = vi.spyOn(outbound, "request").mockImplementation((_u, init) => {
-        const h = init?.headers as Record<string, string>;
+        const h = init.headers as Record<string, string>;
         ids.push(String(h["guardian-event-id"]));
         attempts.push(String(h["guardian-delivery-attempt"]));
         return Promise.resolve(res(spy.mock.calls.length < 3 ? 503 : 200));
@@ -588,12 +588,12 @@ describe("eventos de negocio por webhook (e2e, sin base)", () => {
       expect(t.prisma.webhookEvent.rows).toHaveLength(1);
       await dispatcher.runOnce();
       const ids = spy.mock.calls.map(
-        (c) => (c[1]?.headers as Record<string, string>)["guardian-event-id"],
+        (c) => (c[1].headers as Record<string, string>)["guardian-event-id"],
       );
       expect(ids).toHaveLength(2);
       expect(ids[0]).toBe(ids[1]);
       const attempts = spy.mock.calls.map(
-        (c) => (c[1]?.headers as Record<string, string>)["guardian-delivery-attempt"],
+        (c) => (c[1].headers as Record<string, string>)["guardian-delivery-attempt"],
       );
       expect(attempts).toEqual(["1", "1"]);
       expect(t.prisma.auditEvent.rows.some((e) => e.action === "admin.webhooks.redeliver")).toBe(

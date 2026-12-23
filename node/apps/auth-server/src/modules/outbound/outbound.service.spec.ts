@@ -143,7 +143,11 @@ describe("OutboundService: estado HTTP del destino que respondió", () => {
     port = (server.address() as AddressInfo).port;
   });
   afterAll(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) =>
+      server.close(() => {
+        resolve();
+      }),
+    );
   });
 
   const svc = (): OutboundService => make([`127.0.0.1:${String(port)}`], { v: 0 }, ["127.0.0.0/8"]);
@@ -161,7 +165,11 @@ describe("OutboundService: estado HTTP del destino que respondió", () => {
     const closed = http.createServer();
     await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
     const closedPort = (closed.address() as AddressInfo).port;
-    await new Promise<void>((resolve) => closed.close(() => resolve()));
+    await new Promise<void>((resolve) =>
+      closed.close(() => {
+        resolve();
+      }),
+    );
     const err = await make([`127.0.0.1:${String(closedPort)}`], { v: 0 }, ["127.0.0.0/8"])
       .request(`http://127.0.0.1:${String(closedPort)}/x`, { purpose: "webhook" })
       .catch((e: unknown) => e);
