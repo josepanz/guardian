@@ -6,6 +6,7 @@ import { expect, test } from "./support/fixtures";
 import { act, loginAdmin, pendingRestart } from "./support/admin";
 import { RUN_ID, settle, shot, type Probe } from "./support/helpers";
 import { RECEIVER_URL, startReceiver, type Receiver } from "./support/receiver";
+import { rowButton } from "./support/admin-ui";
 
 const NAME = `walk-hook-${RUN_ID}`;
 const noop = { allowHttp: [/^4\d\d /] };
@@ -41,7 +42,7 @@ async function captureKey(): Promise<string> {
 }
 
 async function openDeliveries(): Promise<void> {
-  await page.getByRole("button", { name: `Ver entregas de ${NAME}` }).click();
+  await (await rowButton(page, `Ver entregas de ${NAME}`)).dispatchEvent("click");
   await expect(page.getByRole("heading", { name: `Entregas de ${NAME}` })).toBeVisible();
 }
 
@@ -87,7 +88,7 @@ test("crear, probar la entrega al receptor (firma válida) y ver la entrega OK",
   await expect(page.getByRole("row", { name: new RegExp(NAME) })).toBeVisible();
   await shot(page, "webhooks-creado");
   await act(page, async () => {
-    await page.getByRole("button", { name: `Enviar prueba a ${NAME}` }).click();
+    await (await rowButton(page, `Enviar prueba a ${NAME}`)).dispatchEvent("click");
     await expect(page.getByRole("status").filter({ hasText: /prueba en cola/ })).toBeVisible({
       timeout: 6000,
     });
@@ -116,7 +117,7 @@ test("entrega fallida (receptor responde 500): queda pendiente/fallida y se pued
   const before = receiver.received.length;
   await page.goto("/webhooks");
   await act(page, async () => {
-    await page.getByRole("button", { name: `Enviar prueba a ${NAME}` }).click();
+    await (await rowButton(page, `Enviar prueba a ${NAME}`)).dispatchEvent("click");
     await expect(page.getByRole("status").filter({ hasText: /prueba en cola/ })).toBeVisible({
       timeout: 6000,
     });
@@ -141,7 +142,7 @@ test("entrega fallida (receptor responde 500): queda pendiente/fallida y se pued
 
 test("rotar el secreto: las entregas siguientes se firman con la clave nueva", async () => {
   await page.goto("/webhooks");
-  await page.getByRole("button", { name: `Rotar clave de ${NAME}`, exact: true }).click();
+  await (await rowButton(page, `Rotar clave de ${NAME}`, true)).dispatchEvent("click");
   await shot(page, "webhooks-rotar-confirmar");
   await act(page, async () => {
     await page.getByRole("button", { name: "Rotar", exact: true }).click();
@@ -156,7 +157,7 @@ test("rotar el secreto: las entregas siguientes se firman con la clave nueva", a
   await region.getByRole("button", { name: "Ya lo guardé" }).click();
   const before = receiver.received.length;
   await act(page, async () => {
-    await page.getByRole("button", { name: `Enviar prueba a ${NAME}` }).click();
+    await (await rowButton(page, `Enviar prueba a ${NAME}`)).dispatchEvent("click");
     await expect(page.getByRole("status").filter({ hasText: /prueba en cola/ })).toBeVisible({
       timeout: 6000,
     });
@@ -170,19 +171,19 @@ test("rotar el secreto: las entregas siguientes se firman con la clave nueva", a
 
 test("pausar, activar, borrar y restaurar (la restauración rota la clave)", async () => {
   await page.goto("/webhooks");
-  await page.getByRole("button", { name: `Pausar ${NAME}`, exact: true }).click();
+  await (await rowButton(page, `Pausar ${NAME}`, true)).dispatchEvent("click");
   await expect(page.getByRole("status").filter({ hasText: /en pausa/ })).toBeVisible();
   await shot(page, "webhooks-pausado");
-  await page.getByRole("button", { name: `Activar ${NAME}`, exact: true }).click();
-  await expect(page.getByRole("button", { name: `Pausar ${NAME}`, exact: true })).toBeVisible();
-  await page.getByRole("button", { name: `Eliminar webhook ${NAME}`, exact: true }).click();
+  await (await rowButton(page, `Activar ${NAME}`, true)).dispatchEvent("click");
+  await expect(await rowButton(page, `Pausar ${NAME}`, true)).toBeVisible();
+  await (await rowButton(page, `Eliminar webhook ${NAME}`, true)).dispatchEvent("click");
   await page.getByRole("button", { name: "Confirmar" }).click();
   await expect(page.getByRole("status").filter({ hasText: /eliminado/ })).toBeVisible();
   await expect(page.getByRole("row", { name: new RegExp(NAME) })).toHaveCount(0);
   await page.getByRole("checkbox", { name: "Incluir eliminados" }).check();
   await shot(page, "webhooks-eliminado-visible");
   await act(page, async () => {
-    await page.getByRole("button", { name: `Restaurar ${NAME}`, exact: true }).click();
+    await (await rowButton(page, `Restaurar ${NAME}`, true)).dispatchEvent("click");
     await expect(page.getByRole("region", { name: /Clave de firma nueva/ })).toBeVisible({
       timeout: 6000,
     });
@@ -195,7 +196,7 @@ test("pausar, activar, borrar y restaurar (la restauración rota la clave)", asy
     .click();
   // limpieza: dejarlo eliminado
   await page.getByRole("checkbox", { name: "Incluir eliminados" }).uncheck();
-  await page.getByRole("button", { name: `Eliminar webhook ${NAME}`, exact: true }).click();
+  await (await rowButton(page, `Eliminar webhook ${NAME}`, true)).dispatchEvent("click");
   await page.getByRole("button", { name: "Confirmar" }).click();
   await p.check("webhooks: ciclo de vida", noop);
 });

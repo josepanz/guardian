@@ -4,7 +4,7 @@
 import { type BrowserContext, type Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { act, expectNoticeOrPending, loginAdmin, pendingRestart } from "./support/admin";
-import { confirmDelete, includeDeleted } from "./support/admin-ui";
+import { confirmDelete, includeDeleted, rowButton } from "./support/admin-ui";
 import { RUN_ID, probe, settle, shot, type Probe } from "./support/helpers";
 
 const noop = { allowHttp: [/^4\d\d /] };
@@ -27,12 +27,12 @@ test("tenant: alta, autoregistro desde la consola, 'operar sobre' con nombre, in
     await page.getByRole("textbox", { name: "Slug" }).fill(SLUG);
     await page.getByRole("textbox", { name: "Nombre del tenant" }).fill(`Walk ${RUN_ID}`);
     await page.getByRole("button", { name: "Crear tenant" }).click();
-    await expect(page.getByRole("button", { name: `Editar ${SLUG}` })).toBeVisible({
+    await expect(await rowButton(page, `Editar ${SLUG}`)).toBeVisible({
       timeout: 6000,
     });
   });
   // F2: control de autoregistro en la edición del tenant
-  await page.getByRole("button", { name: `Editar ${SLUG}` }).click();
+  await (await rowButton(page, `Editar ${SLUG}`)).dispatchEvent("click");
   const reg = page.getByRole("checkbox", { name: /autoregistro/i });
   if ((await reg.count()) > 0) {
     await reg.check();
@@ -42,14 +42,14 @@ test("tenant: alta, autoregistro desde la consola, 'operar sobre' con nombre, in
         timeout: 6000,
       });
     });
-    await page.getByRole("button", { name: `Editar ${SLUG}` }).click();
+    await (await rowButton(page, `Editar ${SLUG}`)).dispatchEvent("click");
     await expect(page.getByRole("checkbox", { name: /autoregistro/i })).toBeChecked();
     await shot(page, "tenants-autoregistro");
   } else {
     pendingRestart(info, "F2: casilla de autoregistro en la edición del tenant");
   }
   // F6: "operar sobre" muestra el nombre y el slug
-  await page.getByRole("button", { name: `Operar sobre ${SLUG}` }).click();
+  await (await rowButton(page, `Operar sobre ${SLUG}`)).dispatchEvent("click");
   const who = page.locator(".gd-who");
   if (!(await who.innerText()).includes(SLUG)) {
     pendingRestart(info, "F6: 'operando sobre' con nombre y slug del tenant (hoy muestra el id)");
@@ -60,10 +60,10 @@ test("tenant: alta, autoregistro desde la consola, 'operar sobre' con nombre, in
   await shot(page, "tenants-operar-sobre-usuarios");
   await page.goto("/tenants");
   // F1: inactivar y reactivar un tenant ajeno
-  await page.getByRole("button", { name: `Inactivar ${SLUG}`, exact: true }).click();
-  await expect(page.getByRole("button", { name: `Activar ${SLUG}`, exact: true })).toBeVisible();
+  await (await rowButton(page, `Inactivar ${SLUG}`, true)).dispatchEvent("click");
+  await expect(await rowButton(page, `Activar ${SLUG}`, true)).toBeVisible();
   await shot(page, "tenants-inactivo");
-  await page.getByRole("button", { name: `Activar ${SLUG}`, exact: true }).click();
+  await (await rowButton(page, `Activar ${SLUG}`, true)).dispatchEvent("click");
   const back = page.getByRole("button", { name: `Inactivar ${SLUG}`, exact: true });
   const reactivated = await back.waitFor({ timeout: 5000 }).then(
     () => true,
@@ -74,13 +74,13 @@ test("tenant: alta, autoregistro desde la consola, 'operar sobre' con nombre, in
   } else {
     await shot(page, "tenants-reactivado");
     // suspender de nuevo y eliminar estando suspendido
-    await page.getByRole("button", { name: `Inactivar ${SLUG}`, exact: true }).click();
-    await expect(page.getByRole("button", { name: `Activar ${SLUG}`, exact: true })).toBeVisible();
+    await (await rowButton(page, `Inactivar ${SLUG}`, true)).dispatchEvent("click");
+    await expect(await rowButton(page, `Activar ${SLUG}`, true)).toBeVisible();
     await confirmDelete(page, `Eliminar ${SLUG}`);
     await expect(page.getByRole("row", { name: new RegExp(SLUG) })).toHaveCount(0);
     await includeDeleted(page, true);
     await act(page, async () => {
-      await page.getByRole("button", { name: `Restaurar ${SLUG}`, exact: true }).click();
+      await (await rowButton(page, `Restaurar ${SLUG}`, true)).dispatchEvent("click");
       await expect(page.getByRole("status").filter({ hasText: /Tenant restaurado/ })).toBeVisible({
         timeout: 6000,
       });

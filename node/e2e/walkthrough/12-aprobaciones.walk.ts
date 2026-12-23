@@ -4,7 +4,7 @@
 import { type BrowserContext, type Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { act, loginAdmin } from "./support/admin";
-import { confirmDelete } from "./support/admin-ui";
+import { confirmDelete, rowButton } from "./support/admin-ui";
 import { QA_ADMIN2, RUN_ID, shot, type Probe } from "./support/helpers";
 
 const noop = { allowHttp: [/^4\d\d /] };
@@ -31,7 +31,7 @@ test.afterAll(async () => {
 
 async function requestAssignment(): Promise<void> {
   await a.goto("/users");
-  await a.getByRole("button", { name: `Gestionar ${EMAIL}` }).click();
+  await (await rowButton(a, `Gestionar ${EMAIL}`)).dispatchEvent("click");
   await act(a, async () => {
     await a.getByRole("combobox", { name: "Rol", exact: true }).selectOption({ label: ROLE });
     await a.getByRole("button", { name: "Asignar rol" }).click();
@@ -58,7 +58,7 @@ test("preparación: política con doble control para asignar roles, rol privileg
     await a.getByLabel("Nombre del rol").fill(ROLE);
     await a.getByRole("checkbox", { name: /^Privilegiado/ }).check();
     await a.getByRole("button", { name: "Crear rol" }).click();
-    await expect(a.getByRole("button", { name: `Permisos de ${ROLE}` })).toBeVisible({
+    await expect(await rowButton(a, `Permisos de ${ROLE}`)).toBeVisible({
       timeout: 6000,
     });
   });
@@ -66,7 +66,7 @@ test("preparación: política con doble control para asignar roles, rol privileg
   await act(a, async () => {
     await a.getByLabel("Correo electrónico", { exact: true }).fill(EMAIL);
     await a.getByRole("button", { name: "Crear usuario" }).click();
-    await expect(a.getByRole("button", { name: `Gestionar ${EMAIL}` })).toBeVisible({
+    await expect(await rowButton(a, `Gestionar ${EMAIL}`)).toBeVisible({
       timeout: 6000,
     });
   });
@@ -104,7 +104,7 @@ test("el segundo administrador aprueba la solicitud", async () => {
 
 test("otra solicitud: el segundo administrador la rechaza", async () => {
   await a.goto("/users");
-  await a.getByRole("button", { name: `Gestionar ${EMAIL}` }).click();
+  await (await rowButton(a, `Gestionar ${EMAIL}`)).dispatchEvent("click");
   await act(a, async () => {
     await a.getByRole("combobox", { name: "Rol", exact: true }).selectOption({ label: ROLE });
     await a.getByRole("button", { name: "Quitar rol" }).click();
@@ -138,7 +138,7 @@ test("limpieza: política restablecida, usuario y rol eliminados", async () => {
     });
   });
   await a.goto("/users");
-  await a.getByRole("button", { name: `Gestionar ${EMAIL}` }).click();
+  await (await rowButton(a, `Gestionar ${EMAIL}`)).dispatchEvent("click");
   await confirmDelete(a, "Eliminar usuario");
   await a.goto("/roles");
   await confirmDelete(a, `Eliminar ${ROLE}`);

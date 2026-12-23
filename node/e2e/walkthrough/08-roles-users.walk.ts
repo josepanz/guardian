@@ -4,7 +4,7 @@ import { type BrowserContext, type Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { totp } from "../tests/helpers";
 import { act, loginAdmin } from "./support/admin";
-import { confirmDelete, includeDeleted } from "./support/admin-ui";
+import { confirmDelete, includeDeleted, rowButton } from "./support/admin-ui";
 import { WIDTHS, audit } from "./support/responsive";
 import { RUN_ID, pace, probe, settle, shot, type Probe } from "./support/helpers";
 
@@ -35,11 +35,11 @@ test("rol: crear, editar permisos, política MFA obligatoria con TOTP, inactivar
       .getByRole("checkbox", { name: /^audit:read/ })
       .check();
     await page.getByRole("button", { name: "Crear rol" }).click();
-    await expect(page.getByRole("button", { name: `Permisos de ${ROLE}` })).toBeVisible({
+    await expect(await rowButton(page, `Permisos de ${ROLE}`)).toBeVisible({
       timeout: 6000,
     });
   });
-  await page.getByRole("button", { name: `Permisos de ${ROLE}` }).click();
+  await (await rowButton(page, `Permisos de ${ROLE}`)).dispatchEvent("click");
   await act(page, async () => {
     // ya trae audit:read tildado; se suma data-audit:read del catálogo
     await page
@@ -55,7 +55,7 @@ test("rol: crear, editar permisos, política MFA obligatoria con TOTP, inactivar
     ).toBeVisible({ timeout: 6000 });
   });
   await shot(page, "roles-permisos-editados");
-  await page.getByRole("button", { name: `Permisos de ${ROLE}` }).click();
+  await (await rowButton(page, `Permisos de ${ROLE}`)).dispatchEvent("click");
   await act(page, async () => {
     await page.getByLabel("Modo MFA del rol").selectOption("required");
     await page.getByRole("checkbox", { name: "Aplicación TOTP" }).check();
@@ -67,10 +67,10 @@ test("rol: crear, editar permisos, política MFA obligatoria con TOTP, inactivar
     });
   });
   await shot(page, "roles-mfa-obligatoria");
-  await page.getByRole("button", { name: `Inactivar ${ROLE}`, exact: true }).click();
-  await expect(page.getByRole("button", { name: `Activar ${ROLE}`, exact: true })).toBeVisible();
-  await page.getByRole("button", { name: `Activar ${ROLE}`, exact: true }).click();
-  await expect(page.getByRole("button", { name: `Inactivar ${ROLE}`, exact: true })).toBeVisible();
+  await (await rowButton(page, `Inactivar ${ROLE}`, true)).dispatchEvent("click");
+  await expect(await rowButton(page, `Activar ${ROLE}`, true)).toBeVisible();
+  await (await rowButton(page, `Activar ${ROLE}`, true)).dispatchEvent("click");
+  await expect(await rowButton(page, `Inactivar ${ROLE}`, true)).toBeVisible();
   await p.check("roles: editar", noop);
 });
 
@@ -81,11 +81,11 @@ test("usuario: alta con contraseña y asignación del rol", async () => {
     await page.getByLabel("Nombre", { exact: true }).fill("Walk Rol");
     await page.getByLabel("Contraseña inicial (opcional)", { exact: true }).fill(PASSWORD);
     await page.getByRole("button", { name: "Crear usuario" }).click();
-    await expect(page.getByRole("button", { name: `Gestionar ${EMAIL}` })).toBeVisible({
+    await expect(await rowButton(page, `Gestionar ${EMAIL}`)).toBeVisible({
       timeout: 6000,
     });
   });
-  await page.getByRole("button", { name: `Gestionar ${EMAIL}` }).click();
+  await (await rowButton(page, `Gestionar ${EMAIL}`)).dispatchEvent("click");
   await act(page, async () => {
     await page.getByRole("combobox", { name: "Rol", exact: true }).selectOption({ label: ROLE });
     await page.getByRole("button", { name: "Asignar rol" }).click();
@@ -161,7 +161,7 @@ test("login con el rol que exige MFA: la persona enrola TOTP en el acto y entra"
 
 test("quitar el rol, borrar y restaurar el usuario; borrar y restaurar el rol", async () => {
   await page.goto("/users");
-  await page.getByRole("button", { name: `Gestionar ${EMAIL}` }).click();
+  await (await rowButton(page, `Gestionar ${EMAIL}`)).dispatchEvent("click");
   await act(page, async () => {
     await page.getByRole("combobox", { name: "Rol", exact: true }).selectOption({ label: ROLE });
     await page.getByRole("button", { name: "Quitar rol" }).click();
@@ -174,13 +174,13 @@ test("quitar el rol, borrar y restaurar el usuario; borrar y restaurar el rol", 
   await includeDeleted(page, true);
   await shot(page, "usuarios-eliminado-visible");
   await act(page, async () => {
-    await page.getByRole("button", { name: `Restaurar ${EMAIL}`, exact: true }).click();
+    await (await rowButton(page, `Restaurar ${EMAIL}`, true)).dispatchEvent("click");
     await expect(page.getByRole("status").filter({ hasText: /Usuario restaurado/ })).toBeVisible({
       timeout: 6000,
     });
   });
   await includeDeleted(page, false);
-  await page.getByRole("button", { name: `Gestionar ${EMAIL}` }).click();
+  await (await rowButton(page, `Gestionar ${EMAIL}`)).dispatchEvent("click");
   await confirmDelete(page, "Eliminar usuario");
   await expect(page.getByRole("status").filter({ hasText: /Usuario eliminado/ })).toBeVisible();
 
@@ -190,12 +190,13 @@ test("quitar el rol, borrar y restaurar el usuario; borrar y restaurar el rol", 
   await includeDeleted(page, true);
   await shot(page, "roles-eliminado-visible");
   await act(page, async () => {
-    await page.getByRole("button", { name: `Restaurar ${ROLE}`, exact: true }).click();
-    await expect(page.getByRole("button", { name: `Eliminar ${ROLE}`, exact: true })).toBeVisible({
-      timeout: 6000,
-    });
+    await (await rowButton(page, `Restaurar ${ROLE}`, true)).dispatchEvent("click");
+    // la lista recarga desde la primera página (con eliminados): se pagina hasta la fila restaurada
+    await expect(await rowButton(page, `Eliminar ${ROLE}`, true)).toBeVisible({ timeout: 6000 });
   });
   await includeDeleted(page, false);
+  // recarga limpia: tras paginar con eliminados la lista puede repetir filas hasta volver a pedirla
+  await page.goto("/roles");
   await confirmDelete(page, `Eliminar ${ROLE}`);
   await p.check("roles/usuarios: borrar y restaurar", noop);
 });

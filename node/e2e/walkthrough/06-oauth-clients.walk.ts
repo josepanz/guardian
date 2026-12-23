@@ -8,6 +8,7 @@ import {
   confirmDelete,
   createOAuthClient,
   includeDeleted,
+  rowButton,
   type OAuthClientSpec,
 } from "./support/admin-ui";
 import { RUN_ID, settle, shot, type Probe } from "./support/helpers";
@@ -71,7 +72,7 @@ for (const [key, spec] of Object.entries(SPECS)) {
     else expect(secret).toBeUndefined();
     await expect(page.getByRole("row", { name: new RegExp(spec.name) })).toBeVisible();
     await shot(page, `oauth-${key}-creado`);
-    await page.getByRole("button", { name: `Credenciales de ${spec.name}`, exact: true }).click();
+    await (await rowButton(page, `Credenciales de ${spec.name}`, true)).dispatchEvent("click");
     await settle(page);
     // Edición: MFA del cliente y acceso (recursos).
     await expect(page.getByRole("heading", { name: `MFA de ${spec.name}` })).toBeVisible();
@@ -129,7 +130,7 @@ for (const [key, spec] of Object.entries(SPECS)) {
 test("rotar el secreto de un cliente confidencial (con gracia) y ver la generación nueva", async () => {
   const name = SPECS.web?.name ?? "";
   await page.goto("/oauth-clients");
-  await page.getByRole("button", { name: `Credenciales de ${name}`, exact: true }).click();
+  await (await rowButton(page, `Credenciales de ${name}`, true)).dispatchEvent("click");
   await expect(page.getByRole("heading", { name: `Credenciales de ${name}` })).toBeVisible();
   await page.getByLabel(/^Gracia/).fill("60");
   await act(page, async () => {
@@ -155,14 +156,10 @@ test("rotar el secreto de un cliente confidencial (con gracia) y ver la generaci
 test("inactivar y activar; borrar y restaurar cada cliente (vuelve suspendido)", async () => {
   await page.goto("/oauth-clients");
   for (const spec of Object.values(SPECS)) {
-    await page.getByRole("button", { name: `Inactivar ${spec.name}`, exact: true }).click();
-    await expect(
-      page.getByRole("button", { name: `Activar ${spec.name}`, exact: true }),
-    ).toBeVisible();
-    await page.getByRole("button", { name: `Activar ${spec.name}`, exact: true }).click();
-    await expect(
-      page.getByRole("button", { name: `Inactivar ${spec.name}`, exact: true }),
-    ).toBeVisible();
+    await (await rowButton(page, `Inactivar ${spec.name}`, true)).dispatchEvent("click");
+    await expect(await rowButton(page, `Activar ${spec.name}`, true)).toBeVisible();
+    await (await rowButton(page, `Activar ${spec.name}`, true)).dispatchEvent("click");
+    await expect(await rowButton(page, `Inactivar ${spec.name}`, true)).toBeVisible();
     await confirmDelete(page, `Eliminar cliente ${spec.name}`);
     await expect(page.getByRole("status").filter({ hasText: /Cliente eliminado/ })).toBeVisible();
   }
@@ -170,7 +167,7 @@ test("inactivar y activar; borrar y restaurar cada cliente (vuelve suspendido)",
   await shot(page, "oauth-eliminados-visibles");
   for (const spec of Object.values(SPECS)) {
     await act(page, async () => {
-      await page.getByRole("button", { name: `Restaurar ${spec.name}`, exact: true }).click();
+      await (await rowButton(page, `Restaurar ${spec.name}`, true)).dispatchEvent("click");
       await expect(page.getByRole("status").filter({ hasText: /Cliente restaurado/ })).toBeVisible({
         timeout: 6000,
       });

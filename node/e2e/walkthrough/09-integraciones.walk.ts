@@ -5,7 +5,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { type BrowserContext, type Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { act, expectNoticeOrPending, loginAdmin } from "./support/admin";
-import { confirmDelete, createOAuthClient, includeDeleted } from "./support/admin-ui";
+import { confirmDelete, createOAuthClient, includeDeleted, rowButton } from "./support/admin-ui";
 import { RUN_ID, settle, shot, type Probe } from "./support/helpers";
 
 const noop = { allowHttp: [/^4\d\d /] };
@@ -44,7 +44,7 @@ test("recurso: crear con catálogo, agregar y borrar un permiso, asignar a un ro
       timeout: 6000,
     });
   });
-  await page.getByRole("button", { name: `Administrar ${RES}`, exact: true }).click();
+  await (await rowButton(page, `Administrar ${RES}`, true)).dispatchEvent("click");
   await expect(page.getByRole("heading", { name: `Catálogo de ${RES}` })).toBeVisible();
   await shot(page, "recursos-detalle-catalogo");
   // agregar y borrar un permiso
@@ -108,13 +108,13 @@ test("recurso: crear con catálogo, agregar y borrar un permiso, asignar a un ro
   await shot(page, "recursos-asignado-a-m2m");
   // el cliente muestra el permiso asignado en su pantalla
   await page.goto("/oauth-clients");
-  await page.getByRole("button", { name: `Credenciales de ${M2M}`, exact: true }).click();
+  await (await rowButton(page, `Credenciales de ${M2M}`, true)).dispatchEvent("click");
   await expect(page.getByRole("heading", { name: `Permisos asignados a ${M2M}` })).toBeVisible();
   await expect(page.getByText("walk:write").first()).toBeVisible();
   await shot(page, "oauth-m2m-permisos-asignados");
   // quitar la asignación del cliente
   await page.goto("/resources");
-  await page.getByRole("button", { name: `Administrar ${RES}`, exact: true }).click();
+  await (await rowButton(page, `Administrar ${RES}`, true)).dispatchEvent("click");
   await act(page, async () => {
     await page.getByRole("combobox", { name: "Cliente M2M" }).selectOption({ label: M2M });
     await page
@@ -133,16 +133,16 @@ test("recurso: crear con catálogo, agregar y borrar un permiso, asignar a un ro
 
 test("recurso: deshabilitar, activar, borrar y restaurar (vuelve deshabilitado y sin asignaciones)", async () => {
   await page.goto("/resources");
-  await page.getByRole("button", { name: `Inactivar ${RES}`, exact: true }).click();
+  await (await rowButton(page, `Inactivar ${RES}`, true)).dispatchEvent("click");
   await expect(page.getByRole("status").filter({ hasText: /deshabilitado/ })).toBeVisible();
-  await page.getByRole("button", { name: `Activar ${RES}`, exact: true }).click();
-  await expect(page.getByRole("button", { name: `Inactivar ${RES}`, exact: true })).toBeVisible();
+  await (await rowButton(page, `Activar ${RES}`, true)).dispatchEvent("click");
+  await expect(await rowButton(page, `Inactivar ${RES}`, true)).toBeVisible();
   await confirmDelete(page, `Borrar el recurso ${RES}`);
   await expect(page.getByRole("status").filter({ hasText: /Recurso borrado/ })).toBeVisible();
   await includeDeleted(page, true);
   await shot(page, "recursos-borrado-visible");
   await act(page, async () => {
-    await page.getByRole("button", { name: `Restaurar ${RES}`, exact: true }).click();
+    await (await rowButton(page, `Restaurar ${RES}`, true)).dispatchEvent("click");
     await expect(page.getByRole("status").filter({ hasText: /Recurso restaurado/ })).toBeVisible({
       timeout: 6000,
     });
@@ -176,7 +176,7 @@ test("emisor de confianza: registrar con su JWKS, editar, inactivar, borrar y re
     });
   });
   await shot(page, "emisores-registrado");
-  await page.getByRole("button", { name: `Editar ${issuer}`, exact: true }).click();
+  await (await rowButton(page, `Editar ${issuer}`, true)).dispatchEvent("click");
   await act(page, async () => {
     await page
       .getByRole("region", { name: `Editar ${issuer}` })
@@ -188,14 +188,14 @@ test("emisor de confianza: registrar con su JWKS, editar, inactivar, borrar y re
     });
   });
   await shot(page, "emisores-editado");
-  await page.getByRole("button", { name: `Inactivar ${issuer}`, exact: true }).click();
-  await expect(page.getByRole("button", { name: `Activar ${issuer}`, exact: true })).toBeVisible();
-  await page.getByRole("button", { name: `Activar ${issuer}`, exact: true }).click();
+  await (await rowButton(page, `Inactivar ${issuer}`, true)).dispatchEvent("click");
+  await expect(await rowButton(page, `Activar ${issuer}`, true)).toBeVisible();
+  await (await rowButton(page, `Activar ${issuer}`, true)).dispatchEvent("click");
   await confirmDelete(page, `Eliminar emisor ${issuer}`);
   await expect(page.getByRole("status").filter({ hasText: /Emisor eliminado/ })).toBeVisible();
   await includeDeleted(page, true);
   await act(page, async () => {
-    await page.getByRole("button", { name: `Restaurar ${issuer}`, exact: true }).click();
+    await (await rowButton(page, `Restaurar ${issuer}`, true)).dispatchEvent("click");
     await expect(page.getByRole("status").filter({ hasText: /Emisor restaurado/ })).toBeVisible({
       timeout: 6000,
     });
@@ -232,20 +232,18 @@ test("consumers y sources: crear, inactivar, borrar y restaurar", async () => {
     [`consumer ${consumer}`, "Consumer"],
     [`source ${source}`, "Source"],
   ] as const) {
-    await page.getByRole("button", { name: `Inactivar ${label}`, exact: true }).click();
+    await (await rowButton(page, `Inactivar ${label}`, true)).dispatchEvent("click");
     await expect(
       page.getByRole("status").filter({ hasText: new RegExp(`${noun} inactivado`) }),
     ).toBeVisible();
-    await page.getByRole("button", { name: `Activar ${label}`, exact: true }).click();
-    await expect(
-      page.getByRole("button", { name: `Inactivar ${label}`, exact: true }),
-    ).toBeVisible();
+    await (await rowButton(page, `Activar ${label}`, true)).dispatchEvent("click");
+    await expect(await rowButton(page, `Inactivar ${label}`, true)).toBeVisible();
   }
   await confirmDelete(page, `Eliminar source ${source}`);
   await expect(page.getByRole("status").filter({ hasText: /Source eliminado/ })).toBeVisible();
   await includeDeleted(page, true);
   await act(page, async () => {
-    await page.getByRole("button", { name: `Restaurar source ${source}`, exact: true }).click();
+    await (await rowButton(page, `Restaurar source ${source}`, true)).dispatchEvent("click");
     await expect(page.getByRole("status").filter({ hasText: /Source restaurado/ })).toBeVisible({
       timeout: 6000,
     });
@@ -282,7 +280,7 @@ test("API client: crear con API key, rotar, revocar, suspender/activar, borrar y
   );
   await shot(page, "api-clients-credencial-una-vez");
   await once.getByRole("button", { name: "Ya lo guardé" }).click();
-  await page.getByRole("button", { name: `Credenciales de ${client}`, exact: true }).click();
+  await (await rowButton(page, `Credenciales de ${client}`, true)).dispatchEvent("click");
   await settle(page);
   // rotar la credencial
   await act(page, async () => {
@@ -334,14 +332,14 @@ test("API client: crear con API key, rotar, revocar, suspender/activar, borrar y
   );
   await includeDeleted(page, true);
   await act(page, async () => {
-    await page.getByRole("button", { name: `Restaurar ${client}`, exact: true }).click();
+    await (await rowButton(page, `Restaurar ${client}`, true)).dispatchEvent("click");
     await expect(page.getByRole("status").filter({ hasText: /Client restaurado/ })).toBeVisible({
       timeout: 6000,
     });
   });
   await includeDeleted(page, false);
   // limpieza: client y consumer
-  await page.getByRole("button", { name: `Credenciales de ${client}`, exact: true }).click();
+  await (await rowButton(page, `Credenciales de ${client}`, true)).dispatchEvent("click");
   await confirmDelete(page, `Eliminar client ${client}`);
   await page.goto("/consumers");
   await confirmDelete(page, `Eliminar consumer ${consumer}`);

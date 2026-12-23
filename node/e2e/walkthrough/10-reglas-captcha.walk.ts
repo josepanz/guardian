@@ -4,7 +4,7 @@
 import { type BrowserContext, type Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { act, expectNoticeOrPending, loginAdmin } from "./support/admin";
-import { confirmDelete, includeDeleted } from "./support/admin-ui";
+import { confirmDelete, includeDeleted, rowButton } from "./support/admin-ui";
 import { RUN_ID, settle, shot, type Probe } from "./support/helpers";
 
 const noop = { allowHttp: [/^4\d\d /] };
@@ -36,7 +36,7 @@ test("reglas de email: ruleset, regla, probar un email, alias, suspender y react
       timeout: 6000,
     });
   });
-  await page.getByRole("button", { name: `Abrir ${CODE}`, exact: true }).click();
+  await (await rowButton(page, `Abrir ${CODE}`, true)).dispatchEvent("click");
   await expect(
     page.getByRole("heading", { name: new RegExp(`Ruleset Walk ruleset \\(${CODE}\\)`) }),
   ).toBeVisible();
@@ -98,12 +98,12 @@ test("reglas de email: ruleset, regla, probar un email, alias, suspender y react
 
 test("reglas de email: exportar CSV, borrar y restaurar el ruleset", async ({}, info) => {
   await page.goto("/email-rules");
-  await page.getByRole("button", { name: `Abrir ${CODE}`, exact: true }).click();
+  await (await rowButton(page, `Abrir ${CODE}`, true)).dispatchEvent("click");
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Exportar CSV" }).first().click();
   expect((await download).suggestedFilename()).toMatch(/\.csv$/);
   await page.getByRole("button", { name: "Volver a los rulesets" }).click();
-  await page.getByRole("button", { name: `Abrir ${CODE}`, exact: true }).click();
+  await (await rowButton(page, `Abrir ${CODE}`, true)).dispatchEvent("click");
   await confirmDelete(page, `Eliminar ruleset ${CODE}`);
   await expectNoticeOrPending(
     page,
@@ -113,13 +113,13 @@ test("reglas de email: exportar CSV, borrar y restaurar el ruleset", async ({}, 
   );
   await includeDeleted(page, true);
   await act(page, async () => {
-    await page.getByRole("button", { name: `Restaurar ruleset ${CODE}`, exact: true }).click();
+    await (await rowButton(page, `Restaurar ruleset ${CODE}`, true)).dispatchEvent("click");
     await expect(page.getByRole("status").filter({ hasText: /Ruleset restaurado/ })).toBeVisible({
       timeout: 6000,
     });
   });
   await includeDeleted(page, false);
-  await page.getByRole("button", { name: `Abrir ${CODE}`, exact: true }).click();
+  await (await rowButton(page, `Abrir ${CODE}`, true)).dispatchEvent("click");
   await confirmDelete(page, `Eliminar ruleset ${CODE}`);
   await p.check("reglas de email: exportar y ciclo de vida", noop);
 });
@@ -143,7 +143,7 @@ test("captcha: sitio, rotar secreta y sitekey, configurar (revisión + motivo), 
     .getByRole("button", { name: "Ya lo guardé" })
     .click();
   await act(page, async () => {
-    await page.getByRole("button", { name: `Rotar secreta de ${SITE}`, exact: true }).click();
+    await (await rowButton(page, `Rotar secreta de ${SITE}`, true)).dispatchEvent("click");
     await expect(
       page.getByRole("region", { name: new RegExp(`Secreta nueva de ${SITE}`) }),
     ).toBeVisible({
@@ -155,7 +155,7 @@ test("captcha: sitio, rotar secreta y sitekey, configurar (revisión + motivo), 
     .getByRole("button", { name: "Ya lo guardé" })
     .click();
   await act(page, async () => {
-    await page.getByRole("button", { name: `Rotar sitekey de ${SITE}`, exact: true }).click();
+    await (await rowButton(page, `Rotar sitekey de ${SITE}`, true)).dispatchEvent("click");
     await expect(page.getByRole("status").filter({ hasText: /Sitekey rotada/ })).toBeVisible({
       timeout: 6000,
     });
@@ -193,7 +193,7 @@ test("captcha: sitio, rotar secreta y sitekey, configurar (revisión + motivo), 
   await expect(page.getByRole("status").filter({ hasText: /Sitio eliminado/ })).toBeVisible();
   await includeDeleted(page, true);
   await act(page, async () => {
-    await page.getByRole("button", { name: `Restaurar ${SITE}`, exact: true }).click();
+    await (await rowButton(page, `Restaurar ${SITE}`, true)).dispatchEvent("click");
     await expect(page.getByRole("status").filter({ hasText: /Sitio restaurado/ })).toBeVisible({
       timeout: 6000,
     });

@@ -71,8 +71,17 @@ export async function loginAdmin(
   const page = await context.newPage();
   const p = probe(page);
   await pace("bff-login");
-  await page.goto("/");
-  await page.waitForURL(/\/login\?interaction_id=/);
+  // El recorrido sale de una sola IP: si el rate limit de authorize corta (429), espera y reintenta.
+  for (let attempt = 1; ; attempt += 1) {
+    await page.goto("/");
+    const ok = await page
+      .waitForURL(/\/login\?interaction_id=/, { timeout: 20_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (ok) break;
+    if (attempt >= 3) throw new Error("el login de la consola no llegó a login-ui (¿rate limit?)");
+    await page.waitForTimeout(20_000);
+  }
   await pace("login");
   await page.getByLabel("Correo electrónico").fill(who.email);
   await page.getByLabel("Contraseña").fill(who.password());

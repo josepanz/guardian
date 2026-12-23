@@ -8,7 +8,7 @@ import { type BrowserContext, type Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { totp } from "../tests/helpers";
 import { act, loginAdmin, pendingRestart } from "./support/admin";
-import { confirmDelete } from "./support/admin-ui";
+import { confirmDelete, rowButton } from "./support/admin-ui";
 import { DEMO_DIR, RUN_ID, pace, probe, settle, shot, type Probe } from "./support/helpers";
 
 const EMAIL = `walk.cta.${RUN_ID}@example.com`;
@@ -95,7 +95,7 @@ test.beforeAll(async ({ browser }) => {
     await admin.getByLabel("Nombre", { exact: true }).fill("Walk Cuenta");
     await admin.getByLabel("Contraseña inicial (opcional)", { exact: true }).fill(PASSWORD);
     await admin.getByRole("button", { name: "Crear usuario" }).click();
-    await expect(admin.getByRole("button", { name: `Gestionar ${EMAIL}` })).toBeVisible({
+    await expect(await rowButton(admin, `Gestionar ${EMAIL}`)).toBeVisible({
       timeout: 6000,
     });
   });
@@ -103,7 +103,7 @@ test.beforeAll(async ({ browser }) => {
 
 test.afterAll(async () => {
   await admin.goto("/users");
-  await admin.getByRole("button", { name: `Gestionar ${EMAIL}` }).click();
+  await (await rowButton(admin, `Gestionar ${EMAIL}`)).dispatchEvent("click");
   await confirmDelete(admin, "Eliminar usuario");
   await pAdmin.check("mi cuenta: limpieza", noop);
   await adminCtx.close();

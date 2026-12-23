@@ -5,7 +5,7 @@ import { createServer, type Server } from "node:http";
 import { type Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { loginAdmin } from "./support/admin";
-import { createOAuthClient } from "./support/admin-ui";
+import { createOAuthClient, rowButton } from "./support/admin-ui";
 import { WIDTHS, audit } from "./support/responsive";
 import { BASE, DEMO_PASSWORD, RUN_ID, pace, probe, settle, shot } from "./support/helpers";
 
@@ -49,7 +49,7 @@ test.afterAll(async ({ browser }) => {
   // limpieza: elimina el cliente del recorrido
   const { context, page } = await loginAdmin(browser);
   await page.goto("/oauth-clients");
-  await page.getByRole("button", { name: `Eliminar cliente ${NAME}`, exact: true }).click();
+  await (await rowButton(page, `Eliminar cliente ${NAME}`, true)).dispatchEvent("click");
   await page.getByRole("button", { name: "Confirmar" }).click();
   await context.close();
 });

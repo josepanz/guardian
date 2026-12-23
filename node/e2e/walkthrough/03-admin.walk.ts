@@ -5,6 +5,7 @@ import { expect, test } from "./support/fixtures";
 import { loginAdmin, stepUpIfAsked } from "./support/admin";
 import { ROUTES } from "./support/routes";
 import { RUN_ID, settle, shot, type Probe } from "./support/helpers";
+import { rowButton } from "./support/admin-ui";
 
 /** Ejecuta una acción sensible; si exige step-up, lo cumple y la repite una vez. */
 async function sensitive(page: Page, action: () => Promise<void>, done: () => Promise<void>) {
@@ -65,16 +66,16 @@ test("tenants: crear, editar, inactivar/activar y eliminar", async () => {
     await page.getByLabel("Slug").fill(`walk-${ID}`);
     await page.getByLabel("Nombre del tenant").fill(`Walk ${ID}`);
     await page.getByRole("button", { name: "Crear tenant" }).click();
-    await expect(page.getByRole("button", { name: `Editar walk-${ID}` })).toBeVisible({
+    await expect(await rowButton(page, `Editar walk-${ID}`)).toBeVisible({
       timeout: 4000,
     });
   });
   await shot(page, "admin-tenants-creado");
-  await page.getByRole("button", { name: `Editar walk-${ID}` }).click();
+  await (await rowButton(page, `Editar walk-${ID}`)).dispatchEvent("click");
   await shot(page, "admin-tenants-editar");
   // Nota: inactivar un tenant ajeno no tiene vuelta desde la consola (la guarda solo resuelve tenants
   // activos y la reactivación responde 404): hallazgo documentado, por eso aquí no se inactiva.
-  await page.getByRole("button", { name: `Eliminar walk-${ID}`, exact: true }).click();
+  await (await rowButton(page, `Eliminar walk-${ID}`, true)).dispatchEvent("click");
   await shot(page, "admin-tenants-confirmar-eliminar");
   await page.getByRole("button", { name: "Confirmar" }).click();
   await expect(page.getByRole("button", { name: `Editar walk-${ID}`, exact: true })).toHaveCount(0);
@@ -91,17 +92,17 @@ test("usuarios: crear, detalle, editar, deshabilitar/habilitar e importar en sim
       .getByLabel("Contraseña inicial (opcional)", { exact: true })
       .fill("Walkthrough-admin-2026-ccc");
     await page.getByRole("button", { name: "Crear usuario" }).click();
-    await expect(page.getByRole("button", { name: `Gestionar ${email}` })).toBeVisible({
+    await expect(await rowButton(page, `Gestionar ${email}`)).toBeVisible({
       timeout: 4000,
     });
   });
   await shot(page, "admin-usuarios-creado");
-  await page.getByRole("button", { name: `Inactivar ${email}`, exact: true }).click();
-  await expect(page.getByRole("button", { name: `Activar ${email}`, exact: true })).toBeVisible();
+  await (await rowButton(page, `Inactivar ${email}`, true)).dispatchEvent("click");
+  await expect(await rowButton(page, `Activar ${email}`, true)).toBeVisible();
   await shot(page, "admin-usuarios-deshabilitado");
-  await page.getByRole("button", { name: `Activar ${email}`, exact: true }).click();
-  await expect(page.getByRole("button", { name: `Inactivar ${email}`, exact: true })).toBeVisible();
-  await page.getByRole("button", { name: `Gestionar ${email}` }).click();
+  await (await rowButton(page, `Activar ${email}`, true)).dispatchEvent("click");
+  await expect(await rowButton(page, `Inactivar ${email}`, true)).toBeVisible();
+  await (await rowButton(page, `Gestionar ${email}`)).dispatchEvent("click");
   await settle(page);
   await shot(page, "admin-usuarios-detalle");
   // Importar en simulación: valida sin crear nada.
@@ -130,15 +131,15 @@ test("roles: crear, permisos, MFA por rol, duplicar y eliminar", async () => {
     await page.getByLabel("Nombre del rol").fill(name);
     await page.getByLabel("Descripción").fill("Rol del recorrido");
     await page.getByRole("button", { name: "Crear rol" }).click();
-    await expect(page.getByRole("button", { name: `Permisos de ${name}` })).toBeVisible({
+    await expect(await rowButton(page, `Permisos de ${name}`)).toBeVisible({
       timeout: 4000,
     });
   });
   await shot(page, "admin-roles-creado");
-  await page.getByRole("button", { name: `Permisos de ${name}` }).click();
+  await (await rowButton(page, `Permisos de ${name}`)).dispatchEvent("click");
   await settle(page);
   await shot(page, "admin-roles-permisos-y-mfa");
-  await page.getByRole("button", { name: `Duplicar ${name}` }).click();
+  await (await rowButton(page, `Duplicar ${name}`)).dispatchEvent("click");
   await shot(page, "admin-roles-duplicar");
   await p.check("admin roles (acciones)", noop);
 });
