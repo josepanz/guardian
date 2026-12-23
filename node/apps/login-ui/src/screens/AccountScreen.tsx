@@ -19,7 +19,9 @@ import {
   type StepUpChallenge,
   type TotpSetup,
 } from "../api/account";
+import { readValues, splitReason } from "../api/attributes";
 import { Alert } from "../components/Alert";
+import { AttributeFields } from "../components/AttributeFields";
 import { Field } from "../components/Field";
 import { Layout } from "../components/Layout";
 import { QrCode } from "../components/QrCode";
@@ -92,6 +94,7 @@ export function AccountScreen(props: {
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const [passwordErrors, setPasswordErrors] = useState<readonly string[]>([]);
   const [nameError, setNameError] = useState<string | undefined>(undefined);
+  const [attrErrors, setAttrErrors] = useState<Readonly<Record<string, string>>>({});
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -217,6 +220,43 @@ export function AccountScreen(props: {
         else if (e instanceof AccountError && e.status === 400)
           setNameError(t("account.name.invalid"));
         else if (e instanceof AccountError && e.status === 429)
+          setError(t("mfa.error.rateLimited"));
+        else setError(t("account.error.generic"));
+      } finally {
+        setBusy(false);
+      }
+    })();
+  }
+
+  function saveAttributes(event: SyntheticEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    if (me === undefined) return;
+    const patch = readValues(
+      me.attributes.fields,
+      new FormData(event.currentTarget),
+      me.attributes.values,
+    );
+    if (Object.keys(patch).length === 0) return;
+    void (async () => {
+      setBusy(true);
+      setError(undefined);
+      setNotice(undefined);
+      setAttrErrors({});
+      try {
+        await api.updateAttributes(patch);
+        setNotice(t("account.attributes.saved"));
+        await refresh();
+      } catch (e) {
+        if (e instanceof AccountError && e.status === 401) setPhase("anonymous");
+        else if (e instanceof AccountError && e.status === 422) {
+          const byField: Record<string, string> = {};
+          for (const r of e.reasons) {
+            const s = splitReason(r);
+            if (s !== undefined) byField[s.field] = t(`attr.reason.${s.reason}` as MessageKey);
+          }
+          setAttrErrors(byField);
+          setError(t("account.attributes.error"));
+        } else if (e instanceof AccountError && e.status === 429)
           setError(t("mfa.error.rateLimited"));
         else setError(t("account.error.generic"));
       } finally {
@@ -395,6 +435,28 @@ export function AccountScreen(props: {
           </button>
         </form>
       </section>
+
+      {me.attributes.fields.length > 0 && (
+        <section aria-labelledby="account-attributes">
+          <h2 id="account-attributes">{t("account.attributes.title")}</h2>
+          <p className="gd-hint">{t("account.attributes.hint")}</p>
+          <form
+            key={JSON.stringify(me.attributes.values)}
+            onSubmit={saveAttributes}
+            noValidate
+            aria-busy={busy}
+          >
+            <AttributeFields
+              fields={me.attributes.fields}
+              values={me.attributes.values}
+              errors={attrErrors}
+            />
+            <button className="gd-button" type="submit" disabled={busy}>
+              {t("account.attributes.save")}
+            </button>
+          </form>
+        </section>
+      )}
 
       {legal !== undefined && (legal.accepted.length > 0 || legal.pending.length > 0) && (
         <section aria-labelledby="account-legal">

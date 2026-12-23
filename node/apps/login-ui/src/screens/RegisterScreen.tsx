@@ -3,6 +3,8 @@
 // contraseña: mensajes fijos (nunca texto del servidor). Sin tokens en JS ni almacenamiento.
 import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 import { ApiError, type GuardianApi, type LegalDocument } from "../api/client";
+import { readValues, splitReason, type SelfField } from "../api/attributes";
+import { AttributeFields } from "../components/AttributeFields";
 import { Alert } from "../components/Alert";
 import { CaptchaSlot, NO_CAPTCHA, type CaptchaState } from "../components/CaptchaSlot";
 import { Field } from "../components/Field";
@@ -10,6 +12,7 @@ import { Layout } from "../components/Layout";
 import { LegalDocuments } from "../components/LegalDocuments";
 import { useI18n } from "../i18n/I18nProvider";
 import { screenLink } from "../links";
+import type { MessageKey } from "../i18n";
 import { reasonKeys } from "./PasswordFields";
 
 export function RegisterScreen(props: {
@@ -27,6 +30,8 @@ export function RegisterScreen(props: {
   const password = useRef<HTMLInputElement>(null);
   const [documents, setDocuments] = useState<readonly LegalDocument[]>([]);
   const [accepted, setAccepted] = useState<ReadonlySet<string>>(new Set());
+  const [fields, setFields] = useState<readonly SelfField[]>([]);
+  const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, string>>>({});
   const mustAccept = documents.filter((d) => d.required);
   const allAccepted = mustAccept.every((d) => accepted.has(d.id));
 
@@ -35,6 +40,16 @@ export function RegisterScreen(props: {
     let cancelled = false;
     void api.getLegal(tenant).then((docs) => {
       if (!cancelled) setDocuments(docs);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, tenant]);
+  useEffect(() => {
+    if (tenant === undefined) return;
+    let cancelled = false;
+    void api.getRegisterFields(tenant).then((f) => {
+      if (!cancelled) setFields(f);
     });
     return () => {
       cancelled = true;
@@ -59,6 +74,7 @@ export function RegisterScreen(props: {
     }
     setBusy(true);
     setErrors([]);
+    setFieldErrors({});
     try {
       await api.register(
         tenant,
@@ -67,11 +83,24 @@ export function RegisterScreen(props: {
         typeof name === "string" ? name.trim() : undefined,
         captcha.token,
         [...accepted],
+        readValues(fields, form, undefined),
       );
       setDone(true);
     } catch (e) {
       if (e instanceof ApiError && e.status === 422 && e.reasons.includes("documents")) {
         setErrors([t("terms.required")]);
+      } else if (
+        e instanceof ApiError &&
+        e.status === 422 &&
+        e.reasons.some((r) => splitReason(r) !== undefined)
+      ) {
+        const byField: Record<string, string> = {};
+        for (const r of e.reasons) {
+          const s = splitReason(r);
+          if (s !== undefined) byField[s.field] = t(`attr.reason.${s.reason}` as MessageKey);
+        }
+        setFieldErrors(byField);
+        setErrors([t("account.attributes.error")]);
       } else if (e instanceof ApiError && e.status === 422) {
         setErrors(reasonKeys(e.reasons).map((k) => t(k)));
       } else if (e instanceof ApiError && e.status === 429) {
@@ -122,6 +151,12 @@ export function RegisterScreen(props: {
         <p id="password-hint" className="gd-hint">
           {t("password.hint")}
         </p>
+        {fields.length > 0 && (
+          <fieldset className="gd-attributes">
+            <legend>{t("register.attributes.title")}</legend>
+            <AttributeFields fields={fields} errors={fieldErrors} />
+          </fieldset>
+        )}
         {documents.length > 0 && (
           <fieldset className="gd-legal-box">
             <legend>{t("register.terms.title")}</legend>

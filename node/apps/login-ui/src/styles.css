@@ -464,3 +464,16 @@ fieldset legend {
   margin-inline-start: 0.5rem;
   padding: 0.35rem 0.9rem;
 }
+
+/* Atributos extensibles (oleada 22): campos de la propia persona en el alta y en Mi cuenta. */
+.gd-attributes {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--gd-muted);
+  border-radius: calc(var(--gd-radius) / 2);
+}
+
+.gd-attributes legend {
+  padding: 0 0.4rem;
+  font-weight: 600;
+}
