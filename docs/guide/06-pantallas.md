@@ -465,7 +465,7 @@ Eventos de seguridad con filtros por código, actor, rango, `traceId` e idioma d
 
 ### Auditoría de datos — `admin-data-audit`
 
-Cambios de configuración (tabla, registro, actor, rango) con el diff antes/después (`gd-diff`, sin secretos: las columnas sensibles están redactadas). Con `data-audit:verify`, verifica las dos cadenas. "Exportar CSV" descarga lo filtrado, sin el antes y el después (ver 6.2.1). Endpoints: `GET /v1/admin/tenants/:tenantId/data-audit` y `POST /v1/admin/platform/data-audit/verify`.
+Cambios de configuración (tabla, registro, actor, rango) con el diff antes/después (`gd-diff`, sin secretos: las columnas sensibles están redactadas). **"Ver diff"** abre un diálogo al estilo GitHub/GitLab: una línea resumen («3 columnas cambiadas», con plural en es/en/pt; «añadidas» en un alta y «quitadas» en una baja), la columna **Antes** con fondo rojo suave y **Después** con verde suave (colores con contraste AA en tema claro y oscuro: `--gd-diff-del-*` y `--gd-diff-add-*`), prefijo **−/+** en cada valor y una etiqueta por fila (cambiada, añadida, quitada) para que el color no sea la única señal; `null`, cadena vacía y columna inexistente se distinguen, y los valores largos ajustan y hacen scroll dentro de la celda. En pantallas angostas la tabla scrollea dentro del diálogo. Con `data-audit:verify`, verifica las dos cadenas. "Exportar CSV" descarga lo filtrado, sin el antes y el después (ver 6.2.1). Endpoints: `GET /v1/admin/tenants/:tenantId/data-audit` y `POST /v1/admin/platform/data-audit/verify`.
 
 ### Aprobaciones — `admin-approvals`
 

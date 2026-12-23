@@ -3,7 +3,7 @@
 // `_hash`, `_block`, `_encrypted`, `secret*` y la tabla de redacción). Cada fila es una cadena
 // verificable; la verificación de plataforma recorre las cadenas y los anclajes en la auditoría.
 import { useEffect, useId, useRef, useState } from "react";
-import { items, record, type Json, type Page } from "../api/parse";
+import { items, record, type Page } from "../api/parse";
 import {
   dataAuditEntry,
   dataAuditVerification,
@@ -11,35 +11,15 @@ import {
   type DataAuditVerification,
 } from "../api/models";
 import { ApiError, query, tenantPath } from "../api/http";
+import { DiffView } from "./DataAuditDiff";
 import { ExportCsvButton } from "../components/ExportCsvButton";
-import { ActionStatus, DataTable, Field, Section, TableScroll } from "../components/ui";
+import { ActionStatus, DataTable, Field, Section } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 
-const show = (v: unknown): string => {
-  if (v === undefined) return "—";
-  if (v === null) return "null";
-  return typeof v === "string" ? v : JSON.stringify(v);
-};
-
-/** Diff de una entrada: una fila por columna cambiada (en un insert o delete, todas las columnas). */
-export function diffRows(
-  entry: Pick<DataAuditEntry, "operation" | "changedColumns" | "oldData" | "newData">,
-): readonly { readonly column: string; readonly before: string; readonly after: string }[] {
-  const oldData: Json = entry.oldData ?? {};
-  const newData: Json = entry.newData ?? {};
-  const columns =
-    entry.operation === "update" && entry.changedColumns.length > 0
-      ? entry.changedColumns
-      : [...new Set([...Object.keys(oldData), ...Object.keys(newData)])].sort();
-  return columns.map((column) => ({
-    column,
-    before: show(oldData[column]),
-    after: show(newData[column]),
-  }));
-}
+export { diffRows } from "./DataAuditDiff";
 
 /** Detalle de un cambio en un diálogo modal accesible: foco al abrir, Escape y botón cerrar. */
 function DiffDialog(props: { readonly entry: DataAuditEntry; readonly onClose: () => void }) {
@@ -81,31 +61,7 @@ function DiffDialog(props: { readonly entry: DataAuditEntry; readonly onClose: (
             table: entry.table,
           })}
         </h2>
-        <TableScroll>
-          <table className="gd-table gd-diff">
-            <caption>{t("dataAudit.diffCaption")}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{t("dataAudit.diff.column")}</th>
-                <th scope="col">{t("dataAudit.diff.before")}</th>
-                <th scope="col">{t("dataAudit.diff.after")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {diffRows(entry).map((r) => (
-                <tr key={r.column}>
-                  <th scope="row">{r.column}</th>
-                  <td>
-                    <code>{r.before}</code>
-                  </td>
-                  <td>
-                    <code>{r.after}</code>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableScroll>
+        <DiffView entry={entry} />
         {entry.traceId !== null && (
           <p className="gd-hint">
             {t("dataAudit.traceBefore")} <code>{entry.traceId}</code>
