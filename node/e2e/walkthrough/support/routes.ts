@@ -9,6 +9,7 @@ export const ROUTES: readonly { path: string; heading: string; name: string }[] 
   { path: "/trusted-issuers", heading: "Emisores de confianza", name: "emisores-de-confianza" },
   { path: "/webhooks", heading: "Webhooks", name: "webhooks" },
   { path: "/email-rules", heading: "Reglas de email", name: "reglas-de-email" },
+  { path: "/attributes", heading: "Atributos", name: "atributos" },
   { path: "/resources", heading: "Recursos (APIs)", name: "recursos" },
   { path: "/legal", heading: "Documentos legales", name: "documentos-legales" },
   { path: "/consumers", heading: "Consumers", name: "consumers" },
