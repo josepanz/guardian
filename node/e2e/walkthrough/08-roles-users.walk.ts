@@ -29,7 +29,11 @@ test("rol: crear, editar permisos, política MFA obligatoria con TOTP, inactivar
   await act(page, async () => {
     await page.getByLabel("Nombre del rol").fill(ROLE);
     await page.getByLabel("Descripción", { exact: true }).fill("Rol del recorrido con MFA");
-    await page.getByRole("textbox", { name: "Permisos iniciales" }).fill("audit:read");
+    // selector del catálogo (la consola de la demo tiene permissions:read): casilla, no texto libre
+    await page
+      .getByRole("group", { name: "Permisos iniciales" })
+      .getByRole("checkbox", { name: /^audit:read/ })
+      .check();
     await page.getByRole("button", { name: "Crear rol" }).click();
     await expect(page.getByRole("button", { name: `Permisos de ${ROLE}` })).toBeVisible({
       timeout: 6000,
@@ -37,9 +41,11 @@ test("rol: crear, editar permisos, política MFA obligatoria con TOTP, inactivar
   });
   await page.getByRole("button", { name: `Permisos de ${ROLE}` }).click();
   await act(page, async () => {
+    // ya trae audit:read tildado; se suma data-audit:read del catálogo
     await page
-      .getByLabel("Permisos (uno por línea o separados por coma)")
-      .fill("audit:read\ndata-audit:read");
+      .getByRole("group", { name: "Permisos del catálogo" })
+      .getByRole("checkbox", { name: /^data-audit:read/ })
+      .check();
     await page.getByRole("button", { name: "Guardar permisos" }).click();
     // el editor se cierra al guardar: la fila queda con 2 permisos
     await expect(

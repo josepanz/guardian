@@ -40,6 +40,11 @@ const coreEn: { readonly [K in keyof typeof core]: string } = {
     "the host is not in the server's allowed destinations (OUTBOUND_ALLOWED_HOSTS)",
   "reason.url.destination":
     "the destination is not public (localhost, internal network or private IP)",
+  "reason.permission.unknown": "the permission “{key}” does not exist in the catalog",
+  "reason.permission.format":
+    "a permission does not have the resource:action format (for example users:read)",
+  "reason.permission.hint":
+    "Pick the permissions from the catalog list: a wildcard such as users:* covers every action of the resource.",
   "err.invalid": "The data is not valid.",
   "err.forbidden": "You do not have permission for this operation.",
   "err.notFound": "It does not exist or does not belong to this tenant.",

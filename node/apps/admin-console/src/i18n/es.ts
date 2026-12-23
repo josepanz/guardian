@@ -43,6 +43,11 @@ export const core = {
   "reason.url.host":
     "el host no está en la lista de destinos permitidos del servidor (OUTBOUND_ALLOWED_HOSTS)",
   "reason.url.destination": "el destino no es público (localhost, red interna o IP privada)",
+  "reason.permission.unknown": "el permiso «{key}» no existe en el catálogo",
+  "reason.permission.format":
+    "un permiso no tiene el formato recurso:acción (por ejemplo users:read)",
+  "reason.permission.hint":
+    "Elegí los permisos de la lista del catálogo: un comodín como users:* cubre todas las acciones del recurso.",
   "err.invalid": "Los datos no son válidos.",
   "err.forbidden": "No tenés permiso para esta operación.",
   "err.notFound": "No existe o no es de este tenant.",

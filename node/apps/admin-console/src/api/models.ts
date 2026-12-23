@@ -83,8 +83,13 @@ export const role: Parser<Role> = obj<Role>({
 export interface Permission {
   readonly id: string;
   readonly key: string;
+  readonly description: string | null;
 }
-export const permission: Parser<Permission> = obj<Permission>({ id: str, key: str });
+export const permission: Parser<Permission> = obj<Permission>({
+  id: str,
+  key: str,
+  description: withDefault(strOrNull, null),
+});
 
 export interface Consumer {
   readonly id: string;

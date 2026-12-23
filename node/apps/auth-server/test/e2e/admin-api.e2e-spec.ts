@@ -378,12 +378,26 @@ describe("API de administración (e2e, sin base)", () => {
       const narrowed = await asAdmin().put(`${path}/permissions`, { permissions: ["users:read"] });
       expect(narrowed.status).toBe(200);
       expect(bodyOf(narrowed).permissions).toEqual(["users:read"]);
-      await asAdmin()
-        .put(`${path}/permissions`, { permissions: ["inexistente:read"] })
-        .expect(400);
-      await asAdmin()
+      // un permiso fuera del catálogo: 422 con razón cerrada que lo nombra (y solo a ese)
+      const unknown = await asAdmin()
+        .put(`${path}/permissions`, { permissions: ["users:read", "inexistente:read", "otro:*"] })
+        .expect(422);
+      expect(bodyOf(unknown)).toMatchObject({
+        code: "ROLE_PERMISSION_INVALID",
+        reasons: ["permission.unknown:inexistente:read", "permission.unknown:otro:*"],
+      });
+      // formato inválido (el DTO lo valida): 400, sin repetir el valor recibido
+      const badFormat = await asAdmin()
         .put(`${path}/permissions`, { permissions: ["*:*"] })
         .expect(400);
+      expect(JSON.stringify(bodyOf(badFormat))).not.toContain("*:*");
+      // en el alta de un rol también
+      const rare = await asAdmin()
+        .post(roles, { name: "con-permiso-raro", permissions: ["users:leer"] })
+        .expect(422);
+      expect(bodyOf(rare).reasons).toEqual(["permission.unknown:users:leer"]);
+      // el rol no cambió
+      expect(bodyOf(await asAdmin().get(path).expect(200)).permissions).toEqual(["users:read"]);
       await asAdmin().post(roles, { name: "soporte" }).expect(409);
       const system = a.adminRole.publicId;
       await asAdmin().patch(`${roles}/${system}`, { name: "x" }).expect(409);

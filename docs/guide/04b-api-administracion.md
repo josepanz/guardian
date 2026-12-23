@@ -342,6 +342,8 @@ curl -sS -X POST "$ISSUER/v1/admin/tenants" \
 
 `GET /v1/admin/permissions` (`includeDeleted`) devuelve `PermissionView`: `{ id, key, description, status, deletedAt }`.
 
+**Permiso inexistente en un rol.** Crear un rol o reemplazar sus permisos (`PUT .../roles/:roleId/permissions`) con una clave bien formada que no está en el catálogo responde **422** `ROLE_PERMISSION_INVALID` con `reasons: ["permission.unknown:users:leer", ...]` (hasta 10, una por clave inexistente; la razón repite solo la clave, que ya pasó la validación de formato). Una clave mal formada la rechaza el DTO con **400**. El catálogo usa comodines (`users:*` cubre todas las acciones del recurso): para conceder `users:read` hay que usar esa clave si existe en el catálogo, o crearla con `POST /v1/admin/permissions`.
+
 | Operación | Cuerpo                                                                       |
 | --------- | ---------------------------------------------------------------------------- |
 | POST      | `key` (`^[a-z][a-z0-9-]*:([a-z][a-z0-9-]*\|\*)$`), `description` (máx. 200). |

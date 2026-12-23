@@ -40,6 +40,11 @@ const corePt: { readonly [K in keyof typeof core]: string } = {
   "reason.url.host":
     "o host não está na lista de destinos permitidos do servidor (OUTBOUND_ALLOWED_HOSTS)",
   "reason.url.destination": "o destino não é público (localhost, rede interna ou IP privado)",
+  "reason.permission.unknown": "a permissão «{key}» não existe no catálogo",
+  "reason.permission.format":
+    "uma permissão não tem o formato recurso:ação (por exemplo users:read)",
+  "reason.permission.hint":
+    "Escolha as permissões da lista do catálogo: um curinga como users:* cobre todas as ações do recurso.",
   "err.invalid": "Os dados não são válidos.",
   "err.forbidden": "Você não tem permissão para esta operação.",
   "err.notFound": "Não existe ou não pertence a este tenant.",

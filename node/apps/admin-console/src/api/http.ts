@@ -53,7 +53,7 @@ export interface Reply {
 }
 
 const TRACE = /^[0-9a-f]{32}$/;
-const REASON = /^[A-Za-z0-9_.:-]{1,80}$/;
+const REASON = /^[A-Za-z0-9_.:*-]{1,80}$/;
 const MAX_REASONS = 20;
 
 function reasonsOf(body: unknown): readonly string[] {

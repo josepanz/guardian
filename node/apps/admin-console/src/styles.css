@@ -677,3 +677,26 @@ fieldset {
     inset: -11px;
   }
 }
+
+/* Selector de permisos del rol: lista con scroll propio (nunca ensancha el documento). */
+.gd-perm-picker {
+  min-width: 0;
+}
+
+.gd-perm-picker__list {
+  max-height: 18rem;
+  overflow: auto;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--gd-muted);
+  border-radius: calc(var(--gd-radius) / 2);
+}
+
+.gd-perm-picker__group {
+  margin: 0.5rem 0 0.25rem;
+  font-weight: 600;
+  text-transform: lowercase;
+}
+
+.gd-perm-picker .gd-check {
+  overflow-wrap: anywhere;
+}

@@ -116,6 +116,15 @@ const es = {
   "roles.deleteRow": "Eliminar {name}",
   "roles.deleted": "Rol eliminado.",
   "roles.permissionsLabel": "Permisos (uno por línea o separados por coma)",
+  "roles.picker.legend": "Permisos del catálogo",
+  "roles.picker.filter": "Filtrar permisos",
+  "roles.picker.loading": "Cargando el catálogo de permisos…",
+  "roles.picker.empty": "Ningún permiso coincide con el filtro.",
+  "roles.picker.wildcard": "todas las acciones",
+  "roles.picker.selected": "{count} seleccionados",
+  "roles.picker.extra": "Fuera del catálogo",
+  "roles.picker.fallback":
+    "No se pudo cargar el catálogo de permisos: escribí las claves a mano (formato recurso:acción, una por línea o separadas por coma).",
   "roles.savePermissions": "Guardar permisos",
   "roles.mfa.title": "Política MFA de {name}",
   "roles.mfa.hint":
@@ -320,6 +329,15 @@ const en: Pack<typeof es>["en"] = {
   "roles.deleteRow": "Delete {name}",
   "roles.deleted": "Role deleted.",
   "roles.permissionsLabel": "Permissions (one per line or comma-separated)",
+  "roles.picker.legend": "Catalog permissions",
+  "roles.picker.filter": "Filter permissions",
+  "roles.picker.loading": "Loading the permission catalog…",
+  "roles.picker.empty": "No permission matches the filter.",
+  "roles.picker.wildcard": "all actions",
+  "roles.picker.selected": "{count} selected",
+  "roles.picker.extra": "Outside the catalog",
+  "roles.picker.fallback":
+    "The permission catalog could not be loaded: type the keys by hand (resource:action format, one per line or comma-separated).",
   "roles.savePermissions": "Save permissions",
   "roles.mfa.title": "MFA policy of {name}",
   "roles.mfa.hint":
@@ -522,6 +540,15 @@ const pt: Pack<typeof es>["pt"] = {
   "roles.deleteRow": "Excluir {name}",
   "roles.deleted": "Papel excluído.",
   "roles.permissionsLabel": "Permissões (uma por linha ou separadas por vírgula)",
+  "roles.picker.legend": "Permissões do catálogo",
+  "roles.picker.filter": "Filtrar permissões",
+  "roles.picker.loading": "Carregando o catálogo de permissões…",
+  "roles.picker.empty": "Nenhuma permissão corresponde ao filtro.",
+  "roles.picker.wildcard": "todas as ações",
+  "roles.picker.selected": "{count} selecionadas",
+  "roles.picker.extra": "Fora do catálogo",
+  "roles.picker.fallback":
+    "Não foi possível carregar o catálogo de permissões: digite as chaves à mão (formato recurso:ação, uma por linha ou separadas por vírgula).",
   "roles.savePermissions": "Salvar permissões",
   "roles.mfa.title": "Política MFA de {name}",
   "roles.mfa.hint":

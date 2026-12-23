@@ -21,6 +21,7 @@ import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { WebhookEventsService } from "../webhooks/webhook-events.service";
 import { AuthorizationService } from "../authz/authorization.service";
+import { PolicyViolationException } from "../../common/http/problem.exceptions";
 import { allPermissionsGranted, isValidPermissionKey } from "../authz/permission-matcher";
 import { PolicyEvaluator } from "../authz/policy-evaluator";
 import {
@@ -231,14 +232,25 @@ export class AdminRolesService implements OnModuleInit {
 
   private async resolvePermissions(keys: readonly string[]): Promise<Permission[]> {
     const unique = [...new Set(keys)];
-    if (!unique.every(isValidPermissionKey)) throw new BadRequestException();
+    // 422 con razones cerradas: el formato inválido no se repite (puede traer cualquier cosa); un
+    // permiso bien formado pero fuera del catálogo se nombra (alfabeto acotado por la validación).
+    if (!unique.every(isValidPermissionKey)) {
+      throw new PolicyViolationException("ROLE_PERMISSION_INVALID", ["permission.format"]);
+    }
     const rows =
       unique.length === 0
         ? []
         : await this.prisma.permission.findMany({
             where: { key: { in: unique }, deletedAt: null },
           });
-    if (rows.length !== unique.length) throw new BadRequestException();
+    if (rows.length !== unique.length) {
+      const found = new Set(rows.map((r) => r.key));
+      const reasons = unique
+        .filter((k) => !found.has(k))
+        .slice(0, 10)
+        .map((k) => `permission.unknown:${k}`.slice(0, 80));
+      throw new PolicyViolationException("ROLE_PERMISSION_INVALID", reasons);
+    }
     return rows;
   }
 

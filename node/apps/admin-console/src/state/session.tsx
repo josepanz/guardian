@@ -64,7 +64,13 @@ const REASON_KEYS = {
   "url.destination": "reason.url.destination",
 } as const satisfies Record<string, MessageKey>;
 
+const UNKNOWN_PERMISSION = "permission.unknown:";
+
 function reasonText(t: Translate, reason: string): string {
+  if (reason.startsWith(UNKNOWN_PERMISSION)) {
+    return t("reason.permission.unknown", { key: reason.slice(UNKNOWN_PERMISSION.length) });
+  }
+  if (reason === "permission.format") return t("reason.permission.format");
   const keys: Readonly<Record<string, MessageKey>> = REASON_KEYS;
   const key = Object.hasOwn(keys, reason) ? keys[reason] : undefined;
   return key === undefined ? reason : t(key);
@@ -75,8 +81,12 @@ export function messageFor(t: Translate, e: unknown): string {
   const status = e instanceof ApiError ? e.status : 0;
   const trace =
     e instanceof ApiError && e.traceId !== undefined ? t("err.trace", { id: e.traceId }) : "";
-  if (status === 422 && e instanceof ApiError && e.reasons.length > 0)
-    return `${t("err.invalidReasons", { reasons: e.reasons.map((r) => reasonText(t, r)).join("; ") })}${trace}`;
+  if (status === 422 && e instanceof ApiError && e.reasons.length > 0) {
+    const hint = e.reasons.some((r) => r.startsWith("permission."))
+      ? ` ${t("reason.permission.hint")}`
+      : "";
+    return `${t("err.invalidReasons", { reasons: e.reasons.map((r) => reasonText(t, r)).join("; ") })}${hint}${trace}`;
+  }
   if (status === 400 || status === 422) return `${t("err.invalid")}${trace}`;
   if (status === 403) return `${t("err.forbidden")}${trace}`;
   if (status === 404) return `${t("err.notFound")}${trace}`;
