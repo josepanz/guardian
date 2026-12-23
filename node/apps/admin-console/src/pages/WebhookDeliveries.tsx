@@ -17,6 +17,7 @@ import { useList } from "../hooks/useList";
 import type { MessageKey, Translate } from "../i18n";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
+import { deliveryResult } from "./webhookResult";
 import { eventLabel } from "./WebhookEventPicker";
 
 const STATUS_KEYS: Readonly<Record<string, MessageKey>> = {
@@ -115,10 +116,7 @@ export function WebhookDeliveries(props: {
           { header: t("webhooks.colAttempts"), cell: (d) => String(d.attempts) },
           {
             header: t("webhooks.colResult"),
-            cell: (d) =>
-              d.lastError === null && d.lastStatus === null
-                ? t("common.none")
-                : `${d.lastError ?? ""} ${d.lastStatus === null ? "" : `(${String(d.lastStatus)})`}`.trim(),
+            cell: (d) => deliveryResult(t, d),
           },
           { header: t("webhooks.colWhen"), cell: (d) => when(d.createdAt) },
           {

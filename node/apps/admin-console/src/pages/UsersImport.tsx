@@ -3,7 +3,9 @@
 // rechazadas con su motivo). Los hashes viajan tal cual en el cuerpo y nunca se muestran ni se guardan
 // en la consola; el servidor pide MFA reciente (step-up) y acota el lote a 1000 filas.
 import { useState, type SyntheticEvent } from "react";
-import { arrayOf, isRecord, num, obj, str } from "../api/parse";
+import { arrayOf, isRecord, num, obj, str, strings, withDefault } from "../api/parse";
+import { csvToUserRows } from "../attributes/csv-import";
+import { useAttributeDefs } from "../hooks/useAttributeDefs";
 import { tenantPath } from "../api/http";
 import type { Parser } from "../api/parse";
 import { ActionStatus, Alert, Check, Field, Section } from "../components/ui";
@@ -22,11 +24,13 @@ const REASONS = [
   "role_not_found",
   "role_privileged",
   "role_not_allowed",
+  "attributes_invalid",
 ] as const;
 
 interface Rejected {
   readonly index: number;
   readonly reason: string;
+  readonly fields: readonly string[];
 }
 interface ImportOutcome {
   readonly created: number;
@@ -35,7 +39,11 @@ interface ImportOutcome {
   readonly dryRun: boolean;
 }
 
-const rejectedItem: Parser<Rejected> = obj<Rejected>({ index: num, reason: str });
+const rejectedItem: Parser<Rejected> = obj<Rejected>({
+  index: num,
+  reason: str,
+  fields: withDefault(strings, []),
+});
 const outcome: Parser<ImportOutcome> = (v) => {
   if (!isRecord(v)) return undefined;
   const rows = arrayOf(rejectedItem)(v.rejected);
@@ -55,6 +63,7 @@ export function UsersImport() {
   const { api, can, tenantId } = useSession();
   const { t } = useI18n();
   const action = useAction();
+  const attrDefs = useAttributeDefs("user");
   const [result, setResult] = useState<ImportOutcome | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   if (!can("users:import")) return null;
@@ -72,14 +81,24 @@ export function UsersImport() {
       setProblem(t("users.import.noFile"));
       return;
     }
-    let json: unknown;
-    try {
-      json = JSON.parse(await file.text());
-    } catch {
-      setProblem(t("users.import.invalidFile"));
-      return;
+    let users: readonly unknown[] | undefined;
+    if (/\.csv$/i.test(file.name) || file.type === "text/csv") {
+      const csv = csvToUserRows(await file.text(), attrDefs);
+      if ("error" in csv) {
+        setProblem(t("users.import.csvError", { reason: csv.error, line: csv.line ?? 0 }));
+        return;
+      }
+      users = csv.rows;
+    } else {
+      let json: unknown;
+      try {
+        json = JSON.parse(await file.text());
+      } catch {
+        setProblem(t("users.import.invalidFile"));
+        return;
+      }
+      users = rowsOf(json);
     }
-    const users = rowsOf(json);
     if (users === undefined) {
       setProblem(t("users.import.invalidFile"));
       return;
@@ -100,6 +119,7 @@ export function UsersImport() {
   return (
     <Section title={t("users.import.title")}>
       <p className="gd-hint">{t("users.import.hint", { max: IMPORT_MAX_ROWS })}</p>
+      <p className="gd-hint">{t("users.import.csvHint")}</p>
       <form
         onSubmit={(e) => {
           void submit(e);
@@ -110,7 +130,7 @@ export function UsersImport() {
           label={t("users.import.file")}
           name="file"
           type="file"
-          accept="application/json,.json"
+          accept="application/json,.json,text/csv,.csv"
         />
         <Check label={t("users.import.dryRun")} name="dryRun" defaultChecked />
         <Alert message={problem} />
@@ -134,7 +154,7 @@ export function UsersImport() {
                 <li key={r.index}>
                   {t("users.import.rejectedItem", {
                     row: r.index + 1,
-                    reason: reasonText(t, r.reason),
+                    reason: reasonText(t, r.reason, r.fields),
                   })}
                 </li>
               ))}
@@ -146,8 +166,8 @@ export function UsersImport() {
   );
 }
 
-function reasonText(t: Translate, reason: string): string {
+function reasonText(t: Translate, reason: string, fields: readonly string[]): string {
   return (REASONS as readonly string[]).includes(reason)
-    ? t(`users.import.reason.${reason}` as MessageKey)
+    ? t(`users.import.reason.${reason}` as MessageKey, { fields: fields.join(", ") })
     : t("users.import.reason.unknown");
 }

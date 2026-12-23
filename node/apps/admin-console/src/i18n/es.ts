@@ -5,6 +5,7 @@ import { captchaConfig } from "./groups/captcha-config";
 import { captchaEscalation } from "./groups/captcha-escalation";
 import { captchaGuard } from "./groups/captcha-guard";
 import { captchaSite } from "./groups/captcha-site";
+import { attributes } from "./groups/attributes";
 import { branding } from "./groups/branding";
 import { identity } from "./groups/identity";
 import { emailRules } from "./groups/email-rules";
@@ -37,6 +38,17 @@ export const core = {
   // Errores por estado HTTP
   "err.trace": " (traza {id})",
   "err.invalidReasons": "Los datos no son válidos ({reasons}).",
+  "reason.url.format": "la URL no es válida (debe ser absoluta, sin usuario ni fragmento)",
+  "reason.url.scheme": "la URL debe ser https (http solo hacia localhost y fuera de producción)",
+  "reason.url.query": "la URL no puede llevar parámetros (?…)",
+  "reason.url.host":
+    "el host no está en la lista de destinos permitidos del servidor (OUTBOUND_ALLOWED_HOSTS)",
+  "reason.url.destination": "el destino no es público (localhost, red interna o IP privada)",
+  "reason.permission.unknown": "el permiso «{key}» no existe en el catálogo",
+  "reason.permission.format":
+    "un permiso no tiene el formato recurso:acción (por ejemplo users:read)",
+  "reason.permission.hint":
+    "Elegí los permisos de la lista del catálogo: un comodín como users:* cubre todas las acciones del recurso.",
   "err.invalid": "Los datos no son válidos.",
   "err.forbidden": "No tenés permiso para esta operación.",
   "err.notFound": "No existe o no es de este tenant.",
@@ -112,6 +124,7 @@ export const es = {
   ...emailRules.es,
   ...resources.es,
   ...legal.es,
+  ...attributes.es,
   ...help.es,
 } as const;
 

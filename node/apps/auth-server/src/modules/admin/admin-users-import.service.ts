@@ -7,7 +7,10 @@ import { ConflictException, Injectable } from "@nestjs/common";
 import { isAcceptedImportHash } from "@josepanz/guardian-core";
 import type { AdminPrincipal } from "../../common/auth/principal";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import { PolicyViolationException } from "../../common/http/problem.exceptions";
 import { AuditService } from "../audit/audit.service";
+import type { AttributeMap } from "../attributes/attribute-rules";
+import { AttributesService, toJson } from "../attributes/attributes.service";
 import { AuthorizationService } from "../authz/authorization.service";
 import { allPermissionsGranted } from "../authz/permission-matcher";
 import { EmailRuleFlowsService } from "../email-rules/email-rule-flows.service";
@@ -25,6 +28,8 @@ export interface ImportRow {
   readonly passwordHash?: string | undefined;
   readonly emailVerified?: boolean | undefined;
   readonly roles?: readonly string[] | undefined;
+  /** Atributos extensibles (oleada 22): se validan contra la definición del tenant, fila por fila. */
+  readonly attributes?: Record<string, unknown> | undefined;
 }
 
 export type ImportRejectReason =
@@ -35,12 +40,18 @@ export type ImportRejectReason =
   | "email_not_allowed"
   | "role_not_found"
   | "role_privileged"
-  | "role_not_allowed";
+  | "role_not_allowed"
+  | "attributes_invalid";
 
 export interface ImportResult {
   readonly created: number;
   readonly skipped: number;
-  readonly rejected: readonly { readonly index: number; readonly reason: ImportRejectReason }[];
+  readonly rejected: readonly {
+    readonly index: number;
+    readonly reason: ImportRejectReason;
+    /** `attributes_invalid`: razones por campo (`<clave>.<razón>`), nunca valores. */
+    readonly fields?: readonly string[];
+  }[];
   readonly dryRun: boolean;
 }
 
@@ -50,6 +61,7 @@ interface Accepted {
   readonly passwordHash: string | undefined;
   readonly emailVerified: boolean;
   readonly roleIds: readonly string[];
+  readonly attributes: AttributeMap;
 }
 
 @Injectable()
@@ -60,6 +72,7 @@ export class AdminUsersImportService {
     private readonly authz: AuthorizationService,
     private readonly emailFlows: EmailRuleFlowsService,
     private readonly events: WebhookEventsService,
+    private readonly attributeDefs: AttributesService,
   ) {}
 
   async import(
@@ -69,7 +82,9 @@ export class AdminUsersImportService {
   ): Promise<ImportResult> {
     const tenant = await this.prisma.tenant.findFirst({ where: { id: caller.tenantId } });
     const roles = await this.resolveRoles(caller, rows);
-    const rejected: { index: number; reason: ImportRejectReason }[] = [];
+    const rejected: { index: number; reason: ImportRejectReason; fields?: readonly string[] }[] =
+      [];
+    const attrs = await this.attributeDefs.forEntity(caller.tenantId, "user");
     const accepted: Accepted[] = [];
     const seen = new Set<string>();
     let skipped = 0;
@@ -136,6 +151,14 @@ export class AdminUsersImportService {
         reject("email_not_allowed");
         continue;
       }
+      let attributes: AttributeMap;
+      try {
+        attributes = attrs.initial(row.attributes, "admin");
+      } catch (e) {
+        if (!(e instanceof PolicyViolationException)) throw e;
+        rejected.push({ index, reason: "attributes_invalid", fields: e.reasons });
+        continue;
+      }
       seen.add(email);
       accepted.push({
         email,
@@ -143,6 +166,7 @@ export class AdminUsersImportService {
         passwordHash: row.passwordHash,
         emailVerified: row.emailVerified === true,
         roleIds: [...new Set(roleIds)],
+        attributes,
       });
     }
 
@@ -210,6 +234,7 @@ export class AdminUsersImportService {
               displayName: a.name,
               emailVerified: a.emailVerified,
               status: "active" as const,
+              attributes: toJson(a.attributes),
             })),
           });
           const created = await tx.user.findMany({
@@ -252,6 +277,7 @@ export class AdminUsersImportService {
                 status: user.status,
                 emailVerified: user.emailVerified,
                 origin: "import",
+                attributes: withId.find((w) => w.user.id === user.id)?.a.attributes ?? {},
               },
             });
           }

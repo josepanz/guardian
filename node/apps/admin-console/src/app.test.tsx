@@ -96,7 +96,11 @@ describe("sesión", () => {
       return c.path.includes("/users") ? page([]) : undefined;
     });
     await user.click(await screen.findByRole("button", { name: "Operar sobre otro" }));
-    expect(screen.getByText(/operando sobre t-otro/)).toBeInTheDocument();
+    expect(screen.getByText(/operando sobre Otro \(otro\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/t-otro/)).not.toBeInTheDocument(); // nunca el id opaco
+    await user.click(screen.getByRole("link", { name: "Inicio" }));
+    expect(await screen.findByText("Otro (otro)", { selector: "dd" })).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Tenants" }));
     await user.click(screen.getByRole("link", { name: "Usuarios" }));
     await waitFor(() => {
       expect(calls.some((c) => c.path.startsWith("/v1/admin/tenants/t-otro/users"))).toBe(true);

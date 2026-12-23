@@ -27,6 +27,7 @@ export const ADMIN_PERMISSIONS: readonly string[] = [
   "email-rules:*",
   "resources:*",
   "legal:*",
+  "attributes:*",
 ];
 
 export const ADMIN_ROLE_NAME = "admin";

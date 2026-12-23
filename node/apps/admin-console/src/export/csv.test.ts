@@ -97,3 +97,33 @@ describe("csvFilename", () => {
     expect(csvFilename("../x y", new Date("2026-03-04T00:00:00Z"))).toBe("---x-y-2026-03-04.csv");
   });
 });
+
+describe("collectPages: respeta el rate limit del servidor", () => {
+  it("ante un 429 espera con retroceso y reintenta la misma página", async () => {
+    const { ApiError } = await import("../api/http");
+    const waits: number[] = [];
+    let calls = 0;
+    const load = (cursor: string | undefined) => {
+      calls += 1;
+      if (calls <= 2) return Promise.reject(new ApiError(429));
+      return Promise.resolve({ items: [cursor ?? "p1"], nextCursor: null });
+    };
+    const out = await collectPages(load, 10, [5, 10, 20], (ms) => {
+      waits.push(ms);
+      return Promise.resolve();
+    });
+    expect(out.rows).toEqual(["p1"]);
+    expect(waits).toEqual([5, 10]);
+  });
+
+  it("agotados los reintentos, o con otro error, propaga el error", async () => {
+    const { ApiError } = await import("../api/http");
+    const sleep = () => Promise.resolve();
+    await expect(
+      collectPages(() => Promise.reject(new ApiError(429)), 10, [1], sleep),
+    ).rejects.toMatchObject({ status: 429 });
+    await expect(
+      collectPages(() => Promise.reject(new ApiError(500)), 10, [1, 1], sleep),
+    ).rejects.toMatchObject({ status: 500 });
+  });
+});

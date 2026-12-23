@@ -8,6 +8,7 @@ import { CaptchaSlot, NO_CAPTCHA, type CaptchaState } from "../components/Captch
 import { Field } from "../components/Field";
 import { Layout } from "../components/Layout";
 import { useI18n } from "../i18n/I18nProvider";
+import { screenLink } from "../links";
 import { reasonKeys } from "./PasswordFields";
 
 export function ResetScreen(props: {
@@ -17,17 +18,14 @@ export function ResetScreen(props: {
   readonly interactionId: string | undefined;
 }) {
   const { api, tenant, token, interactionId } = props;
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [errors, setErrors] = useState<readonly string[]>([]);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [captcha, setCaptcha] = useState<CaptchaState>(NO_CAPTCHA);
   const [captchaNonce, setCaptchaNonce] = useState(0);
   const field = useRef<HTMLInputElement>(null);
-  const back =
-    interactionId === undefined
-      ? "/login"
-      : `/login?interaction_id=${encodeURIComponent(interactionId)}`;
+  const back = screenLink("/login", { interactionId, lang });
 
   async function submit(event: SyntheticEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();

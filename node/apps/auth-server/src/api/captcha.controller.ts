@@ -140,6 +140,9 @@ export class CaptchaController {
       .set({
         "Content-Type": "text/html; charset=utf-8",
         "Content-Security-Policy": frameCsp(site.allowedHosts, config),
+        // Embebible bajo COEP `credentialless` de login-ui aunque se sirva desde otro origen; quién
+        // puede enmarcarlo lo decide `frame-ancestors` (hostnames del sitio).
+        "Cross-Origin-Resource-Policy": "cross-origin",
       })
       .send(
         frameHtml({

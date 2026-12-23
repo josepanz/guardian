@@ -205,7 +205,7 @@ export class AdminSourcesService {
             problems.push(`config.${key}`);
         }
         if (key !== "authorizationEndpoint") {
-          this.outbound.assertHostAllowed(parsed.host);
+          this.outbound.assertUrlAllowed(parsed);
           this.outbound.assertDestinationShape(parsed);
         }
       } catch {

@@ -365,7 +365,7 @@ describe("GRS-1 en webhooks salientes (sin red)", () => {
         expect(out).toEqual({ ok: true, attempts: 3, status: 204 });
         expect(waits).toEqual([100, 200]);
         const nonces = spy.mock.calls.map(
-          (c) => /nonce=([^,]+)/.exec(String(c[1]?.headers?.Authorization))?.[1],
+          (c) => /nonce=([^,]+)/.exec(String(c[1].headers?.Authorization))?.[1],
         );
         expect(new Set(nonces).size).toBe(3);
       } finally {

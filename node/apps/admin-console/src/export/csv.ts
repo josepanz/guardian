@@ -4,6 +4,7 @@
 //    criterio que `csvCell` de las reglas de email del auth-server;
 //  - BOM UTF-8 al inicio para que Excel detecte la codificación (tildes y eñes);
 //  - saltos de línea CRLF; las columnas las define cada pantalla y NUNCA incluyen secretos ni hashes.
+import { ApiError } from "../api/http";
 import type { Page } from "../api/parse";
 
 export type CsvValue = string | number | boolean | null | undefined;
@@ -44,15 +45,43 @@ export interface Collected<T> {
   readonly truncated: boolean;
 }
 
+/** Esperas (ms) ante un 429 al recorrer páginas: la exportación respeta el rate limit del servidor. */
+export const EXPORT_RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000];
+
+const wait = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+/** Pide una página; ante un 429 espera con retroceso y reintenta (otros errores se propagan). */
+async function loadWithBackoff<T>(
+  load: (cursor: string | undefined) => Promise<Page<T>>,
+  cursor: string | undefined,
+  delays: readonly number[],
+  sleep: (ms: number) => Promise<void>,
+): Promise<Page<T>> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await load(cursor);
+    } catch (e: unknown) {
+      const delay = delays[attempt];
+      if (!(e instanceof ApiError) || e.status !== 429 || delay === undefined) throw e;
+      await sleep(delay);
+    }
+  }
+}
+
 /** Recorre las páginas de una lista paginada hasta agotarla o llegar a `max` filas. */
 export async function collectPages<T>(
   load: (cursor: string | undefined) => Promise<Page<T>>,
   max: number = MAX_EXPORT_ROWS,
+  delays: readonly number[] = EXPORT_RETRY_DELAYS_MS,
+  sleep: (ms: number) => Promise<void> = wait,
 ): Promise<Collected<T>> {
   const rows: T[] = [];
   let cursor: string | undefined;
   for (let pages = 0; pages < MAX_EXPORT_PAGES; pages += 1) {
-    const p = await load(cursor);
+    const p = await loadWithBackoff(load, cursor, delays, sleep);
     for (const item of p.items) {
       if (rows.length >= max) return { rows, truncated: true };
       rows.push(item);

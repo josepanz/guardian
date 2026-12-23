@@ -3,7 +3,12 @@
 import { argon2idHash, argon2idVerify, ARGON2_PARAMS } from "./argon.js";
 import { createHash } from "node:crypto";
 import { utf8 } from "./bytes.js";
-import { legacyHashFormat, verifyLegacyPassword } from "./legacy-password.js";
+import {
+  LegacyVerifyBusyError,
+  isAcceptedImportHash,
+  legacyHashFormat,
+  verifyLegacyPassword,
+} from "./legacy-password.js";
 
 export const PASSWORD_PARAMS = ARGON2_PARAMS;
 
@@ -14,14 +19,25 @@ export function hashPassword(password: string): Promise<string> {
 }
 
 export async function verifyPassword(phc: string, password: string): Promise<boolean> {
+  return (await verifyPasswordOutcome(phc, password)) === "valid";
+}
+
+/** Resultado de una verificación: `busy` = no hubo cupo (hash heredado y servidor saturado), no es una clave mala. */
+export type VerifyOutcome = "valid" | "invalid" | "busy";
+
+export async function verifyPasswordOutcome(phc: string, password: string): Promise<VerifyOutcome> {
   try {
     // Despacha por formato: argon2id (vigente) o heredado importable (bcrypt, PBKDF2, scrypt).
     const format = legacyHashFormat(phc);
-    if (format === null) return false;
-    if (format !== "argon2id") return await verifyLegacyPassword(phc, password);
-    return await argon2idVerify(phc, utf8(password));
-  } catch {
-    return false;
+    if (format === null) return "invalid";
+    if (format !== "argon2id") {
+      return (await verifyLegacyPassword(phc, password)) ? "valid" : "invalid";
+    }
+    // Un Argon2id con parámetros fuera de los topes (memoria, tiempo, paralelismo) no se verifica.
+    if (!isAcceptedImportHash(phc)) return "invalid";
+    return (await argon2idVerify(phc, utf8(password))) ? "valid" : "invalid";
+  } catch (e) {
+    return e instanceof LegacyVerifyBusyError ? "busy" : "invalid";
   }
 }
 
@@ -44,12 +60,17 @@ export class PasswordVerifier {
   #decoy: Promise<string> | undefined;
 
   async verify(userPhc: string | undefined, password: string): Promise<boolean> {
+    return (await this.verifyOutcome(userPhc, password)) === "valid";
+  }
+
+  /** Como `verify`, pero distingue la saturación del limitador de hashes heredados (`busy`). */
+  async verifyOutcome(userPhc: string | undefined, password: string): Promise<VerifyOutcome> {
     if (userPhc === undefined) {
       this.#decoy ??= hashPassword("guardian-decoy-password");
       await verifyPassword(await this.#decoy, password);
-      return false;
+      return "invalid";
     }
-    return verifyPassword(userPhc, password);
+    return verifyPasswordOutcome(userPhc, password);
   }
 }
 

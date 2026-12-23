@@ -39,6 +39,24 @@ describe("tenants", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Tenant actualizado.");
   });
 
+  it("el autoregistro se enciende desde la edición del tenant y solo se envía si cambió", async () => {
+    const user = userEvent.setup();
+    const { calls } = mount("/tenants", (c) => {
+      if (c.method === "GET" && c.path === "/v1/admin/tenants") return page(tenants);
+      if (c.method === "PATCH") return { status: 200, body: tenants[0] };
+      return undefined;
+    });
+    await user.click(await screen.findByRole("button", { name: "Editar demo" }));
+    const box = screen.getByLabelText(/autoregistro/);
+    expect(box).not.toBeChecked();
+    await user.click(box);
+    await user.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({
+      passkeyLogin: false,
+      registrationEnabled: true,
+    });
+  });
+
   it("crear un tenant que queda pendiente de aprobación (maker-checker) se informa", async () => {
     const user = userEvent.setup();
     mount("/tenants", (c) => {

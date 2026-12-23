@@ -46,6 +46,7 @@ export abstract class FormGatewayAdapter implements GatewayAdapter {
         },
         body: form.toString(),
         skipAllowlist: true,
+        purpose: "captcha-gateway",
       });
       if (res.status === 429 || res.status >= 500) return { status: "unavailable" };
       const body = jsonObjectOf(res);

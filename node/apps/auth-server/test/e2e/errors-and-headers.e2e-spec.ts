@@ -135,6 +135,52 @@ describe("filtro de errores, headers y CORS (e2e, sin base)", () => {
   });
 });
 
+describe("entradas que antes terminaban en 500 (PT-31 y PT-23)", () => {
+  let t: TestApp;
+  beforeAll(async () => {
+    t = await createTestApp({ BODY_LIMIT_BYTES: "300000", THROTTLE_LIMIT: "100000" });
+  });
+  afterAll(async () => {
+    await t.app.close();
+  });
+  const http = (): ReturnType<typeof request> => request(t.app.getHttpServer());
+
+  it("JSON con miles de niveles de anidamiento: 400 (no 500) en rutas públicas", async () => {
+    const deep = `${"[".repeat(20_000)}1${"]".repeat(20_000)}`;
+    for (const path of ["/v1/native/login/start", "/captcha/v1/issue", "/oauth2/par"]) {
+      const res = await http()
+        .post(path)
+        .set("Content-Type", "application/json")
+        .send(`{"a":${deep}}`);
+      expect([path, res.status]).toEqual([path, 400]);
+      expect(res.text).not.toMatch(/RangeError|stack|call stack/i);
+    }
+    await http().get("/health/live").expect(200); // el servidor sigue de pie
+  });
+
+  it("NUL en la ruta, en la query o en una cadena del cuerpo: 400 (PostgreSQL no admite 0x00)", async () => {
+    for (const url of [
+      "/v1/tenants/%00/branding",
+      "/v1/me?x=%00",
+      "/v1/admin/tenants/x/users/%00",
+    ]) {
+      expect([url, (await http().get(url)).status]).toEqual([url, 400]);
+    }
+    const body = await http()
+      .post("/v1/native/login/start")
+      .set("Content-Type", "application/json")
+      .send('{"client_id":"a\\u0000b"}');
+    expect(body.status).toBe(400);
+  });
+
+  it("el texto «%00» ya codificado (%2500) y un JSON normal siguen pasando", async () => {
+    expect((await http().get("/v1/me?x=%2500")).status).toBe(401);
+    expect(
+      (await http().post("/v1/native/login/start").send({ client_id: "no-existe" })).status,
+    ).not.toBe(500);
+  });
+});
+
 describe("throttling global (e2e)", () => {
   it("responde 429 genérico con Retry-After al pasar el límite", async () => {
     const t = await createTestApp({ THROTTLE_LIMIT: "3", THROTTLE_TTL_SECONDS: "60" });

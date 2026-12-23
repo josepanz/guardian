@@ -156,16 +156,49 @@
     {
       "id": "grs1-014",
       "operation": "grs1-canonical-query",
-      "description": "query repetida: se ordena por valor (bytes) dentro de la misma clave",
+      "description": "query repetida: los valores conservan el orden de aparición (no se ordenan)",
       "inputs": {
         "query": "a=2&a=1&a=10"
       },
       "expected": {
-        "canonical": "a=1&a=10&a=2"
+        "canonical": "a=2&a=1&a=10"
       }
     },
     {
       "id": "grs1-015",
+      "operation": "grs1-canonical-query",
+      "description": "claves repetidas intercaladas: orden estable por clave, valores en su orden",
+      "inputs": {
+        "query": "b=1&a=2&b=0&a=1&c=9&b=2"
+      },
+      "expected": {
+        "canonical": "a=2&a=1&b=1&b=0&b=2&c=9"
+      }
+    },
+    {
+      "id": "grs1-016",
+      "operation": "grs1-canonical-query",
+      "description": "valores repetidos en orden ascendente",
+      "inputs": {
+        "query": "a=1&a=2"
+      },
+      "expected": {
+        "canonical": "a=1&a=2"
+      }
+    },
+    {
+      "id": "grs1-017",
+      "operation": "grs1-canonical-query",
+      "description": "los mismos valores repetidos en otro orden dan otro canonical",
+      "inputs": {
+        "query": "a=2&a=1"
+      },
+      "expected": {
+        "canonical": "a=2&a=1"
+      }
+    },
+    {
+      "id": "grs1-018",
       "operation": "grs1-canonical-query",
       "description": "pares vacíos se ignoran",
       "inputs": {
@@ -176,7 +209,7 @@
       }
     },
     {
-      "id": "grs1-016",
+      "id": "grs1-019",
       "operation": "grs1-canonical-query",
       "description": "clave sin '=' equivale a valor vacío",
       "inputs": {
@@ -187,7 +220,7 @@
       }
     },
     {
-      "id": "grs1-017",
+      "id": "grs1-020",
       "operation": "grs1-canonical-query",
       "description": "'+' literal se codifica %2B; %20 queda %20",
       "inputs": {
@@ -198,7 +231,7 @@
       }
     },
     {
-      "id": "grs1-018",
+      "id": "grs1-021",
       "operation": "grs1-canonical-query",
       "description": "unicode codificado y crudo producen lo mismo",
       "inputs": {
@@ -209,7 +242,7 @@
       }
     },
     {
-      "id": "grs1-019",
+      "id": "grs1-022",
       "operation": "grs1-canonical-query",
       "description": "solo el primer '=' separa clave de valor",
       "inputs": {
@@ -220,7 +253,7 @@
       }
     },
     {
-      "id": "grs1-020",
+      "id": "grs1-023",
       "operation": "grs1-canonical-query",
       "description": "orden bytewise: mayúsculas antes que minúsculas",
       "inputs": {
@@ -231,7 +264,7 @@
       }
     },
     {
-      "id": "grs1-021",
+      "id": "grs1-024",
       "operation": "grs1-canonical-query",
       "description": "escape inválido se rechaza",
       "inputs": {
@@ -242,7 +275,7 @@
       }
     },
     {
-      "id": "grs1-022",
+      "id": "grs1-025",
       "operation": "grs1-canonical-request",
       "description": "GET con body vacío",
       "inputs": {
@@ -278,7 +311,7 @@
       }
     },
     {
-      "id": "grs1-023",
+      "id": "grs1-026",
       "operation": "grs1-canonical-request",
       "description": "POST con body JSON",
       "inputs": {
@@ -314,7 +347,7 @@
       }
     },
     {
-      "id": "grs1-024",
+      "id": "grs1-027",
       "operation": "grs1-canonical-request",
       "description": "método en minúscula se normaliza",
       "inputs": {
@@ -350,7 +383,7 @@
       }
     },
     {
-      "id": "grs1-025",
+      "id": "grs1-028",
       "operation": "grs1-canonical-request",
       "description": "header con espacios se recorta; orden declarado",
       "inputs": {
@@ -386,7 +419,7 @@
       }
     },
     {
-      "id": "grs1-026",
+      "id": "grs1-029",
       "operation": "grs1-canonical-request",
       "description": "query repetida y unicode en la ruta",
       "inputs": {
@@ -416,12 +449,12 @@
         "nonce": "AAECAwQFBgcICQoLDA0ODw"
       },
       "expected": {
-        "canonical": "GRS1\nGET\n/v1/%C3%B1\na=1&a=2&b=2\nhost:api.example.com\n1700000000\nAAECAwQFBgcICQoLDA0ODw\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "canonical": "GRS1\nGET\n/v1/%C3%B1\na=2&a=1&b=2\nhost:api.example.com\n1700000000\nAAECAwQFBgcICQoLDA0ODw\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "body_sha256_hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       }
     },
     {
-      "id": "grs1-027",
+      "id": "grs1-030",
       "operation": "grs1-canonical-request",
       "description": "falta 'host' en los headers firmados",
       "inputs": {
@@ -455,7 +488,7 @@
       }
     },
     {
-      "id": "grs1-028",
+      "id": "grs1-031",
       "operation": "grs1-canonical-request",
       "description": "header firmado ausente en el request",
       "inputs": {
@@ -490,7 +523,7 @@
       }
     },
     {
-      "id": "grs1-029",
+      "id": "grs1-032",
       "operation": "grs1-canonical-request",
       "description": "header firmado repetido en el request",
       "inputs": {
@@ -520,7 +553,7 @@
       }
     },
     {
-      "id": "grs1-030",
+      "id": "grs1-033",
       "operation": "grs1-canonical-request",
       "description": "LF dentro del valor de un header",
       "inputs": {
@@ -546,7 +579,7 @@
       }
     },
     {
-      "id": "grs1-031",
+      "id": "grs1-034",
       "operation": "grs1-sign",
       "description": "firma HMAC-SHA256 de un GET",
       "inputs": {
@@ -589,7 +622,7 @@
       }
     },
     {
-      "id": "grs1-032",
+      "id": "grs1-035",
       "operation": "grs1-sign",
       "description": "firma HMAC-SHA256 de un POST con body",
       "inputs": {
@@ -632,7 +665,7 @@
       }
     },
     {
-      "id": "grs1-033",
+      "id": "grs1-036",
       "operation": "grs1-sign",
       "description": "firma HMAC con clave derivada de una credencial GAK-1",
       "inputs": {
@@ -675,7 +708,7 @@
       }
     },
     {
-      "id": "grs1-034",
+      "id": "grs1-037",
       "operation": "grs1-sign",
       "description": "firma Ed25519 (determinista)",
       "inputs": {
@@ -718,7 +751,7 @@
       }
     },
     {
-      "id": "grs1-035",
+      "id": "grs1-038",
       "operation": "grs1-verify",
       "description": "HMAC válida",
       "inputs": {
@@ -767,7 +800,7 @@
       }
     },
     {
-      "id": "grs1-036",
+      "id": "grs1-039",
       "operation": "grs1-verify",
       "description": "ES256 válida (se verifica la firma dada; no se comparan bytes de firmas ECDSA)",
       "inputs": {
@@ -816,7 +849,7 @@
       }
     },
     {
-      "id": "grs1-037",
+      "id": "grs1-040",
       "operation": "grs1-verify",
       "description": "Ed25519 válida",
       "inputs": {
@@ -865,7 +898,7 @@
       }
     },
     {
-      "id": "grs1-038",
+      "id": "grs1-041",
       "operation": "grs1-verify",
       "description": "ts en el borde de la skew (now - ts == 300)",
       "inputs": {
@@ -914,7 +947,7 @@
       }
     },
     {
-      "id": "grs1-039",
+      "id": "grs1-042",
       "operation": "grs1-verify",
       "description": "ts un segundo fuera de la skew (pasado)",
       "inputs": {
@@ -961,7 +994,7 @@
       }
     },
     {
-      "id": "grs1-040",
+      "id": "grs1-043",
       "operation": "grs1-verify",
       "description": "ts un segundo fuera de la skew (futuro)",
       "inputs": {
@@ -1008,7 +1041,7 @@
       }
     },
     {
-      "id": "grs1-041",
+      "id": "grs1-044",
       "operation": "grs1-verify",
       "description": "skew configurable: 60 s rechaza lo que 300 s acepta",
       "inputs": {
@@ -1055,7 +1088,7 @@
       }
     },
     {
-      "id": "grs1-042",
+      "id": "grs1-045",
       "operation": "grs1-verify",
       "description": "firma HMAC alterada",
       "inputs": {
@@ -1102,7 +1135,7 @@
       }
     },
     {
-      "id": "grs1-043",
+      "id": "grs1-046",
       "operation": "grs1-verify",
       "description": "firma ES256 alterada",
       "inputs": {
@@ -1149,7 +1182,7 @@
       }
     },
     {
-      "id": "grs1-044",
+      "id": "grs1-047",
       "operation": "grs1-verify",
       "description": "firma Ed25519 con otro mensaje (body alterado)",
       "inputs": {
@@ -1196,7 +1229,7 @@
       }
     },
     {
-      "id": "grs1-045",
+      "id": "grs1-048",
       "operation": "grs1-verify",
       "description": "query alterada tras firmar",
       "inputs": {
@@ -1243,7 +1276,152 @@
       }
     },
     {
-      "id": "grs1-046",
+      "id": "grs1-049",
+      "operation": "grs1-verify",
+      "description": "query con valores repetidos: misma firma y mismo orden de valores",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?a=1&a=2&b=0",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=mqFqGRV3Ep4K8ZWH_Zb90Ie516VMDSEza6tZa4MpQ9c",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "valid": true,
+        "kid": "wh-1",
+        "nonce": "AAECAwQFBgcICQoLDA0ODw"
+      }
+    },
+    {
+      "id": "grs1-050",
+      "operation": "grs1-verify",
+      "description": "query con claves reordenadas (valores repetidos en el mismo orden) sigue válida",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?b=0&a=1&a=2",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=mqFqGRV3Ep4K8ZWH_Zb90Ie516VMDSEza6tZa4MpQ9c",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "valid": true,
+        "kid": "wh-1",
+        "nonce": "AAECAwQFBgcICQoLDA0ODw"
+      }
+    },
+    {
+      "id": "grs1-051",
+      "operation": "grs1-verify",
+      "description": "query con los valores repetidos invertidos (a=2&a=1) invalida la firma",
+      "inputs": {
+        "request": {
+          "method": "GET",
+          "target": "/v1/items?a=2&a=1&b=0",
+          "headers": [
+            [
+              "Host",
+              "api.example.com"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "X-Trace",
+              "  t-1  "
+            ]
+          ],
+          "body_hex": ""
+        },
+        "authorization": "GRS1-HMAC-SHA256 kid=wh-1,ts=1700000000,nonce=AAECAwQFBgcICQoLDA0ODw,headers=host;content-type,sig=mqFqGRV3Ep4K8ZWH_Zb90Ie516VMDSEza6tZa4MpQ9c",
+        "keys": {
+          "wh-1": {
+            "alg": "hmac",
+            "key_hex": "400051a0f9f19c4d0d40998fa1ffbee3e0681354de2af4aff2e682c1027b5676"
+          },
+          "es-1": {
+            "alg": "es256",
+            "x_hex": "682b8c05156d18e848f852e9ae836a32da983452ba5bd79c41215529593d83a2",
+            "y_hex": "58ea27f4b85b77e941b192c309e78fa18bd32925c019840f5839b690ef231be3"
+          },
+          "ed-1": {
+            "alg": "ed25519",
+            "public_hex": "63f02fc420725346d0ba7d2eaac085df7e607e1263e6e0651b234269243b5d9e"
+          }
+        },
+        "now": 1700000000,
+        "skew": 300
+      },
+      "expected": {
+        "error": "INVALID_SIGNATURE"
+      }
+    },
+    {
+      "id": "grs1-052",
       "operation": "grs1-verify",
       "description": "método alterado tras firmar",
       "inputs": {
@@ -1290,7 +1468,7 @@
       }
     },
     {
-      "id": "grs1-047",
+      "id": "grs1-053",
       "operation": "grs1-verify",
       "description": "header firmado alterado",
       "inputs": {
@@ -1333,7 +1511,7 @@
       }
     },
     {
-      "id": "grs1-048",
+      "id": "grs1-054",
       "operation": "grs1-verify",
       "description": "kid desconocido",
       "inputs": {
@@ -1380,7 +1558,7 @@
       }
     },
     {
-      "id": "grs1-049",
+      "id": "grs1-055",
       "operation": "grs1-verify",
       "description": "esquema asimétrico con kid de una clave HMAC",
       "inputs": {
@@ -1427,7 +1605,7 @@
       }
     },
     {
-      "id": "grs1-050",
+      "id": "grs1-056",
       "operation": "grs1-verify",
       "description": "esquema no soportado",
       "inputs": {
@@ -1474,7 +1652,7 @@
       }
     },
     {
-      "id": "grs1-051",
+      "id": "grs1-057",
       "operation": "grs1-verify",
       "description": "parámetro repetido",
       "inputs": {
@@ -1521,7 +1699,7 @@
       }
     },
     {
-      "id": "grs1-052",
+      "id": "grs1-058",
       "operation": "grs1-verify",
       "description": "'host' fuera de la lista firmada",
       "inputs": {
@@ -1568,7 +1746,7 @@
       }
     },
     {
-      "id": "grs1-053",
+      "id": "grs1-059",
       "operation": "grs1-verify",
       "description": "nonce de longitud incorrecta",
       "inputs": {
@@ -1615,7 +1793,7 @@
       }
     },
     {
-      "id": "grs1-054",
+      "id": "grs1-060",
       "operation": "grs1-verify",
       "description": "ts con cero a la izquierda",
       "inputs": {
@@ -1662,7 +1840,7 @@
       }
     },
     {
-      "id": "grs1-055",
+      "id": "grs1-061",
       "operation": "grs1-verify-sequence",
       "description": "anti-replay: replay rechazado; firma inválida no consume el nonce; TTL = 2 x skew",
       "inputs": {
@@ -1853,7 +2031,7 @@
       }
     },
     {
-      "id": "grs1-056",
+      "id": "grs1-062",
       "operation": "grs1-verify-sequence",
       "description": "sin store de nonces: fallo cerrado (503), el nonce no queda consumido",
       "inputs": {
@@ -1936,7 +2114,7 @@
       }
     },
     {
-      "id": "grs1-057",
+      "id": "grs1-063",
       "operation": "grs1-verify-sequence",
       "description": "el nonce cubre toda la ventana de validez del ts: replay en el borde se rechaza y pasado el borde falla por skew",
       "inputs": {

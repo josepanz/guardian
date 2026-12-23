@@ -74,6 +74,13 @@ export T="V1StGXR8_Z5jdHi6B-myT"                    # id público del tenant
 | GET       | `.../memberships`                                          | `memberships:read`                                |                                                                                   |
 | PUT       | `.../memberships/:userId`                                  | `memberships:create`                              | 204                                                                               |
 | DELETE    | `.../memberships/:userId`                                  | `memberships:delete`                              | 204                                                                               |
+| PATCH     | `.../memberships/:userId`                                  | `memberships:update`                              | atributos de la membresía (§25)                                                   |
+| GET       | `.../attribute-definitions`                                | `attributes:read`                                 | `entity`, `includeDeleted` (§25)                                                  |
+| POST      | `.../attribute-definitions`                                | `attributes:write`                                | 201 (§25)                                                                         |
+| GET       | `.../attribute-definitions/:id`                            | `attributes:read`                                 |                                                                                   |
+| PATCH     | `.../attribute-definitions/:id`                            | `attributes:write`                                | no cambia entidad, clave ni tipo                                                  |
+| DELETE    | `.../attribute-definitions/:id`                            | `attributes:write`                                | 204, lógico                                                                       |
+| POST      | `.../attribute-definitions/:id/restore`                    | `attributes:write`                                | 409 si la clave la ocupa otra viva                                                |
 | GET       | `.../users`                                                | `users:read`                                      | `includeDeleted`                                                                  |
 | POST      | `.../users`                                                | `users:create`                                    | 201                                                                               |
 | POST      | `.../users/import`                                         | `users:import`                                    | SU, importación masiva, 200 (§5.3)                                                |
@@ -274,7 +281,7 @@ El catálogo vive en `src/modules/authz/permission-catalog.ts`. Formato `recurso
 
 **`ADMIN_PERMISSIONS`**: lo recibe el rol `admin` de **todo** tenant nuevo (y del tenant demo del seed):
 
-`tenants:*`, `users:*` (incluye `users:import`, oleada 20a), `roles:*`, `clients:*`, `api-clients:*`, `client-profiles:*`, `identity-sources:*`, `captcha:*`, `audit:read`, `audit:verify`, `data-audit:read`, `notifications:read`, `sessions:*`, `consumers:*`, `sources:*`, `memberships:*`, `permissions:*`, `maker-checker:*`, `login-policy:*`, `branding:*`, `trusted-issuers:*`, `webhooks:*`, `email-rules:*`, `resources:*`.
+`tenants:*`, `users:*` (incluye `users:import`, oleada 20a), `attributes:*` (`attributes:read` y `attributes:write`, oleada 22), `roles:*`, `clients:*`, `api-clients:*`, `client-profiles:*`, `identity-sources:*`, `captcha:*`, `audit:read`, `audit:verify`, `data-audit:read`, `notifications:read`, `sessions:*`, `consumers:*`, `sources:*`, `memberships:*`, `permissions:*`, `maker-checker:*`, `login-policy:*`, `branding:*`, `trusted-issuers:*`, `webhooks:*`, `email-rules:*`, `resources:*`.
 
 **`PLATFORM_PERMISSIONS`**: solo el admin del tenant demo del seed; los tenants creados por API **no** los reciben (no deben ver claves ni proveedores globales):
 
@@ -302,9 +309,12 @@ El catálogo vive en `src/modules/authz/permission-catalog.ts`. Formato `recurso
   "deletedAt": null,
   "mfa": null,
   "passkeyLogin": false,
+  "registrationEnabled": false,
   "tokenProfile": "classic"
 }
 ```
+
+`registrationEnabled` es el autoregistro de cuentas (`settings.registration.enabled`): apagado por defecto; con él apagado el login no ofrece "Crear una cuenta" y el alta pública responde 404.
 
 | Operación | Cuerpo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -321,6 +331,10 @@ curl -sS -X POST "$ISSUER/v1/admin/tenants" \
 - **202** `{ "status": "pending", "requestId": "Mq5xC9bR3tY7nVd2KfLhS" }` si el maker-checker está activo (`MAKER_CHECKER_ENABLED` o `settings.makerChecker.enabled` en el tenant de origen). Otra persona debe aprobar (sección 14).
 - Errores: 409 (slug duplicado), 401 (step-up).
 
+**Cambios del cuerpo de `Modificar`.** `registrationEnabled` (boolean) enciende o apaga el autoregistro sin tocar el resto de `settings` (auditoría `CONFIG_UPDATED`; la ruta exige step-up).
+
+**Tenant suspendido.** Un tenant `suspended` es invisible para cualquier operación (404), con dos excepciones para quien tiene permiso de plataforma sobre él: `PATCH` con **solo** `status` (`tenants:update`, para reactivarlo; mezclar `status` con otro campo responde 404) y `DELETE` (`tenants:delete`, para eliminarlo). Las dos quedan auditadas (`CONFIG_UPDATED` y `CONFIG_DELETED`).
+
 `DELETE /v1/admin/tenants/:tenantId` es lógico (`status: deleted`). El guard no resuelve tenants borrados, por eso la restauración usa un parámetro distinto, `POST /v1/admin/tenants/:deletedTenant/restore` (permiso evaluado en el tenant de origen de quien llama, que además debe ser miembro del borrado): 200 con el tenant `active`, 404 si es ajeno o inexistente, 409 si no estaba borrado.
 
 **Perfil de firma de tokens del tenant.** `tokenProfile` decide cómo firma el servidor los access e ID tokens de los clientes del tenant que no definen el suyo (`spec/PQ-PROFILES.md`): `classic` (ES256, por defecto), `hybrid` (ES256 + ML-DSA-65 en el header `pqs`) o `pq` (ML-DSA-65). Pasar a `hybrid` o `pq` **crea la clave ML-DSA-65 activa** si todavía no existe (una sola, idempotente, auditada) y la JWKS la publica como `AKP`. `hybrid` con `SIGNING_ALG=RS256` da **422** `TENANT_INVALID` (`tokenProfile.hybrid`): firma ES256 con la clave clásica. Es una escritura de política: exige step-up, queda auditada (`TOKEN_PROFILE_CHANGED`) e **invalida los access tokens vigentes del tenant** (incluido el de quien lo cambia: hay que volver a iniciar sesión). Los clientes `cookieSession` quedan en `classic`.
@@ -329,11 +343,13 @@ curl -sS -X POST "$ISSUER/v1/admin/tenants" \
 
 ### 4.2 Membresías
 
-`GET .../memberships` devuelve `{ items: [{ userId, email, displayName, home }], nextCursor }`; `home: true` si el usuario pertenece de origen a ese tenant. `PUT .../memberships/:userId` (204) suma a una persona de otro tenant: quien llama debe pertenecer también al tenant de origen de esa persona (si no, 404, para no enumerar usuarios ajenos). `DELETE .../memberships/:userId` (204) la quita y limpia sus roles y permisos en ese tenant; no se puede quitar a uno mismo (409).
+`GET .../memberships` devuelve `{ items: [{ userId, email, displayName, home, attributes }], nextCursor }` (`attributes`: los atributos extensibles de la entidad `membership`, oleada 22); `home: true` si el usuario pertenece de origen a ese tenant. `PUT .../memberships/:userId` (204) suma a una persona de otro tenant: quien llama debe pertenecer también al tenant de origen de esa persona (si no, 404, para no enumerar usuarios ajenos). `PUT` acepta un cuerpo `{ attributes? }` (y sobre una membresía existente los actualiza) y `PATCH .../memberships/:userId` con `{ attributes }` los edita (permiso `memberships:update`, responde la membresía). Alta, cambio y baja emiten el evento `membership.changed` ([14](14-eventos-webhooks.md)). `DELETE .../memberships/:userId` (204) la quita y limpia sus roles y permisos en ese tenant; no se puede quitar a uno mismo (409).
 
 ### 4.3 Catálogo de permisos (global)
 
 `GET /v1/admin/permissions` (`includeDeleted`) devuelve `PermissionView`: `{ id, key, description, status, deletedAt }`.
+
+**Permiso inexistente en un rol.** Crear un rol o reemplazar sus permisos (`PUT .../roles/:roleId/permissions`) con una clave bien formada que no está en el catálogo responde **422** `ROLE_PERMISSION_INVALID` con `reasons: ["permission.unknown:users:leer", ...]` (hasta 10, una por clave inexistente; la razón repite solo la clave, que ya pasó la validación de formato). Una clave mal formada la rechaza el DTO con **400**. El catálogo usa comodines (`users:*` cubre todas las acciones del recurso): para conceder `users:read` hay que usar esa clave si existe en el catálogo, o crearla con `POST /v1/admin/permissions`.
 
 | Operación | Cuerpo                                                                       |
 | --------- | ---------------------------------------------------------------------------- |
@@ -343,7 +359,7 @@ curl -sS -X POST "$ISSUER/v1/admin/tenants" \
 
 ## 5. Usuarios, roles y asignaciones
 
-`UserView`: `{ id, email, displayName, status, deletedAt, emailVerified, createdAt, lastLoginAt }`. Nunca hashes ni campos internos.
+`UserView`: `{ id, email, displayName, status, deletedAt, emailVerified, createdAt, lastLoginAt, attributes }`. Nunca hashes ni campos internos. `attributes` son los atributos extensibles declarados por el tenant (oleada 22, §25); `POST` y `PATCH` aceptan `attributes` y `GET .../users` filtra con `attrKey` y `attrValue`.
 
 | Operación | Cuerpo                                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -362,28 +378,31 @@ Errores: **409** (email duplicado; desactivarse o borrarse a uno mismo), **422**
 
 `POST /v1/admin/tenants/:tenantId/users/import` crea hasta **1000** usuarios por llamada conservando el hash de contraseña del sistema de origen: las personas entran con la clave de siempre y, en el **primer ingreso correcto**, guardian lo reemplaza por Argon2id (sin renovar la edad de la contraseña). Permiso `users:import` (lo cubre `users:*` del rol `admin`), **step-up** (SU) y, como el cuerpo puede pesar más de 100 KiB, `BODY_LIMIT_BYTES` tiene que ser mayor (por ejemplo `2097152`, [capítulo 3](03-configuracion.md)). La guía de migración completa está en [12.11](12-operacion.md#1211-migrar-usuarios-desde-otro-sistema).
 
-| Campo (cada fila de `users`) | Significado                                                                                                                                                                                     |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `username`                   | Obligatorio (hasta 254). El login de guardian es por correo: si no hay `email` y `username` tiene forma de correo, se usa como correo; si no, la fila se rechaza (`email_required`).            |
-| `email`                      | Correo (`local@dominio`, hasta 254). Se normaliza a minúsculas. Manda sobre `username`.                                                                                                         |
-| `name`                       | Nombre para mostrar (máx. 100).                                                                                                                                                                 |
-| `phone`                      | Se valida (`+`, dígitos, espacios, `()-.`; hasta 32) pero **hoy no se guarda**: guardian no tiene un campo de teléfono de la persona.                                                           |
-| `passwordHash`               | Hash heredado en uno de los formatos de abajo, o Argon2id. Sin él, el usuario queda **sin credencial** y entra por recuperación de contraseña. **Nunca** se registra, se audita ni se devuelve. |
-| `emailVerified`              | `true` si el origen ya verificó el correo (default `false`).                                                                                                                                    |
-| `roles`                      | Nombres de roles del tenant (hasta 10). Solo **no privilegiados** y que el llamador pueda conceder; si no, la fila se rechaza (`role_not_found`, `role_privileged`, `role_not_allowed`).        |
+| Campo (cada fila de `users`) | Significado                                                                                                                                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `username`                   | Obligatorio (hasta 254). El login de guardian es por correo: si no hay `email` y `username` tiene forma de correo, se usa como correo; si no, la fila se rechaza (`email_required`).              |
+| `email`                      | Correo (`local@dominio`, hasta 254). Se normaliza a minúsculas. Manda sobre `username`.                                                                                                           |
+| `name`                       | Nombre para mostrar (máx. 100).                                                                                                                                                                   |
+| `phone`                      | Se valida (`+`, dígitos, espacios, `()-.`; hasta 32) pero **hoy no se guarda**: guardian no tiene un campo de teléfono de la persona.                                                             |
+| `passwordHash`               | Hash heredado en uno de los formatos de abajo, o Argon2id. Sin él, el usuario queda **sin credencial** y entra por recuperación de contraseña. **Nunca** se registra, se audita ni se devuelve.   |
+| `emailVerified`              | `true` si el origen ya verificó el correo (default `false`).                                                                                                                                      |
+| `attributes`                 | Atributos extensibles de la persona (oleada 22, §25): se validan contra las definiciones `user` del tenant; una fila inválida se rechaza con `attributes_invalid` y `fields` (razones por campo). |
+| `roles`                      | Nombres de roles del tenant (hasta 10). Solo **no privilegiados** y que el llamador pueda conceder; si no, la fila se rechaza (`role_not_found`, `role_privileged`, `role_not_allowed`).          |
 
 Y en el nivel superior: `dryRun` (boolean; `true` valida todo y devuelve el mismo resultado **sin escribir nada**).
 
 **Formatos de hash aceptados** (el resto se rechaza con `password_hash_unsupported`; fallo cerrado):
 
-| Formato  | Forma                                                                                | Topes anti-DoS                                                                             |
-| -------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| bcrypt   | `$2a$`, `$2b$` o `$2y$` + costo de dos dígitos                                       | costo 4 a 15. Una contraseña de más de 72 bytes **no verifica** (no se trunca en silencio) |
-| PBKDF2   | PHC `$pbkdf2-sha256$i=<iter>$<sal>$<hash>` o `$pbkdf2-sha512$...` (también sin `i=`) | 1000 a 2.000.000 iteraciones                                                               |
-| scrypt   | PHC `$scrypt$ln=<log2N>,r=<r>,p=<p>$<sal>$<hash>`                                    | `ln` ≤ 20, `r` ≤ 32, `p` ≤ 16 y memoria `128·N·r` ≤ 1 GiB                                  |
-| Argon2id | PHC `$argon2id$v=19$m=..,t=..,p=..$<sal>$<hash>`                                     | `m` ≤ 256 MiB, `t` ≤ 10, `p` ≤ 16                                                          |
+| Formato  | Forma                                                                                | Topes anti-DoS                                                                                                                |
+| -------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| bcrypt   | `$2a$`, `$2b$` o `$2y$` + costo de dos dígitos                                       | costo 4 a 14 (el 15 ya no se acepta desde 1.12). Una contraseña de más de 72 bytes **no verifica** (no se trunca en silencio) |
+| PBKDF2   | PHC `$pbkdf2-sha256$i=<iter>$<sal>$<hash>` o `$pbkdf2-sha512$...` (también sin `i=`) | 1000 a 2.000.000 iteraciones                                                                                                  |
+| scrypt   | PHC `$scrypt$ln=<log2N>,r=<r>,p=<p>$<sal>$<hash>`                                    | `ln` ≤ 20, `r` ≤ 32, `p` ≤ 16 y memoria `128·N·r` ≤ 256 MiB (p. ej. `ln=18,r=8`; antes 1 GiB)                                 |
+| Argon2id | PHC `$argon2id$v=19$m=..,t=..,p=..$<sal>$<hash>`                                     | `m` ≤ 256 MiB, `t` ≤ 10, `p` ≤ 16                                                                                             |
 
 Sal y hash en base64 estándar o en el "adapted base64" de passlib (`.` en lugar de `+`), con o sin relleno.
+
+**Cambio de topes en 1.12 (O-2 del pentest).** bcrypt bajó de costo 15 a **14** y la memoria de scrypt de 1 GiB a **256 MiB**: con el tope anterior cada intento de login contra una cuenta importada podía costar ≈ 2,5 s de CPU o 1 GiB. Un hash ya importado fuera del tope nuevo deja de verificar (la persona entra por recuperación de contraseña); la importación lo rechaza con `password_hash_unsupported`. Además, las verificaciones de hashes heredados comparten un **limitador global** (`LEGACY_HASH_MAX_CONCURRENCY`, por defecto 2 a la vez; espera máxima `LEGACY_HASH_MAX_WAIT_MS`, por defecto 2000 ms): si no hay cupo, el login responde el mismo error genérico que una clave incorrecta, **sin sumar un fallo** a la cuenta. El Argon2id guardado también se verifica solo dentro de los topes. Tras el primer login correcto el hash se reescribe a Argon2id con los parámetros vigentes (`needsRehash`), y el limitador deja de intervenir para esa cuenta.
 
 **Reglas por fila.** Un usuario que **ya existe** en el tenant (aunque esté borrado) se **omite** (`skipped`) y nunca se pisa; un correo repetido dentro del mismo archivo cuenta una sola vez y el resto como `skipped`. Si el tenant aplica un ruleset de email al alta por administración, un correo denegado se rechaza (`email_not_allowed`). Cada usuario creado emite `user.created` con `origin: "import"` ([capítulo 14](14-eventos-webhooks.md)).
 
@@ -563,14 +582,14 @@ Las reglas `map` traducen **atributos del usuario externo** (grupos de LDAP, cla
 
 `MapRuleView`: `{ id, attribute, operator, pattern, action, target, claimValue, priority, enabled, status, deletedAt }`.
 
-| Campo        | Reglas                                                                                                                                                                                 |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `attribute`  | Nombre del atributo (`groups`, `memberOf`, `department`...), `^[A-Za-z][A-Za-z0-9_.:-]{0,63}$`; no distingue mayúsculas. En LDAP se piden al buscar.                                   |
-| `operator`   | `equals`, `suffix`, `glob` (no distinguen mayúsculas) o `regex` (RE2, valor completo; para ignorar mayúsculas `(?i)`). Un atributo con varios valores coincide si **alguno** coincide. |
-| `pattern`    | 1 a 256. Una regex que RE2 no compila da 422 y, si llegara a la base, no coincide (fallo cerrado).                                                                                     |
-| `action`     | `assign_role` o `add_claim`. Todas las reglas que coinciden se aplican (unión), por orden de `priority`.                                                                               |
-| `target`     | `assign_role`: id público de un rol del tenant, que **no** puede ser `system` ni `privileged` (esos siguen yendo por maker-checker). `add_claim`: nombre del claim.                    |
-| `claimValue` | Solo `add_claim`: texto de 1 a 256 sin caracteres de control. Varios valores del mismo claim quedan como lista.                                                                        |
+| Campo        | Reglas                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `attribute`  | Nombre del atributo (`groups`, `memberOf`, `department`...), `^[A-Za-z][A-Za-z0-9_.:-]{0,63}$`; no distingue mayúsculas. En LDAP se piden al buscar.                                                                                                                                                                                                                         |
+| `operator`   | `equals`, `suffix`, `glob` (no distinguen mayúsculas) o `regex` (RE2, valor completo; para ignorar mayúsculas `(?i)`). Un atributo con varios valores coincide si **alguno** coincide.                                                                                                                                                                                       |
+| `pattern`    | 1 a 256. Una regex que RE2 no compila da 422 y, si llegara a la base, no coincide (fallo cerrado).                                                                                                                                                                                                                                                                           |
+| `action`     | `assign_role`, `add_claim` o `set_attribute` (oleada 22). Todas las reglas que coinciden se aplican (unión), por orden de `priority`.                                                                                                                                                                                                                                        |
+| `target`     | `assign_role`: id público de un rol del tenant, que **no** puede ser `system` ni `privileged` (esos siguen yendo por maker-checker). `add_claim`: nombre del claim. `set_attribute`: clave del atributo extensible `user` (debe estar declarada; el valor se valida contra su tipo: 422 `target.attributeUndefined` o `claimValue`; si en el login no cumple, no se guarda). |
+| `claimValue` | `add_claim` y `set_attribute` (el valor del atributo): texto de 1 a 256 sin caracteres de control. Varios valores del mismo claim quedan como lista.                                                                                                                                                                                                                         |
 
 Reglas de seguridad:
 
@@ -1080,7 +1099,9 @@ Solo con `MASTER_KEY_PROVIDER=db` se puede rotar y retirar desde la API (otro pr
 | `POST /v1/admin/master-keys/verify`          | Cuerpo opcional `{ "version": 2 }`. **200** `{ items: [{ version, state, kcv, ok }] }` sobre las versiones `active` y `verify_only`. No cambia nada.                                                                                                                                                                                |
 | `POST /v1/admin/master-keys/:version/retire` | **202** igual que rotar. Solo versiones `verify_only` (si no, 409; inexistente, 404). Si quedan datos cifrados con esa versión: **422** `MASTER_KEY_IN_USE` con `reasons` `<almacén>:<conteo>`. Al aprobarse re-cifra, deposita en custodia solo la clave de auditoría derivada (la ROOT no se toca) y pasa la versión a `retired`. |
 
-Todas exigen **step-up**; aprobar `master-key.rotate` o `master-key.retire` exige además step-up reciente en quien aprueba.
+Todas exigen **step-up**. Aprobar **cualquier** pedido de maker-checker (no solo estas dos acciones) exige además step-up reciente en quien aprueba (MFA y `auth_time` ≤ 900 s): `401 insufficient_user_authentication` si no. Rechazar no lo exige.
+
+**Aprobar y ejecutar son una sola operación.** Si al aprobar el ejecutor falla (por ejemplo, un `slug` de tenant que ya existe: 409), el pedido **no** queda aprobado: vuelve a `pending`, la respuesta es el error del ejecutor y el pedido muestra `lastError` (código cerrado como `HTTP_409` o el código de la regla de negocio, nunca datos del pedido) y `attempts` (cuántas aprobaciones se intentaron). Se puede reintentar la aprobación (otra persona, o la misma, después de corregir la causa) o rechazarlo. El intento fallido queda en la auditoría como `MAKER_CHECKER_APPROVAL_FAILED` (`outcome: failure`). Entre la decisión y el fin de la ejecución el pedido figura `approved` unos instantes; si el proceso muriera justo en ese tramo habría que reponerlo a mano (caso no esperable, la reversión es inmediata).
 
 ```mermaid
 sequenceDiagram
@@ -1350,13 +1371,13 @@ curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/webhooks" -H "Authorization: Beare
 # 201 {"id":"...","signingKey":{"kid":"v1.wh_...","key":"<base64url>","generation":1}, ...}
 ```
 
-Error: **422** `WEBHOOK_INVALID` con `reasons` (`name`, `url`, `events`, `events.unknown`, `events.duplicate`, `maxRetries`, `backoffBaseMs`, `backoffMaxMs`).
+Error: **422** `WEBHOOK_INVALID` con `reasons` (`name`, la URL con una razón cerrada: `url.format` (no es una URL absoluta válida o lleva usuario o fragmento), `url.scheme` (no es https; http solo hacia loopback fuera de producción), `url.query` (lleva query), `url.host` (fuera de `OUTBOUND_ALLOWED_HOSTS`) o `url.destination` (localhost, `*.internal` o IP no pública), `events`, `events.unknown`, `events.duplicate`, `maxRetries`, `backoffBaseMs`, `backoffMaxMs`).
 
 ### 19.1 Catálogo, entregas, reentrega y prueba (18c)
 
-`GET .../webhooks/events` devuelve `{ version, events: [{ type, version, fields, pii }], wildcards: ["user.*", "role.*"] }` (`pii` lista los campos personales de `data`; `webhook.test` no se suscribe y no figura).
+`GET .../webhooks/events` devuelve `{ version, events: [{ type, version, fields, pii }], wildcards: ["user.*", "role.*", "membership.*"] }` (`pii` lista los campos personales de `data`; `webhook.test` no se suscribe y no figura).
 
-`DeliveryView`: `{ id, eventId, type, status, attempts, nextAttemptAt, lastAttemptAt, deliveredAt, lastStatus, lastError, manual, createdAt }`. `status`: `pending`, `delivered`, `failed` (dead-letter: reintentos agotados o error permanente) o `discarded` (endpoint borrado o evento fuera de catálogo). `lastError` es un **código estable** (`HTTP_503`, `TIMEOUT`, `NETWORK`, `HOST_NOT_ALLOWED`, `RETRIES_EXHAUSTED`, `ENDPOINT_DELETED`...), nunca texto del receptor.
+`DeliveryView`: `{ id, eventId, type, status, attempts, nextAttemptAt, lastAttemptAt, deliveredAt, lastStatus, lastError, manual, createdAt }`. `status`: `pending`, `delivered`, `failed` (dead-letter: reintentos agotados o error permanente) o `discarded` (endpoint borrado o evento fuera de catálogo). `lastError` es un **código estable** (`HTTP_503`, `TIMEOUT`, `NETWORK`, `HOST_NOT_ALLOWED`, `RETRIES_EXHAUSTED`, `ENDPOINT_DELETED`...), nunca texto del receptor. Si el receptor respondió (un 5xx o una redirección) se guarda su estado real (`lastStatus: 500`, `lastError: "HTTP_500"`); `NETWORK` con `lastStatus: 0` queda solo para errores de red sin respuesta. La consola lo muestra como «HTTP 500 · se reintenta» o «Error de red (sin respuesta) · se reintenta».
 
 | Operación                                                                | Resultado                                                                                                                                                                            |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1578,3 +1599,36 @@ curl -sS "$ISSUER/v1/admin/tenants/$T/legal/documents/$DOC/acceptances/export" -
 - El device authorization grant (RFC 8628) se habilita por cliente con el grant `urn:ietf:params:oauth:grant-type:device_code` en `grantTypes`; no tiene permisos propios (lo administra `clients:*`).
 - El catálogo de permisos incluye `sessions:*` sin rutas que lo exijan.
 - Los permisos nuevos de la 14f llegan a los roles `admin` ya existentes por la migración `20261224000200_admin_permissions_grants` (sin re-seed): los de tenant (`trusted-issuers:*`, `webhooks:*`, `maker-checker:*`, `clients:*`) a todos; los de plataforma (`signing-keys:*`, `maintenance:purge`) solo a los `admin` de sistema que ya tienen un permiso de plataforma (`platform-settings:read` o `master-keys:read`). Ver la sección 3 y el [capítulo 13](13-migracion-1.0-a-1.1.md).
+
+## 25. Atributos extensibles por tenant (oleada 22)
+
+Campos propios del integrador, con esquema por tenant y entidad, sin tocar el esquema de guardian ni su código. El **concepto, los tres niveles, ejemplos y la tabla de riesgos** están en [15](15-extender-guardian.md); acá, la referencia de la API.
+
+Permisos: `attributes:read` (listar y ver definiciones) y `attributes:write` (crear, editar, borrar y restaurar). El rol `admin` de todo tenant trae `attributes:*` (la migración `20270107000100_extensible_attributes` lo da a los ya existentes). Leer y escribir los **valores** usa los permisos de cada entidad (`users:update`, `roles:update`, `memberships:update`, `clients:update`, `resources:update`, `tenants:update`).
+
+| Método y ruta (`/v1/admin/tenants/:tenantId/attribute-definitions`) | Permiso            | Notas                                                                                                                                           |
+| ------------------------------------------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /`                                                             | `attributes:read`  | Paginado; `entity` (filtro), `includeDeleted`                                                                                                   |
+| `POST /`                                                            | `attributes:write` | 201. `{ entity, key, label, type, required?, defaultValue?, maxLength?, min?, max?, pattern?, options?, editableBy?, pii?, claim?, position? }` |
+| `GET /:id`                                                          | `attributes:read`  | También de una definición borrada                                                                                                               |
+| `PATCH /:id`                                                        | `attributes:write` | Todo opcional **salvo** `entity`, `key` y `type`, que no se aceptan (400); `null` quita lo opcional                                             |
+| `DELETE /:id`                                                       | `attributes:write` | 204, borrado lógico. Libera la clave                                                                                                            |
+| `POST /:id/restore`                                                 | `attributes:write` | 200; **409** si no estaba borrada o la clave ya la ocupa una definición viva                                                                    |
+
+`AttributeDefinitionView`: `{ id, entity, key, label, type, required, defaultValue, maxLength, min, max, pattern, options, editableBy, pii, claim, position, deletedAt, createdAt }`. Todo está acotado por tenant (el `id` de otro tenant es 404) y cada cambio queda auditado (`admin.attributes.*`) y en la auditoría de datos (tabla `attribute_definition`, con borrado lógico y columnas estándar).
+
+Errores. **422** `ATTRIBUTE_INVALID` con `reasons` cerradas: `entity`, `key`, `key.reserved`, `label`, `label.es|en|pt`, `type`, `required`, `pii`, `editableBy`, `editableBy.selfOnlyUser`, `maxLength`, `maxLength.notApplicable`, `min`, `max`, `min.greaterThanMax`, `min.notApplicable`, `max.notApplicable`, `pattern`, `pattern.notApplicable`, `options`, `options.notApplicable`, `claim`, `claim.name`, `claim.name.notAllowed` (no está en `GUARDIAN_MAPPED_CLAIMS_ALLOWED`), `claim.scope`, `defaultValue` y `attributes.tooMany` (más de 50 campos vivos en la entidad). **409** por clave repetida. Los valores inválidos en las demás rutas son **422** `ATTRIBUTES_INVALID` con razones por campo (tabla en [15.2.3](15-extender-guardian.md)).
+
+Dónde viajan los valores (campo `attributes` de cada vista y de cada cuerpo): usuarios (`POST`, `PATCH`, importación), tenants (`PATCH`), membresías (`PUT`, `PATCH`), clientes OAuth (`POST`, `PATCH`), roles (`POST`, `PATCH`; los roles de sistema no se editan) y recursos (`POST`, `PATCH`). Las vistas devuelven **solo** las claves declaradas y vigentes. Ver también el filtro `attrKey` y `attrValue` de `GET .../users` y las reglas `map` con `set_attribute` (§6.2).
+
+```bash
+# Definir, escribir y leer un atributo de un rol
+curl -sS -X POST "$ISSUER/v1/admin/tenants/$T/attribute-definitions" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"entity":"role","key":"criticality","label":{"es":"Criticidad","en":"Criticality","pt":"Criticidade"},"type":"integer","min":1,"max":5}'
+curl -sS -X PATCH "$ISSUER/v1/admin/tenants/$T/roles/$ROLE" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"attributes":{"criticality":3}}'
+```
+
+Tras cambiar atributos de usuario o de membresía se emiten `user.updated` y `membership.changed` con los atributos; los roles, `role.changed`.

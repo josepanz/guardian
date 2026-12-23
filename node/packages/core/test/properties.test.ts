@@ -227,11 +227,14 @@ const pct = (b: number[], upper: boolean): string =>
     .join("");
 
 describe("GRS-1", () => {
-  it("canonicalPath y canonicalQuery son idempotentes; la query no depende del orden", () => {
+  it("canonicalPath y canonicalQuery son idempotentes; la query no depende del orden de claves distintas", () => {
     fc.assert(
       fc.property(
         fc.array(segBytes, { maxLength: 5 }),
-        fc.array(fc.tuple(segBytes, segBytes), { maxLength: 5 }),
+        fc.uniqueArray(fc.tuple(segBytes, segBytes), {
+          maxLength: 5,
+          selector: (p) => JSON.stringify(p[0]),
+        }),
         fc.boolean(),
         (segs, pairs, upper) => {
           const path = "/" + segs.map((s) => pct(s, upper)).join("/");

@@ -48,7 +48,7 @@ afterEach(() => {
 describe("documentos legales", () => {
   it("lista versiones con vigencia, obligatoriedad y conteo agregado; la ruta lleva su screenId", async () => {
     mount("/legal", lister(doc(), OLD), { permissions: PERMS });
-    const table = await screen.findByRole("table", { name: "Documentos legales de t-demo" });
+    const table = await screen.findByRole("table", { name: "Documentos legales de Demo" });
     expect(document.querySelector("[data-gd-screen='admin-legal']")).not.toBeNull();
     const row = async (state: string): Promise<HTMLElement> => {
       const cell = await within(table).findByText(state);
@@ -96,7 +96,7 @@ describe("documentos legales", () => {
 
   it("las acciones dependen del permiso: sin legal:users ni legal:export no hay personas ni CSV", async () => {
     mount("/legal", lister(doc()), { permissions: ["legal:read"] });
-    await screen.findByRole("table", { name: "Documentos legales de t-demo" });
+    await screen.findByRole("table", { name: "Documentos legales de Demo" });
     expect(screen.queryByRole("button", { name: /Ver quién aceptó/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Exportar CSV/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Publicar versión" })).not.toBeInTheDocument();

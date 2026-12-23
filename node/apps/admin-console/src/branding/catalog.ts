@@ -1,9 +1,9 @@
-// Catálogo cerrado de pantallas personalizables (`SCREEN_IDS` del servidor, versión 6; ver
+// Catálogo cerrado de pantallas personalizables (`SCREEN_IDS` del servidor, versión 7; ver
 // docs/THEMING.md). Agregar una pantalla sube la versión del catálogo; nunca se reutiliza un id.
 // Un test compara estas listas con `branding-schema.ts` del auth-server para que no se desfasen.
 import { ROUTES } from "../router";
 
-export const SCREEN_CATALOG_VERSION = 6;
+export const SCREEN_CATALOG_VERSION = 7;
 
 export const ADMIN_SCREEN_IDS: readonly string[] = ROUTES.map((r) => r.screenId);
 

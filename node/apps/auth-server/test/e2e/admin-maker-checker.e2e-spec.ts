@@ -166,6 +166,47 @@ describe("maker-checker (e2e, sin base)", () => {
       await checker.get(`/v1/admin/tenants/${String(created?.publicId)}/users`).expect(404);
     });
 
+    it("si el ejecutor falla (slug repetido, 409) el pedido sigue pendiente con el error registrado, se puede reintentar y se audita el intento", async () => {
+      const first = String(
+        bodyOf(await maker.post("/v1/admin/tenants", { slug: "dupe", name: "Dupe" }).expect(202))
+          .requestId,
+      );
+      const second = String(
+        bodyOf(await maker.post("/v1/admin/tenants", { slug: "dupe", name: "Dupe 2" }).expect(202))
+          .requestId,
+      );
+      await checker.post(`${requests(a.tenant)}/${first}/approve`).expect(200);
+      await checker.post(`${requests(a.tenant)}/${second}/approve`).expect(409);
+      const row = () => t.prisma.makerCheckerRequest.rows.find((r) => r.publicId === second);
+      expect(row()).toMatchObject({
+        status: "pending",
+        decidedBy: null,
+        decidedAt: null,
+        lastErrorCode: "HTTP_409",
+        attempts: 1,
+      });
+      expect(t.prisma.tenant.rows.filter((x) => x.slug === "dupe")).toHaveLength(1);
+      // sigue visible como pendiente, con el código cerrado y sin datos del pedido
+      const list = bodyOf(await checker.get(`${requests(a.tenant)}?status=pending`).expect(200));
+      const view = (list.items as unknown[]).map(asObject).find((r) => r.id === second);
+      expect(view).toMatchObject({ status: "pending", lastError: "HTTP_409", attempts: 1 });
+      // el intento fallido queda en la auditoría (outcome failure) y no como aprobación
+      const failed = t.prisma.auditEvent.rows.filter(
+        (e) => e.action === "maker-checker.approve" && e.outcome === "failure",
+      );
+      expect(failed).toHaveLength(1);
+      expect(failed[0]).toMatchObject({
+        code: "MAKER_CHECKER_APPROVAL_FAILED",
+        reason: "tenant.create:HTTP_409",
+      });
+      // reintento: sigue fallando igual (otro 409) y cuenta el intento; otro checker también puede
+      await checker2.post(`${requests(a.tenant)}/${second}/approve`).expect(409);
+      expect(row()).toMatchObject({ status: "pending", attempts: 2 });
+      // y se puede rechazar para cerrarlo
+      await checker.post(`${requests(a.tenant)}/${second}/reject`).expect(200);
+      expect(row()).toMatchObject({ status: "rejected" });
+    });
+
     it("quien no tiene maker-checker:approve no puede decidir (403)", async () => {
       const weak = await makeUser(t, a.tenant.id, "debil@alfa.example.com");
       const role = await makeRole(t, a.tenant.id, "ver-pedidos", ["maker-checker:read"]);
@@ -177,6 +218,35 @@ describe("maker-checker (e2e, sin base)", () => {
       const requestId = String(bodyOf(res).requestId);
       await weakApi.get(requests(a.tenant)).expect(200);
       await weakApi.post(`${requests(a.tenant)}/${requestId}/approve`).expect(403);
+    });
+
+    it("aprobar exige MFA reciente en quien aprueba (en toda acción, no solo las de master key); rechazar no", async () => {
+      const weakChecker = await makeUser(t, a.tenant.id, "sin-mfa@alfa.example.com");
+      await assign(t, a.tenant.id, weakChecker.id, a.adminRole.id);
+      const noMfa = api(t, await tokenFor(t, weakChecker, a.tenant, { acr: "urn:guardian:acr:1" }));
+      const stale = api(
+        t,
+        await tokenFor(t, weakChecker, a.tenant, { authTime: t.clock.nowSeconds() - 1_000 }),
+      );
+      const requestId = String(
+        bodyOf(await maker.post("/v1/admin/tenants", { slug: "tau", name: "Tau" }).expect(202))
+          .requestId,
+      );
+      for (const weak of [noMfa, stale]) {
+        const denied = await weak.post(`${requests(a.tenant)}/${requestId}/approve`).expect(401);
+        expect(bodyOf(denied).error).toBe("insufficient_user_authentication");
+      }
+      // el pedido sigue pendiente (no se decidió ni se creó el tenant) y con MFA fresco se aprueba
+      const list = bodyOf(await checker.get(`${requests(a.tenant)}?status=pending`).expect(200));
+      expect((list.items as unknown[]).map((r) => asObject(r).id)).toContain(requestId);
+      await checker.post(`${requests(a.tenant)}/${requestId}/approve`).expect(200);
+      // rechazar con un token débil sí se permite: negarse siempre es seguro
+      const other = String(
+        bodyOf(
+          await maker.post("/v1/admin/tenants", { slug: "upsilon", name: "Upsilon" }).expect(202),
+        ).requestId,
+      );
+      await noMfa.post(`${requests(a.tenant)}/${other}/reject`).expect(200);
     });
   });
 

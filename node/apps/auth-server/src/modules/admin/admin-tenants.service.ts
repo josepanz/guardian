@@ -22,6 +22,8 @@ import {
   type Page,
 } from "./admin-support";
 import { tenantMfaReasons } from "../mfa/mfa-policy";
+import type { AttributeMap } from "../attributes/attribute-rules";
+import { AttributesService, toJson } from "../attributes/attributes.service";
 import { parseAuthSettings } from "../tenants/auth-settings";
 import { AdminRolesService } from "./admin-roles.service";
 import { MakerCheckerService, type ExecutionActor } from "./maker-checker.service";
@@ -40,14 +42,21 @@ export interface TenantView {
   readonly mfa: Record<string, unknown> | null;
   /** Login sin contraseña con passkey habilitado para el tenant. */
   readonly passkeyLogin: boolean;
+  /** Autoregistro de cuentas habilitado (`settings.registration.enabled`). */
+  readonly registrationEnabled: boolean;
   /** Perfil de firma de tokens del tenant (los clientes lo pueden pisar). */
   readonly tokenProfile: "classic" | "hybrid" | "pq";
+  /** Atributos extensibles declarados para la entidad `tenant` (oleada 22). */
+  readonly attributes: AttributeMap;
 }
 
 const viewMfa = (settings: unknown): Record<string, unknown> | null =>
   isRecord(settings) && isRecord(settings.mfa) ? settings.mfa : null;
 
-const view = (t: Tenant): TenantView => ({
+const viewRegistration = (settings: unknown): boolean =>
+  isRecord(settings) && isRecord(settings.registration) && settings.registration.enabled === true;
+
+const view = (t: Tenant, attributes: AttributeMap = {}): TenantView => ({
   id: t.publicId,
   slug: t.slug,
   name: t.name,
@@ -56,7 +65,9 @@ const view = (t: Tenant): TenantView => ({
   deletedAt: t.deletedAt?.toISOString() ?? null,
   mfa: viewMfa(t.settings),
   passkeyLogin: parseAuthSettings(t.settings).passkeyLogin,
+  registrationEnabled: viewRegistration(t.settings),
   tokenProfile: t.tokenProfile,
+  attributes,
 });
 
 export type CreateTenantResult =
@@ -83,7 +94,12 @@ export class AdminTenantsService implements OnModuleInit {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly signing: SigningKeysService,
     private readonly roles: AdminRolesService,
+    private readonly attributes: AttributesService,
   ) {}
+
+  private async attributesOf(t: Tenant): Promise<AttributeMap> {
+    return (await this.attributes.forEntity(t.id, "tenant")).view(t.attributes);
+  }
 
   onModuleInit(): void {
     this.makerChecker.register("tenant.create", (payload, maker) =>
@@ -106,12 +122,14 @@ export class AdminTenantsService implements OnModuleInit {
       orderBy: { id: "asc" },
       take: limit + 1,
     });
-    return toPage(rows, limit, view);
+    const attrs = new Map<string, AttributeMap>();
+    for (const t of rows.slice(0, limit)) attrs.set(t.id, await this.attributesOf(t));
+    return toPage(rows, limit, (t) => view(t, attrs.get(t.id) ?? {}));
   }
 
   async get(tenantId: string): Promise<TenantView> {
     const t = await this.prisma.tenant.findFirst({ where: { id: tenantId, deletedAt: null } });
-    return t === null ? notFound() : view(t);
+    return t === null ? notFound() : view(t, await this.attributesOf(t));
   }
 
   async create(
@@ -183,10 +201,27 @@ export class AdminTenantsService implements OnModuleInit {
       status?: "active" | "suspended" | undefined;
       mfa?: Record<string, unknown> | undefined;
       passkeyLogin?: boolean | undefined;
+      registrationEnabled?: boolean | undefined;
       tokenProfile?: "classic" | "hybrid" | "pq" | undefined;
+      attributes?: Record<string, unknown> | undefined;
     },
   ): Promise<TenantView> {
-    await this.get(caller.tenantId);
+    const current0 = await this.prisma.tenant.findFirst({
+      where: { id: caller.tenantId, deletedAt: null },
+    });
+    if (current0 === null) return notFound();
+    // Un tenant suspendido solo admite cambiar el estado (reactivarlo): el resto es 404.
+    if (
+      current0.status !== "active" &&
+      Object.entries(input).some(([k, v]) => k !== "status" && v !== undefined)
+    ) {
+      return notFound();
+    }
+    const attrs = await this.attributes.forEntity(caller.tenantId, "tenant");
+    const nextAttributes =
+      input.attributes === undefined
+        ? undefined
+        : attrs.apply(current0.attributes, input.attributes, "admin", "update");
     if (input.tokenProfile === "hybrid" && this.config.signing.alg !== "ES256") {
       // `hybrid` firma ES256 con la clave clásica: con RS256 no se puede cumplir (fallo cerrado).
       throw new PolicyViolationException("TENANT_INVALID", ["tokenProfile.hybrid"]);
@@ -198,7 +233,10 @@ export class AdminTenantsService implements OnModuleInit {
       const reasons = tenantMfaReasons(input.mfa);
       if (reasons.length > 0) throw new PolicyViolationException("TENANT_INVALID", reasons);
     }
-    const touchesSettings = input.mfa !== undefined || input.passkeyLogin !== undefined;
+    const touchesSettings =
+      input.mfa !== undefined ||
+      input.passkeyLogin !== undefined ||
+      input.registrationEnabled !== undefined;
     const row = touchesSettings
       ? await this.prisma.tenant.findFirst({ where: { id: caller.tenantId } })
       : null;
@@ -219,6 +257,14 @@ export class AdminTenantsService implements OnModuleInit {
                   passkeyLogin: input.passkeyLogin,
                 },
               }),
+          ...(input.registrationEnabled === undefined
+            ? {}
+            : {
+                registration: {
+                  ...(isRecord(current.registration) ? current.registration : {}),
+                  enabled: input.registrationEnabled,
+                },
+              }),
         };
     const changedRoles = input.mfa === undefined ? [] : changedMfaRoles(current.mfa, input.mfa);
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -229,6 +275,7 @@ export class AdminTenantsService implements OnModuleInit {
           ...(input.status === undefined ? {} : { status: input.status }),
           ...(input.tokenProfile === undefined ? {} : { tokenProfile: input.tokenProfile }),
           ...(settings === undefined ? {} : { settings }),
+          ...(nextAttributes === undefined ? {} : { attributes: toJson(nextAttributes) }),
         },
       });
       // El MFA por rol vive en `settings.mfa.roles` (por nombre): cada rol cuya política cambió
@@ -254,7 +301,7 @@ export class AdminTenantsService implements OnModuleInit {
       resource: `tenant:${updated.publicId}`,
       outcome: "success",
     });
-    return view(updated);
+    return view(updated, attrs.view(updated.attributes));
   }
 
   /**
@@ -287,7 +334,7 @@ export class AdminTenantsService implements OnModuleInit {
       resource: `tenant:${restored.publicId}`,
       outcome: "success",
     });
-    return view(restored);
+    return view(restored, await this.attributesOf(restored));
   }
 
   async remove(caller: AdminPrincipal): Promise<void> {

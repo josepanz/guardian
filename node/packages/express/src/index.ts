@@ -40,6 +40,13 @@ export {
   type GuardianLogEvent,
   type GuardianMode,
 } from "@josepanz/guardian-core";
+export {
+  ATTRIBUTES_CLAIM,
+  attributeAs,
+  principalAttributes,
+  type AttributeValue,
+  type PrincipalAttributes,
+} from "@josepanz/guardian-core";
 export type {
   ConfirmationOptions,
   Principal,

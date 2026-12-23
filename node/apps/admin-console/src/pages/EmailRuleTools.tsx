@@ -17,6 +17,7 @@ import {
   Field,
   Section,
   Select,
+  TableScroll,
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useI18n } from "../i18n/I18nProvider";
@@ -151,47 +152,49 @@ export function EmailRuleTest(props: {
             <dd>{String(result.version)}</dd>
           </dl>
           {result.trace.length > 0 && (
-            <table className="gd-table">
-              <caption>{t("emailRules.test.trace")}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">{t("emailRules.trace.rule")}</th>
-                  <th scope="col">{t("emailRules.col.priority")}</th>
-                  <th scope="col">{t("emailRules.col.effect")}</th>
-                  <th scope="col">{t("emailRules.trace.result")}</th>
-                  {result.trace.some((r) => r.reason !== null) && (
-                    <th scope="col">{t("emailRules.trace.reason")}</th>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {result.trace.map((row) => (
-                  <tr key={row.ruleId}>
-                    <td>
-                      {row.ruleId === "draft" ? (
-                        t("emailRules.test.draftRule")
-                      ) : (
-                        <code>{row.ruleId}</code>
-                      )}
-                    </td>
-                    <td>{String(row.priority)}</td>
-                    <td>
-                      {t(
-                        row.effect === "deny"
-                          ? "emailRules.effect.deny"
-                          : "emailRules.effect.allow",
-                      )}
-                    </td>
-                    <td>
-                      {t(
-                        `emailRules.trace.${TRACE.find((s) => s === row.status) ?? "no_match"}` as MessageKey,
-                      )}
-                    </td>
-                    {result.trace.some((r) => r.reason !== null) && <td>{row.reason ?? ""}</td>}
+            <TableScroll>
+              <table className="gd-table">
+                <caption>{t("emailRules.test.trace")}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">{t("emailRules.trace.rule")}</th>
+                    <th scope="col">{t("emailRules.col.priority")}</th>
+                    <th scope="col">{t("emailRules.col.effect")}</th>
+                    <th scope="col">{t("emailRules.trace.result")}</th>
+                    {result.trace.some((r) => r.reason !== null) && (
+                      <th scope="col">{t("emailRules.trace.reason")}</th>
+                    )}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {result.trace.map((row) => (
+                    <tr key={row.ruleId}>
+                      <td>
+                        {row.ruleId === "draft" ? (
+                          t("emailRules.test.draftRule")
+                        ) : (
+                          <code>{row.ruleId}</code>
+                        )}
+                      </td>
+                      <td>{String(row.priority)}</td>
+                      <td>
+                        {t(
+                          row.effect === "deny"
+                            ? "emailRules.effect.deny"
+                            : "emailRules.effect.allow",
+                        )}
+                      </td>
+                      <td>
+                        {t(
+                          `emailRules.trace.${TRACE.find((s) => s === row.status) ?? "no_match"}` as MessageKey,
+                        )}
+                      </td>
+                      {result.trace.some((r) => r.reason !== null) && <td>{row.reason ?? ""}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableScroll>
           )}
         </div>
       )}

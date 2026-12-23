@@ -56,6 +56,13 @@ import { AuthorizationService } from "./authorization.service";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+/**
+ * Permisos de plataforma con los que se resuelve un tenant ajeno SUSPENDIDO: solo reactivarlo
+ * (`tenants:update`, el servicio limita el cuerpo a `status`) o eliminarlo (`tenants:delete`).
+ * Cualquier otra operación sobre un tenant suspendido sigue siendo 404.
+ */
+const SUSPENDED_TENANT_PERMISSIONS = new Set(["tenants:update", "tenants:delete"]);
+
 const header = (v: string | string[] | undefined): string | undefined =>
   typeof v === "string" ? v : undefined;
 
@@ -241,8 +248,22 @@ export class PermissionsGuard implements CanActivate {
       requestedTenant === undefined || requestedTenant === home.publicId
         ? home
         : await this.prisma.tenant.findFirst({
-            where: { publicId: requestedTenant.slice(0, 64), status: "active", deletedAt: null },
+            where: {
+              publicId: requestedTenant.slice(0, 64),
+              status: { in: ["active", "suspended"] },
+              deletedAt: null,
+            },
           });
+    if (
+      target !== null &&
+      target.status !== "active" &&
+      !(
+        (req.method === "PATCH" || req.method === "DELETE") &&
+        required.every((p) => SUSPENDED_TENANT_PERMISSIONS.has(p))
+      )
+    ) {
+      throw new NotFoundException(); // suspendido: solo se puede reactivar o eliminar
+    }
     const member =
       target === null
         ? null

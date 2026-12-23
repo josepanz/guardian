@@ -31,7 +31,7 @@ interface Once {
 }
 
 export function WebhooksPage() {
-  const { api, can, tenantId } = useSession();
+  const { api, can, tenantId, operatingTenant } = useSession();
   const { t, when } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
@@ -91,7 +91,7 @@ export function WebhooksPage() {
       <Section title={t("route.webhooks")}>
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption={t("webhooks.caption", { tenant: tenantId })}
+          caption={t("webhooks.caption", { tenant: operatingTenant.name })}
           list={list}
           rowKey={(w) => w.id}
           columns={[

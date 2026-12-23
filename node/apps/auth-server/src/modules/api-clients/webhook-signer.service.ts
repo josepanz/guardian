@@ -151,6 +151,8 @@ export class WebhookSignerService {
       method: "POST",
       headers: signed.headers,
       body: body.toString("utf8"),
+      tenant: target.tenant,
+      purpose: "webhook",
     });
   }
 
@@ -168,6 +170,8 @@ export class WebhookSignerService {
       method: "POST",
       headers: signed.headers,
       body: body.toString("utf8"),
+      tenant: target.tenant,
+      purpose: "webhook",
     });
   }
 

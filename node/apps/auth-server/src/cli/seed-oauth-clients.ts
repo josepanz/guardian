@@ -204,7 +204,7 @@ export function parseOAuthClients(
     if (secret !== undefined && !isClientSecretFormat(secret)) {
       problems.push(`${at}: el secreto no tiene el formato de guardian (gcs1_...)`);
     }
-    const seed: OAuthClientSeed = {
+    let seed: OAuthClientSeed = {
       kind: k,
       clientId: typeof clientId === "string" ? clientId : "",
       name,
@@ -220,6 +220,13 @@ export function parseOAuthClients(
       secret,
       needsSecret,
     };
+    // `client_credentials` pide un scope y solo concede lo que el cliente declaró: un m2m sin `scopes`
+    // respondía `invalid_scope` hasta que alguien le agregara uno a mano. Por defecto lleva como scopes
+    // las claves de los permisos que se le asignan (los permisos efectivos siguen saliendo de la
+    // asignación por recurso, no del scope).
+    if (k === "m2m" && seed.scopes.length === 0) {
+      seed = { ...seed, scopes: [...new Set(Object.values(seed.permissions).flat())] };
+    }
     if (k !== "m2m" && item.permissions !== undefined) {
       problems.push(`${at}.permissions: solo en m2m`);
     }

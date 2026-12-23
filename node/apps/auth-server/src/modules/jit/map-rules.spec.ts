@@ -157,6 +157,7 @@ describe("evaluateMapRules", () => {
     expect(evaluateMapRules(rules, attrs({ groups: "admins" }), ALLOWED)).toEqual({
       roleIds: [],
       claims: {},
+      attributes: {},
     });
     expect(evaluateMapRules([rule()], attrs({}), ALLOWED).roleIds).toEqual([]);
   });

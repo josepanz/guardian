@@ -5,6 +5,9 @@
 // API Client no aparecen: se administran en "Clients".
 import { ResourceAllowlist, RESOURCE_ALLOW_FIELD } from "./ResourceAllowlist";
 import { useState, type SyntheticEvent } from "react";
+import { AttributeFields, AttributesEditor } from "../components/AttributeFields";
+import { readAttributes } from "../attributes/attribute-form";
+import { useAttributeDefs } from "../hooks/useAttributeDefs";
 import { checked, lines, text, words } from "../api/forms";
 import { oauthClient, type OAuthClient } from "../api/models";
 import { page, record, str } from "../api/parse";
@@ -22,6 +25,7 @@ import {
   SecretOnce,
   Select,
   stateLabel,
+  TableScroll,
 } from "../components/ui";
 import { useI18n } from "../i18n/I18nProvider";
 import type { Translate } from "../i18n";
@@ -245,7 +249,7 @@ interface Once {
 }
 
 export function OAuthClientsPage() {
-  const { api, can, tenantId } = useSession();
+  const { api, can, tenantId, operatingTenant } = useSession();
   const { t } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
@@ -262,6 +266,7 @@ export function OAuthClientsPage() {
   const [appType, setAppType] = useState<ApplicationKind>("web");
   const [kind, setKind] = useState<"public" | "confidential">("public");
   const [formKey, setFormKey] = useState(0);
+  const attrDefs = useAttributeDefs("client");
   const action = useAction();
   const base = (id: string): string => tenantPath(tenantId, `/clients/${encodeURIComponent(id)}`);
 
@@ -282,6 +287,7 @@ export function OAuthClientsPage() {
         return;
       }
     }
+    const attributes = readAttributes(attrDefs, data, undefined);
     const ok = await action.run(async () => {
       const res = await api.post(tenantPath(tenantId, "/clients"), {
         name: text(data, "name"),
@@ -307,6 +313,7 @@ export function OAuthClientsPage() {
         ...(text(data, "profile") === "" ? {} : { tokenProfile: text(data, "profile") }),
         ...mfaBody(data),
         ...(publicJwk === undefined ? {} : { publicJwk }),
+        ...(Object.keys(attributes).length > 0 ? { attributes } : {}),
       });
       const secret = str(record(res.body)?.secret);
       if (secret !== undefined) {
@@ -344,7 +351,7 @@ export function OAuthClientsPage() {
       <Section title={t("route.oauth-clients")}>
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption={t("oauthClients.caption", { tenant: tenantId })}
+          caption={t("oauthClients.caption", { tenant: operatingTenant.name })}
           list={list}
           rowKey={(c) => c.id}
           columns={[
@@ -472,6 +479,17 @@ export function OAuthClientsPage() {
             }}
           />
         )}
+      {selected?.deletedAt === null && (
+        <AttributesEditor
+          key={`attrs-${selected.id}`}
+          entity="client"
+          path={`/clients/${encodeURIComponent(selected.id)}`}
+          name={selected.name}
+          current={selected.attributes}
+          canWrite={can("clients:update")}
+          onSaved={reload}
+        />
+      )}
       {selected !== undefined && (
         <Credentials
           key={selected.id}
@@ -553,6 +571,7 @@ export function OAuthClientsPage() {
               options={mfaModeOptions(t)}
             />
             <MfaFactorChecks />
+            <AttributeFields defs={attrDefs} />
             <button className="gd-button" type="submit" disabled={action.busy}>
               {t("oauthClients.createButton")}
             </button>
@@ -620,29 +639,31 @@ function Credentials(props: {
       <ActionStatus action={action} />
       {usesSecret && (
         <>
-          <table className="gd-table">
-            <caption>{t("oauthClients.secrets")}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{t("oauthClients.generation")}</th>
-                <th scope="col">{t("oauthClients.endsIn")}</th>
-                <th scope="col">{t("integ.status")}</th>
-                <th scope="col">{t("oauthClients.validUntil")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {client.secrets.map((s) => (
-                <tr key={s.generation}>
-                  <td>{s.generation}</td>
-                  <td>
-                    <code>…{s.hint}</code>
-                  </td>
-                  <td>{s.status}</td>
-                  <td>{when(s.graceUntil)}</td>
+          <TableScroll>
+            <table className="gd-table">
+              <caption>{t("oauthClients.secrets")}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{t("oauthClients.generation")}</th>
+                  <th scope="col">{t("oauthClients.endsIn")}</th>
+                  <th scope="col">{t("integ.status")}</th>
+                  <th scope="col">{t("oauthClients.validUntil")}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {client.secrets.map((s) => (
+                  <tr key={s.generation}>
+                    <td>{s.generation}</td>
+                    <td>
+                      <code>…{s.hint}</code>
+                    </td>
+                    <td>{s.status}</td>
+                    <td>{when(s.graceUntil)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
           <form
             onSubmit={(e) => {
               void rotate(e);
@@ -665,46 +686,48 @@ function Credentials(props: {
       )}
       {usesJwk && (
         <>
-          <table className="gd-table">
-            <caption>{t("oauthClients.publicKeys")}</caption>
-            <thead>
-              <tr>
-                <th scope="col">kid</th>
-                <th scope="col">{t("oauthClients.alg")}</th>
-                <th scope="col">{t("integ.status")}</th>
-                <th scope="col">{t("oauthClients.expires")}</th>
-                <th scope="col">{t("integ.actions")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {client.jwks.map((k) => (
-                <tr key={k.kid}>
-                  <td>
-                    <code>{k.kid}</code>
-                  </td>
-                  <td>{k.alg}</td>
-                  <td>{k.status}</td>
-                  <td>{when(k.expiresAt)}</td>
-                  <td>
-                    {k.status === "active" && (
-                      <ConfirmButton
-                        label={t("oauthClients.retireLabel", { kid: k.kid })}
-                        onConfirm={() => {
-                          void action.run(async () => {
-                            const res = await api.post(
-                              `${path}/jwks/${encodeURIComponent(k.kid)}/retire`,
-                              {},
-                            );
-                            apply(res.body);
-                          }, t("oauthClients.retired"));
-                        }}
-                      />
-                    )}
-                  </td>
+          <TableScroll>
+            <table className="gd-table">
+              <caption>{t("oauthClients.publicKeys")}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">kid</th>
+                  <th scope="col">{t("oauthClients.alg")}</th>
+                  <th scope="col">{t("integ.status")}</th>
+                  <th scope="col">{t("oauthClients.expires")}</th>
+                  <th scope="col">{t("integ.actions")}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {client.jwks.map((k) => (
+                  <tr key={k.kid}>
+                    <td>
+                      <code>{k.kid}</code>
+                    </td>
+                    <td>{k.alg}</td>
+                    <td>{k.status}</td>
+                    <td>{when(k.expiresAt)}</td>
+                    <td>
+                      {k.status === "active" && (
+                        <ConfirmButton
+                          label={t("oauthClients.retireLabel", { kid: k.kid })}
+                          onConfirm={() => {
+                            void action.run(async () => {
+                              const res = await api.post(
+                                `${path}/jwks/${encodeURIComponent(k.kid)}/retire`,
+                                {},
+                              );
+                              apply(res.body);
+                            }, t("oauthClients.retired"));
+                          }}
+                        />
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
           <form
             onSubmit={(e) => {
               void addJwk(e);

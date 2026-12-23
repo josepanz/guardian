@@ -31,6 +31,11 @@ export interface AuthorizeParams {
   /** `acr_values` pedidos (RFC 9470), en orden de preferencia; vacío si no se pidió. */
   readonly acrValues: readonly string[];
   /**
+   * Primer idioma soportado de `ui_locales` (OIDC Core §3.1.2.1; lista cerrada es/en/pt) para que
+   * login-ui arranque en ese idioma. `null`/ausente si no se pidió o ninguno está soportado.
+   */
+  readonly uiLocale?: UiLocale | null;
+  /**
    * Autorización de dispositivo (RFC 8628) a la que sirve esta interacción: al completarla no se emite
    * un código sino que se aprueba esa autorización. `null`/ausente en un `/authorize` normal.
    */
@@ -40,6 +45,24 @@ export interface AuthorizeParams {
    * ni pantalla de consentimiento. Solo la fija el servidor; nunca viene de la request.
    */
   readonly native?: boolean;
+}
+
+/** Idiomas que login-ui sabe mostrar (lista cerrada; debe coincidir con `LANGS` de login-ui). */
+export const UI_LOCALES = ["es", "en", "pt"] as const;
+export type UiLocale = (typeof UI_LOCALES)[number];
+
+/**
+ * Primer idioma soportado de `ui_locales` (lista separada por espacios, preferencia descendente):
+ * compara la parte primaria de cada etiqueta BCP 47 (`pt-BR` -> `pt`). `null` si ninguno sirve.
+ */
+export function parseUiLocale(raw: string | undefined): UiLocale | null {
+  if (raw === undefined || raw.length > 256) return null;
+  for (const tag of raw.split(/\s+/)) {
+    const primary = tag.toLowerCase().split(/[-_]/)[0];
+    const found = UI_LOCALES.find((l) => l === primary);
+    if (found !== undefined) return found;
+  }
+  return null;
 }
 
 const PROMPTS = new Set(["none", "login", "consent", "select_account"]);
@@ -87,6 +110,7 @@ export function readAuthorizeParams(json: unknown): AuthorizeParams {
     acrValues: Array.isArray(j.acrValues)
       ? (j.acrValues as unknown[]).filter((v): v is string => typeof v === "string")
       : [],
+    uiLocale: parseUiLocale(strOrNull(j.uiLocale) ?? undefined),
     deviceId: strOrNull(j.deviceId),
     native: j.native === true,
   };
@@ -186,6 +210,7 @@ export class AuthorizeRequestService {
       prompt,
       maxAge,
       acrValues: parseAcrValues(params.get("acr_values")),
+      uiLocale: parseUiLocale(params.get("ui_locales")),
     };
   }
 

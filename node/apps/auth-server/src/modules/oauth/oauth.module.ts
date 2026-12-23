@@ -14,6 +14,7 @@ import { LegalModule } from "../legal/legal.module";
 import { MfaModule } from "../mfa/mfa.module";
 import { OutboundModule } from "../outbound/outbound.module";
 import { SsoService } from "../session/sso.service";
+import { DetachedTasks } from "../../common/detached-tasks";
 import { AccountService } from "../users/account.service";
 import { LoginIpGuard } from "../users/login-ip-guard.service";
 import { PasswordPolicyService } from "../users/password-policy.service";
@@ -55,6 +56,7 @@ import { BrandingService } from "../tenants/branding.service";
 import { TenantService } from "../tenants/tenant.service";
 import { AccessTokenVerifierService } from "../tokens/access-token-verifier.service";
 import { DpopService } from "../tokens/dpop.service";
+import { AttributesModule } from "../attributes/attributes.module";
 import { ResourcesModule } from "../resources/resources.module";
 import { TokenIssuerService } from "../tokens/token-issuer.service";
 import { TokenProfileService } from "../tokens/token-profile.service";
@@ -83,6 +85,7 @@ const GRANTS = [
     MfaModule,
     EmailRulesModule,
     ResourcesModule,
+    AttributesModule,
     LegalModule,
   ],
   providers: [
@@ -109,6 +112,7 @@ const GRANTS = [
     PasswordPolicyService,
     UserTokenService,
     LoginIpGuard,
+    DetachedTasks,
     AccountService,
     CsrfService,
     SessionCookiesService,

@@ -67,6 +67,12 @@ export class MeProfileDto {
   displayName!: string;
 }
 
+export class MeAttributesDto {
+  /** Parche de atributos `editableBy: self`; `null` en un campo lo borra. La forma fina la valida el servicio. */
+  @IsObject()
+  attributes!: Record<string, unknown>;
+}
+
 export class MePasswordDto {
   @IsString()
   @MinLength(1)
@@ -112,6 +118,13 @@ export class MeController {
     @Body() dto: MeProfileDto,
   ): Promise<{ displayName: string }> {
     return this.self.updateProfile(p, dto.displayName);
+  }
+
+  /** Edita los atributos extensibles que el tenant dejó `editableBy: self` (oleada 22). */
+  @Patch("attributes")
+  @Throttle(STRICT)
+  updateAttributes(@CurrentUser() p: SelfPrincipal, @Body() dto: MeAttributesDto) {
+    return this.self.updateAttributes(p, dto.attributes);
   }
 
   // ------------------------------------------------------------------ factores

@@ -36,7 +36,7 @@ canonical = "GRS1" LF METHOD LF path LF canonicalQuery LF signedHeaders LF ts LF
 
 1. Sin query: cadena vacía. Se parte por `&` y se ignoran los pares vacíos.
 2. Cada par se parte en el primer `=` (sin `=`, el valor es vacío). Nombre y valor se decodifican y recodifican como en 2.1. El `+` NO es espacio: un `+` literal queda `%2B`.
-3. Los pares codificados se ordenan por (nombre, valor) comparando bytes (orden ASCII: mayúsculas antes que minúsculas). Una clave repetida conserva todas sus apariciones, ordenadas por valor.
+3. Los pares codificados se ordenan de forma **estable por nombre**, comparando bytes (orden ASCII: mayúsculas antes que minúsculas). Una clave repetida conserva todas sus apariciones **en el orden en que aparecen en el request**: los valores NO se reordenan. Así el orden relativo de los valores repetidos (`a=1&a=2` frente a `a=2&a=1`) queda firmado, y solo se normaliza el orden entre claves distintas.
 4. Se unen como `nombre=valor` con `&`.
 
 ### 2.3 Headers firmados
@@ -93,6 +93,7 @@ Hacia el exterior: 401 genérico para todos los errores de firma, 503 para `STOR
 - El plan escribe el canonical con LF mientras exige LP en todo `info`/mensaje. Se mantiene la fórmula literal (LF) y se compensa prohibiendo LF en cualquier componente (§2).
 - `K_sig` para credenciales GAK-1: la fórmula `SK("apikey", …)` no es computable por el cliente (solo conoce el secreto). Se deriva con HKDF a partir del secreto, con un `info` propio de GRS-1, de modo que firmar requests nunca expone el secreto de la key.
 - Headers repetidos en el request: se rechazan en lugar de combinarse (fallo cerrado).
+- **Orden de los valores repetidos (revisión 2026-12, guardian 1.12).** La versión inicial ordenaba los pares por (nombre, valor), de modo que invertir los valores de un parámetro repetido no invalidaba la firma (observación O-4 del pentest manual). Ahora el orden es estable por nombre y el de los valores repetidos queda firmado. **Es un cambio de canonicalización:** solo afecta a requests cuya query repite una clave con valores que no vienen ya en orden ascendente; las queries sin claves repetidas, o con los valores repetidos ya ordenados, firman exactamente igual que antes. Firmante y verificador deben actualizarse juntos (`@josepanz/guardian-core` y `guardian-core`/`guardian-client` de Java ≥ 1.12): firmante nuevo contra verificador viejo (y al revés) falla con `INVALID_SIGNATURE` solo en esos casos. Los vectores `grs1-canonical-query` y `grs1-verify` de `spec/vectors/grs1.json` se regeneraron con `spec/reference/generate.py`.
 - `+` no se interpreta como espacio en la query: así el canonical no depende del parser del framework.
 
 ## 8. Vectores

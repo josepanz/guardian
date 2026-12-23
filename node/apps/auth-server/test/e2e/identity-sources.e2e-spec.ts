@@ -271,12 +271,15 @@ describe("ldap (servidor ldapjs en proceso)", () => {
       expect(await src.authenticate(c2, row2)).toEqual({ ok: false });
       expect(await src.authenticate(c2, row2)).toEqual({ ok: false });
       const { OutboundService } = await import("../../src/modules/outbound/outbound.service");
+      const ldapScope = { tenant: w2.tenant.id, purpose: "ldap" } as const;
+      const probe = new URL(`ldap://${downHost}`);
+      const dest = OutboundService.destinationOf(probe);
       await expect(
-        t2.app.get(OutboundService).guarded(downHost, () => Promise.resolve(1)),
+        t2.app.get(OutboundService).guarded(ldapScope, dest, () => Promise.resolve(1)),
       ).rejects.toMatchObject({ code: "CIRCUIT_OPEN" });
       t2.clock.advanceSeconds(31); // vence el enfriamiento: deja pasar una prueba
       await expect(
-        t2.app.get(OutboundService).guarded(downHost, () => Promise.resolve(1)),
+        t2.app.get(OutboundService).guarded(ldapScope, dest, () => Promise.resolve(1)),
       ).resolves.toBe(1);
     } finally {
       await t2.app.close();
@@ -383,6 +386,8 @@ describe("oidc-federation (IdP falso con jose)", () => {
     );
     expect(view.federation).toEqual([{ id: source.publicId, name: "idp-externo" }]);
     expect(JSON.stringify(view)).not.toMatch(/clientId|tokenEndpoint|secret/);
+    // Sin `settings.registration.enabled` el tenant no ofrece "Crear una cuenta".
+    expect(view.registrationEnabled).toBe(false);
   });
 
   it("flujo completo: PKCE + state + nonce, JIT, sesión SSO y código para el cliente", async () => {
@@ -504,7 +509,13 @@ describe("oidc-federation (IdP falso con jose)", () => {
       const dump = JSON.stringify(events[0]);
       expect(dump).not.toContain(flow.state);
       expect(dump).not.toContain(flow.cookie.split("=")[1] ?? "x");
-      // la transacción quedó consumida: ni con la cookie correcta se puede reintentar
+      // la transacción NO se consumió ni se borró la cookie: quien conoce el `state` no puede
+      // invalidar el login del dueño, que sigue pudiendo completarlo con su cookie
+      expect([res.headers["set-cookie"] ?? []].flat()).toHaveLength(0);
+      const owner = await callback({ code: flow.code, state: flow.state }, flow.cookie).expect(302);
+      expect(ssoSet(owner)).toBe(true);
+      expect(env.t.prisma.user.rows.some((u) => u.externalId === "cs-1")).toBe(true);
+      // y ya consumida con éxito: un segundo uso falla
       expectFailure(await callback({ code: flow.code, state: flow.state }, flow.cookie));
     });
 
@@ -516,6 +527,13 @@ describe("oidc-federation (IdP falso con jose)", () => {
       expectFailure(await callback({ code: b.code, state: b.state }, forged));
       expect(env.t.prisma.user.rows.some((u) => String(u.externalId).startsWith("cs-2"))).toBe(
         false,
+      );
+      // los intentos con cookie ajena o falsa no consumieron las transacciones: sus dueños entran
+      expect(ssoSet(await callback({ code: a.code, state: a.state }, a.cookie).expect(302))).toBe(
+        true,
+      );
+      expect(ssoSet(await callback({ code: b.code, state: b.state }, b.cookie).expect(302))).toBe(
+        true,
       );
     });
 

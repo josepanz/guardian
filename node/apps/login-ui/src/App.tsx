@@ -1,5 +1,6 @@
 // Composición de la UI: proveedores (i18n, branding), estado de ruta y selección de pantalla.
-// La URL es el único estado: `interaction_id` por query, sin almacenamiento del navegador.
+// La URL es el único estado: `interaction_id` por query, sin almacenamiento del navegador (solo la
+// preferencia de idioma, ver i18n/preference.ts).
 import { GuardianHttp } from "@josepanz/guardian-react";
 import { useCallback, useMemo, useState } from "react";
 import { AccountApi } from "./api/account";
@@ -12,6 +13,7 @@ import { ConsentScreen } from "./screens/ConsentScreen";
 import { DeviceScreen } from "./screens/DeviceScreen";
 import { EnrollScreen } from "./screens/EnrollScreen";
 import { ErrorScreen } from "./screens/ErrorScreen";
+import { LoginEntryScreen } from "./screens/LoginEntryScreen";
 import { LoginScreen } from "./screens/LoginScreen";
 import { TermsScreen } from "./screens/TermsScreen";
 import { NoticeScreen } from "./screens/NoticeScreen";
@@ -40,6 +42,9 @@ export function App(props: {
   );
   const navigate = useCallback((path: string) => {
     const url = new URL(path, window.location.origin);
+    // El idioma elegido viaja en la URL de pantalla en pantalla (el selector lo deja en `?lang=`).
+    const lang = new URLSearchParams(window.location.search).get("lang");
+    if (lang !== null && !url.searchParams.has("lang")) url.searchParams.set("lang", lang);
     window.history.pushState(null, "", `${url.pathname}${url.search}`);
     setLocation({ pathname: url.pathname, search: url.search });
   }, []);
@@ -97,7 +102,7 @@ function Screen(props: {
       );
     case "login":
       return interactionId === undefined ? (
-        <ErrorScreen />
+        <LoginEntryScreen />
       ) : (
         <LoginScreen api={api} interactionId={interactionId} navigate={navigate} go={go} />
       );

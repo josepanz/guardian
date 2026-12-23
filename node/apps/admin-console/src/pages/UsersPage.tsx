@@ -16,6 +16,9 @@ import {
   Select,
   stateLabel,
 } from "../components/ui";
+import { AttributeFields, AttributesEditor } from "../components/AttributeFields";
+import { displayValue, readAttributes } from "../attributes/attribute-form";
+import { useAttributeDefs } from "../hooks/useAttributeDefs";
 import { ExportCsvButton } from "../components/ExportCsvButton";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
@@ -27,7 +30,7 @@ import { UsersImport } from "./UsersImport";
 const q = (cursor: string | undefined): string => query({ cursor });
 
 export function UsersPage() {
-  const { api, can, tenantId } = useSession();
+  const { api, can, tenantId, operatingTenant } = useSession();
   const { t, when } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const fetchUsers = (c: string | undefined) =>
@@ -40,6 +43,7 @@ export function UsersPage() {
     (c) => api.get(tenantPath(tenantId, `/roles${q(c)}`), page(role)),
     `roles:${tenantId}`,
   );
+  const attrDefs = useAttributeDefs("user");
   const [selected, setSelected] = useState<User | undefined>(undefined);
   const create = useAction();
   const manage = useAction();
@@ -52,6 +56,7 @@ export function UsersPage() {
     const displayName = data.get("displayName");
     const password = data.get("password");
     if (typeof email !== "string") return;
+    const attributes = readAttributes(attrDefs, data, undefined);
     const ok = await create.run(async () => {
       await api.post(tenantPath(tenantId, "/users"), {
         email: email.trim(),
@@ -59,6 +64,7 @@ export function UsersPage() {
           ? { displayName: displayName.trim() }
           : {}),
         ...(typeof password === "string" && password !== "" ? { password } : {}),
+        ...(Object.keys(attributes).length > 0 ? { attributes } : {}),
       });
     }, t("users.created"));
     if (ok) {
@@ -101,10 +107,15 @@ export function UsersPage() {
             { header: t("users.col.status"), value: (u) => stateLabel(t, u.status, u.deletedAt) },
             { header: t("export.col.emailVerified"), value: (u) => u.emailVerified },
             { header: t("users.col.lastLogin"), value: (u) => u.lastLoginAt },
+            // Atributos extensibles (oleada 22): los marcados como dato personal salen enmascarados.
+            ...attrDefs.map((d) => ({
+              header: t("attributes.csv.col", { key: d.key }),
+              value: (u: User) => displayValue(d, u.attributes[d.key], true),
+            })),
           ]}
         />
         <DataTable
-          caption={t("users.caption", { tenant: tenantId })}
+          caption={t("users.caption", { tenant: operatingTenant.name })}
           list={users}
           rowKey={(u) => u.id}
           columns={[
@@ -242,6 +253,17 @@ export function UsersPage() {
           )}
         </Section>
       )}
+      {selected !== undefined && (
+        <AttributesEditor
+          key={`attrs-${selected.id}`}
+          entity="user"
+          path={`/users/${encodeURIComponent(selected.id)}`}
+          name={selected.email}
+          current={selected.attributes}
+          canWrite={can("users:update")}
+          onSaved={users.reload}
+        />
+      )}
       {can("users:create") && (
         <Section title={t("users.new")} tour="users-create">
           <form
@@ -266,6 +288,7 @@ export function UsersPage() {
               hint={t("users.passwordHint")}
               help={t("help.users.password")}
             />
+            <AttributeFields defs={attrDefs} />
             <ActionStatus action={create} />
             <button className="gd-button" type="submit" disabled={create.busy}>
               {t("users.createButton")}

@@ -14,6 +14,8 @@ import { PolicyViolationException } from "../../common/http/problem.exceptions";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
+import type { AttributeMap } from "../attributes/attribute-rules";
+import { AttributesService, toJson } from "../attributes/attributes.service";
 import {
   descriptionProblem,
   isValidResourceIdentifier,
@@ -49,6 +51,8 @@ export interface ResourceView {
   readonly deletedAt: string | null;
   readonly createdAt: string;
   readonly permissionsCount: number;
+  /** Atributos extensibles declarados para la entidad `resource` (oleada 22). */
+  readonly attributes: AttributeMap;
   /** Catálogo completo; solo en el detalle (el listado trae `permissionsCount`). */
   readonly permissions?: readonly ResourcePermissionView[];
 }
@@ -76,12 +80,14 @@ export interface CreateResourceInput {
   readonly name: string;
   readonly description?: string | undefined;
   readonly permissions?: readonly PermissionDraft[] | undefined;
+  readonly attributes?: Record<string, unknown> | undefined;
 }
 
 export interface UpdateResourceInput {
   readonly name?: string | undefined;
   readonly description?: string | null | undefined;
   readonly status?: "active" | "disabled" | undefined;
+  readonly attributes?: Record<string, unknown> | undefined;
 }
 
 const unprocessable = (...reasons: string[]): never => {
@@ -94,6 +100,7 @@ export class AdminResourcesService {
     private readonly prisma: PrismaService,
     private readonly clock: ClockService,
     private readonly audit: AuditService,
+    private readonly attributes: AttributesService,
   ) {}
 
   private permView(p: ResourcePermission): ResourcePermissionView {
@@ -122,6 +129,7 @@ export class AdminResourcesService {
       deletedAt: r.deletedAt?.toISOString() ?? null,
       createdAt: r.createdAt.toISOString(),
       permissionsCount: permissions.length,
+      attributes: (await this.attributes.forEntity(r.tenantId, "resource")).view(r.attributes),
       ...(withPermissions ? { permissions: permissions.map((p) => this.permView(p)) } : {}),
     };
   }
@@ -205,6 +213,10 @@ export class AdminResourcesService {
     }
     if (problems.length > 0) unprocessable(...problems);
     const drafts = this.checkDrafts(input.permissions ?? [], []);
+    const initialAttributes = (await this.attributes.forEntity(admin.tenantId, "resource")).initial(
+      input.attributes,
+      "admin",
+    );
     const row = await this.write(() =>
       this.prisma.$transaction(async (tx) => {
         const resource = await tx.resourceServer.create({
@@ -213,6 +225,7 @@ export class AdminResourcesService {
             identifier: input.identifier,
             name: input.name.trim(),
             description: input.description ?? null,
+            attributes: toJson(initialAttributes),
           },
         });
         for (const d of drafts) {
@@ -244,12 +257,22 @@ export class AdminResourcesService {
     if (input.description !== undefined && (input.description?.length ?? 0) > 500) {
       unprocessable("description");
     }
+    const nextAttributes =
+      input.attributes === undefined
+        ? undefined
+        : (await this.attributes.forEntity(admin.tenantId, "resource")).apply(
+            current.attributes,
+            input.attributes,
+            "admin",
+            "update",
+          );
     const row = await this.prisma.resourceServer.update({
       where: { id: current.id },
       data: {
         ...(input.name === undefined ? {} : { name: input.name.trim() }),
         ...(input.description === undefined ? {} : { description: input.description }),
         ...(input.status === undefined ? {} : { status: input.status }),
+        ...(nextAttributes === undefined ? {} : { attributes: toJson(nextAttributes) }),
       },
     });
     await auditAdmin(this.audit, admin, "resources", "update", row.publicId);

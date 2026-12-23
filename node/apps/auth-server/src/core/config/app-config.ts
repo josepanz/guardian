@@ -101,6 +101,10 @@ export interface AppConfig {
     readonly expiryWarningDays: number;
     readonly hibpEnabled: boolean;
     readonly hibpApiUrl: string;
+    /** Verificaciones simultáneas de hashes heredados (bcrypt/PBKDF2/scrypt importados) en el proceso. */
+    readonly legacyHashMaxConcurrency: number;
+    /** Espera máxima de un login por un cupo de verificación heredada, en ms. */
+    readonly legacyHashMaxWaitMs: number;
   };
   readonly userTokens: {
     readonly emailVerificationTtlSeconds: number;

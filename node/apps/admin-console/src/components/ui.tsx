@@ -167,6 +167,11 @@ export interface Column<T> {
   readonly tip?: string;
 }
 
+/** Contenedor con scroll horizontal propio: una tabla ancha nunca ensancha el documento (móvil). */
+export function TableScroll(props: { readonly children: ReactNode }) {
+  return <div className="gd-table-scroll">{props.children}</div>;
+}
+
 /** Tabla con el estado de la lista (cargando, vacío, error) y "Cargar más". */
 export function DataTable<T>(props: {
   readonly caption: string;
@@ -182,31 +187,33 @@ export function DataTable<T>(props: {
   return (
     <>
       <Alert message={list.error} />
-      <table
-        className="gd-table"
-        {...(props.tour === undefined ? {} : { "data-tour": props.tour })}
-      >
-        <caption>{props.caption}</caption>
-        <thead>
-          <tr>
-            {columns.map((c) => (
-              <th key={c.header} scope="col">
-                {c.header}
-                {c.tip !== undefined && <InfoTip label={c.header} text={c.tip} />}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {list.items.map((row) => (
-            <tr key={props.rowKey(row)}>
+      <TableScroll>
+        <table
+          className="gd-table"
+          {...(props.tour === undefined ? {} : { "data-tour": props.tour })}
+        >
+          <caption>{props.caption}</caption>
+          <thead>
+            <tr>
               {columns.map((c) => (
-                <td key={c.header}>{c.cell(row)}</td>
+                <th key={c.header} scope="col">
+                  {c.header}
+                  {c.tip !== undefined && <InfoTip label={c.header} text={c.tip} />}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {list.items.map((row) => (
+              <tr key={props.rowKey(row)}>
+                {columns.map((c) => (
+                  <td key={c.header}>{c.cell(row)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
       {list.loading && <p>{t("common.loading")}</p>}
       {!list.loading && list.items.length === 0 && list.error === undefined && (
         <p className="gd-hint">{props.empty ?? t("common.empty")}</p>

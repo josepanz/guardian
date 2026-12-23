@@ -253,6 +253,21 @@ describe("reglas de email: detalle", () => {
     });
   });
 
+  it("eliminar el ruleset vuelve a la lista y el aviso sigue visible", async () => {
+    const { user, calls } = await openDetail((c) =>
+      c.method === "DELETE" && c.path === `${RS}/alta-usuarios` ? { status: 204 } : undefined,
+    );
+    await user.click(await screen.findByRole("button", { name: "Eliminar ruleset alta-usuarios" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar" }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "DELETE" && c.path === `${RS}/alta-usuarios`)).toBe(
+        true,
+      );
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("Ruleset eliminado.");
+    expect(await screen.findByRole("button", { name: "Abrir alta-usuarios" })).toBeInTheDocument();
+  });
+
   it("probar un email muestra decisión, motivo, regla y traza; con borrador lo envía", async () => {
     const { user, calls } = await openDetail((c) =>
       c.path === `${RS}/alta-usuarios/test`
@@ -431,6 +446,8 @@ describe("reglas de email: alias, motivo y dueños (oleada 16a)", () => {
     await waitFor(() => {
       expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ aliasPolicy: "deny" });
     });
+    // El detalle se recarga y remonta el panel: el aviso tiene que seguir a la vista.
+    expect(await screen.findByText("Política de alias guardada.")).toBeInTheDocument();
   });
 
   it("dueños: multi-selección de API Clients y envío de la lista; conserva los guardados que no están en la lista", async () => {

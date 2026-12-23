@@ -44,4 +44,5 @@ export const VIEW = {
   client: { name: "Mi App" },
   scopes: ["openid", "email", "custom:read"],
   csrfToken: "csrf-1",
+  registrationEnabled: true,
 } as const;
