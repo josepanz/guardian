@@ -106,7 +106,7 @@ export function PermissionPicker(props: {
       <div className="gd-field">
         <div className="gd-label-row">
           <label htmlFor={props.fallbackId}>{props.fallbackLabel}</label>
-          {props.help !== undefined && <InfoTip label={props.fallbackLabel} text={props.help} />}
+          {props.help !== undefined && <InfoTip label={props.legend} text={props.help} />}
         </div>
         <textarea
           className="gd-input"
