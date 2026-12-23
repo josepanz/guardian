@@ -1,13 +1,19 @@
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import type { AppConfig } from "../../core/config";
 import type { ClockService } from "../../core/crypto/clock.service";
 import { OutboundError, OutboundService, effectivePort } from "./outbound.service";
 
-function make(allowedHosts: string[], nowMs = { v: 0 }): OutboundService {
+function make(
+  allowedHosts: string[],
+  nowMs = { v: 0 },
+  allowPrivateCidrs: string[] = [],
+): OutboundService {
   const config = {
     isProduction: false,
     outbound: {
       allowedHosts,
-      allowPrivateCidrs: [],
+      allowPrivateCidrs,
       breakerFailures: 2,
       breakerCooldownSeconds: 30,
       timeoutMs: 1000,
@@ -115,5 +121,51 @@ describe("OutboundService: circuit breaker por tenant, propósito y destino", ()
         Promise.resolve(1),
       ),
     ).resolves.toBe(1);
+  });
+});
+
+describe("OutboundService: estado HTTP del destino que respondió", () => {
+  let server: http.Server;
+  let port = 0;
+  const statuses = new Map<string, number>([
+    ["/ok", 204],
+    ["/boom", 500],
+    ["/down", 503],
+    ["/moved", 302],
+  ]);
+
+  beforeAll(async () => {
+    server = http.createServer((req, res) => {
+      res.statusCode = statuses.get(req.url ?? "") ?? 404;
+      res.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    port = (server.address() as AddressInfo).port;
+  });
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  const svc = (): OutboundService => make([`127.0.0.1:${String(port)}`], { v: 0 }, ["127.0.0.0/8"]);
+  const call = (path: string): Promise<unknown> =>
+    svc().request(`http://127.0.0.1:${String(port)}${path}`, { purpose: "webhook" });
+
+  it("un 5xx o una redirección lanzan NETWORK con el estado HTTP real", async () => {
+    await expect(call("/boom")).rejects.toMatchObject({ code: "NETWORK", httpStatus: 500 });
+    await expect(call("/down")).rejects.toMatchObject({ code: "NETWORK", httpStatus: 503 });
+    await expect(call("/moved")).rejects.toMatchObject({ code: "NETWORK", httpStatus: 302 });
+  });
+
+  it("un 2xx responde y un error de red real no trae estado HTTP", async () => {
+    await expect(call("/ok")).resolves.toMatchObject({ status: 204 });
+    const closed = http.createServer();
+    await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
+    const closedPort = (closed.address() as AddressInfo).port;
+    await new Promise<void>((resolve) => closed.close(() => resolve()));
+    const err = await make([`127.0.0.1:${String(closedPort)}`], { v: 0 }, ["127.0.0.0/8"])
+      .request(`http://127.0.0.1:${String(closedPort)}/x`, { purpose: "webhook" })
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: "NETWORK" });
+    expect((err as { httpStatus?: number }).httpStatus).toBeUndefined();
   });
 });

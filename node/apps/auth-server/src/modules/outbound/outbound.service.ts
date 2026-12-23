@@ -34,7 +34,14 @@ export type OutboundErrorCode =
   | "TOO_LARGE";
 
 export class OutboundError extends Error {
-  constructor(readonly code: OutboundErrorCode) {
+  /**
+   * `httpStatus`: el destino SÍ respondió (5xx o redirección) y el circuit breaker lo cuenta como fallo;
+   * así quien llama distingue un `500` del receptor de un error de red real (sin respuesta).
+   */
+  constructor(
+    readonly code: OutboundErrorCode,
+    readonly httpStatus?: number,
+  ) {
     super(code);
     this.name = "OutboundError";
   }
@@ -322,11 +329,11 @@ export class OutboundService {
     }
     if (res.status >= 300 && res.status < 400) {
       res.body.destroy(); // sin redirecciones (equivale a `redirect: "error"`)
-      throw new OutboundError("NETWORK");
+      throw new OutboundError("NETWORK", res.status);
     }
     if (res.status >= 500) {
       res.body.destroy();
-      throw new OutboundError("NETWORK");
+      throw new OutboundError("NETWORK", res.status);
     }
     let body: Buffer;
     try {

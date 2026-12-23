@@ -472,7 +472,7 @@ describe("webhooks: entregas, reentrega y prueba (18c)", () => {
     await user.click(screen.getByRole("button", { name: "Ver entregas de Eventos" }));
     const table = await screen.findByRole("table", { name: "Entregas de Eventos" });
     expect(within(table).getByText("Fallida (dead-letter)")).toBeInTheDocument();
-    expect(within(table).getByText(/RETRIES_EXHAUSTED/)).toBeInTheDocument();
+    expect(within(table).getByText("HTTP 503 · reintentos agotados")).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Estado"), "failed");
     await waitFor(() => {

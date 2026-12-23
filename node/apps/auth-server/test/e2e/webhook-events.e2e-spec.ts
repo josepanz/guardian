@@ -400,6 +400,29 @@ describe("eventos de negocio por webhook (e2e, sin base)", () => {
       expect(await metrics.snapshot()).toEqual({ pending: 0, oldestAgeSeconds: 0 });
     });
 
+    it('un 5xx real del receptor guarda su estado HTTP (no "red (0)") y se reintenta; un error de red real sigue siendo NETWORK', async () => {
+      await setup({ backoffBaseMs: 1000, backoffMaxMs: 60_000, maxRetries: 3 });
+      const spy = vi
+        .spyOn(outbound, "request")
+        .mockRejectedValueOnce(new OutboundError("NETWORK", 500))
+        .mockRejectedValueOnce(new OutboundError("NETWORK"));
+      expect(await dispatcher.runOnce()).toMatchObject({ retried: 1 });
+      expect(t.prisma.webhookDelivery.rows[0]).toMatchObject({
+        status: "pending",
+        attempts: 1,
+        lastStatus: 500,
+        lastError: "HTTP_500",
+      });
+      t.clock.advanceSeconds(2);
+      expect(await dispatcher.runOnce()).toMatchObject({ retried: 1 });
+      expect(t.prisma.webhookDelivery.rows[0]).toMatchObject({
+        attempts: 2,
+        lastStatus: 0,
+        lastError: "NETWORK",
+      });
+      expect(spy).toHaveBeenCalledTimes(2);
+    });
+
     it("transitorio: reintenta con backoff persistido (sin dormir) y conserva el mismo id", async () => {
       await setup({ backoffBaseMs: 1000, backoffMaxMs: 60_000, maxRetries: 3 });
       const ids: string[] = [];
