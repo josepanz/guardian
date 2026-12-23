@@ -54,11 +54,11 @@ export interface MakerCheckerPolicyView {
   readonly ttlSeconds: number;
 }
 
-/** Acciones que, además de otra persona, exigen step-up MFA reciente en quien aprueba. */
-const STEP_UP_ON_APPROVAL: ReadonlySet<MakerAction> = new Set([
-  "master-key.rotate",
-  "master-key.retire",
-]);
+/**
+ * Quien APRUEBA (no quien rechaza) también acredita MFA reciente en TODAS las acciones: el segundo
+ * control de un doble control no puede ser una contraseña sola (si no, basta una cuenta débil para
+ * convalidar el pedido de un maker comprometido). Rechazar no exige nada: negarse siempre es seguro.
+ */
 const APPROVAL_STEP_UP = { acr: ACR_MFA, maxAge: 900 } as const;
 export interface ExecutionActor {
   readonly userId: string;
@@ -249,7 +249,7 @@ export class MakerCheckerService {
     }
     const actor = `user:${checker.userPublicId}`;
     if (request.requestedBy === actor) throw new ConflictException(); // el maker no se aprueba a sí mismo
-    if (approve && STEP_UP_ON_APPROVAL.has(request.action as MakerAction)) {
+    if (approve) {
       const verdict = evaluateStepUp(
         { acr: checker.acr, authTime: checker.authTime },
         APPROVAL_STEP_UP,

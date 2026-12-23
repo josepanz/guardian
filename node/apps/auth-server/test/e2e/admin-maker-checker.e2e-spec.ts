@@ -178,6 +178,35 @@ describe("maker-checker (e2e, sin base)", () => {
       await weakApi.get(requests(a.tenant)).expect(200);
       await weakApi.post(`${requests(a.tenant)}/${requestId}/approve`).expect(403);
     });
+
+    it("aprobar exige MFA reciente en quien aprueba (en toda acción, no solo las de master key); rechazar no", async () => {
+      const weakChecker = await makeUser(t, a.tenant.id, "sin-mfa@alfa.example.com");
+      await assign(t, a.tenant.id, weakChecker.id, a.adminRole.id);
+      const noMfa = api(t, await tokenFor(t, weakChecker, a.tenant, { acr: "urn:guardian:acr:1" }));
+      const stale = api(
+        t,
+        await tokenFor(t, weakChecker, a.tenant, { authTime: t.clock.nowSeconds() - 1_000 }),
+      );
+      const requestId = String(
+        bodyOf(await maker.post("/v1/admin/tenants", { slug: "tau", name: "Tau" }).expect(202))
+          .requestId,
+      );
+      for (const weak of [noMfa, stale]) {
+        const denied = await weak.post(`${requests(a.tenant)}/${requestId}/approve`).expect(401);
+        expect(bodyOf(denied).error).toBe("insufficient_user_authentication");
+      }
+      // el pedido sigue pendiente (no se decidió ni se creó el tenant) y con MFA fresco se aprueba
+      const list = bodyOf(await checker.get(`${requests(a.tenant)}?status=pending`).expect(200));
+      expect((list.items as unknown[]).map((r) => asObject(r).id)).toContain(requestId);
+      await checker.post(`${requests(a.tenant)}/${requestId}/approve`).expect(200);
+      // rechazar con un token débil sí se permite: negarse siempre es seguro
+      const other = String(
+        bodyOf(
+          await maker.post("/v1/admin/tenants", { slug: "upsilon", name: "Upsilon" }).expect(202),
+        ).requestId,
+      );
+      await noMfa.post(`${requests(a.tenant)}/${other}/reject`).expect(200);
+    });
   });
 
   describe("aislamiento y auditoría", () => {

@@ -1087,7 +1087,7 @@ Solo con `MASTER_KEY_PROVIDER=db` se puede rotar y retirar desde la API (otro pr
 | `POST /v1/admin/master-keys/verify`          | Cuerpo opcional `{ "version": 2 }`. **200** `{ items: [{ version, state, kcv, ok }] }` sobre las versiones `active` y `verify_only`. No cambia nada.                                                                                                                                                                                |
 | `POST /v1/admin/master-keys/:version/retire` | **202** igual que rotar. Solo versiones `verify_only` (si no, 409; inexistente, 404). Si quedan datos cifrados con esa versión: **422** `MASTER_KEY_IN_USE` con `reasons` `<almacén>:<conteo>`. Al aprobarse re-cifra, deposita en custodia solo la clave de auditoría derivada (la ROOT no se toca) y pasa la versión a `retired`. |
 
-Todas exigen **step-up**; aprobar `master-key.rotate` o `master-key.retire` exige además step-up reciente en quien aprueba.
+Todas exigen **step-up**. Aprobar **cualquier** pedido de maker-checker (no solo estas dos acciones) exige además step-up reciente en quien aprueba (MFA y `auth_time` ≤ 900 s): `401 insufficient_user_authentication` si no. Rechazar no lo exige.
 
 ```mermaid
 sequenceDiagram
