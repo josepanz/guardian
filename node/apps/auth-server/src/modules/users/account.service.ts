@@ -18,6 +18,7 @@ import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
+import { AttributesService, toJson, type SelfFieldView } from "../attributes/attributes.service";
 import { EmailRuleFlowsService } from "../email-rules/email-rule-flows.service";
 import { asConfig, cfgBool, cfgObject } from "../identity/source-config";
 import { LegalService, toPublic, type LegalDocumentPublic } from "../legal/legal.service";
@@ -50,6 +51,7 @@ export class AccountService {
     private readonly events: WebhookEventsService,
     private readonly legal: LegalService,
     private readonly detached: DetachedTasks,
+    private readonly attributeDefs: AttributesService,
   ) {}
 
   private async tenantOr404(slug: string): Promise<Tenant> {
@@ -96,6 +98,17 @@ export class AccountService {
     return { documents: (await this.legal.current(tenant.id)).map(toPublic) };
   }
 
+  /** Campos extensibles obligatorios `editableBy: self` que pide el alta (mismo 404 que `register`). */
+  async registrationFields(slug: string): Promise<{
+    readonly fields: readonly SelfFieldView[];
+  }> {
+    const tenant = await this.tenantOr404(slug);
+    const registration = cfgObject(asConfig(tenant.settings), "registration");
+    if (cfgBool(registration, "enabled") !== true) throw new NotFoundException();
+    const { fields } = (await this.attributeDefs.forEntity(tenant.id, "user")).selfView({});
+    return { fields: fields.filter((f) => f.required) };
+  }
+
   /** Registro: apagado por defecto por tenant (`settings.registration.enabled`). */
   async register(
     slug: string,
@@ -104,6 +117,7 @@ export class AccountService {
       password: string;
       displayName?: string | undefined;
       acceptedDocuments?: readonly string[] | undefined;
+      attributes?: Record<string, unknown> | undefined;
     },
   ): Promise<void> {
     const tenant = await this.tenantOr404(slug);
@@ -117,6 +131,12 @@ export class AccountService {
     const legalDocs = await this.legal.requireForRegistration(tenant.id, input.acceptedDocuments);
     const verdict = await this.policy.check(input.password, [email, email.split("@")[0] ?? ""]);
     if (!verdict.ok) throw new PolicyViolationException("PASSWORD_POLICY", verdict.reasons);
+    // Atributos extensibles del alta (oleada 22): se validan ANTES de responder y no dependen de que
+    // la cuenta exista (el 422 es igual para todos: no filtra nada). Solo `editableBy: self`.
+    const initialAttributes = (await this.attributeDefs.forEntity(tenant.id, "user")).initial(
+      input.attributes,
+      "self",
+    );
     const passwordHash = await hashPassword(input.password); // siempre: parejo exista o no la cuenta
 
     // Reglas de email propias del tenant (oleada 16a). En `enforce` un email no permitido responde
@@ -147,6 +167,7 @@ export class AccountService {
               displayName:
                 input.displayName?.trim() === "" ? null : (input.displayName?.trim() ?? null),
               status: "pending",
+              attributes: toJson(initialAttributes),
             },
           });
           await tx.userCredential.create({ data: { userId: created.id, passwordHash } });
@@ -168,6 +189,7 @@ export class AccountService {
               status: created.status,
               emailVerified: created.emailVerified,
               origin: "self_registration",
+              attributes: initialAttributes,
             },
           });
           return created;

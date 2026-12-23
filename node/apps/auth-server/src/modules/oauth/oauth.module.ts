@@ -56,6 +56,7 @@ import { BrandingService } from "../tenants/branding.service";
 import { TenantService } from "../tenants/tenant.service";
 import { AccessTokenVerifierService } from "../tokens/access-token-verifier.service";
 import { DpopService } from "../tokens/dpop.service";
+import { AttributesModule } from "../attributes/attributes.module";
 import { ResourcesModule } from "../resources/resources.module";
 import { TokenIssuerService } from "../tokens/token-issuer.service";
 import { TokenProfileService } from "../tokens/token-profile.service";
@@ -84,6 +85,7 @@ const GRANTS = [
     MfaModule,
     EmailRulesModule,
     ResourcesModule,
+    AttributesModule,
     LegalModule,
   ],
   providers: [

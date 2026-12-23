@@ -28,6 +28,7 @@ function service(links: unknown[], client: unknown = { id: "c1", tokenEndpointAu
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
   );
   return { svc, prisma, clientResourcePermission };
 }

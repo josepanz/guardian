@@ -29,6 +29,8 @@ import { PrismaService } from "../../core/prisma/prisma.service";
 import { MAX_GRACE_SECONDS } from "../api-clients/client-secret.service";
 import { parsePublicJwk, sanitizePublicJwk } from "../api-clients/signed-keys";
 import { AuditService } from "../audit/audit.service";
+import type { AttributeMap } from "../attributes/attribute-rules";
+import { AttributesService, toJson } from "../attributes/attributes.service";
 import {
   auditAdmin,
   decodeCursor,
@@ -101,6 +103,8 @@ export interface OAuthClientView {
   readonly secrets: readonly SecretView[];
   readonly jwks: readonly JwkView[];
   readonly createdAt: string;
+  /** Atributos extensibles declarados para la entidad `client` (oleada 22). */
+  readonly attributes: AttributeMap;
 }
 
 export interface SecretView {
@@ -145,6 +149,8 @@ export interface CreateOAuthClientInput {
   readonly attestation?: Record<string, unknown> | null | undefined;
   /** `private_key_jwt`: clave pública inicial (opcional; sin ella el cliente no puede autenticarse). */
   readonly publicJwk?: unknown;
+  /** Atributos extensibles (oleada 22): validados contra la definición del tenant. */
+  readonly attributes?: Record<string, unknown> | undefined;
 }
 
 export type UpdateOAuthClientInput = Partial<
@@ -170,6 +176,7 @@ const view = (
   c: Client,
   secrets: readonly ClientSecret[],
   jwks: readonly ClientJwk[],
+  attributes: AttributeMap,
 ): OAuthClientView => ({
   id: c.publicId,
   clientId: c.clientId,
@@ -196,6 +203,7 @@ const view = (
   refreshIdleTtlSeconds: c.refreshIdleTtlSeconds,
   mfa: parseClientMfa(c.mfa) ?? null,
   attestation: parseAttestation(c.attestation) ?? null,
+  attributes,
   secrets: secrets
     .map((s) => ({
       generation: s.generation,
@@ -222,6 +230,7 @@ export class AdminOAuthClientsService {
     private readonly keys: KeyRingService,
     private readonly audit: AuditService,
     private readonly signing: SigningKeysService,
+    private readonly attributes: AttributesService,
   ) {}
 
   private async render(c: Client): Promise<OAuthClientView> {
@@ -229,7 +238,8 @@ export class AdminOAuthClientsService {
       this.prisma.clientSecret.findMany({ where: { clientId: c.id } }),
       this.prisma.clientJwk.findMany({ where: { clientId: c.id } }),
     ]);
-    return view(c, secrets, jwks);
+    const attrs = await this.attributes.forEntity(c.tenantId, "client");
+    return view(c, secrets, jwks, attrs.view(c.attributes));
   }
 
   /** Ids de los clientes OAuth que administra un API Client: no se ven ni se tocan desde acá. */
@@ -436,6 +446,10 @@ export class AdminOAuthClientsService {
     this.assertValid(draft);
     const mfaValue = await this.mfaValue(admin.tenantId, input.mfa);
     const attestationValue = this.attestationValue(input.attestation, draft);
+    const initialAttributes = (await this.attributes.forEntity(admin.tenantId, "client")).initial(
+      input.attributes,
+      "admin",
+    );
     let jwk: { alg: "ES256" | "EdDSA"; publicJwk: Record<string, string> } | undefined;
     if (input.publicJwk !== undefined) {
       if (method !== "private_key_jwt")
@@ -470,6 +484,7 @@ export class AdminOAuthClientsService {
           refreshIdleTtlSeconds: draft.refreshIdleTtlSeconds,
           ...(mfaValue === undefined ? {} : { mfa: mfaValue }),
           ...(attestationValue === undefined ? {} : { attestation: attestationValue }),
+          attributes: toJson(initialAttributes),
         },
       });
       if (issued !== undefined) {
@@ -521,6 +536,15 @@ export class AdminOAuthClientsService {
     this.assertValid(draft);
     const mfaValue = await this.mfaValue(admin.tenantId, input.mfa);
     const attestationValue = this.attestationValue(input.attestation, current);
+    const nextAttributes =
+      input.attributes === undefined
+        ? undefined
+        : (await this.attributes.forEntity(admin.tenantId, "client")).apply(
+            current.attributes,
+            input.attributes,
+            "admin",
+            "update",
+          );
     const updated = await this.prisma.client.update({
       where: { id: current.id },
       data: {
@@ -544,6 +568,7 @@ export class AdminOAuthClientsService {
         refreshIdleTtlSeconds: draft.refreshIdleTtlSeconds,
         ...(mfaValue === undefined ? {} : { mfa: mfaValue }),
         ...(attestationValue === undefined ? {} : { attestation: attestationValue }),
+        ...(nextAttributes === undefined ? {} : { attributes: toJson(nextAttributes) }),
       },
     });
     await this.ensurePqFor(draft.tokenProfile, admin);

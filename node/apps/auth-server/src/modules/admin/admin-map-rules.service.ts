@@ -12,6 +12,8 @@ import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
+import { attributeFromCsv, valueProblem } from "../attributes/attribute-rules";
+import { AttributesService } from "../attributes/attributes.service";
 import { mapRuleProblems, type MapAction } from "../jit/map-rules";
 import type { RuleOperator } from "../jit/rule-matcher";
 import {
@@ -78,6 +80,7 @@ export class AdminMapRulesService {
     private readonly prisma: PrismaService,
     private readonly clock: ClockService,
     private readonly audit: AuditService,
+    private readonly attributes: AttributesService,
   ) {}
 
   private async source(tenantId: string, publicId: string): Promise<IdentitySource> {
@@ -118,6 +121,16 @@ export class AdminMapRulesService {
       });
       // El rol debe existir en el tenant y no ser privilegiado ni de sistema.
       if (role === null || role.system || role.privileged) problems.push("target.role");
+    }
+    if (r.action === "set_attribute" && problems.length === 0) {
+      // Debe existir la definición `user` y el valor tener sentido para su tipo (validado al guardarla).
+      const def = (await this.attributes.defs(tenantId, "user")).find((d) => d.key === r.target);
+      if (def === undefined) problems.push("target.attributeUndefined");
+      else if (def.type === "enum" || def.type === "date" || def.type === "string") {
+        if (valueProblem(def, claimValue) !== null) problems.push("claimValue");
+      } else if (valueProblem(def, attributeFromCsv(def, claimValue ?? "")) !== null) {
+        problems.push("claimValue");
+      }
     }
     if (problems.length > 0) throw new PolicyViolationException("MAP_RULE_INVALID", problems);
   }
@@ -181,7 +194,7 @@ export class AdminMapRulesService {
       target: input.target ?? current.target,
     };
     const claimValue =
-      merged.action === "add_claim" ? (input.claimValue ?? current.claimValue) : null;
+      merged.action !== "assign_role" ? (input.claimValue ?? current.claimValue) : null;
     await this.assertValid(admin.tenantId, source, merged, claimValue);
     const row = await this.prisma.identitySourceMapRule.update({
       where: { id: current.id },

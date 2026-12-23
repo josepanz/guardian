@@ -43,6 +43,19 @@ export class IncludeDeletedQuery extends PageQuery {
   includeDeleted?: boolean;
 }
 
+/** Listado de usuarios con filtro opcional por un atributo extensible declarado (`attrKey=attrValue`). */
+export class UsersQuery extends IncludeDeletedQuery {
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  attrKey?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  attrValue?: string;
+}
+
 export class MakerCheckerQuery extends PageQuery {
   @IsOptional()
   @IsIn(["pending", "approved", "rejected", "expired"])
@@ -59,6 +72,18 @@ export class CreateTenantDto {
   @MinLength(1)
   @MaxLength(120)
   name!: string;
+}
+
+/** Alta de membresía: los atributos extensibles de la membresía son opcionales. */
+export class MembershipDto {
+  @IsOptional()
+  @IsObject()
+  attributes?: Record<string, unknown>;
+}
+
+export class UpdateMembershipDto {
+  @IsObject()
+  attributes!: Record<string, unknown>;
 }
 
 export class UpdateTenantDto {
@@ -91,6 +116,11 @@ export class UpdateTenantDto {
   @IsOptional()
   @IsIn(["classic", "hybrid", "pq"])
   tokenProfile?: "classic" | "hybrid" | "pq";
+
+  /** Parche de atributos extensibles del tenant (oleada 22). */
+  @IsOptional()
+  @IsObject()
+  attributes?: Record<string, unknown>;
 }
 
 const trim = ({ value }: { value: unknown }): unknown =>
@@ -112,6 +142,11 @@ export class CreateUserDto {
   @IsString()
   @MaxLength(512)
   password?: string;
+
+  /** Atributos extensibles (oleada 22): solo claves declaradas por el tenant. */
+  @IsOptional()
+  @IsObject()
+  attributes?: Record<string, unknown>;
 }
 
 export class UpdateUserDto {
@@ -123,6 +158,11 @@ export class UpdateUserDto {
   @IsOptional()
   @IsIn(["active", "disabled"])
   status?: "active" | "disabled";
+
+  /** Parche de atributos extensibles: `null` en un campo lo borra. */
+  @IsOptional()
+  @IsObject()
+  attributes?: Record<string, unknown>;
 }
 
 const PERMISSION_KEY = /^[a-z][a-z0-9-]*:([a-z][a-z0-9-]*|\*)$/;
@@ -147,6 +187,11 @@ export class CreateRoleDto {
   @ArrayMaxSize(200)
   @Matches(PERMISSION_KEY, { each: true })
   permissions?: string[];
+
+  /** Atributos extensibles del rol (oleada 22). */
+  @IsOptional()
+  @IsObject()
+  attributes?: Record<string, unknown>;
 }
 
 export class UpdateRoleDto {
@@ -164,6 +209,11 @@ export class UpdateRoleDto {
   @IsOptional()
   @IsBoolean()
   privileged?: boolean;
+
+  /** Parche de atributos extensibles del rol (oleada 22). */
+  @IsOptional()
+  @IsObject()
+  attributes?: Record<string, unknown>;
 
   /** Activar o inactivar (equivale a `enabled`); si vienen los dos, manda `status`. */
   @IsOptional()

@@ -98,7 +98,7 @@ describe("eventos de negocio por webhook (e2e, sin base)", () => {
       const types = (cat.events as JsonObject[]).map((e) => e.type);
       expect(types).toContain("user.created");
       expect(types).not.toContain("webhook.test");
-      expect(cat.wildcards).toEqual(["user.*", "role.*"]);
+      expect(cat.wildcards).toEqual(["user.*", "role.*", "membership.*"]);
       expect(types).toEqual(
         expect.arrayContaining(["user.disabled", "user.enabled", "role.changed"]),
       );
@@ -161,7 +161,7 @@ describe("eventos de negocio por webhook (e2e, sin base)", () => {
       expect(ev).toMatchObject({ type: "user.created", version: 1 });
       const data = ev?.payload as Record<string, unknown>;
       expect(Object.keys(data).sort()).toEqual(
-        ["displayName", "email", "emailVerified", "id", "origin", "status"].sort(),
+        ["attributes", "displayName", "email", "emailVerified", "id", "origin", "status"].sort(),
       );
       expect(data.origin).toBe("admin");
       expect(JSON.stringify(ev?.payload)).not.toMatch(/hash|secret|token|password/i);

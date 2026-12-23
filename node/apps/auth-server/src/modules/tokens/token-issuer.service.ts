@@ -22,6 +22,8 @@ import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { KeyRingService } from "../../core/crypto/key-ring.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import { attributeClaims } from "../attributes/attribute-rules";
+import { AttributesService } from "../attributes/attributes.service";
 import { emittableClaims, type MappedClaims } from "../jit/map-rules";
 import { ResourceClaimsService } from "../resources/resource-claims.service";
 import { SigningKeysService } from "../signing-keys/signing-keys.service";
@@ -80,6 +82,7 @@ export class TokenIssuerService {
     private readonly prisma: PrismaService,
     private readonly profiles: TokenProfileService,
     private readonly resources: ResourceClaimsService,
+    private readonly attributes: AttributesService,
   ) {}
 
   accessTtl(client: Client): number {
@@ -100,6 +103,26 @@ export class TokenIssuerService {
       : emittableClaims(user.mappedClaims, this.config.mapping.allowedClaims);
   }
 
+  /**
+   * Atributos extensibles del usuario que salen como claims (oleada 22): SOLO dentro del claim `ext`,
+   * solo definiciones con `claim`, con el nombre en la allowlist ACTUAL y el scope pedido entre los
+   * del token. `ext` es un claim reservado: ni los claims mapeados ni nada más lo puede ocupar.
+   */
+  private async extClaims(tenantId: string, subject: string, scope: string): Promise<object> {
+    const user = await this.prisma.user.findFirst({
+      where: { publicId: subject, tenantId, deletedAt: null },
+    });
+    if (user === null) return {};
+    const defs = await this.attributes.defs(tenantId, "user");
+    if (!defs.some((d) => d.claim !== null)) return {};
+    return attributeClaims(
+      defs,
+      user.attributes,
+      new Set(scope.split(" ").filter((s) => s !== "")),
+      this.config.mapping.allowedClaims,
+    );
+  }
+
   async issueAccessToken(i: AccessTokenInput): Promise<IssuedAccessToken> {
     const now = this.clock.nowSeconds();
     const ttlSeconds = this.accessTtl(i.client);
@@ -115,6 +138,7 @@ export class TokenIssuerService {
     });
     const extraClaims: Record<string, unknown> = {
       ...(await this.mappedClaims(i.tenant.id, i.subject)),
+      ...(await this.extClaims(i.tenant.id, i.subject, i.scope)),
       ...(permissions === undefined ? {} : { permissions }),
       scope: i.scope,
       ...(i.sid === undefined ? {} : { sid: i.sid }),

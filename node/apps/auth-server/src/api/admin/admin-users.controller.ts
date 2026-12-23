@@ -40,6 +40,7 @@ import {
   SetRolePermissionsDto,
   UpdateRoleDto,
   UpdateUserDto,
+  UsersQuery,
 } from "./admin-dto";
 import { ImportUsersDto } from "./admin-users-import-dto";
 
@@ -58,9 +59,13 @@ export class AdminUsersController {
   @RequirePermissions("users:read")
   async list(
     @CurrentAdmin() admin: AdminPrincipal,
-    @Query() q: IncludeDeletedQuery,
+    @Query() q: UsersQuery,
   ): Promise<Page<UserView>> {
-    return this.users.list(admin.tenantId, await this.visibility.options(admin, q));
+    return this.users.list(admin.tenantId, {
+      ...(await this.visibility.options(admin, q)),
+      attrKey: q.attrKey,
+      attrValue: q.attrValue,
+    });
   }
 
   @Post()

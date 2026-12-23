@@ -7,9 +7,10 @@
 //  - una regex inválida no coincide (fallo cerrado) y corre con RE2 (sin ReDoS);
 //  - todas las reglas que coinciden se aplican (unión), en orden de prioridad.
 import { CLAIM_NAME, isReservedClaim, RESERVED_CLAIMS } from "../../common/reserved-claims";
+import { KEY_PATTERN, isReservedKey } from "../attributes/attribute-rules";
 import { isValidRegex, MAX_PATTERN_LENGTH, valueMatches, type RuleOperator } from "./rule-matcher";
 
-export type MapAction = "assign_role" | "add_claim";
+export type MapAction = "assign_role" | "add_claim" | "set_attribute";
 
 export { RESERVED_CLAIMS, isReservedClaim, CLAIM_NAME };
 export const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9_.:-]{0,63}$/;
@@ -38,6 +39,11 @@ export interface MapDecision {
   readonly roleIds: readonly string[];
   /** Claims resultantes (un nombre con varios valores distintos queda como lista). */
   readonly claims: MappedClaims;
+  /**
+   * `set_attribute` (oleada 22): clave del atributo extensible del usuario -> valores en texto, en orden
+   * de prioridad. El servicio los convierte al tipo declarado y los valida; lo que no cumple se descarta.
+   */
+  readonly attributes: Readonly<Record<string, readonly string[]>>;
 }
 
 /** Claim que una regla puede agregar: nombre seguro, no reservado y dentro de la allowlist. */
@@ -63,7 +69,10 @@ export function mapRuleProblems(
   ) {
     out.push("pattern");
   }
-  if (r.action === "add_claim") {
+  if (r.action === "set_attribute") {
+    if (!KEY_PATTERN.test(r.target) || isReservedKey(r.target)) out.push("target.attribute");
+    if (r.claimValue === null || !isValidClaimValue(r.claimValue)) out.push("claimValue");
+  } else if (r.action === "add_claim") {
     if (!CLAIM_NAME.test(r.target) || isReservedClaim(r.target)) out.push("target.reserved");
     else if (!allowedClaims.includes(r.target)) out.push("target.notAllowed");
     if (r.claimValue === null || !isValidClaimValue(r.claimValue)) out.push("claimValue");
@@ -105,6 +114,7 @@ export function evaluateMapRules(
 ): MapDecision {
   const roleIds = new Set<string>();
   const claims = new Map<string, Set<string>>();
+  const attrs = new Map<string, string[]>();
   const ordered = rules.filter((r) => r.enabled).sort((a, b) => a.priority - b.priority);
   for (const rule of ordered) {
     const values = attributes.get(rule.attribute.toLowerCase());
@@ -112,6 +122,16 @@ export function evaluateMapRules(
     if (!values.some((v) => valueMatches(rule.operator, rule.pattern, v) === true)) continue;
     if (rule.action === "assign_role") {
       roleIds.add(rule.target);
+    } else if (rule.action === "set_attribute") {
+      if (
+        rule.claimValue !== null &&
+        KEY_PATTERN.test(rule.target) &&
+        !isReservedKey(rule.target)
+      ) {
+        const list = attrs.get(rule.target) ?? [];
+        if (!list.includes(rule.claimValue)) list.push(rule.claimValue);
+        attrs.set(rule.target, list);
+      }
     } else if (rule.claimValue !== null && isMappableClaim(rule.target, allowedClaims)) {
       const set = claims.get(rule.target) ?? new Set<string>();
       set.add(rule.claimValue);
@@ -123,7 +143,7 @@ export function evaluateMapRules(
     const [only, ...rest] = set;
     out[name] = only !== undefined && rest.length === 0 ? only : [...set];
   }
-  return { roleIds: [...roleIds], claims: out };
+  return { roleIds: [...roleIds], claims: out, attributes: Object.fromEntries(attrs) };
 }
 
 /** Claims guardados de un usuario, revalidados contra la allowlist ACTUAL al emitir un token. */
