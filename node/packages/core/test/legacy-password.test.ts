@@ -2,21 +2,8 @@
 import { pbkdf2Sync, scryptSync } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { describe, expect, it } from "vitest";
-import {
-  LEGACY_LIMITS,
-  LegacyVerifyBusyError,
-  LegacyVerifyGate,
-  isAcceptedImportHash,
-  legacyHashFormat,
-  legacyVerifyGate,
-} from "../src/legacy-password.js";
-import {
-  PasswordVerifier,
-  hashPassword,
-  needsRehash,
-  verifyPassword,
-  verifyPasswordOutcome,
-} from "../src/password.js";
+import { LEGACY_LIMITS, isAcceptedImportHash, legacyHashFormat } from "../src/legacy-password.js";
+import { hashPassword, needsRehash, verifyPassword } from "../src/password.js";
 
 const b64 = (b: Buffer): string => b.toString("base64").replace(/=+$/, "");
 const ab64 = (b: Buffer): string => b64(b).replace(/\+/g, ".");

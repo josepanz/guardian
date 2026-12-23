@@ -170,7 +170,7 @@ export interface LegacyVerifyGateOptions {
  */
 export class LegacyVerifyGate {
   #active = 0;
-  readonly #waiters: Array<() => void> = [];
+  readonly #waiters: (() => void)[] = [];
   #maxConcurrent: number;
   #maxWaitMs: number;
   #maxQueue: number;

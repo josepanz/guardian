@@ -250,6 +250,6 @@ describe("canonicalización de la query con claves repetidas (O-4)", () => {
       });
     expect(check("/v1/items?a=1&a=2&b=0")).toMatchObject({ kid: "wh" });
     expect(check("/v1/items?b=0&a=1&a=2")).toMatchObject({ kid: "wh" }); // otras claves reordenadas
-    expect(() => check("/v1/items?a=2&a=1&b=0")).toThrow(code("INVALID_SIGNATURE") as never);
+    expect(() => check("/v1/items?a=2&a=1&b=0")).toThrow(code("INVALID_SIGNATURE"));
   });
 });
