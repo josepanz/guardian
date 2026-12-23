@@ -134,6 +134,13 @@ flowchart TD
 
 - **Seguridad de la cadena de suministro:** CodeQL, Semgrep, gitleaks (con la regla del prefijo GAK-1), `pnpm audit`, OWASP Dependency-Check, Trivy, SBOM CycloneDX y firma cosign. El job `trivy` falla hoy por HIGH en la base distroless; es una decisión pendiente del dueño.
 
+## 5.1 Riesgos aceptados tras el pentest manual (2026-12-22)
+
+Decisiones explícitas del dueño; el detalle y las mediciones están en [`security/pentest/RESULTADOS-2026-12-22.md`](security/pentest/RESULTADOS-2026-12-22.md) (O-1 y O-5).
+
+- **Diferencia de 2–5 ms en el login entre cuenta existente e inexistente (O-1).** Con Argon2id mide ≈ 8 % (~25–55 ms). No se distingue por mensaje, código, cuerpo ni cabeceras. Igualarla exigiría escribir el contador de fallos también para cuentas inexistentes (una escritura a la base por intento anónimo). Mitigan el hash señuelo del mismo costo, el límite de 10 intentos por minuto por IP con bloqueo progresivo, la escalada del captcha y el jitter de la red. La enumeración por tiempo que sí era explotable (recuperación y registro) se corrigió (H-03).
+- **Bloqueo progresivo por cuenta desde cualquier IP (O-5).** Un tercero puede bloquear temporalmente una cuenta con 5 intentos fallidos. Es el compromiso de la política: sin él, la fuerza bruta distribuida contra una cuenta no tendría freno. El bloqueo es corto y progresivo (30 s con tope de 1 h por defecto, ajustable por entorno y por tenant), el atacante lo sostiene solo a 10 intentos por minuto por IP, la recuperación de contraseña lo levanta, y cada fallo se audita y el bloqueo emite `user.locked` por webhook.
+
 ## 6. Qué no hace guardian
 
 - No protege contra un navegador o dispositivo comprometido.

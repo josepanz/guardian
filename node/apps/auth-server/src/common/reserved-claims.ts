@@ -14,6 +14,8 @@ export const RESERVED_CLAIMS: ReadonlySet<string> = new Set([
   "permissions",
   "cnf",
   "tenant",
+  // Namespace de los atributos extensibles (oleada 22): un claim mapeado no puede ocuparlo.
+  "ext",
   // el resto de los claims propios del token (TOKENS §1) y del protocolo
   "tid",
   "client_id",

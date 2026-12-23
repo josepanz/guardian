@@ -25,6 +25,8 @@ const EVENT_KEYS: Readonly<Record<string, MessageKey>> = {
   "user.enabled": "webhookEvent.user.enabled",
   "role.changed": "webhookEvent.role.changed",
   "role.*": "webhookEvent.role.*",
+  "membership.changed": "webhookEvent.membership.changed",
+  "membership.*": "webhookEvent.membership.*",
   "user.roles_changed": "webhookEvent.user.roles_changed",
   "consent.accepted": "webhookEvent.consent.accepted",
   "session.revoked": "webhookEvent.session.revoked",

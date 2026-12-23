@@ -115,6 +115,8 @@ export class RemoteVerifierSource implements IdentitySource {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: signed.authorization },
       body: body.toString("utf8"),
+      tenant,
+      purpose: "verifier",
     });
     if (res.status !== 200) return undefined; // 4xx: credenciales rechazadas
     // Firma, eco del nonce del pedido y skew: si algo falla lanza y la fuente rechaza (fallo cerrado).

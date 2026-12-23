@@ -136,9 +136,9 @@ export function canonicalQuery(query: string): string {
     const value = eq < 0 ? "" : pair.slice(eq + 1);
     pairs.push([normalize(name), normalize(value)]);
   }
-  pairs.sort((a, b) =>
-    a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0,
-  );
+  // Orden ESTABLE por nombre: los valores de una clave repetida conservan su orden de aparición
+  // (el orden relativo de valores repetidos queda firmado; ver spec/GRS-1.md §2.2).
+  pairs.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   return pairs.map(([n, v]) => `${n}=${v}`).join("&");
 }
 

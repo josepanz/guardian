@@ -5,4 +5,6 @@ add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style
 add_header X-Content-Type-Options "nosniff" always;
 add_header Referrer-Policy "no-referrer" always;
 add_header Cross-Origin-Opener-Policy "same-origin" always;
+# credentialless: aisla el contexto sin romper imagenes/fuentes de los origenes permitidos por la CSP.
+add_header Cross-Origin-Embedder-Policy "credentialless" always;
 add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;

@@ -213,15 +213,25 @@ export {
   verifyRecoveryCode,
 } from "./otp.js";
 export type { OtpChallengeState } from "./otp.js";
-export { isAcceptedImportHash, legacyHashFormat } from "./legacy-password.js";
-export type { LegacyHashFormat } from "./legacy-password.js";
+export {
+  LEGACY_LIMITS,
+  LegacyVerifyBusyError,
+  LegacyVerifyGate,
+  configureLegacyVerification,
+  isAcceptedImportHash,
+  legacyHashFormat,
+  legacyVerifyGate,
+} from "./legacy-password.js";
+export type { LegacyHashFormat, LegacyVerifyGateOptions } from "./legacy-password.js";
 export {
   PasswordVerifier,
   breachLookupKey,
   hashPassword,
   needsRehash,
   verifyPassword,
+  verifyPasswordOutcome,
 } from "./password.js";
+export type { VerifyOutcome } from "./password.js";
 
 export {
   MemoryRefreshStore,

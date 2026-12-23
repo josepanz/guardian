@@ -186,6 +186,18 @@ describe("consola: plataforma, auditoría y ajustes (e2e, sin base)", () => {
       await admin.patch(base(), { passkeyLogin: "si" }).expect(400);
     });
 
+    it("registrationEnabled enciende y apaga el autoregistro sin pisar el resto de settings", async () => {
+      await admin.patch(base(), { passkeyLogin: true }).expect(200);
+      expect(bodyOf(await admin.get(base()).expect(200)).registrationEnabled).toBe(false);
+      const on = bodyOf(await admin.patch(base(), { registrationEnabled: true }).expect(200));
+      expect(on).toMatchObject({ registrationEnabled: true, passkeyLogin: true });
+      const row = t.prisma.tenant.rows.find((x) => x.publicId === a.tenant.publicId);
+      expect(row?.settings).toMatchObject({ registration: { enabled: true } });
+      const off = bodyOf(await admin.patch(base(), { registrationEnabled: false }).expect(200));
+      expect(off).toMatchObject({ registrationEnabled: false, passkeyLogin: true });
+      await admin.patch(base(), { registrationEnabled: "si" }).expect(400);
+    });
+
     it("cambiar la política de un tenant exige MFA reciente (401 con un token sin acr)", async () => {
       const weak = api(t, await tokenFor(t, a.admin, a.tenant, { acr: "urn:guardian:acr:1" }));
       await weak.patch(base(), { passkeyLogin: true }).expect(401);

@@ -5,7 +5,12 @@
 // `PASSWORD_MAX_AGE_DAYS` > 0; nada de PII en logs.
 import { Inject, Injectable } from "@nestjs/common";
 import type { User } from "@prisma/client";
-import { PasswordVerifier, hashPassword, needsRehash } from "@josepanz/guardian-core";
+import {
+  PasswordVerifier,
+  configureLegacyVerification,
+  hashPassword,
+  needsRehash,
+} from "@josepanz/guardian-core";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
@@ -28,7 +33,13 @@ export class InternalIdentitySource implements IdentitySource {
     private readonly clock: ClockService,
     private readonly policy: LoginPolicyService,
     private readonly events: WebhookEventsService,
-  ) {}
+  ) {
+    // Limitador global de verificaciones de hashes heredados (importados): acota CPU y memoria.
+    configureLegacyVerification({
+      maxConcurrent: config.password.legacyHashMaxConcurrency,
+      maxWaitMs: config.password.legacyHashMaxWaitMs,
+    });
+  }
 
   async authenticate(c: PasswordCredentials): Promise<SourceAuthResult> {
     const email = c.email.trim().toLowerCase();
@@ -41,10 +52,14 @@ export class InternalIdentitySource implements IdentitySource {
         : await this.prisma.userCredential.findFirst({ where: { userId: user.id } });
     // Siempre se verifica (hash real o señuelo): el tiempo no revela si la cuenta existe.
     const tooLong = c.password.length > MAX_PASSWORD_LENGTH;
-    const valid = await this.verifier.verify(
+    const outcome = await this.verifier.verifyOutcome(
       tooLong ? undefined : credential?.passwordHash,
       tooLong ? "" : c.password,
     );
+    // Servidor saturado de verificaciones heredadas: el mismo resultado genérico que una clave mala,
+    // pero sin sumar un fallo (una ráfaga ajena no puede bloquear la cuenta).
+    if (outcome === "busy") return { ok: false };
+    const valid = outcome === "valid";
     if (user === null || credential === null) return { ok: false };
 
     const now = this.clock.nowDate();

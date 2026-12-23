@@ -3,7 +3,7 @@
 // step-up y queda en la auditoría.
 import { useState } from "react";
 import { purgeOutcome, type PurgeOutcome } from "../api/models";
-import { ActionStatus, ConfirmButton, Section } from "../components/ui";
+import { ActionStatus, ConfirmButton, Section, TableScroll } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
@@ -34,23 +34,25 @@ export function MaintenancePage() {
         />
       )}
       {outcome?.purged === true && (
-        <table className="gd-table">
-          <caption>{t("maintenance.caption")}</caption>
-          <thead>
-            <tr>
-              <th scope="col">{t("maintenance.col.table")}</th>
-              <th scope="col">{t("maintenance.col.rows")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {Object.entries(outcome.counts).map(([table, n]) => (
-              <tr key={table}>
-                <td>{table}</td>
-                <td>{n}</td>
+        <TableScroll>
+          <table className="gd-table">
+            <caption>{t("maintenance.caption")}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{t("maintenance.col.table")}</th>
+                <th scope="col">{t("maintenance.col.rows")}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {Object.entries(outcome.counts).map(([table, n]) => (
+                <tr key={table}>
+                  <td>{table}</td>
+                  <td>{n}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
     </Section>
   );

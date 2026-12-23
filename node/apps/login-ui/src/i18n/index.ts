@@ -10,11 +10,19 @@ export type Lang = (typeof LANGS)[number];
 export const DEFAULT_LANG: Lang = "es";
 export const DICTIONARIES: Readonly<Record<Lang, Messages>> = { es, en, pt };
 
-/** `?lang=` gana; si no, el idioma del navegador; por defecto español. */
-export function detectLang(search: string, navigatorLanguage: string | undefined): Lang {
+/**
+ * Prioridad: `?lang=` (que el servidor completa con `ui_locales` de OIDC) > preferencia guardada >
+ * idioma del navegador > español.
+ */
+export function detectLang(
+  search: string,
+  navigatorLanguage: string | undefined,
+  stored?: Lang,
+): Lang {
   const asked = new URLSearchParams(search).get("lang")?.toLowerCase().slice(0, 2);
   const fromQuery = LANGS.find((l) => l === asked);
   if (fromQuery !== undefined) return fromQuery;
+  if (stored !== undefined) return stored;
   const fromBrowser = LANGS.find((l) => navigatorLanguage?.toLowerCase().startsWith(l) === true);
   return fromBrowser ?? DEFAULT_LANG;
 }

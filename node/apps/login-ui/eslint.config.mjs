@@ -43,4 +43,10 @@ export default [
       ],
     },
   },
+  {
+    // Única excepción: la preferencia de idioma (clave acotada `guardian.lang`, ver
+    // src/i18n/preference.ts y static-guards.test.ts) y los tests que la ejercitan.
+    files: ["src/i18n/preference.ts", "src/language.test.tsx", "src/test/setup.ts"],
+    rules: { "no-restricted-properties": "off", "no-restricted-globals": "off" },
+  },
 ];

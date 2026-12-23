@@ -6,7 +6,7 @@
 //  - CSP como CABECERA, sin `unsafe-inline` ni `unsafe-eval`, con las mismas listas de orígenes
 //    (`GUARDIAN_CSP_{FONT,STYLE,IMG}_ORIGINS`); login-ui permite `frame-src 'self'` (widget del
 //    captcha) y admin-console `'none'`, como sus nginx.
-//  - `nosniff`, `Referrer-Policy`, COOP y Permissions-Policy en cada respuesta estática.
+//  - `nosniff`, `Referrer-Policy`, COOP, COEP (`credentialless`) y Permissions-Policy en cada respuesta estática.
 //  - `assets/` (nombres con hash de Vite): `public, max-age=31536000, immutable`; el resto
 //    (index, tema): `no-cache`. La API conserva su `Cache-Control: no-store`.
 //
@@ -194,6 +194,8 @@ export function createStaticUiMiddleware(ui: UiConfig): RequestHandler {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+    // `credentialless`: aísla el contexto sin romper imágenes/fuentes de orígenes permitidos por la CSP.
+    res.setHeader("Cross-Origin-Embedder-Policy", "credentialless");
     res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     res.setHeader("Cache-Control", entry.cache);
     res.setHeader("ETag", entry.etag);

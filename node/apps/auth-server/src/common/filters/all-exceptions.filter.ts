@@ -62,8 +62,22 @@ function externalClientStatus(exception: unknown): number | undefined {
   return undefined;
 }
 
+/**
+ * Saturación transitoria de la base (Prisma): P2024 = sin conexión libre en el pool a tiempo, P2028 =
+ * la transacción no pudo abrirse o venció. No es un fallo del pedido: 503 con `Retry-After`.
+ */
+const TRANSIENT_DB_CODES = new Set(["P2024", "P2028"]);
+export const TRANSIENT_DB_RETRY_AFTER_SECONDS = 2;
+
+export function isTransientDbError(exception: unknown): boolean {
+  if (typeof exception !== "object" || exception === null || !("code" in exception)) return false;
+  const code = exception.code;
+  return typeof code === "string" && TRANSIENT_DB_CODES.has(code);
+}
+
 /** Estado HTTP exterior: solo los de la lista; todo lo demás es 500 genérico. */
 export function publicStatus(exception: unknown): number {
+  if (isTransientDbError(exception)) return 503;
   const status =
     exception instanceof HttpException
       ? exception.getStatus()
@@ -98,6 +112,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
       `status=${String(status)} method=${req.method} code=${internalCode(exception)}`,
       "AllExceptionsFilter",
     );
+    if (isTransientDbError(exception)) {
+      res.setHeader("Retry-After", String(TRANSIENT_DB_RETRY_AFTER_SECONDS));
+    }
 
     if (exception instanceof NativeLoginError || req.path.startsWith("/v1/native/")) {
       const code =

@@ -16,6 +16,10 @@
   --gd-spacing: 1;
   --gd-shadow: none;
   --gd-font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --gd-diff-del-bg: #fde8e8;
+  --gd-diff-del-mark: #991b1b;
+  --gd-diff-add-bg: #e3f6e8;
+  --gd-diff-add-mark: #166534;
   color-scheme: light dark;
 }
 
@@ -28,6 +32,10 @@
   --gd-text: #f1f5f9;
   --gd-muted: #cbd5e1;
   --gd-danger: #fca5a5;
+  --gd-diff-del-bg: #4c1d24;
+  --gd-diff-del-mark: #fca5a5;
+  --gd-diff-add-bg: #14391f;
+  --gd-diff-add-mark: #86efac;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -40,6 +48,10 @@
     --gd-text: #f1f5f9;
     --gd-muted: #cbd5e1;
     --gd-danger: #fca5a5;
+    --gd-diff-del-bg: #4c1d24;
+    --gd-diff-del-mark: #fca5a5;
+    --gd-diff-add-bg: #14391f;
+    --gd-diff-add-mark: #86efac;
   }
 }
 
@@ -56,7 +68,10 @@ body {
 
 .gd-shell {
   display: grid;
-  grid-template-columns: 13rem 1fr;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  /* Barra y menú a su alto natural; el resto es del contenido (sin esto, en una pantalla corta las filas
+     `auto` se reparten el espacio libre y la barra superior se estira). */
+  grid-template-rows: auto 1fr;
   grid-template-areas:
     "top top"
     "nav main";
@@ -69,6 +84,7 @@ body {
 .gd-topbar {
   grid-area: top;
   display: flex;
+  flex-wrap: wrap;
   gap: 1rem;
   align-items: center;
   justify-content: space-between;
@@ -78,6 +94,8 @@ body {
 }
 
 .gd-who {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--gd-muted);
   margin-left: auto;
 }
@@ -111,6 +129,7 @@ body {
 
 .gd-main {
   grid-area: main;
+  min-width: 0;
   padding: calc(1.5rem * var(--gd-spacing));
   max-width: 80rem;
 }
@@ -194,6 +213,7 @@ td {
 }
 
 .gd-field {
+  min-width: 0;
   display: grid;
   gap: 0.25rem;
   margin: 0 0 0.75rem;
@@ -209,6 +229,8 @@ td {
 
 .gd-input,
 .gd-select {
+  max-width: 100%;
+  min-width: 0;
   font: inherit;
   padding: 0.5rem 0.6rem;
   border: 1px solid var(--gd-muted);
@@ -375,8 +397,138 @@ fieldset {
   margin: 0 auto;
 }
 
-.gd-diff code {
-  word-break: break-all;
+.gd-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgb(0 0 0 / 55%);
+}
+
+.gd-modal {
+  box-sizing: border-box;
+  inline-size: min(60rem, 100%);
+  max-block-size: 100%;
+  overflow: auto;
+  padding: 1rem 1.25rem;
+  border: 2px solid var(--gd-primary);
+  border-radius: var(--gd-radius);
+  background: var(--gd-bg);
+  color: var(--gd-text);
+}
+
+.gd-modal:focus-visible {
+  outline: 3px solid var(--gd-accent);
+}
+
+/* Diff estilo GitHub/GitLab: Antes en rojo suave, Después en verde suave; el color nunca va solo
+   (prefijo −/+, etiqueta de la fila, texto "null"/vacío distinguidos). Colores con contraste AA. */
+.gd-diff__summary {
+  margin: 0 0 0.75rem;
+  font-weight: 600;
+}
+
+.gd-diff {
+  table-layout: fixed;
+  inline-size: 100%;
+}
+
+.gd-diff th[scope="row"] {
+  inline-size: 28%;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.gd-diff__column {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 600;
+}
+
+.gd-diff__tag {
+  display: inline-block;
+  margin-block-start: 0.25rem;
+  padding: 0 0.4rem;
+  border: 1px solid var(--gd-muted);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--gd-muted);
+}
+
+.gd-diff__cell {
+  vertical-align: top;
+  color: var(--gd-text);
+  overflow-wrap: anywhere;
+}
+
+.gd-diff__cell--before {
+  background: var(--gd-diff-del-bg);
+}
+
+.gd-diff__cell--after {
+  background: var(--gd-diff-add-bg);
+}
+
+.gd-diff__cell--none {
+  background: transparent;
+  color: var(--gd-muted);
+}
+
+.gd-diff__mark {
+  display: inline-block;
+  inline-size: 1.25rem;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.gd-diff__cell--before .gd-diff__mark {
+  color: var(--gd-diff-del-mark);
+}
+
+.gd-diff__cell--after .gd-diff__mark {
+  color: var(--gd-diff-add-mark);
+}
+
+.gd-diff__value {
+  display: inline-block;
+  max-inline-size: calc(100% - 1.5rem);
+  max-block-size: 10rem;
+  overflow: auto;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.gd-diff__value--null,
+.gd-diff__value--empty {
+  font-style: italic;
+}
+
+.gd-diff__value--null {
+  font-weight: 600;
+}
+
+.gd-sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 40rem) {
+  .gd-diff th[scope="row"] {
+    inline-size: 34%;
+  }
 }
 
 .gd-topbar .gd-lang {
@@ -450,6 +602,7 @@ fieldset {
 }
 
 .gd-infotip-button {
+  position: relative;
   inline-size: 1.4rem;
   block-size: 1.4rem;
   padding: 0;
@@ -525,4 +678,172 @@ fieldset {
   margin: 0 0 0.25rem;
   color: var(--gd-muted);
   font-size: 0.8rem;
+}
+
+/* Tablas anchas: el scroll horizontal queda dentro del contenedor, nunca en el documento. */
+.gd-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.gd-table-scroll > .gd-table {
+  min-width: 36rem;
+}
+
+.gd-modal .gd-table-scroll > .gd-table {
+  min-width: 28rem;
+}
+
+.gd-modal .gd-table-scroll > .gd-diff {
+  min-width: 24rem;
+}
+
+.gd-code,
+.gd-main pre {
+  max-width: 100%;
+}
+
+/* Móvil y tablet: una columna, menú en tira con scroll propio, objetivos táctiles >= 44 px. */
+@media (max-width: 56rem) {
+  .gd-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas:
+      "top"
+      "nav"
+      "main";
+  }
+
+  .gd-topbar {
+    gap: 0.5rem 0.75rem;
+  }
+
+  .gd-who {
+    flex: 1 1 100%;
+    order: 3;
+    margin-left: 0;
+  }
+
+  .gd-nav {
+    padding: 0.5rem;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--gd-muted);
+  }
+
+  .gd-nav ul {
+    display: flex;
+    gap: 0.25rem;
+  }
+
+  .gd-nav a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+
+  .gd-main {
+    padding: calc(1rem * var(--gd-spacing)) 0.75rem;
+  }
+
+  .gd-branding {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gd-preview {
+    position: static;
+  }
+
+  .gd-field {
+    max-width: none;
+  }
+}
+
+@media (max-width: 40rem) {
+  .gd-button,
+  .gd-input,
+  .gd-select,
+  .gd-tab {
+    min-height: 44px;
+  }
+
+  .gd-check {
+    min-height: 44px;
+  }
+
+  .gd-check input[type="checkbox"],
+  .gd-check input[type="radio"] {
+    inline-size: 1.4rem;
+    block-size: 1.4rem;
+  }
+
+  .gd-filters,
+  .gd-actions,
+  .gd-row-actions {
+    gap: 0.5rem;
+  }
+
+  .gd-modal-backdrop {
+    padding: 0.5rem;
+  }
+}
+
+/* Área táctil de 44 px del botón de ayuda sin agrandar el círculo visible. */
+@media (max-width: 40rem) {
+  .gd-infotip-button::after {
+    content: "";
+    position: absolute;
+    inset: -11px;
+  }
+}
+
+/* Selector de permisos del rol: lista con scroll propio (nunca ensancha el documento). */
+.gd-perm-picker {
+  min-width: 0;
+}
+
+.gd-perm-picker__list {
+  max-height: 18rem;
+  overflow: auto;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--gd-muted);
+  border-radius: calc(var(--gd-radius) / 2);
+}
+
+.gd-perm-picker__group {
+  margin: 0.5rem 0 0.25rem;
+  font-weight: 600;
+  text-transform: lowercase;
+}
+
+.gd-perm-picker .gd-check {
+  overflow-wrap: anywhere;
+}
+
+/* Atributos extensibles (oleada 22): formulario generado desde el esquema y vista previa. */
+.gd-attributes {
+  padding: calc(0.75rem * var(--gd-spacing));
+}
+
+.gd-attributes legend {
+  padding: 0 0.4rem;
+  font-weight: 600;
+}
+
+.gd-attributes .gd-field {
+  min-width: 0;
+}
+
+.gd-attributes-preview {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px dashed var(--gd-muted);
+  border-radius: var(--gd-radius);
+  background: var(--gd-bg);
+  color: var(--gd-text);
+  overflow-wrap: anywhere;
+}
+
+.gd-attributes-preview h3 {
+  margin: 0 0 0.25rem;
 }

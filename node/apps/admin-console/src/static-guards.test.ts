@@ -79,3 +79,15 @@ describe("guardas estáticas", () => {
     expect(csp).not.toMatch(/unsafe-inline|unsafe-eval|\*/);
   });
 });
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+describe("estilos", () => {
+  const css = readFileSync(join(process.cwd(), "src", "styles.css"), "utf8");
+  it("el marco declara sus filas: en una pantalla corta la barra superior no se estira", () => {
+    const shell = /\.gd-shell\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+    expect(shell).toMatch(/grid-template-rows:\s*auto 1fr/);
+    expect(css).toMatch(/grid-template-rows:\s*auto auto 1fr/); // móvil: barra, menú y contenido
+  });
+});

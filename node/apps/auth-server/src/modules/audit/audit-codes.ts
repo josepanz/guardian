@@ -224,6 +224,13 @@ export const AUDIT_CODES = {
     "An approval request was approved ({{reason}}).",
     { resourceId: "string", reason: "string" },
   ),
+  MAKER_CHECKER_APPROVAL_FAILED: T(
+    "Aprobación sin efecto",
+    "Approval had no effect",
+    "Se intentó aprobar un pedido, pero no se pudo ejecutar y sigue pendiente ({{reason}}).",
+    "An approval was attempted but could not be executed; the request stays pending ({{reason}}).",
+    { resourceId: "string", reason: "string" },
+  ),
   MAKER_CHECKER_REJECTED: T(
     "Pedido rechazado",
     "Request rejected",
@@ -702,7 +709,7 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
     case "maker-checker.submit":
       return "MAKER_CHECKER_SUBMITTED";
     case "maker-checker.approve":
-      return "MAKER_CHECKER_APPROVED";
+      return ok(e) ? "MAKER_CHECKER_APPROVED" : "MAKER_CHECKER_APPROVAL_FAILED";
     case "maker-checker.reject":
       return "MAKER_CHECKER_REJECTED";
     case "key.generate":

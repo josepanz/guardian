@@ -1,6 +1,8 @@
 // Avisos no bloqueantes (jsdom): paso `notice` tras el login (contraseña por vencer, nombre
 // faltante), "Más tarde" continúa el flujo, nada se muestra sin autenticar, y en "Mi cuenta" el
 // banner de vencimiento, el aviso de nombre y la edición del nombre.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -54,7 +56,7 @@ describe("paso de aviso tras el login", () => {
     expect(status).toHaveTextContent("Tu contraseña vence en 10 días");
     expect(screen.getByRole("link", { name: "Cambiar ahora" })).toHaveAttribute(
       "href",
-      "/account#account-password",
+      "/account?lang=es#account-password",
     );
     expect(calls.some((c) => c.path.endsWith("/notices"))).toBe(true);
     expect(go).not.toHaveBeenCalled();
@@ -93,7 +95,7 @@ describe("paso de aviso tras el login", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("no tiene un nombre");
     expect(screen.getByRole("link", { name: "Completar mi nombre" })).toHaveAttribute(
       "href",
-      "/account#account-profile",
+      "/account?lang=es#account-profile",
     );
     expect(screen.queryByRole("link", { name: "Cambiar ahora" })).not.toBeInTheDocument();
   });
@@ -189,6 +191,13 @@ describe("Mi cuenta: avisos y nombre", () => {
     expect(within(banner).getByRole("link", { name: "Completar mi nombre" })).toHaveAttribute(
       "href",
       "#account-profile",
+    );
+    // estilo de botón (sin el subrayado de un enlace suelto) y el CSS lo quita de los <a> botón
+    expect(within(banner).getByRole("link", { name: "Completar mi nombre" })).toHaveClass(
+      "gd-button",
+    );
+    expect(readFileSync(join(process.cwd(), "src", "styles.css"), "utf8")).toMatch(
+      /a\.gd-button\s*\{[^}]*text-decoration:\s*none/,
     );
     expect(screen.getByText("Sin nombre")).toBeInTheDocument();
     expect(screen.queryByLabelText("Correo electrónico")).not.toBeInTheDocument();

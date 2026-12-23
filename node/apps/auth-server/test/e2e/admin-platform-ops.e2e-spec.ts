@@ -70,9 +70,11 @@ describe("operaciones de administración restantes (e2e, sin base)", () => {
 
     it("validación: host fuera de la allowlist, http, query, eventos y reintentos inválidos dan 422", async () => {
       for (const [over, reason] of [
-        [{ url: "https://otro.example.org/x" }, "url"],
-        [{ url: "http://hooks.example.com/in" }, "url"],
-        [{ url: "https://hooks.example.com/in?token=1" }, "url"],
+        [{ url: "https://otro.example.org/x" }, "url.host"],
+        [{ url: "http://hooks.example.com/in" }, "url.scheme"],
+        [{ url: "https://hooks.example.com/in?token=1" }, "url.query"],
+        [{ url: "no es una url" }, "url.format"],
+        [{ url: "https://u:p@hooks.example.com/in" }, "url.format"],
         [{ events: [] }, "events"],
         [{ events: ["MAL"] }, "events"],
         [{ events: ["a.b", "a.b"] }, "events"],

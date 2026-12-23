@@ -3,6 +3,8 @@
 // memoria y se adjunta solo a cada POST; si el servidor responde 403 se renueva una vez y se
 // reintenta. Nunca se guardan tokens ni se lee `localStorage`: la UI no ve códigos de
 // autorización, secretos ni access tokens (el final del flujo es una navegación del navegador).
+import { parseSelfFields, type SelfField } from "./attributes";
+
 /** Documento legal vigente (términos o privacidad): enlaces https y/o texto corto por idioma. */
 export interface LegalDocument {
   readonly id: string;
@@ -33,6 +35,8 @@ export interface InteractionView {
   }[];
   /** El tenant permite entrar sin contraseña con una passkey. */
   readonly passkeyLogin: boolean;
+  /** El tenant permite el autoregistro: sin esto no se ofrece "Crear una cuenta". */
+  readonly registrationEnabled: boolean;
 }
 
 export type NextStep =
@@ -157,6 +161,7 @@ function parseView(v: unknown): InteractionView | undefined {
     client: { name: v.client.name },
     federation,
     passkeyLogin: v.passkeyLogin === true,
+    registrationEnabled: v.registrationEnabled === true,
   };
 }
 
@@ -291,7 +296,7 @@ export class GuardianApi {
       const trace = isRecord(body) && typeof body.traceId === "string" ? body.traceId : undefined;
       const reasons =
         isRecord(body) && strings(body.reasons)
-          ? body.reasons.filter((r) => /^[a-z_]{1,40}$/.test(r))
+          ? body.reasons.filter((r) => /^[a-z][A-Za-z0-9_.]{0,80}$/.test(r))
           : [];
       throw new ApiError(
         res.status,
@@ -595,6 +600,19 @@ export class GuardianApi {
     });
   }
 
+  /** Campos extensibles obligatorios que pide el alta; si no se pueden leer, el alta sigue (el servidor decide). */
+  async getRegisterFields(tenant: string): Promise<readonly SelfField[]> {
+    try {
+      const { body } = await this.#request(
+        `/v1/tenants/${encodeURIComponent(tenant)}/register-fields`,
+        { headers: { Accept: "application/json" } },
+      );
+      return isRecord(body) ? parseSelfFields(body.fields) : [];
+    } catch {
+      return [];
+    }
+  }
+
   register(
     tenant: string,
     email: string,
@@ -602,6 +620,7 @@ export class GuardianApi {
     displayName?: string,
     captchaToken?: string,
     acceptedDocuments?: readonly string[],
+    attributes?: Readonly<Record<string, unknown>>,
   ): Promise<void> {
     return this.#form(
       tenant,
@@ -613,6 +632,7 @@ export class GuardianApi {
         ...(acceptedDocuments === undefined || acceptedDocuments.length === 0
           ? {}
           : { acceptedDocuments }),
+        ...(attributes === undefined || Object.keys(attributes).length === 0 ? {} : { attributes }),
       },
       captchaToken,
     );

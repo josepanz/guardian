@@ -4,6 +4,7 @@ import { HealthModule } from "../modules/health/health.module";
 import { OAuthModule } from "../modules/oauth/oauth.module";
 import { SigningKeysModule } from "../modules/signing-keys/signing-keys.module";
 import { CaptchaModule } from "../modules/captcha/captcha.module";
+import { AttributesModule } from "../modules/attributes/attributes.module";
 import { AdminModule } from "../modules/admin/admin.module";
 import { ApiClientsModule } from "../modules/api-clients/api-clients.module";
 import {
@@ -30,6 +31,7 @@ import { AccountController } from "./account.controller";
 import { AdminApiClientsController } from "./admin/admin-api-clients.controller";
 import { AdminResourcesController } from "./admin/admin-resources.controller";
 import { AdminLegalController } from "./admin/admin-legal.controller";
+import { AdminAttributesController } from "./admin/admin-attributes.controller";
 import { AdminEmailRulesController } from "./admin/admin-email-rules.controller";
 import { AdminEmailRulesFlowsController } from "./admin/admin-email-rules-flows.controller";
 import { AdminMapRulesController } from "./admin/admin-map-rules.controller";
@@ -84,6 +86,7 @@ import { UserinfoController } from "./userinfo.controller";
     SigningKeysModule,
     OAuthModule,
     AdminModule,
+    AttributesModule,
     ApiClientsModule,
     CaptchaModule,
     AuthzModule,
@@ -128,6 +131,7 @@ import { UserinfoController } from "./userinfo.controller";
     AdminEmailRulesController,
     AdminResourcesController,
     AdminLegalController,
+    AdminAttributesController,
     AdminEmailRulesFlowsController,
     AdminSigningKeysController,
     AdminMaintenanceController,

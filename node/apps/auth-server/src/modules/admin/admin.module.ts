@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { ApiClientsModule } from "../api-clients/api-clients.module";
+import { AttributesModule } from "../attributes/attributes.module";
 import { AuthzModule } from "../authz/authz.module";
 import { OAuthModule } from "../oauth/oauth.module";
 import { OutboundModule } from "../outbound/outbound.module";
@@ -62,6 +63,7 @@ const SERVICES = [
 @Module({
   imports: [
     AuthzModule,
+    AttributesModule,
     OAuthModule,
     OutboundModule,
     ApiClientsModule,

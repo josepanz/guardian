@@ -2,6 +2,9 @@
 // permisos y baja. Un rol marcado como privilegiado dispara maker-checker al asignarse. Los roles de
 // sistema no se pueden borrar (lo impone el backend).
 import { useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { AttributeFields, AttributesEditor } from "../components/AttributeFields";
+import { readAttributes } from "../attributes/attribute-form";
+import { useAttributeDefs } from "../hooks/useAttributeDefs";
 import { page } from "../api/parse";
 import { role, type Role } from "../api/models";
 import { query, tenantPath } from "../api/http";
@@ -17,22 +20,16 @@ import {
   stateLabel,
 } from "../components/ui";
 import { ExportCsvButton } from "../components/ExportCsvButton";
-import { InfoTip } from "../components/InfoTip";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 import { Tour } from "../tour/Tour";
+import { PermissionPicker, splitPermissionFields } from "./PermissionPicker";
 import { RoleMfaForm } from "./RoleMfaForm";
 
-const splitKeys = (raw: string): string[] =>
-  raw
-    .split(/[\s,]+/)
-    .map((k) => k.trim())
-    .filter((k) => k !== "");
-
 export function RolesPage() {
-  const { api, can, tenantId } = useSession();
+  const { api, can, tenantId, operatingTenant } = useSession();
   const { t } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const fetchRoles = (c: string | undefined) =>
@@ -46,6 +43,7 @@ export function RolesPage() {
     { readonly of: Role; readonly nonce: number } | undefined
   >(undefined);
   const [editing, setEditing] = useState<Role | undefined>(undefined);
+  const attrDefs = useAttributeDefs("role");
   const create = useAction();
   const edit = useAction();
   const newRole = useRef<HTMLDivElement>(null);
@@ -63,7 +61,8 @@ export function RolesPage() {
     const data = new FormData(form);
     const name = data.get("name");
     const description = data.get("description");
-    const permissions = data.get("permissions");
+    const permissions = splitPermissionFields(data.getAll("permissions"));
+    const attributes = readAttributes(attrDefs, data, undefined);
     if (typeof name !== "string") return;
     const ok = await create.run(async () => {
       await api.post(tenantPath(tenantId, "/roles"), {
@@ -72,7 +71,8 @@ export function RolesPage() {
           ? { description: description.trim() }
           : {}),
         privileged: data.get("privileged") === "on",
-        permissions: typeof permissions === "string" ? splitKeys(permissions) : [],
+        permissions,
+        ...(Object.keys(attributes).length > 0 ? { attributes } : {}),
       });
     }, t("roles.created"));
     if (ok) {
@@ -87,11 +87,12 @@ export function RolesPage() {
     current: Role,
   ): Promise<void> {
     event.preventDefault();
-    const permissions = new FormData(event.currentTarget).get("permissions");
-    if (typeof permissions !== "string") return;
+    const permissions = splitPermissionFields(
+      new FormData(event.currentTarget).getAll("permissions"),
+    );
     const ok = await edit.run(async () => {
       await api.put(tenantPath(tenantId, `/roles/${encodeURIComponent(current.id)}/permissions`), {
-        permissions: splitKeys(permissions),
+        permissions,
       });
     }, t("roles.permissionsUpdated"));
     if (ok) {
@@ -122,8 +123,9 @@ export function RolesPage() {
             { header: t("roles.col.status"), value: (r) => stateLabel(t, r.status, r.deletedAt) },
           ]}
         />
+        {editing === undefined && <ActionStatus action={edit} />}
         <DataTable
-          caption={t("roles.caption", { tenant: tenantId })}
+          caption={t("roles.caption", { tenant: operatingTenant.name })}
           list={list}
           rowKey={(r) => r.id}
           columns={[
@@ -224,16 +226,14 @@ export function RolesPage() {
             }}
             noValidate
           >
-            <div className="gd-field">
-              <label htmlFor="role-permissions">{t("roles.permissionsLabel")}</label>
-              <textarea
-                className="gd-input"
-                id="role-permissions"
-                name="permissions"
-                rows={6}
-                defaultValue={editing.permissions.join("\n")}
-              />
-            </div>
+            <PermissionPicker
+              legend={t("roles.picker.legend")}
+              fallbackLabel={t("roles.permissionsLabel")}
+              fallbackId="role-permissions"
+              rows={6}
+              selected={editing.permissions}
+              help={t("help.roles.permissions")}
+            />
             <ActionStatus action={edit} />
             <button className="gd-button" type="submit" disabled={edit.busy}>
               {t("roles.savePermissions")}
@@ -241,6 +241,17 @@ export function RolesPage() {
           </form>
           {can("tenants:update") && <RoleMfaForm key={editing.id} roleName={editing.name} />}
         </Section>
+      )}
+      {editing !== undefined && !editing.system && (
+        <AttributesEditor
+          key={`attrs-${editing.id}`}
+          entity="role"
+          path={`/roles/${encodeURIComponent(editing.id)}`}
+          name={editing.name}
+          current={editing.attributes}
+          canWrite={can("roles:update")}
+          onSaved={list.reload}
+        />
       )}
       {can("roles:create") && (
         <Section title={t("roles.new")} tour="roles-create">
@@ -282,23 +293,16 @@ export function RolesPage() {
                   help={t("help.roles.privileged")}
                 />
               </div>
-              <div className="gd-field">
-                <div className="gd-label-row">
-                  <label htmlFor="new-role-permissions">{t("roles.initialPermissions")}</label>
-                  <InfoTip
-                    label={t("roles.initialPermissions")}
-                    text={t("help.roles.permissions")}
-                  />
-                </div>
-                <textarea
-                  className="gd-input"
-                  id="new-role-permissions"
-                  name="permissions"
-                  rows={4}
-                  placeholder="users:read"
-                  defaultValue={template?.of.permissions.join("\n")}
-                />
-              </div>
+              <PermissionPicker
+                legend={t("roles.initialPermissions")}
+                fallbackLabel={t("roles.initialPermissions")}
+                fallbackId="new-role-permissions"
+                rows={4}
+                placeholder="users:read"
+                selected={template?.of.permissions ?? []}
+                help={t("help.roles.permissions")}
+              />
+              <AttributeFields defs={attrDefs} />
               <ActionStatus action={create} />
               <button className="gd-button" type="submit" disabled={create.busy}>
                 {t("roles.createButton")}

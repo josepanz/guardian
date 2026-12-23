@@ -43,7 +43,13 @@ type Callable = (...args: unknown[]) => unknown;
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   constructor(@Inject(APP_CONFIG) config: AppConfig) {
-    super({ datasourceUrl: withApplicationName(config.databaseUrl), log: ["warn", "error"] });
+    super({
+      datasourceUrl: withApplicationName(config.databaseUrl),
+      log: ["warn", "error"],
+      // Bajo carga los valores de fábrica (2 s para obtener conexión, 5 s de vida) cortaban
+      // transacciones cortas con P2028; si igual ocurre, el filtro de errores responde 503 reintentable.
+      transactionOptions: { maxWait: 5_000, timeout: 10_000 },
+    });
     // eslint-disable-next-line @typescript-eslint/no-this-alias -- el cliente base se usa dentro de la extensión
     const base: PrismaClient = this;
     const extended = this.$extends({

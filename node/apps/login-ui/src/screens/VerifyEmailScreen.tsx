@@ -5,6 +5,7 @@ import type { GuardianApi } from "../api/client";
 import { Alert } from "../components/Alert";
 import { Layout } from "../components/Layout";
 import { useI18n } from "../i18n/I18nProvider";
+import { screenLink } from "../links";
 
 type State = "working" | "ok" | "failed";
 
@@ -15,14 +16,11 @@ export function VerifyEmailScreen(props: {
   readonly interactionId: string | undefined;
 }) {
   const { api, tenant, token, interactionId } = props;
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [state, setState] = useState<State>(
     tenant === undefined || token === undefined ? "failed" : "working",
   );
-  const back =
-    interactionId === undefined
-      ? "/login"
-      : `/login?interaction_id=${encodeURIComponent(interactionId)}`;
+  const back = screenLink("/login", { interactionId, lang });
 
   useEffect(() => {
     if (tenant === undefined || token === undefined) return;

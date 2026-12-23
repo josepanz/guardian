@@ -243,6 +243,46 @@ describe("API de administración (e2e, sin base)", () => {
       await asAdmin().get(path).expect(404); // suspendido = invisible
     });
 
+    it("un tenant suspendido solo se puede reactivar o eliminar; el resto sigue siendo 404", async () => {
+      const created = bodyOf(
+        await asAdmin().post("/v1/admin/tenants", { slug: "theta", name: "T" }).expect(201),
+      );
+      const path = `/v1/admin/tenants/${String(created.id)}`;
+      await asAdmin().patch(path, { status: "suspended" }).expect(200);
+      // Otras operaciones: 404 (también un PATCH que mezcla estado y nombre).
+      await asAdmin().get(path).expect(404);
+      await asAdmin().get(`${path}/users`).expect(404);
+      await asAdmin().patch(path, { name: "Otro" }).expect(404);
+      await asAdmin().patch(path, { status: "active", name: "Otro" }).expect(404);
+      // Reactivar.
+      expect(bodyOf(await asAdmin().patch(path, { status: "active" }).expect(200))).toMatchObject({
+        status: "active",
+        name: "T",
+      });
+      await asAdmin().get(path).expect(200);
+      // Eliminar un suspendido.
+      await asAdmin().patch(path, { status: "suspended" }).expect(200);
+      await asAdmin().delete(path).expect(204);
+      expect(t.prisma.tenant.rows.find((x) => x.slug === "theta")).toMatchObject({
+        status: "deleted",
+      });
+    });
+
+    it("sin tenants:update no se reactiva un suspendido (403)", async () => {
+      const created = bodyOf(
+        await asAdmin().post("/v1/admin/tenants", { slug: "iota", name: "I" }).expect(201),
+      );
+      const path = `/v1/admin/tenants/${String(created.id)}`;
+      await asAdmin().patch(path, { status: "suspended" }).expect(200);
+      const row = t.prisma.tenant.rows.find((x) => x.slug === "iota");
+      const user = await makeUser(t, a.tenant.id, "sinupdate@example.com");
+      if (row !== undefined) {
+        await t.prisma.tenantMembership.create({ data: { tenantId: row.id, userId: user.id } });
+      }
+      const token = await tokenFor(t, user, a.tenant);
+      await api(t, token).patch(path, { status: "active" }).expect(403);
+    });
+
     it("sin tenants:create no se puede crear", async () => {
       const user = await makeUser(t, a.tenant.id, "sincrear@example.com");
       const token = await tokenFor(t, user, a.tenant);
@@ -338,12 +378,26 @@ describe("API de administración (e2e, sin base)", () => {
       const narrowed = await asAdmin().put(`${path}/permissions`, { permissions: ["users:read"] });
       expect(narrowed.status).toBe(200);
       expect(bodyOf(narrowed).permissions).toEqual(["users:read"]);
-      await asAdmin()
-        .put(`${path}/permissions`, { permissions: ["inexistente:read"] })
-        .expect(400);
-      await asAdmin()
+      // un permiso fuera del catálogo: 422 con razón cerrada que lo nombra (y solo a ese)
+      const unknown = await asAdmin()
+        .put(`${path}/permissions`, { permissions: ["users:read", "inexistente:read", "otro:*"] })
+        .expect(422);
+      expect(bodyOf(unknown)).toMatchObject({
+        code: "ROLE_PERMISSION_INVALID",
+        reasons: ["permission.unknown:inexistente:read", "permission.unknown:otro:*"],
+      });
+      // formato inválido (el DTO lo valida): 400, sin repetir el valor recibido
+      const badFormat = await asAdmin()
         .put(`${path}/permissions`, { permissions: ["*:*"] })
         .expect(400);
+      expect(JSON.stringify(bodyOf(badFormat))).not.toContain("*:*");
+      // en el alta de un rol también
+      const rare = await asAdmin()
+        .post(roles, { name: "con-permiso-raro", permissions: ["users:leer"] })
+        .expect(422);
+      expect(bodyOf(rare).reasons).toEqual(["permission.unknown:users:leer"]);
+      // el rol no cambió
+      expect(bodyOf(await asAdmin().get(path).expect(200)).permissions).toEqual(["users:read"]);
       await asAdmin().post(roles, { name: "soporte" }).expect(409);
       const system = a.adminRole.publicId;
       await asAdmin().patch(`${roles}/${system}`, { name: "x" }).expect(409);

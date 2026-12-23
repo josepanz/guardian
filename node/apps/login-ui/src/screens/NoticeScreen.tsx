@@ -8,6 +8,7 @@ import { Alert } from "../components/Alert";
 import { Layout } from "../components/Layout";
 import { Notice } from "../components/Notice";
 import { useI18n } from "../i18n/I18nProvider";
+import { screenLink } from "../links";
 import { targetFor } from "../navigation";
 import { PasswordExpiryText } from "./account-notices";
 
@@ -18,7 +19,7 @@ export function NoticeScreen(props: {
   readonly go: (url: string) => void;
 }) {
   const { api, interactionId, navigate, go } = props;
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [notices, setNotices] = useState<InteractionNotices | undefined>(undefined);
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState(false);
@@ -79,7 +80,7 @@ export function NoticeScreen(props: {
       {notices.missingName && <Notice>{t("notice.name")}</Notice>}
       <div className="gd-actions">
         {notices.passwordExpiryWarning && (
-          <a className="gd-button" href="/account#account-password">
+          <a className="gd-button" href={screenLink("/account", { lang }, "#account-password")}>
             {t("notice.changeNow")}
           </a>
         )}
@@ -88,7 +89,7 @@ export function NoticeScreen(props: {
             className={
               notices.passwordExpiryWarning ? "gd-button gd-button--secondary" : "gd-button"
             }
-            href="/account#account-profile"
+            href={screenLink("/account", { lang }, "#account-profile")}
           >
             {t("notice.completeName")}
           </a>

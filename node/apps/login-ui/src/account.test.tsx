@@ -40,7 +40,7 @@ describe("registro", () => {
     expect(post?.headers["x-csrf-token"]).toBeUndefined();
     expect(screen.getByRole("link", { name: "Volver a iniciar sesión" })).toHaveAttribute(
       "href",
-      `/login?interaction_id=${ID}`,
+      `/login?interaction_id=${ID}&lang=es`,
     );
   });
 
@@ -157,7 +157,7 @@ describe("login con federación", () => {
     expect(post?.headers["x-csrf-token"]).toBe("csrf-1");
     expect(screen.getByRole("link", { name: "Crear una cuenta" })).toHaveAttribute(
       "href",
-      "/register?tenant=demo",
+      `/register?interaction_id=${ID}&tenant=demo&lang=es`,
     );
   });
 

@@ -29,6 +29,7 @@ import { TenantsPage } from "./pages/TenantsPage";
 import { TrustedIssuersPage } from "./pages/TrustedIssuersPage";
 import { UsersPage } from "./pages/UsersPage";
 import { EmailRulesPage } from "./pages/EmailRulesPage";
+import { AttributesPage } from "./pages/AttributesPage";
 import { LegalPage } from "./pages/LegalPage";
 import { ResourcesPage } from "./pages/ResourcesPage";
 import { WebhooksPage } from "./pages/WebhooksPage";
@@ -144,6 +145,8 @@ function Screen(props: {
       return <ResourcesPage />;
     case "legal":
       return <LegalPage />;
+    case "attributes":
+      return <AttributesPage />;
     case "consumers":
       return <ConsumersPage />;
     case "sources":

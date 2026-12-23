@@ -8,6 +8,7 @@ import { captchaSite } from "./groups/captcha-site";
 import { branding } from "./groups/branding";
 import { identity } from "./groups/identity";
 import { emailRules } from "./groups/email-rules";
+import { attributes } from "./groups/attributes";
 import { legal } from "./groups/legal";
 import { resources } from "./groups/resources";
 import { help } from "./groups/help";
@@ -34,6 +35,17 @@ const corePt: { readonly [K in keyof typeof core]: string } = {
   "session.login": "Entrar",
   "err.trace": " (rastreio {id})",
   "err.invalidReasons": "Os dados não são válidos ({reasons}).",
+  "reason.url.format": "a URL não é válida (deve ser absoluta, sem usuário nem fragmento)",
+  "reason.url.scheme": "a URL deve ser https (http só para localhost e fora de produção)",
+  "reason.url.query": "a URL não pode ter parâmetros (?…)",
+  "reason.url.host":
+    "o host não está na lista de destinos permitidos do servidor (OUTBOUND_ALLOWED_HOSTS)",
+  "reason.url.destination": "o destino não é público (localhost, rede interna ou IP privado)",
+  "reason.permission.unknown": "a permissão «{key}» não existe no catálogo",
+  "reason.permission.format":
+    "uma permissão não tem o formato recurso:ação (por exemplo users:read)",
+  "reason.permission.hint":
+    "Escolha as permissões da lista do catálogo: um curinga como users:* cobre todas as ações do recurso.",
   "err.invalid": "Os dados não são válidos.",
   "err.forbidden": "Você não tem permissão para esta operação.",
   "err.notFound": "Não existe ou não pertence a este tenant.",
@@ -106,5 +118,6 @@ export const pt: Messages = {
   ...emailRules.pt,
   ...resources.pt,
   ...legal.pt,
+  ...attributes.pt,
   ...help.pt,
 };
