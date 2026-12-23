@@ -195,7 +195,11 @@ export interface MirrorReceiverOptions {
   readonly now?: () => number;
 }
 
-/** App Express con el receptor: `POST <path>` (por defecto `/hooks/guardian`). */
+/**
+ * App Express con el receptor: `POST <path>` (por defecto `/hooks/guardian`). En producción va detrás
+ * del proxy o gateway con rate limit por IP; la firma GRS-1 y el tope de cuerpo cortan antes de tocar
+ * la base cualquier petición que no venga de guardian.
+ */
 export function createMirrorReceiver(o: MirrorReceiverOptions): Express {
   const path = o.path ?? "/hooks/guardian";
   const nonces = o.nonceStore ?? new MemoryNonceStore(() => Math.floor(Date.now() / 1000));
