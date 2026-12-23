@@ -14,6 +14,7 @@ import { LegalModule } from "../legal/legal.module";
 import { MfaModule } from "../mfa/mfa.module";
 import { OutboundModule } from "../outbound/outbound.module";
 import { SsoService } from "../session/sso.service";
+import { DetachedTasks } from "../../common/detached-tasks";
 import { AccountService } from "../users/account.service";
 import { LoginIpGuard } from "../users/login-ip-guard.service";
 import { PasswordPolicyService } from "../users/password-policy.service";
@@ -109,6 +110,7 @@ const GRANTS = [
     PasswordPolicyService,
     UserTokenService,
     LoginIpGuard,
+    DetachedTasks,
     AccountService,
     CsrfService,
     SessionCookiesService,

@@ -5,6 +5,7 @@ import type { INestApplication, Type } from "@nestjs/common";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Test } from "@nestjs/testing";
 import { AppModule } from "../../src/app.module";
+import { DetachedTasks, InlineTasks } from "../../src/common/detached-tasks";
 import { configureApp } from "../../src/bootstrap/configure-app";
 import { APP_CONFIG, type AppConfig } from "../../src/core/config";
 import { ClockService } from "../../src/core/crypto/clock.service";
@@ -59,7 +60,7 @@ export async function createTestApp(
   overrides: Record<string, string> = {},
   extraControllers: Type<unknown>[] = [],
   /** `reset: false` conserva la base (segunda réplica sobre los mismos datos, solo en modo real). */
-  opts: { readonly reset?: boolean } = {},
+  opts: { readonly reset?: boolean; readonly realDetachedTasks?: boolean } = {},
 ): Promise<TestApp> {
   const dbUrl = process.env.TEST_DATABASE_URL;
   const redisUrl = process.env.TEST_REDIS_URL;
@@ -85,6 +86,10 @@ export async function createTestApp(
     .useValue(config)
     .overrideProvider(ClockService)
     .useValue(clock);
+  // Las tareas en segundo plano (anti-enumeración por tiempo) corren DENTRO de la petición para que los
+  // e2e vean el estado al recibir la respuesta; `realDetachedTasks` deja el ejecutor real.
+  if (opts.realDetachedTasks !== true)
+    builder = builder.overrideProvider(DetachedTasks).useValue(new InlineTasks());
   if (!REAL_DB) {
     builder = builder
       .overrideProvider(PrismaService)

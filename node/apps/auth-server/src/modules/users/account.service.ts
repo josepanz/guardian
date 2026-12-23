@@ -3,13 +3,16 @@
 // auditoría). Reglas:
 //  - Anti-enumeración: registro y pedido de reset responden igual exista o no la cuenta; el aviso
 //    real va por email (`account-exists` / enlace de reset). El hash de la contraseña se calcula
-//    siempre, para no filtrar existencia por tiempo.
+//    siempre y TODO lo que solo existe para una cuenta real (alta, token, correo, auditoría) corre
+//    fuera de la respuesta (`DetachedTasks`), para no filtrar existencia por tiempo: con SMTP real
+//    enviar un correo cuesta cientos de ms que una cuenta inexistente no paga.
 //  - Tokens de un solo uso con HMAC con clave (UserTokenService); el enlace lleva el token y el
 //    tenant, nunca el email.
 //  - El reset invalida TODAS las sesiones y refresh tokens del usuario y reinicia el lockout.
 import { Inject, Injectable, NotFoundException, BadRequestException } from "@nestjs/common";
 import type { IdentitySource, Tenant, User } from "@prisma/client";
 import { hashPassword } from "@josepanz/guardian-core";
+import { DetachedTasks } from "../../common/detached-tasks";
 import { PolicyViolationException } from "../../common/http/problem.exceptions";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
@@ -46,6 +49,7 @@ export class AccountService {
     private readonly emailFlows: EmailRuleFlowsService,
     private readonly events: WebhookEventsService,
     private readonly legal: LegalService,
+    private readonly detached: DetachedTasks,
   ) {}
 
   private async tenantOr404(slug: string): Promise<Tenant> {
@@ -119,67 +123,69 @@ export class AccountService {
     // IGUAL que uno aceptado (202, anti-enumeración): no se crea nada ni se envía nada.
     if ((await this.emailFlows.check(tenant, "register", email)) === "deny") return;
 
-    const existing = await this.prisma.user.findFirst({ where: { tenantId: tenant.id, email } });
-    if (existing !== null) {
+    await this.detached.run("register", async () => {
+      const existing = await this.prisma.user.findFirst({ where: { tenantId: tenant.id, email } });
+      if (existing !== null) {
+        await this.notifications.send({
+          channel: "email",
+          to: email,
+          template: "account-exists",
+          tenantSlug: tenant.slug,
+          vars: { link: `${this.config.oauth.loginUiUrl}/reset?tenant=${tenant.slug}` },
+        });
+        return;
+      }
+      let user: User;
+      try {
+        user = await this.prisma.$transaction(async (tx) => {
+          const created = await tx.user.create({
+            data: {
+              tenantId: tenant.id,
+              identitySourceId: source.id,
+              email,
+              emailVerified: false,
+              displayName:
+                input.displayName?.trim() === "" ? null : (input.displayName?.trim() ?? null),
+              status: "pending",
+            },
+          });
+          await tx.userCredential.create({ data: { userId: created.id, passwordHash } });
+          await tx.tenantMembership.create({ data: { tenantId: tenant.id, userId: created.id } });
+          await this.legal.recordIn(tx, {
+            tenantId: tenant.id,
+            user: created,
+            docs: legalDocs,
+            via: "register",
+          });
+          await this.events.emit(tx, {
+            tenantId: tenant.id,
+            type: "user.created",
+            subject: created.publicId,
+            data: {
+              id: created.publicId,
+              email: created.email,
+              displayName: created.displayName,
+              status: created.status,
+              emailVerified: created.emailVerified,
+              origin: "self_registration",
+            },
+          });
+          return created;
+        });
+      } catch (e) {
+        if (isUniqueViolation(e)) return; // carrera con otro alta del mismo email: respuesta idéntica
+        throw e;
+      }
+      const token = await this.tokens.issue(tenant.id, user.id, "email_verification");
       await this.notifications.send({
         channel: "email",
         to: email,
-        template: "account-exists",
+        template: "email-verification",
         tenantSlug: tenant.slug,
-        vars: { link: `${this.config.oauth.loginUiUrl}/reset?tenant=${tenant.slug}` },
+        vars: { link: this.link("/verify-email", tenant, token) },
       });
-      return;
-    }
-    let user: User;
-    try {
-      user = await this.prisma.$transaction(async (tx) => {
-        const created = await tx.user.create({
-          data: {
-            tenantId: tenant.id,
-            identitySourceId: source.id,
-            email,
-            emailVerified: false,
-            displayName:
-              input.displayName?.trim() === "" ? null : (input.displayName?.trim() ?? null),
-            status: "pending",
-          },
-        });
-        await tx.userCredential.create({ data: { userId: created.id, passwordHash } });
-        await tx.tenantMembership.create({ data: { tenantId: tenant.id, userId: created.id } });
-        await this.legal.recordIn(tx, {
-          tenantId: tenant.id,
-          user: created,
-          docs: legalDocs,
-          via: "register",
-        });
-        await this.events.emit(tx, {
-          tenantId: tenant.id,
-          type: "user.created",
-          subject: created.publicId,
-          data: {
-            id: created.publicId,
-            email: created.email,
-            displayName: created.displayName,
-            status: created.status,
-            emailVerified: created.emailVerified,
-            origin: "self_registration",
-          },
-        });
-        return created;
-      });
-    } catch (e) {
-      if (isUniqueViolation(e)) return; // carrera con otro alta del mismo email: respuesta idéntica
-      throw e;
-    }
-    const token = await this.tokens.issue(tenant.id, user.id, "email_verification");
-    await this.notifications.send({
-      channel: "email",
-      to: email,
-      template: "email-verification",
-      tenantSlug: tenant.slug,
-      vars: { link: this.link("/verify-email", tenant, token) },
+      await this.auditUser(tenant, user, "register");
     });
-    await this.auditUser(tenant, user, "register");
   }
 
   /** Verifica el email con el token de un solo uso y activa la cuenta pendiente. */
@@ -211,23 +217,25 @@ export class AccountService {
   async requestPasswordReset(slug: string, rawEmail: string): Promise<void> {
     const tenant = await this.tenantOr404(slug);
     const email = rawEmail.trim().toLowerCase();
-    const user = await this.prisma.user.findFirst({
-      where: { tenantId: tenant.id, email, status: "active", deletedAt: null },
+    await this.detached.run("password-reset", async () => {
+      const user = await this.prisma.user.findFirst({
+        where: { tenantId: tenant.id, email, status: "active", deletedAt: null },
+      });
+      const credential =
+        user === null
+          ? null
+          : await this.prisma.userCredential.findFirst({ where: { userId: user.id } });
+      if (user === null || credential === null) return;
+      const token = await this.tokens.issue(tenant.id, user.id, "password_reset");
+      await this.notifications.send({
+        channel: "email",
+        to: user.email,
+        template: "password-reset",
+        tenantSlug: tenant.slug,
+        vars: { link: this.link("/reset", tenant, token) },
+      });
+      await this.auditUser(tenant, user, "password-reset-requested");
     });
-    const credential =
-      user === null
-        ? null
-        : await this.prisma.userCredential.findFirst({ where: { userId: user.id } });
-    if (user === null || credential === null) return;
-    const token = await this.tokens.issue(tenant.id, user.id, "password_reset");
-    await this.notifications.send({
-      channel: "email",
-      to: user.email,
-      template: "password-reset",
-      tenantSlug: tenant.slug,
-      vars: { link: this.link("/reset", tenant, token) },
-    });
-    await this.auditUser(tenant, user, "password-reset-requested");
   }
 
   /** Cambia la contraseña con el token de un solo uso e invalida todas las sesiones. */
