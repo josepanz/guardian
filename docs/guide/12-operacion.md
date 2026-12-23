@@ -594,7 +594,7 @@ sequenceDiagram
 
 | Formato  | Ejemplo de forma                                              |
 | -------- | ------------------------------------------------------------- |
-| bcrypt   | `$2a$10$...`, `$2b$...`, `$2y$...` (costo 4 a 15)             |
+| bcrypt   | `$2a$10$...`, `$2b$...`, `$2y$...` (costo 4 a 14)             |
 | PBKDF2   | `$pbkdf2-sha256$i=600000$<sal>$<hash>` o `$pbkdf2-sha512$...` |
 | scrypt   | `$scrypt$ln=15,r=8,p=1$<sal>$<hash>`                          |
 | Argon2id | `$argon2id$v=19$m=19456,t=2,p=1$<sal>$<hash>`                 |
@@ -633,7 +633,7 @@ Todo lo demás (MD5 o SHA sin sal, phpass de WordPress, formatos propietarios) *
 - **Ingreso fallido**: no cambia nada y cuenta como cualquier otro fallo (bloqueo por intentos incluido).
 - **Sin `passwordHash`**: el usuario queda sin credencial y usa "Olvidé mi contraseña".
 - **Quién no entra nunca** conserva el hash heredado: si querés cerrar el período de migración, listá los usuarios con `lastLoginAt: null` y forzá la recuperación o dalos de baja.
-- **Seguridad del hash heredado**: bcrypt y PBKDF2 con pocas iteraciones son más débiles que Argon2id; guardian los acepta con topes para no habilitar un DoS (un costo desmedido se rechaza en la importación), pero no los endurece. Por eso conviene que migren pronto.
+- **Seguridad del hash heredado**: bcrypt y PBKDF2 con pocas iteraciones son más débiles que Argon2id; guardian los acepta con topes para no habilitar un DoS (un costo o memoria desmedidos se rechazan en la importación: bcrypt ≤ 14, scrypt ≤ 256 MiB) y limita cuántas verificaciones heredadas corren a la vez (`LEGACY_HASH_MAX_CONCURRENCY`), pero no los endurece. Por eso conviene que migren pronto.
 
 ### Troubleshooting
 

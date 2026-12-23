@@ -2,8 +2,21 @@
 import { pbkdf2Sync, scryptSync } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { describe, expect, it } from "vitest";
-import { isAcceptedImportHash, legacyHashFormat } from "../src/legacy-password.js";
-import { hashPassword, needsRehash, verifyPassword } from "../src/password.js";
+import {
+  LEGACY_LIMITS,
+  LegacyVerifyBusyError,
+  LegacyVerifyGate,
+  isAcceptedImportHash,
+  legacyHashFormat,
+  legacyVerifyGate,
+} from "../src/legacy-password.js";
+import {
+  PasswordVerifier,
+  hashPassword,
+  needsRehash,
+  verifyPassword,
+  verifyPasswordOutcome,
+} from "../src/password.js";
 
 const b64 = (b: Buffer): string => b.toString("base64").replace(/=+$/, "");
 const ab64 = (b: Buffer): string => b64(b).replace(/\+/g, ".");
@@ -52,10 +65,12 @@ describe("bcrypt", () => {
     expect(await verifyPassword(h, "é".repeat(37))).toBe(false);
   });
 
-  it("topes de coste: 15 sí, 16 y 3 no", () => {
+  it("topes de coste: 14 sí; 15, 16 y 3 no", () => {
     const salt = "CCCCCCCCCCCCCCCCCCCCC.";
     const body = "E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW";
-    expect(isAcceptedImportHash(`$2b$15$${salt}${body}`)).toBe(true);
+    expect(LEGACY_LIMITS.bcryptMaxCost).toBe(14);
+    expect(isAcceptedImportHash(`$2b$14$${salt}${body}`)).toBe(true);
+    expect(isAcceptedImportHash(`$2b$15$${salt}${body}`)).toBe(false);
     expect(isAcceptedImportHash(`$2b$16$${salt}${body}`)).toBe(false);
     expect(isAcceptedImportHash(`$2b$03$${salt}${body}`)).toBe(false);
   });
@@ -97,9 +112,13 @@ describe("scrypt (PHC)", () => {
     expect(await verifyPassword(h, "pw2")).toBe(false);
   });
 
-  it("topes ln<=20, r<=32, p<=16 y memoria total", () => {
+  it("topes ln<=20, r<=32, p<=16 y memoria total de 256 MiB", () => {
     const tail = `$${b64(Buffer.from("saltsaltsalt1234"))}$${b64(Buffer.alloc(32, 2))}`;
+    expect(LEGACY_LIMITS.scryptMaxMemoryBytes).toBe(256 * 1024 * 1024);
     expect(isAcceptedImportHash(`$scrypt$ln=17,r=8,p=1${tail}`)).toBe(true);
+    expect(isAcceptedImportHash(`$scrypt$ln=18,r=8,p=1${tail}`)).toBe(true); // 256 MiB justos
+    expect(isAcceptedImportHash(`$scrypt$ln=19,r=8,p=1${tail}`)).toBe(false); // 512 MiB
+    expect(isAcceptedImportHash(`$scrypt$ln=20,r=8,p=1${tail}`)).toBe(false); // 1 GiB
     expect(isAcceptedImportHash(`$scrypt$ln=21,r=1,p=1${tail}`)).toBe(false);
     expect(isAcceptedImportHash(`$scrypt$ln=10,r=33,p=1${tail}`)).toBe(false);
     expect(isAcceptedImportHash(`$scrypt$ln=10,r=8,p=17${tail}`)).toBe(false);

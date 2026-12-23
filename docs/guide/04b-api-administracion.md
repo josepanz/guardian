@@ -383,14 +383,16 @@ Y en el nivel superior: `dryRun` (boolean; `true` valida todo y devuelve el mism
 
 **Formatos de hash aceptados** (el resto se rechaza con `password_hash_unsupported`; fallo cerrado):
 
-| Formato  | Forma                                                                                | Topes anti-DoS                                                                             |
-| -------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| bcrypt   | `$2a$`, `$2b$` o `$2y$` + costo de dos dígitos                                       | costo 4 a 15. Una contraseña de más de 72 bytes **no verifica** (no se trunca en silencio) |
-| PBKDF2   | PHC `$pbkdf2-sha256$i=<iter>$<sal>$<hash>` o `$pbkdf2-sha512$...` (también sin `i=`) | 1000 a 2.000.000 iteraciones                                                               |
-| scrypt   | PHC `$scrypt$ln=<log2N>,r=<r>,p=<p>$<sal>$<hash>`                                    | `ln` ≤ 20, `r` ≤ 32, `p` ≤ 16 y memoria `128·N·r` ≤ 1 GiB                                  |
-| Argon2id | PHC `$argon2id$v=19$m=..,t=..,p=..$<sal>$<hash>`                                     | `m` ≤ 256 MiB, `t` ≤ 10, `p` ≤ 16                                                          |
+| Formato  | Forma                                                                                | Topes anti-DoS                                                                                                                |
+| -------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| bcrypt   | `$2a$`, `$2b$` o `$2y$` + costo de dos dígitos                                       | costo 4 a 14 (el 15 ya no se acepta desde 1.12). Una contraseña de más de 72 bytes **no verifica** (no se trunca en silencio) |
+| PBKDF2   | PHC `$pbkdf2-sha256$i=<iter>$<sal>$<hash>` o `$pbkdf2-sha512$...` (también sin `i=`) | 1000 a 2.000.000 iteraciones                                                                                                  |
+| scrypt   | PHC `$scrypt$ln=<log2N>,r=<r>,p=<p>$<sal>$<hash>`                                    | `ln` ≤ 20, `r` ≤ 32, `p` ≤ 16 y memoria `128·N·r` ≤ 256 MiB (p. ej. `ln=18,r=8`; antes 1 GiB)                                 |
+| Argon2id | PHC `$argon2id$v=19$m=..,t=..,p=..$<sal>$<hash>`                                     | `m` ≤ 256 MiB, `t` ≤ 10, `p` ≤ 16                                                                                             |
 
 Sal y hash en base64 estándar o en el "adapted base64" de passlib (`.` en lugar de `+`), con o sin relleno.
+
+**Cambio de topes en 1.12 (O-2 del pentest).** bcrypt bajó de costo 15 a **14** y la memoria de scrypt de 1 GiB a **256 MiB**: con el tope anterior cada intento de login contra una cuenta importada podía costar ≈ 2,5 s de CPU o 1 GiB. Un hash ya importado fuera del tope nuevo deja de verificar (la persona entra por recuperación de contraseña); la importación lo rechaza con `password_hash_unsupported`. Además, las verificaciones de hashes heredados comparten un **limitador global** (`LEGACY_HASH_MAX_CONCURRENCY`, por defecto 2 a la vez; espera máxima `LEGACY_HASH_MAX_WAIT_MS`, por defecto 2000 ms): si no hay cupo, el login responde el mismo error genérico que una clave incorrecta, **sin sumar un fallo** a la cuenta. El Argon2id guardado también se verifica solo dentro de los topes. Tras el primer login correcto el hash se reescribe a Argon2id con los parámetros vigentes (`needsRehash`), y el limitador deja de intervenir para esa cuenta.
 
 **Reglas por fila.** Un usuario que **ya existe** en el tenant (aunque esté borrado) se **omite** (`skipped`) y nunca se pisa; un correo repetido dentro del mismo archivo cuenta una sola vez y el resto como `skipped`. Si el tenant aplica un ruleset de email al alta por administración, un correo denegado se rechaza (`email_not_allowed`). Cada usuario creado emite `user.created` con `origin: "import"` ([capítulo 14](14-eventos-webhooks.md)).
 

@@ -9,15 +9,16 @@ export type LegacyHashFormat = "argon2id" | "bcrypt" | "pbkdf2" | "scrypt";
 
 /** Topes anti-DoS de los parámetros declarados por el hash importado. */
 export const LEGACY_LIMITS = {
-  bcryptMaxCost: 15,
+  /** Costo máximo de bcrypt: 14 (≈ 1 s de CPU en JS); el 15 (≈ 2,5 s) ya no se acepta. */
+  bcryptMaxCost: 14,
   bcryptMaxPasswordBytes: 72,
   pbkdf2MinIterations: 1000,
   pbkdf2MaxIterations: 2_000_000,
   scryptMaxLn: 20,
   scryptMaxR: 32,
   scryptMaxP: 16,
-  /** Memoria de scrypt (128·N·r) máxima: 1 GiB. */
-  scryptMaxMemoryBytes: 1 << 30,
+  /** Memoria de scrypt (128·N·r) máxima: 256 MiB (p. ej. ln=18 con r=8). */
+  scryptMaxMemoryBytes: 1 << 28,
   argon2MaxMemoryKib: 262_144,
   argon2MaxTime: 10,
   argon2MaxParallelism: 16,
@@ -145,11 +146,110 @@ function derive(f: (cb: (e: Error | null, k: Buffer) => void) => void): Promise<
   });
 }
 
-/** Verifica contra un hash no-Argon2id (bcrypt, PBKDF2, scrypt). Cualquier fallo → `false`. */
+/** Se lanza cuando no hay cupo para otra verificación de hash heredado (saturación). */
+export class LegacyVerifyBusyError extends Error {
+  constructor() {
+    super("LEGACY_VERIFY_BUSY");
+    this.name = "LegacyVerifyBusyError";
+  }
+}
+
+export interface LegacyVerifyGateOptions {
+  /** Verificaciones heredadas simultáneas en todo el proceso (por defecto 2). */
+  readonly maxConcurrent?: number;
+  /** Espera máxima por un cupo, en ms (por defecto 2000). */
+  readonly maxWaitMs?: number;
+  /** Esperas encoladas como máximo; más allá se rechaza al instante (por defecto 16). */
+  readonly maxQueue?: number;
+}
+
+/**
+ * Limitador GLOBAL de verificaciones de hashes heredados: bcrypt/PBKDF2/scrypt de un hash importado
+ * cuestan órdenes de magnitud más que Argon2id con los parámetros vigentes, así que se acota cuántas
+ * corren a la vez y cuánto se espera; pasado el tope se rechaza con `LegacyVerifyBusyError`.
+ */
+export class LegacyVerifyGate {
+  #active = 0;
+  readonly #waiters: Array<() => void> = [];
+  #maxConcurrent: number;
+  #maxWaitMs: number;
+  #maxQueue: number;
+
+  constructor(options: LegacyVerifyGateOptions = {}) {
+    this.#maxConcurrent = Math.max(1, options.maxConcurrent ?? 2);
+    this.#maxWaitMs = Math.max(0, options.maxWaitMs ?? 2000);
+    this.#maxQueue = Math.max(0, options.maxQueue ?? 16);
+  }
+
+  configure(options: LegacyVerifyGateOptions): void {
+    if (options.maxConcurrent !== undefined)
+      this.#maxConcurrent = Math.max(1, options.maxConcurrent);
+    if (options.maxWaitMs !== undefined) this.#maxWaitMs = Math.max(0, options.maxWaitMs);
+    if (options.maxQueue !== undefined) this.#maxQueue = Math.max(0, options.maxQueue);
+  }
+
+  get active(): number {
+    return this.#active;
+  }
+
+  async run<T>(task: () => Promise<T>): Promise<T> {
+    await this.#acquire();
+    try {
+      return await task();
+    } finally {
+      this.#release();
+    }
+  }
+
+  #acquire(): Promise<void> {
+    if (this.#active < this.#maxConcurrent) {
+      this.#active += 1;
+      return Promise.resolve();
+    }
+    if (this.#waiters.length >= this.#maxQueue || this.#maxWaitMs === 0) {
+      return Promise.reject(new LegacyVerifyBusyError());
+    }
+    return new Promise<void>((resolve, reject) => {
+      const grant = (): void => {
+        clearTimeout(timer);
+        resolve(); // el cupo ya está contado: lo traspasa #release
+      };
+      const timer = setTimeout(() => {
+        const i = this.#waiters.indexOf(grant);
+        if (i >= 0) this.#waiters.splice(i, 1);
+        reject(new LegacyVerifyBusyError());
+      }, this.#maxWaitMs);
+      this.#waiters.push(grant);
+    });
+  }
+
+  #release(): void {
+    const next = this.#waiters.shift();
+    if (next === undefined) this.#active -= 1;
+    else next(); // traspasa el cupo sin soltarlo
+  }
+}
+
+/** Limitador del proceso; el servidor lo ajusta al arrancar con `configureLegacyVerification`. */
+export const legacyVerifyGate = new LegacyVerifyGate();
+
+export function configureLegacyVerification(options: LegacyVerifyGateOptions): void {
+  legacyVerifyGate.configure(options);
+}
+
+/**
+ * Verifica contra un hash no-Argon2id (bcrypt, PBKDF2, scrypt). Cualquier fallo → `false`; la única
+ * excepción es la saturación (`LegacyVerifyBusyError`), que el llamador distingue de una clave mala.
+ */
 export async function verifyLegacyPassword(hash: string, password: string): Promise<boolean> {
+  const p = parse(hash);
+  if (p === null || p.kind === "argon2id") return false;
+  return legacyVerifyGate.run(() => verifyParsed(p, hash, password));
+}
+
+async function verifyParsed(p: Parsed, hash: string, password: string): Promise<boolean> {
   try {
-    const p = parse(hash);
-    if (p === null || p.kind === "argon2id") return false;
+    if (p.kind === "argon2id") return false;
     const pw = utf8(password);
     if (p.kind === "bcrypt") {
       if (pw.length > LEGACY_LIMITS.bcryptMaxPasswordBytes) return false;
