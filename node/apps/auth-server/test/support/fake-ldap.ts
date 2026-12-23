@@ -43,7 +43,7 @@ interface LdapServerLike {
   close(cb: () => void): void;
 }
 
-export async function startFakeLdap(users: readonly LdapUser[]): Promise<FakeLdap> {
+export async function startFakeLdap(users: readonly LdapUser[], listenPort = 0): Promise<FakeLdap> {
   // El cast reconcilia los tipos desactualizados de ldapjs 3 con la superficie real que se usa.
   const server = createServer({}) as unknown as LdapServerLike;
   const binds: string[] = [];
@@ -72,7 +72,7 @@ export async function startFakeLdap(users: readonly LdapUser[]): Promise<FakeLda
     next();
   });
   await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
+    server.listen(listenPort, "127.0.0.1", resolve);
   });
   const port = server.address().port;
   return {

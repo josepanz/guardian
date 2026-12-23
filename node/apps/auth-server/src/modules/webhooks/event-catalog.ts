@@ -7,7 +7,7 @@
 export const EVENT_SCHEMA_VERSION = 1;
 
 /** Campos de `data` que son datos personales: documentados por evento (ver el capítulo 4b). */
-export type PiiField = "email" | "displayName";
+export type PiiField = "email" | "displayName" | "attributes";
 
 export interface EventDefinition {
   readonly type: string;
@@ -26,12 +26,14 @@ const ev = (
 
 /** Eventos de usuario que guardian produce hoy. `webhook.test` es el de prueba (no se suscribe). */
 export const EVENT_CATALOG: readonly EventDefinition[] = [
+  // `attributes` (oleada 22) son los atributos extensibles declarados por el tenant: pueden incluir los
+  // marcados `pii`; el endpoint receptor decide qué hace con ellos (no hay filtro por endpoint).
   ev(
     "user.created",
-    ["id", "email", "displayName", "status", "emailVerified", "origin"],
-    ["email", "displayName"],
+    ["id", "email", "displayName", "status", "emailVerified", "origin", "attributes"],
+    ["email", "displayName", "attributes"],
   ),
-  ev("user.updated", ["id", "changes", "status"]),
+  ev("user.updated", ["id", "changes", "status", "attributes"], ["attributes"]),
   ev("user.deleted", ["id"]),
   ev("user.restored", ["id", "status"]),
   ev("user.locked", ["id", "lockedUntil"]),
@@ -49,13 +51,16 @@ export const EVENT_CATALOG: readonly EventDefinition[] = [
   // Sesión revocada (oleada 20a): ids públicos, motivo cerrado y fecha; sin IP, user-agent ni tokens.
   ev("session.revoked", ["sessionId", "userId", "clientId", "reason", "at"]),
   // Cambio de un rol (oleada 21a): id público, nombre, tipo de cambio y permisos resultantes; sin usuarios.
-  ev("role.changed", ["id", "name", "change", "permissions", "at"]),
+  ev("role.changed", ["id", "name", "change", "permissions", "attributes", "at"]),
+  // Alta, baja o cambio de atributos de la membresía de una persona en un tenant (oleada 22): ids públicos,
+  // tipo de cambio cerrado (`added` | `removed` | `updated`) y los atributos de la membresía.
+  ev("membership.changed", ["userId", "change", "attributes", "at"], ["attributes"]),
 ];
 
 export const TEST_EVENT_TYPE = "webhook.test";
 export const TEST_EVENT: EventDefinition = ev(TEST_EVENT_TYPE, ["message"]);
 
-export const WILDCARDS: readonly string[] = ["user.*", "role.*"];
+export const WILDCARDS: readonly string[] = ["user.*", "role.*", "membership.*"];
 
 const BY_TYPE = new Map(EVENT_CATALOG.map((e) => [e.type, e]));
 

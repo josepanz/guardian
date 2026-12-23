@@ -3,6 +3,9 @@
 // `permissions` cuando se pide ese recurso. El identificador no se cambia (rompería a quienes lo
 // validan): se crea otro. Borrado lógico con restore (vuelve deshabilitado y sin asignaciones).
 import { useState, type SyntheticEvent } from "react";
+import { AttributeFields } from "../components/AttributeFields";
+import { readAttributes } from "../attributes/attribute-form";
+import { useAttributeDefs } from "../hooks/useAttributeDefs";
 import { text } from "../api/forms";
 import { query, tenantPath } from "../api/http";
 import { resource } from "../api/models";
@@ -27,7 +30,7 @@ import { ResourceDetail } from "./ResourceDetail";
 import { parsePermissionLines } from "./resource-draft";
 
 export function ResourcesPage() {
-  const { api, can, tenantId } = useSession();
+  const { api, can, tenantId, operatingTenant } = useSession();
   const { t } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const fetchPage = (c: string | undefined, includeDeleted: boolean) =>
@@ -40,6 +43,7 @@ export function ResourcesPage() {
     `resources:${tenantId}:${String(withDeleted)}`,
   );
   const [selected, setSelected] = useState<string | undefined>(undefined);
+  const attrDefs = useAttributeDefs("resource");
   const action = useAction();
   const base = (id: string): string => tenantPath(tenantId, `/resources/${encodeURIComponent(id)}`);
   const reload = (): void => {
@@ -51,12 +55,14 @@ export function ResourcesPage() {
     const form = event.currentTarget;
     const data = new FormData(form);
     const description = text(data, "description");
+    const attributes = readAttributes(attrDefs, data, undefined);
     const ok = await action.run(async () => {
       await api.post(tenantPath(tenantId, "/resources"), {
         identifier: text(data, "identifier"),
         name: text(data, "name"),
         ...(description === "" ? {} : { description }),
         permissions: parsePermissionLines(text(data, "permissions")),
+        ...(Object.keys(attributes).length > 0 ? { attributes } : {}),
       });
     }, t("resources.created"));
     if (ok) {
@@ -85,7 +91,7 @@ export function ResourcesPage() {
           ]}
         />
         <DataTable
-          caption={t("resources.caption", { tenant: tenantId })}
+          caption={t("resources.caption", { tenant: operatingTenant.name })}
           list={list}
           rowKey={(r) => r.id}
           columns={[
@@ -184,6 +190,7 @@ export function ResourcesPage() {
               hint={t("resources.addPermissionsHint")}
               help={t("help.resources.keys")}
             />
+            <AttributeFields defs={attrDefs} />
             <button className="gd-button" type="submit" disabled={action.busy}>
               {t("resources.create")}
             </button>

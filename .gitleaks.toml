@@ -19,6 +19,8 @@ paths = [
   '''.*\.(spec|test)\.tsx?$''',
   '''.*/test/.*''',
   '''.*/src/test/.*''',
+  # Recorrido Playwright: credenciales de una instancia local efímera de demo, no secretos reales.
+  '''node/e2e/walkthrough/.*\.walk\.ts$''',
   '''docs/.*''',
   '''.*\.md$''',
   '''pnpm-lock\.yaml$''',

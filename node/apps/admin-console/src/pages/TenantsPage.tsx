@@ -2,6 +2,7 @@
 // factor y modo MFA, y selección del tenant sobre el que opera el resto de la consola. Cambiar la
 // política MFA o crear tenants exige step-up: el aviso global ofrece reautenticar.
 import { useState, type SyntheticEvent } from "react";
+import { AttributesEditor } from "../components/AttributeFields";
 import { checked, text } from "../api/forms";
 import { page, record } from "../api/parse";
 import { query } from "../api/http";
@@ -62,7 +63,7 @@ function mfaPatch(current: Tenant, data: FormData): { mfa?: Record<string, unkno
 }
 
 export function TenantsPage() {
-  const { api, can, tenantId, setTenantId } = useSession();
+  const { api, can, tenantId, setOperatingTenant } = useSession();
   const { t } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
@@ -104,6 +105,9 @@ export function TenantsPage() {
       ...(typeof name === "string" && name.trim() !== current.name ? { name: name.trim() } : {}),
       ...(typeof status === "string" && status !== current.status ? { status } : {}),
       passkeyLogin: data.get("passkeyLogin") === "on",
+      ...((data.get("registrationEnabled") === "on") !== current.registrationEnabled
+        ? { registrationEnabled: data.get("registrationEnabled") === "on" }
+        : {}),
       ...(typeof profile === "string" && profile !== current.tokenProfile
         ? { tokenProfile: profile }
         : {}),
@@ -177,7 +181,7 @@ export function TenantsPage() {
                       className="gd-button gd-button--secondary"
                       disabled={row.id === tenantId}
                       onClick={() => {
-                        setTenantId(row.id);
+                        setOperatingTenant({ id: row.id, slug: row.slug, name: row.name });
                       }}
                     >
                       {row.id === tenantId
@@ -244,6 +248,12 @@ export function TenantsPage() {
               name="passkeyLogin"
               defaultChecked={editing.passkeyLogin}
             />
+            <Check
+              label={t("tenants.registrationEnabled")}
+              name="registrationEnabled"
+              defaultChecked={editing.registrationEnabled}
+            />
+            <p className="gd-hint">{t("tenants.registrationHint")}</p>
             <Select
               label={t("tenants.mfaMode")}
               name="mode"
@@ -272,6 +282,18 @@ export function TenantsPage() {
             </button>
           </form>
         </Section>
+      )}
+      {editing !== undefined && (
+        <AttributesEditor
+          key={`attrs-${editing.id}`}
+          entity="tenant"
+          owner={editing.id}
+          path=""
+          name={editing.name}
+          current={editing.attributes}
+          canWrite={can("tenants:update")}
+          onSaved={list.reload}
+        />
       )}
       {can("tenants:create") && (
         <Section title={t("tenants.new")}>

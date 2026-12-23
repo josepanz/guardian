@@ -27,7 +27,7 @@ import { useSession } from "../state/session";
 const ALGS = ["ES256", "EdDSA", "RS256"] as const;
 
 export function TrustedIssuersPage() {
-  const { api, can, tenantId } = useSession();
+  const { api, can, tenantId, operatingTenant } = useSession();
   const { t } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
@@ -165,7 +165,7 @@ export function TrustedIssuersPage() {
       <Section title={t("route.trusted-issuers")}>
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption={t("issuers.caption", { tenant: tenantId })}
+          caption={t("issuers.caption", { tenant: operatingTenant.name })}
           list={list}
           rowKey={(i) => i.id}
           columns={[

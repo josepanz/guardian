@@ -64,6 +64,7 @@ export class PasswordPolicyService {
       const res = await this.outbound.request(`${this.config.password.hibpApiUrl}/${prefix}`, {
         headers: { "Add-Padding": "true" },
         skipAllowlist: true,
+        purpose: "hibp",
       });
       if (res.status !== 200) throw new OutboundError("NETWORK");
       return Buffer.from(res.body)

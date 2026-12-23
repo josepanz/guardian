@@ -409,12 +409,36 @@ describe("auditoría de datos", () => {
     );
     expect(await screen.findByText("role-1")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Ver diff 11" }));
-    const diff = await screen.findByRole("table", { name: "Antes y después" });
+    const dialog = await screen.findByRole("dialog", { name: /Diff del cambio 11/ });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    await waitFor(() => {
+      expect(dialog).toHaveFocus();
+    });
+    const diff = within(dialog).getByRole("table", { name: "Antes y después" });
     expect(within(diff).getByText("vieja")).toBeInTheDocument();
     expect(within(diff).getByText("nueva")).toBeInTheDocument();
     expect(within(diff).queryByText("name")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cerrar diff" }));
     expect(screen.queryByRole("table", { name: "Antes y después" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver diff 11" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Ver diff 11" }));
+    await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("en un insert muestra todas las columnas con el antes vacío", async () => {
+    const user = userEvent.setup();
+    const ins = { ...entry, operation: "insert", changedColumns: [], oldData: null };
+    mount("/data-audit", (c) =>
+      c.path.startsWith(`${T}/data-audit`)
+        ? { status: 200, body: { items: [ins], nextBefore: null } }
+        : undefined,
+    );
+    await user.click(await screen.findByRole("button", { name: "Ver diff 11" }));
+    const diff = await screen.findByRole("table", { name: "Antes y después" });
+    expect(within(diff).getByText("name")).toBeInTheDocument();
+    expect(within(diff).getByText("description")).toBeInTheDocument();
   });
 
   it("verifica las cadenas: íntegras o rotas", async () => {

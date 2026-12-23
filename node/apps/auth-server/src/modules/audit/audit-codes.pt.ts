@@ -101,6 +101,11 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     name: "Solicitação aprovada",
     description: "Uma solicitação de aprovação foi aprovada ({{reason}}).",
   },
+  MAKER_CHECKER_APPROVAL_FAILED: {
+    name: "Aprovação sem efeito",
+    description:
+      "Tentou-se aprovar uma solicitação, mas não foi possível executá-la e ela segue pendente ({{reason}}).",
+  },
   MAKER_CHECKER_REJECTED: {
     name: "Solicitação rejeitada",
     description: "Uma solicitação de aprovação foi rejeitada ({{reason}}).",

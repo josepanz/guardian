@@ -162,9 +162,17 @@ export class WebhookDispatcherService {
       if (Number.isFinite(ra) && ra >= 0) retryAfterMs = ra * 1000;
     } catch (e) {
       if (!(e instanceof OutboundError)) throw e;
-      if (e.code !== "CIRCUIT_OPEN") this.metrics.attempt(0, Date.now() - started);
-      errorCode = e.code;
-      transient = RETRYABLE_ERRORS.has(e.code);
+      if (e.httpStatus !== undefined) {
+        // El receptor respondió (5xx o redirección): se guarda el estado HTTP real, no "red (0)".
+        status = e.httpStatus;
+        this.metrics.attempt(status, Date.now() - started);
+        errorCode = `HTTP_${String(status)}`;
+        transient = isRetryableStatus(status);
+      } else {
+        if (e.code !== "CIRCUIT_OPEN") this.metrics.attempt(0, Date.now() - started);
+        errorCode = e.code;
+        transient = RETRYABLE_ERRORS.has(e.code);
+      }
       if (e.code === "CIRCUIT_OPEN") {
         // No se intentó: no gasta un intento, se vuelve a mirar cuando el circuito se enfríe.
         await this.prisma.webhookDelivery.update({

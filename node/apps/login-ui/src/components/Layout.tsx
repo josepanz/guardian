@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useBranding } from "../branding/BrandingProvider";
 import { useI18n } from "../i18n/I18nProvider";
 import type { ScreenId } from "../branding/screens";
+import { LanguageSelect } from "./LanguageSelect";
 
 export function Layout(props: {
   readonly title: string;
@@ -32,6 +33,7 @@ export function Layout(props: {
       <a className="gd-skip-link" href="#main">
         {t("app.skip")}
       </a>
+      <LanguageSelect />
       <main id="main" className={props.wide === true ? "gd-card gd-card--wide" : "gd-card"}>
         {logoUrl !== undefined && <img className="gd-logo" src={logoUrl} alt={name ?? ""} />}
         <h1 className="gd-title" ref={heading} tabIndex={-1}>

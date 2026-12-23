@@ -187,6 +187,8 @@ Los estados públicos son 400, 401, 403, 404, 405, 409, 413, 415, 422, 429 y 503
 
 Públicos, `Cache-Control: public, max-age=300`. El segundo es el RFC 8414 (sin los campos exclusivos de OIDC). Anuncian solo lo implementado.
 
+**`ui_locales`:** lista separada por espacios en orden de preferencia (`pt-BR fr en`); se compara la parte primaria de cada etiqueta contra la lista cerrada `es`/`en`/`pt` (máx. 256 caracteres). El primero soportado se guarda con la interacción y se agrega como `lang` a las redirecciones a login-ui (`/login?interaction_id=…&lang=pt`); si ninguno está soportado, no se agrega nada y login-ui usa su propia detección. Un idioma elegido a mano en la pantalla prevalece sobre el del navegador pero no sobre el `lang` explícito de la URL.
+
 ```bash
 curl -s https://auth.example.com/.well-known/openid-configuration
 ```
@@ -293,6 +295,7 @@ Inicia authorization code con **PKCE S256 obligatorio**. Siempre responde `302`;
 | `prompt`                                  | No            | `none`, `login`, `consent`, `select_account` (`none` no se combina con otros)     |
 | `max_age`                                 | No            | Entero; exige autenticación más reciente                                          |
 | `acr_values`                              | No            | `urn:guardian:acr:1`, `:2` o `:3`                                                 |
+| `ui_locales`                              | No            | Idiomas preferidos (OIDC Core §3.1.2.1); el primero en `es`/`en`/`pt` se propaga  |
 | `resource` / `audience`                   | No            | Audiencia del access token (RFC 8707); un recurso registrado agrega `permissions` |
 | `dpop_jkt`                                | No            | Thumbprint DPoP de 43 caracteres base64url                                        |
 | `request_uri`                             | No            | Referencia obtenida en `/oauth2/par`                                              |
@@ -527,7 +530,7 @@ curl -s https://auth.example.com/userinfo -H "Authorization: Bearer EXAMPLE_ACCE
 { "sub": "usr_EXAMPLE", "email": "ana@example.com", "email_verified": true, "name": "Ana Pérez" }
 ```
 
-`email` y `email_verified` solo con el scope `email`; `name` solo con `profile`. Errores: 401 `invalid_token` con `WWW-Authenticate: Bearer realm="guardian"`, o `DPoP error="invalid_token"` / `DPoP error="invalid_dpop_proof"`.
+`email` y `email_verified` solo con el scope `email`; `name` solo con `profile`. Los atributos extensibles que declaran un `claim` salen bajo el objeto `ext` si el token trae el scope del campo (y el nombre está en `GUARDIAN_MAPPED_CLAIMS_ALLOWED`): `{ "ext": { "dept": "ventas" } }`; nunca como claims de primer nivel ([15.2.5](15-extender-guardian.md)). Errores: 401 `invalid_token` con `WWW-Authenticate: Bearer realm="guardian"`, o `DPoP error="invalid_token"` / `DPoP error="invalid_dpop_proof"`.
 
 ### GET /oauth2/logout (RP-initiated)
 
@@ -802,7 +805,7 @@ curl -sS https://auth.example.com/v1/native/login/start \
        "code_challenge_method":"S256","state":"st-1","nonce":"n-1"}'
 ```
 
-Cuerpo: `client_id` y `redirect_uri` (exacta, o loopback con puerto variable), `code_challenge` (43 a 128) y `code_challenge_method` (**solo `S256`**) son obligatorios; `scope`, `state`, `nonce`, `acr_values` y `prompt` (`login`; `none` da `login_required`; `consent` y `select_account` no existen sin pantallas) son opcionales; `ui_locales` se acepta y se ignora.
+Cuerpo: `client_id` y `redirect_uri` (exacta, o loopback con puerto variable), `code_challenge` (43 a 128) y `code_challenge_method` (**solo `S256`**) son obligatorios; `scope`, `state`, `nonce`, `acr_values` y `prompt` (`login`; `none` da `login_required`; `consent` y `select_account` no existen sin pantallas) son opcionales; `ui_locales` se acepta y se ignora (solo aplica al `/authorize` de navegador).
 
 ```json
 {
@@ -935,13 +938,14 @@ El descubrimiento (`/.well-known/openid-configuration`) **no** publica este endp
 
 `:slug` es el slug del tenant. Requieren `Origin`/`Sec-Fetch-Site` válidos y rate limit estricto. Las respuestas son idénticas exista o no la cuenta (anti-enumeración).
 
-| Ruta                           | Cuerpo                                                                                                              | Respuesta                                                                                                                                                                                                                                                  |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET `/legal`                   | n/a                                                                                                                 | `{ "documents": [...] }` vigentes (mismo formato que `terms`, bloqueantes e informativos). **404** si el registro está apagado                                                                                                                             |
-| POST `/register`               | `email` (máx. 254), `password` (máx. 512), `displayName?` (máx. 100), `acceptedDocuments?` (ids públicos, hasta 10) | `202 {}`. Captcha de acción `register` si el tenant lo exige. Con documentos obligatorios vigentes, **422** `TERMS_REQUIRED` (`reasons: ["documents"]`) si `acceptedDocuments` no los cubre todos; se exige igual exista o no la cuenta (anti-enumeración) |
-| POST `/verify-email`           | `token` (16 a 128)                                                                                                  | `204`                                                                                                                                                                                                                                                      |
-| POST `/password-reset/request` | `email`                                                                                                             | `202 {}`. Captcha de acción `reset` si el tenant lo exige                                                                                                                                                                                                  |
-| POST `/password-reset/confirm` | `token` (16 a 128), `password` (máx. 512)                                                                           | `204`                                                                                                                                                                                                                                                      |
+| Ruta                           | Cuerpo                                                                                                                                                                     | Respuesta                                                                                                                                                                                                                                                  |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET `/register-fields`         | n/a                                                                                                                                                                        | `{ fields }`: campos extensibles `editableBy: self` **obligatorios** que pide el alta (404 si el registro está apagado)                                                                                                                                    |
+| GET `/legal`                   | n/a                                                                                                                                                                        | `{ "documents": [...] }` vigentes (mismo formato que `terms`, bloqueantes e informativos). **404** si el registro está apagado                                                                                                                             |
+| POST `/register`               | `email` (máx. 254), `password` (máx. 512), `displayName?` (máx. 100), `acceptedDocuments?` (ids públicos, hasta 10), `attributes?` (atributos `editableBy: self`, cap. 15) | `202 {}`. Captcha de acción `register` si el tenant lo exige. Con documentos obligatorios vigentes, **422** `TERMS_REQUIRED` (`reasons: ["documents"]`) si `acceptedDocuments` no los cubre todos; se exige igual exista o no la cuenta (anti-enumeración) |
+| POST `/verify-email`           | `token` (16 a 128)                                                                                                                                                         | `204`                                                                                                                                                                                                                                                      |
+| POST `/password-reset/request` | `email`                                                                                                                                                                    | `202 {}`. Captcha de acción `reset` si el tenant lo exige. El token y el correo se emiten fuera de la respuesta (el tiempo no revela si la cuenta existe)                                                                                                  |
+| POST `/password-reset/confirm` | `token` (16 a 128), `password` (máx. 512)                                                                                                                                  | `204`                                                                                                                                                                                                                                                      |
 
 La contraseña nueva se valida contra la política (largo, HIBP si `HIBP_ENABLED`): si no cumple, **422** con `{code, reasons}`. TTL de los tokens: `EMAIL_VERIFICATION_TTL_SECONDS` y `PASSWORD_RESET_TTL_SECONDS`.
 
@@ -1005,6 +1009,7 @@ WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values="u
 | -------------------------------------- | ------------------------------------------ | -------------------------------------------------------- |
 | GET `/v1/me`                           | n/a                                        | Perfil (abajo)                                           |
 | PATCH `/v1/me`                         | `{displayName}` (1 a 100 caracteres)       | `{displayName}` (normalizado)                            |
+| PATCH `/v1/me/attributes`              | `{attributes}` (solo `editableBy: self`)   | `{fields, values}` (abajo)                               |
 | GET `/v1/me/legal`                     | n/a                                        | Términos aceptados y pendientes (abajo)                  |
 | POST `/v1/me/factors/totp`             | n/a                                        | `{factorId, otpauthUri, secret}`                         |
 | POST `/v1/me/factors/totp/confirm`     | `{factorId, code}`                         | `{recoveryCodes?}`                                       |
@@ -1043,9 +1048,30 @@ curl -s https://auth.example.com/v1/me -H "Authorization: Bearer EXAMPLE_ACCESS_
     "factors": [],
     "recoveryRemaining": 8,
     "passkeyLogin": true
+  },
+  "attributes": {
+    "fields": [
+      {
+        "key": "nickname",
+        "label": { "es": "Apodo", "en": "Nickname", "pt": "Apelido" },
+        "type": "string",
+        "required": false,
+        "options": [],
+        "maxLength": 12,
+        "min": null,
+        "max": null
+      }
+    ],
+    "values": { "nickname": "ana" }
   }
 }
 ```
+
+`attributes` (oleada 22) lleva **solo** los campos extensibles que el tenant declaró `editableBy: self` y su valor; los de administración no se ven. Vacío si no hay ninguno. Es lo que lee `sessionAttributes` de `guardian-react`.
+
+#### PATCH /v1/me/attributes: editar los datos adicionales
+
+Cuerpo `{ "attributes": { "nickname": "anita", "pais": null } }`: parche (un campo con `null` se borra salvo que sea obligatorio). Responde `200 { fields, values }` con lo vigente. Solo acepta los campos `editableBy: self`: editar otro es **422** `ATTRIBUTES_INVALID` con la razón `<clave>.readonly`, una clave no declarada `<clave>.unknown`, y el resto de las razones cerradas por campo de [15.2.3](15-extender-guardian.md). Límite de tasa estricto; queda auditado (`me.attributes.update`) y emite `user.updated` con los atributos.
 
 Vencimiento de la contraseña: `passwordExpiresAt` y `passwordDaysRemaining` aparecen solo si `PASSWORD_MAX_AGE_DAYS` > 0 y la cuenta tiene contraseña local; `passwordExpiryWarning` es `true` cuando además `PASSWORD_EXPIRY_WARNING_DAYS` > 0 y quedan esos días o menos (es lo que usa "Mi cuenta" para su banner). `missingName` es `true` si `displayName` es nulo o está en blanco.
 

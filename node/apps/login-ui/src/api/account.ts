@@ -3,6 +3,7 @@
 // renovación transparente) y valida con type guards todo lo que vuelve; el cuerpo de un error
 // nunca se muestra. Un 401 con `insufficient_user_authentication` (RFC 9470) se traduce a
 // `StepUpRequiredError`, con el `acr` y el `max_age` que hay que pedir al reautenticar.
+import { parseSelfFields, parseValues, type SelfField } from "./attributes";
 import { parseLegalDocuments, type FactorType, type LegalDocument } from "./client";
 
 export interface StepUpChallenge {
@@ -50,6 +51,11 @@ export interface Me {
   readonly passwordExpiryWarning: boolean;
   /** El usuario no tiene nombre para mostrar. */
   readonly missingName: boolean;
+  /** Atributos extensibles que la persona puede editar (`editableBy: self`) y sus valores. */
+  readonly attributes: {
+    readonly fields: readonly SelfField[];
+    readonly values: Readonly<Record<string, unknown>>;
+  };
   readonly tenant: { readonly slug: string; readonly name: string };
   readonly mfa: {
     readonly mode: "off" | "optional" | "required";
@@ -124,6 +130,9 @@ function parseMe(v: unknown): Me | undefined {
     hasPassword: v.hasPassword === true,
     passwordExpiryWarning: v.passwordExpiryWarning === true,
     missingName: v.missingName === true,
+    attributes: isRecord(v.attributes)
+      ? { fields: parseSelfFields(v.attributes.fields), values: parseValues(v.attributes.values) }
+      : { fields: [], values: {} },
     ...(typeof v.passwordExpiresAt === "string" ? { passwordExpiresAt: v.passwordExpiresAt } : {}),
     ...(typeof v.passwordDaysRemaining === "number" &&
     Number.isInteger(v.passwordDaysRemaining) &&
@@ -159,7 +168,7 @@ async function reasonsOf(res: Response): Promise<readonly string[]> {
     const body: unknown = await res.json();
     return isRecord(body) && Array.isArray(body.reasons)
       ? (body.reasons as unknown[]).filter(
-          (r): r is string => typeof r === "string" && /^[a-z_]{1,40}$/.test(r),
+          (r): r is string => typeof r === "string" && /^[a-z][A-Za-z0-9_.]{0,80}$/.test(r),
         )
       : [];
   } catch {
@@ -234,6 +243,18 @@ export class AccountApi {
         : [],
     );
     return { accepted, pending: parseLegalDocuments(b.pending) };
+  }
+
+  /** Edita los atributos `editableBy: self` (parche; `null` borra un campo). 422 = razones por campo. */
+  async updateAttributes(
+    patch: Readonly<Record<string, unknown>>,
+  ): Promise<{ fields: readonly SelfField[]; values: Readonly<Record<string, unknown>> }> {
+    const b = await this.#call("/v1/me/attributes", {
+      method: "PATCH",
+      body: JSON.stringify({ attributes: patch }),
+    });
+    if (!isRecord(b)) throw new AccountError(502);
+    return { fields: parseSelfFields(b.fields), values: parseValues(b.values) };
   }
 
   /** Edita el nombre para mostrar (el email no se edita). 400 = nombre inválido. */

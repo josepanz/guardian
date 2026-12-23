@@ -34,6 +34,8 @@ import {
   PageQuery,
   UpdatePermissionDto,
   UpdateTenantDto,
+  MembershipDto,
+  UpdateMembershipDto,
 } from "./admin-dto";
 
 /** Antigüedad máxima de la autenticación para operaciones sensibles (step-up). */
@@ -169,8 +171,23 @@ export class AdminMembershipsController {
   @Put(":userId")
   @HttpCode(204)
   @RequirePermissions("memberships:create")
-  add(@CurrentAdmin() admin: AdminPrincipal, @Param("userId") userId: string): Promise<void> {
-    return this.memberships.add(admin, userId);
+  add(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("userId") userId: string,
+    @Body() dto: MembershipDto,
+  ): Promise<void> {
+    return this.memberships.add(admin, userId, dto.attributes);
+  }
+
+  /** Parche de los atributos extensibles de la membresía (`null` borra un campo). */
+  @Patch(":userId")
+  @RequirePermissions("memberships:update")
+  update(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("userId") userId: string,
+    @Body() dto: UpdateMembershipDto,
+  ): Promise<MembershipView> {
+    return this.memberships.updateAttributes(admin, userId, dto.attributes);
   }
 
   @Delete(":userId")

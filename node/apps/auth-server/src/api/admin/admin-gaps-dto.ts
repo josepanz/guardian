@@ -142,6 +142,11 @@ export class CreateOAuthClientDto {
   @IsOptional()
   @IsObject()
   publicJwk?: Record<string, unknown>;
+
+  /** Atributos extensibles (oleada 22): solo claves declaradas por el tenant; `null` borra un campo. */
+  @IsOptional()
+  @IsObject()
+  attributes?: Record<string, unknown>;
 }
 
 /** `type` y `tokenEndpointAuthMethod` no cambian: un cliente se crea de nuevo (whitelist los rechaza). */
@@ -155,6 +160,11 @@ export class UpdateOAuthClientDto {
   @IsOptional()
   @IsObject()
   attestation?: Record<string, unknown> | null;
+
+  /** Atributos extensibles (oleada 22): solo claves declaradas por el tenant; `null` borra un campo. */
+  @IsOptional()
+  @IsObject()
+  attributes?: Record<string, unknown>;
 
   @IsOptional()
   @IsString()
@@ -468,7 +478,7 @@ export class WebhookStatusDto {
 // ------------------------------------------------------------------ reglas map
 
 const OPERATORS = ["equals", "suffix", "glob", "regex"] as const;
-const ACTIONS = ["assign_role", "add_claim"] as const;
+const ACTIONS = ["assign_role", "add_claim", "set_attribute"] as const;
 
 export class CreateMapRuleDto {
   @IsString()
@@ -485,7 +495,7 @@ export class CreateMapRuleDto {
   @IsIn(ACTIONS)
   action!: (typeof ACTIONS)[number];
 
-  /** `assign_role`: id público del rol; `add_claim`: nombre del claim (en la allowlist). */
+  /** `assign_role`: id público del rol; `add_claim`: nombre del claim (en la allowlist); `set_attribute`: clave del atributo extensible del usuario. */
   @IsString()
   @MaxLength(64)
   target!: string;

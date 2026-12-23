@@ -26,6 +26,9 @@ const es = {
   "tenants.status.active": "Activo",
   "tenants.status.suspended": "Suspendido",
   "tenants.passkeyLogin": "Login sin contraseña con passkey",
+  "tenants.registrationEnabled": "Permitir que las personas creen su cuenta (autoregistro)",
+  "tenants.registrationHint":
+    'Con el autoregistro apagado (por defecto) el login no ofrece "Crear cuenta" y el registro responde 404.',
   "tenants.mfaMode": "Modo MFA",
   "tenants.mfa.factors": "Factores permitidos (ninguno tildado = sin cambios)",
   "tenants.mfa.role": "Rol con política propia (opcional)",
@@ -73,7 +76,7 @@ const es = {
   "users.import.title": "Importar usuarios",
   "users.import.hint":
     'Subí un archivo JSON con hasta {max} usuarios (una lista o {"users": [...]}). Cada fila lleva username, y opcionalmente email, name, phone, passwordHash, emailVerified y roles. Los hashes heredados (bcrypt, PBKDF2, scrypt) se migran a Argon2id en el primer ingreso. Pide confirmar con MFA.',
-  "users.import.file": "Archivo JSON",
+  "users.import.file": "Archivo (JSON o CSV)",
   "users.import.dryRun": "Simulación (valida sin crear nada)",
   "users.import.button": "Importar",
   "users.import.noFile": "Elegí un archivo JSON.",
@@ -113,6 +116,15 @@ const es = {
   "roles.deleteRow": "Eliminar {name}",
   "roles.deleted": "Rol eliminado.",
   "roles.permissionsLabel": "Permisos (uno por línea o separados por coma)",
+  "roles.picker.legend": "Permisos del catálogo",
+  "roles.picker.filter": "Filtrar permisos",
+  "roles.picker.loading": "Cargando el catálogo de permisos…",
+  "roles.picker.empty": "Ningún permiso coincide con el filtro.",
+  "roles.picker.wildcard": "todas las acciones",
+  "roles.picker.selected": "{count} seleccionados",
+  "roles.picker.extra": "Fuera del catálogo",
+  "roles.picker.fallback":
+    "No se pudo cargar el catálogo de permisos: escribí las claves a mano (formato recurso:acción, una por línea o separadas por coma).",
   "roles.savePermissions": "Guardar permisos",
   "roles.mfa.title": "Política MFA de {name}",
   "roles.mfa.hint":
@@ -229,6 +241,9 @@ const en: Pack<typeof es>["en"] = {
   "tenants.status.active": "Active",
   "tenants.status.suspended": "Suspended",
   "tenants.passkeyLogin": "Passwordless login with passkey",
+  "tenants.registrationEnabled": "Let people create their own account (self-registration)",
+  "tenants.registrationHint":
+    'With self-registration off (the default) the login does not offer "Create account" and sign-up answers 404.',
   "tenants.mfaMode": "MFA mode",
   "tenants.mfa.factors": "Allowed factors (none checked = no changes)",
   "tenants.mfa.role": "Role with its own policy (optional)",
@@ -275,7 +290,7 @@ const en: Pack<typeof es>["en"] = {
   "users.import.title": "Import users",
   "users.import.hint":
     'Upload a JSON file with up to {max} users (a list or {"users": [...]}). Each row has username, and optionally email, name, phone, passwordHash, emailVerified and roles. Legacy hashes (bcrypt, PBKDF2, scrypt) are migrated to Argon2id on first sign-in. Requires MFA confirmation.',
-  "users.import.file": "JSON file",
+  "users.import.file": "File (JSON or CSV)",
   "users.import.dryRun": "Dry run (validate without creating anything)",
   "users.import.button": "Import",
   "users.import.noFile": "Choose a JSON file.",
@@ -314,6 +329,15 @@ const en: Pack<typeof es>["en"] = {
   "roles.deleteRow": "Delete {name}",
   "roles.deleted": "Role deleted.",
   "roles.permissionsLabel": "Permissions (one per line or comma-separated)",
+  "roles.picker.legend": "Catalog permissions",
+  "roles.picker.filter": "Filter permissions",
+  "roles.picker.loading": "Loading the permission catalog…",
+  "roles.picker.empty": "No permission matches the filter.",
+  "roles.picker.wildcard": "all actions",
+  "roles.picker.selected": "{count} selected",
+  "roles.picker.extra": "Outside the catalog",
+  "roles.picker.fallback":
+    "The permission catalog could not be loaded: type the keys by hand (resource:action format, one per line or comma-separated).",
   "roles.savePermissions": "Save permissions",
   "roles.mfa.title": "MFA policy of {name}",
   "roles.mfa.hint":
@@ -428,6 +452,9 @@ const pt: Pack<typeof es>["pt"] = {
   "tenants.status.active": "Ativo",
   "tenants.status.suspended": "Suspenso",
   "tenants.passkeyLogin": "Login sem senha com passkey",
+  "tenants.registrationEnabled": "Permitir que as pessoas criem a própria conta (autorregistro)",
+  "tenants.registrationHint":
+    'Com o autorregistro desligado (padrão) o login não oferece "Criar conta" e o cadastro responde 404.',
   "tenants.mfaMode": "Modo MFA",
   "tenants.mfa.factors": "Fatores permitidos (nenhum marcado = sem alterações)",
   "tenants.mfa.role": "Papel com política própria (opcional)",
@@ -474,7 +501,7 @@ const pt: Pack<typeof es>["pt"] = {
   "users.import.title": "Importar usuários",
   "users.import.hint":
     'Envie um arquivo JSON com até {max} usuários (uma lista ou {"users": [...]}). Cada linha tem username e, opcionalmente, email, name, phone, passwordHash, emailVerified e roles. Os hashes legados (bcrypt, PBKDF2, scrypt) são migrados para Argon2id no primeiro acesso. Exige confirmação com MFA.',
-  "users.import.file": "Arquivo JSON",
+  "users.import.file": "Arquivo (JSON ou CSV)",
   "users.import.dryRun": "Simulação (valida sem criar nada)",
   "users.import.button": "Importar",
   "users.import.noFile": "Escolha um arquivo JSON.",
@@ -513,6 +540,15 @@ const pt: Pack<typeof es>["pt"] = {
   "roles.deleteRow": "Excluir {name}",
   "roles.deleted": "Papel excluído.",
   "roles.permissionsLabel": "Permissões (uma por linha ou separadas por vírgula)",
+  "roles.picker.legend": "Permissões do catálogo",
+  "roles.picker.filter": "Filtrar permissões",
+  "roles.picker.loading": "Carregando o catálogo de permissões…",
+  "roles.picker.empty": "Nenhuma permissão corresponde ao filtro.",
+  "roles.picker.wildcard": "todas as ações",
+  "roles.picker.selected": "{count} selecionadas",
+  "roles.picker.extra": "Fora do catálogo",
+  "roles.picker.fallback":
+    "Não foi possível carregar o catálogo de permissões: digite as chaves à mão (formato recurso:ação, uma por linha ou separadas por vírgula).",
   "roles.savePermissions": "Salvar permissões",
   "roles.mfa.title": "Política MFA de {name}",
   "roles.mfa.hint":

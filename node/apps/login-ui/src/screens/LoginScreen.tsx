@@ -13,6 +13,7 @@ import { ProviderIcon } from "../components/ProviderIcon";
 import { ScreenScope } from "../components/ScreenScope";
 import { Layout } from "../components/Layout";
 import { useI18n } from "../i18n/I18nProvider";
+import { screenLink } from "../links";
 import { targetFor } from "../navigation";
 
 type FederationSource = InteractionView["federation"][number];
@@ -44,7 +45,7 @@ export function LoginScreen(props: {
   readonly go: (url: string) => void;
 }) {
   const { api, interactionId, navigate, go } = props;
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { setTenant } = useBranding();
   const [view, setView] = useState<InteractionView | undefined>(undefined);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -264,10 +265,14 @@ export function LoginScreen(props: {
         </section>
       )}
       <nav className="gd-links">
-        <a href={`/reset?tenant=${encodeURIComponent(view.tenant.slug)}`}>{t("login.forgot")}</a>
-        <a href={`/register?tenant=${encodeURIComponent(view.tenant.slug)}`}>
-          {t("login.register")}
+        <a href={screenLink("/reset", { interactionId, tenant: view.tenant.slug, lang })}>
+          {t("login.forgot")}
         </a>
+        {view.registrationEnabled && (
+          <a href={screenLink("/register", { interactionId, tenant: view.tenant.slug, lang })}>
+            {t("login.register")}
+          </a>
+        )}
       </nav>
     </Layout>
   );

@@ -216,9 +216,30 @@ describe("error genérico, rutas reservadas y logout", () => {
     expect(screen.getByText(/Código de referencia: a{32}/)).toBeInTheDocument();
   });
 
-  it("rutas desconocidas y /login sin interaction_id caen en el error genérico", () => {
-    setup({ pathname: "/login" }, () => undefined);
+  it("rutas desconocidas caen en el error genérico", () => {
+    setup({ pathname: "/no-existe" }, () => undefined);
     expect(screen.getByRole("heading", { level: 1, name: "Algo salió mal" })).toBeInTheDocument();
+  });
+
+  it("/login sin interaction_id explica cómo empezar y solo ofrece Mi cuenta (sin open redirect)", () => {
+    const { calls } = setup(
+      {
+        pathname: "/login",
+        search: "?next=https://evil.example.com&redirect_uri=//evil.example.com",
+      },
+      () => undefined,
+    );
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Iniciá sesión desde la aplicación" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ir a Mi cuenta" })).toHaveAttribute(
+      "href",
+      "/account?lang=es",
+    );
+    for (const a of document.querySelectorAll("a")) {
+      expect(a.getAttribute("href")).not.toMatch(/evil|^\/\/|^[a-z]+:/i);
+    }
+    expect(calls).toHaveLength(0);
   });
 
   it.each(["mfa", "stepup", "mfa/enroll"])(

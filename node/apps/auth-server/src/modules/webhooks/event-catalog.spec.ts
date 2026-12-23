@@ -18,10 +18,22 @@ describe("catálogo de eventos de webhook", () => {
     }
   });
 
-  it("solo user.created lleva datos personales y están declarados", () => {
+  it("solo lo que lleva datos personales los declara (correo, nombre y atributos extensibles)", () => {
     const withPii = EVENT_CATALOG.filter((e) => e.pii.length > 0).map((e) => e.type);
-    expect(withPii).toEqual(["user.created"]);
-    expect(definitionOf("user.created")?.pii).toEqual(["email", "displayName"]);
+    expect(withPii).toEqual(["user.created", "user.updated", "membership.changed"]);
+    expect(definitionOf("user.created")?.pii).toEqual(["email", "displayName", "attributes"]);
+    expect(definitionOf("user.updated")?.pii).toEqual(["attributes"]);
+  });
+
+  it("membership.changed existe y se suscribe por familia", () => {
+    expect(definitionOf("membership.changed")?.fields).toEqual([
+      "userId",
+      "change",
+      "attributes",
+      "at",
+    ]);
+    expect(SUBSCRIBABLE).toContain("membership.*");
+    expect(subscribes(["membership.*"], "membership.changed")).toBe(true);
   });
 
   it("webhook.test existe como evento pero no se puede suscribir", () => {

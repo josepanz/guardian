@@ -4,7 +4,7 @@
 // activa no se retira: primero se rota. Nunca se muestra material privado. Exige step-up.
 import { items } from "../api/parse";
 import { signingKey } from "../api/models";
-import { ActionStatus, ConfirmButton, Section } from "../components/ui";
+import { ActionStatus, ConfirmButton, Section, TableScroll } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
@@ -28,57 +28,59 @@ export function SigningKeysPage() {
     <Section title={t("signingKeys.title")}>
       <ActionStatus action={action} />
       {list.error !== undefined && <p role="alert">{list.error}</p>}
-      <table className="gd-table">
-        <caption>{t("signingKeys.caption")}</caption>
-        <thead>
-          <tr>
-            <th scope="col">kid</th>
-            <th scope="col">{t("signingKeys.col.alg")}</th>
-            <th scope="col">{t("signingKeys.col.state")}</th>
-            <th scope="col">{t("signingKeys.col.activation")}</th>
-            <th scope="col">{t("signingKeys.col.published")}</th>
-            <th scope="col">{t("signingKeys.col.publishedUntil")}</th>
-            <th scope="col">{t("signingKeys.col.actions")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {list.items.map((k) => (
-            <tr key={k.kid}>
-              <td>
-                <code>{k.kid}</code>
-              </td>
-              <td>{k.alg}</td>
-              <td>
-                {k.state === "pending"
-                  ? t("signingKeys.state.pending")
-                  : k.state === "active"
-                    ? t("signingKeys.state.active")
-                    : t("signingKeys.state.retired")}
-              </td>
-              <td>{when(k.activatedAt)}</td>
-              <td>{k.published ? t("signingKeys.yes") : t("signingKeys.no")}</td>
-              <td>{when(k.verifyUntil)}</td>
-              <td>
-                {can("signing-keys:retire") && k.state !== "active" && k.published && (
-                  <ConfirmButton
-                    label={t("signingKeys.retire", { kid: k.kid })}
-                    onConfirm={() => {
-                      void action
-                        .run(async () => {
-                          await api.post(
-                            `/v1/admin/signing-keys/${encodeURIComponent(k.kid)}/retire`,
-                            {},
-                          );
-                        }, t("signingKeys.retired"))
-                        .then(reload);
-                    }}
-                  />
-                )}
-              </td>
+      <TableScroll>
+        <table className="gd-table">
+          <caption>{t("signingKeys.caption")}</caption>
+          <thead>
+            <tr>
+              <th scope="col">kid</th>
+              <th scope="col">{t("signingKeys.col.alg")}</th>
+              <th scope="col">{t("signingKeys.col.state")}</th>
+              <th scope="col">{t("signingKeys.col.activation")}</th>
+              <th scope="col">{t("signingKeys.col.published")}</th>
+              <th scope="col">{t("signingKeys.col.publishedUntil")}</th>
+              <th scope="col">{t("signingKeys.col.actions")}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {list.items.map((k) => (
+              <tr key={k.kid}>
+                <td>
+                  <code>{k.kid}</code>
+                </td>
+                <td>{k.alg}</td>
+                <td>
+                  {k.state === "pending"
+                    ? t("signingKeys.state.pending")
+                    : k.state === "active"
+                      ? t("signingKeys.state.active")
+                      : t("signingKeys.state.retired")}
+                </td>
+                <td>{when(k.activatedAt)}</td>
+                <td>{k.published ? t("signingKeys.yes") : t("signingKeys.no")}</td>
+                <td>{when(k.verifyUntil)}</td>
+                <td>
+                  {can("signing-keys:retire") && k.state !== "active" && k.published && (
+                    <ConfirmButton
+                      label={t("signingKeys.retire", { kid: k.kid })}
+                      onConfirm={() => {
+                        void action
+                          .run(async () => {
+                            await api.post(
+                              `/v1/admin/signing-keys/${encodeURIComponent(k.kid)}/retire`,
+                              {},
+                            );
+                          }, t("signingKeys.retired"))
+                          .then(reload);
+                      }}
+                    />
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
       {list.loading && <p>{t("common.loading")}</p>}
       {can("signing-keys:rotate") && (
         <ConfirmButton

@@ -26,6 +26,8 @@ import { PolicyViolationException } from "../../common/http/problem.exceptions";
 import { ClockService } from "../../core/crypto/clock.service";
 import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
+import type { AttributeMap } from "../attributes/attribute-rules";
+import { AttributesService, toJson, type SelfFieldView } from "../attributes/attributes.service";
 import { ACR_MFA } from "../mfa/acr";
 import type { FactorKind } from "../mfa/mfa-policy";
 import { LegalService, type MyLegalView } from "../legal/legal.service";
@@ -72,6 +74,11 @@ export interface MeView {
   readonly passwordExpiryWarning: boolean;
   /** `true` si el usuario no tiene nombre para mostrar. */
   readonly missingName: boolean;
+  /** Atributos extensibles que la persona puede editar (`editableBy: self`) y sus valores (oleada 22). */
+  readonly attributes: {
+    readonly fields: readonly SelfFieldView[];
+    readonly values: AttributeMap;
+  };
 }
 
 export interface SessionView {
@@ -116,6 +123,7 @@ export class SelfServiceService {
     private readonly notices: AccountNoticesService,
     private readonly events: WebhookEventsService,
     private readonly legalDocs: LegalService,
+    private readonly attributeDefs: AttributesService,
   ) {}
 
   private async actor(p: SelfPrincipal): Promise<Actor> {
@@ -189,7 +197,45 @@ export class SelfServiceService {
       session: { id: p.sessionId, acr: p.acr, authTime: p.authTime },
       mfa: await this.mfa.describeSelf(user, tenant),
       ...(await this.notices.forUser(user)),
+      attributes: (await this.attributeDefs.forEntity(tenant.id, "user")).selfView(user.attributes),
     };
+  }
+
+  /**
+   * Edita los atributos extensibles `editableBy: self` de la propia persona (oleada 22). Los demás
+   * campos son de solo lectura para ella (422 `<clave>.readonly`); una clave no declarada es 422.
+   * Auditado, con `user.updated` para quien sincroniza. Responde con los campos y valores vigentes.
+   */
+  async updateAttributes(
+    p: SelfPrincipal,
+    patch: Record<string, unknown>,
+  ): Promise<{ fields: readonly SelfFieldView[]; values: AttributeMap }> {
+    const a = await this.actor(p);
+    const attrs = await this.attributeDefs.forEntity(a.tenant.id, "user");
+    let next: AttributeMap;
+    try {
+      next = attrs.apply(a.user.attributes, patch, "self", "update");
+    } catch (e) {
+      await this.record(p, "me.attributes.update", "failure", "", "ATTRIBUTES_INVALID");
+      throw e;
+    }
+    const changed = JSON.stringify(next) !== JSON.stringify(attrs.view(a.user.attributes));
+    if (changed) {
+      await this.prisma.$transaction(async (tx) => {
+        const row = await tx.user.update({
+          where: { id: a.user.id },
+          data: { attributes: toJson(next) },
+        });
+        await this.events.emit(tx, {
+          tenantId: a.tenant.id,
+          type: "user.updated",
+          subject: row.publicId,
+          data: { id: row.publicId, changes: ["attributes"], status: row.status, attributes: next },
+        });
+      });
+    }
+    await this.record(p, "me.attributes.update", "success", `user:${p.userPublicId}`);
+    return attrs.selfView(next);
   }
 
   /**

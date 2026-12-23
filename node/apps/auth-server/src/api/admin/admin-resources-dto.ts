@@ -47,6 +47,11 @@ export class CreateResourceDto {
   @ValidateNested({ each: true })
   @Type(() => PermissionDraftDto)
   permissions?: PermissionDraftDto[];
+
+  /** Atributos extensibles (oleada 22): solo claves declaradas por el tenant; `null` borra un campo. */
+  @IsOptional()
+  @IsObject()
+  attributes?: Record<string, unknown>;
 }
 
 export class UpdateResourceDto {
@@ -64,6 +69,11 @@ export class UpdateResourceDto {
   @IsOptional()
   @IsIn(["active", "disabled"])
   status?: "active" | "disabled";
+
+  /** Atributos extensibles (oleada 22): solo claves declaradas por el tenant; `null` borra un campo. */
+  @IsOptional()
+  @IsObject()
+  attributes?: Record<string, unknown>;
 }
 
 export class AddResourcePermissionsDto {

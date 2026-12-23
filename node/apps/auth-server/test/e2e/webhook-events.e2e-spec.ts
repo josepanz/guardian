@@ -98,7 +98,7 @@ describe("eventos de negocio por webhook (e2e, sin base)", () => {
       const types = (cat.events as JsonObject[]).map((e) => e.type);
       expect(types).toContain("user.created");
       expect(types).not.toContain("webhook.test");
-      expect(cat.wildcards).toEqual(["user.*", "role.*"]);
+      expect(cat.wildcards).toEqual(["user.*", "role.*", "membership.*"]);
       expect(types).toEqual(
         expect.arrayContaining(["user.disabled", "user.enabled", "role.changed"]),
       );
@@ -161,7 +161,7 @@ describe("eventos de negocio por webhook (e2e, sin base)", () => {
       expect(ev).toMatchObject({ type: "user.created", version: 1 });
       const data = ev?.payload as Record<string, unknown>;
       expect(Object.keys(data).sort()).toEqual(
-        ["displayName", "email", "emailVerified", "id", "origin", "status"].sort(),
+        ["attributes", "displayName", "email", "emailVerified", "id", "origin", "status"].sort(),
       );
       expect(data.origin).toBe("admin");
       expect(JSON.stringify(ev?.payload)).not.toMatch(/hash|secret|token|password/i);
@@ -317,8 +317,8 @@ describe("eventos de negocio por webhook (e2e, sin base)", () => {
       const { calls } = await setup();
       vi.spyOn(outbound, "request").mockImplementation((_url, init) => {
         calls.push({
-          headers: init?.headers as Record<string, string>,
-          body: String(init?.body),
+          headers: init.headers as Record<string, string>,
+          body: String(init.body),
         });
         return Promise.resolve(res(204));
       });
@@ -400,12 +400,35 @@ describe("eventos de negocio por webhook (e2e, sin base)", () => {
       expect(await metrics.snapshot()).toEqual({ pending: 0, oldestAgeSeconds: 0 });
     });
 
+    it('un 5xx real del receptor guarda su estado HTTP (no "red (0)") y se reintenta; un error de red real sigue siendo NETWORK', async () => {
+      await setup({ backoffBaseMs: 1000, backoffMaxMs: 60_000, maxRetries: 3 });
+      const spy = vi
+        .spyOn(outbound, "request")
+        .mockRejectedValueOnce(new OutboundError("NETWORK", 500))
+        .mockRejectedValueOnce(new OutboundError("NETWORK"));
+      expect(await dispatcher.runOnce()).toMatchObject({ retried: 1 });
+      expect(t.prisma.webhookDelivery.rows[0]).toMatchObject({
+        status: "pending",
+        attempts: 1,
+        lastStatus: 500,
+        lastError: "HTTP_500",
+      });
+      t.clock.advanceSeconds(2);
+      expect(await dispatcher.runOnce()).toMatchObject({ retried: 1 });
+      expect(t.prisma.webhookDelivery.rows[0]).toMatchObject({
+        attempts: 2,
+        lastStatus: 0,
+        lastError: "NETWORK",
+      });
+      expect(spy).toHaveBeenCalledTimes(2);
+    });
+
     it("transitorio: reintenta con backoff persistido (sin dormir) y conserva el mismo id", async () => {
       await setup({ backoffBaseMs: 1000, backoffMaxMs: 60_000, maxRetries: 3 });
       const ids: string[] = [];
       const attempts: string[] = [];
       const spy = vi.spyOn(outbound, "request").mockImplementation((_u, init) => {
-        const h = init?.headers as Record<string, string>;
+        const h = init.headers as Record<string, string>;
         ids.push(String(h["guardian-event-id"]));
         attempts.push(String(h["guardian-delivery-attempt"]));
         return Promise.resolve(res(spy.mock.calls.length < 3 ? 503 : 200));
@@ -565,12 +588,12 @@ describe("eventos de negocio por webhook (e2e, sin base)", () => {
       expect(t.prisma.webhookEvent.rows).toHaveLength(1);
       await dispatcher.runOnce();
       const ids = spy.mock.calls.map(
-        (c) => (c[1]?.headers as Record<string, string>)["guardian-event-id"],
+        (c) => (c[1].headers as Record<string, string>)["guardian-event-id"],
       );
       expect(ids).toHaveLength(2);
       expect(ids[0]).toBe(ids[1]);
       const attempts = spy.mock.calls.map(
-        (c) => (c[1]?.headers as Record<string, string>)["guardian-delivery-attempt"],
+        (c) => (c[1].headers as Record<string, string>)["guardian-delivery-attempt"],
       );
       expect(attempts).toEqual(["1", "1"]);
       expect(t.prisma.auditEvent.rows.some((e) => e.action === "admin.webhooks.redeliver")).toBe(

@@ -8,6 +8,7 @@ import {
   ArrayMaxSize,
   IsArray,
   IsEmail,
+  IsObject,
   IsOptional,
   IsString,
   MaxLength,
@@ -45,6 +46,11 @@ export class RegisterDto {
   @IsString({ each: true })
   @MaxLength(64, { each: true })
   acceptedDocuments?: string[];
+
+  /** Atributos extensibles `editableBy: self` que el alta pide (oleada 22): solo claves declaradas. */
+  @IsOptional()
+  @IsObject()
+  attributes?: Record<string, unknown>;
 }
 
 export class VerifyEmailDto {
@@ -94,6 +100,13 @@ export class AccountController {
   @Throttle(STRICT)
   legal(@Param("slug") slug: string): Promise<unknown> {
     return this.accounts.legalDocuments(slug);
+  }
+
+  /** Campos extensibles (`editableBy: self`, obligatorios) que el alta pide (404 si el registro está apagado). */
+  @Get("register-fields")
+  @Throttle(STRICT)
+  registerFields(@Param("slug") slug: string): Promise<unknown> {
+    return this.accounts.registrationFields(slug);
   }
 
   @Post("register")

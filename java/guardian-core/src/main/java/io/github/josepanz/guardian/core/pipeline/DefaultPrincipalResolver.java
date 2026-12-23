@@ -1,6 +1,7 @@
 package io.github.josepanz.guardian.core.pipeline;
 
 import io.github.josepanz.guardian.core.GuardianException;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -40,7 +41,14 @@ public final class DefaultPrincipalResolver implements PrincipalResolver {
         scopes,
         permissions,
         text(a.get("acr")),
-        authTime instanceof Long ? (Long) authTime : null);
+        authTime instanceof Long ? (Long) authTime : null,
+        extAttributes(a.get("ext")));
+  }
+
+  /** Claim {@code ext}: solo un objeto; {@code Principal} descarta lo que no sea plano. */
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> extAttributes(Object ext) {
+    return ext instanceof Map ? (Map<String, Object>) ext : Collections.<String, Object>emptyMap();
   }
 
   private static String text(Object o) {

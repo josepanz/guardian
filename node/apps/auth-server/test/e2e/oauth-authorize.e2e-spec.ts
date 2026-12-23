@@ -56,6 +56,26 @@ describe("authorize, interacción y consentimiento (e2e, sin base)", () => {
       expect(JSON.stringify(view)).not.toMatch(/code_challenge|redirect_uri|client_secret/);
     });
 
+    it("propaga el primer idioma soportado de ui_locales como `lang` hacia login-ui", async () => {
+      const go = async (extra: Record<string, string>): Promise<URL> => {
+        const res = await http()
+          .get("/oauth2/authorize")
+          .query({ ...authorizeQuery({ client: spa, pkce: newPkce() }), ...extra })
+          .expect(302);
+        return new URL(String(res.headers.location));
+      };
+      const pt = await go({ ui_locales: "fr-CA pt-BR en" });
+      expect(pt.origin).toBe(LOGIN_UI_ORIGIN);
+      expect(pt.searchParams.get("lang")).toBe("pt");
+      expect(pt.searchParams.get("interaction_id")).not.toBeNull();
+      expect((await go({ ui_locales: "EN" })).searchParams.get("lang")).toBe("en");
+      // Sin idioma soportado, vacío o con basura: no se agrega `lang` y el flujo sigue igual.
+      for (const bad of ["fr de", "", "<script>", "x".repeat(300)]) {
+        expect((await go({ ui_locales: bad })).searchParams.has("lang")).toBe(false);
+      }
+      expect((await go({})).searchParams.has("lang")).toBe(false);
+    });
+
     it("exige PKCE: sin code_challenge redirige con invalid_request (y state e iss)", async () => {
       const q = authorizeQuery({ client: spa, pkce: newPkce() });
       delete (q as Record<string, string | undefined>).code_challenge;

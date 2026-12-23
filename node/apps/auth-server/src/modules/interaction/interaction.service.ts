@@ -25,7 +25,7 @@ import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { LegalService, toPublic, type LegalDocumentPublic } from "../legal/legal.service";
 import { providerOf, type FederationProvider } from "../federation/federation-provider";
-import { asConfig } from "../identity/source-config";
+import { asConfig, cfgBool, cfgObject } from "../identity/source-config";
 import { AuthenticationService } from "../identity/authentication.service";
 import { ACR_MFA, acrFromAmr, acrLevel, requestedAcrLevel } from "../mfa/acr";
 import { clientRequiresMfa, parseClientMfa } from "../mfa/mfa-policy";
@@ -45,6 +45,7 @@ import {
   AuthorizeRedirectError,
   AuthorizeRequestService,
   readAuthorizeParams,
+  type UiLocale,
   type AuthorizeParams,
 } from "./authorize-request.service";
 import {
@@ -92,6 +93,8 @@ export interface InteractionView {
   }[];
   /** El tenant permite entrar sin contraseña con una passkey (solo en el paso `login`). */
   readonly passkeyLogin: boolean;
+  /** El tenant permite el autoregistro (la pantalla solo ofrece "Crear una cuenta" si es `true`). */
+  readonly registrationEnabled: boolean;
 }
 
 /** Resultado de un login: el siguiente paso de la UI y, si aplica, la cookie SSO a fijar. */
@@ -170,9 +173,10 @@ export class InteractionService {
     };
   }
 
-  private loginUiUrl(path: string, id: string): string {
+  private loginUiUrl(path: string, id: string, uiLocale?: UiLocale | null): string {
     const url = new URL(`${this.config.oauth.loginUiUrl}${path}`);
     url.searchParams.set("interaction_id", id);
+    if (uiLocale !== undefined && uiLocale !== null) url.searchParams.set("lang", uiLocale);
     return url.toString();
   }
 
@@ -191,7 +195,7 @@ export class InteractionService {
     };
     const toLogin = async (path: string): Promise<BeginResult> => {
       const created = await this.createRow(client, params, undefined);
-      return { url: this.loginUiUrl(path, created.id), ...cookieOf(created) };
+      return { url: this.loginUiUrl(path, created.id, params.uiLocale), ...cookieOf(created) };
     };
     const session = await this.sso.resolve(client.tenantId, cookieHeader);
     const age =
@@ -229,7 +233,7 @@ export class InteractionService {
           userId: user.id,
           amr: session.amr,
         });
-        return { url: this.loginUiUrl("/stepup", stepUp.id), ...cookieOf(stepUp) };
+        return { url: this.loginUiUrl("/stepup", stepUp.id, params.uiLocale), ...cookieOf(stepUp) };
       }
     }
     const consented =
@@ -254,10 +258,10 @@ export class InteractionService {
     });
     const id = row.id;
     const url = termsPending
-      ? this.loginUiUrl("/terms", id)
+      ? this.loginUiUrl("/terms", id, params.uiLocale)
       : consented
         ? this.resumeNext(id).resumeUrl
-        : this.loginUiUrl("/consent", id);
+        : this.loginUiUrl("/consent", id, params.uiLocale);
     return { url, ...cookieOf(row) };
   }
 
@@ -408,6 +412,9 @@ export class InteractionService {
         };
       }),
       passkeyLogin: step === "login" && parseAuthSettings(i.tenant.settings).passkeyLogin,
+      registrationEnabled:
+        step === "login" &&
+        cfgBool(cfgObject(asConfig(i.tenant.settings), "registration"), "enabled") === true,
     };
   }
 

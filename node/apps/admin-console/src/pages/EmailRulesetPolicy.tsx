@@ -20,7 +20,8 @@ export function EmailRulesetPolicy(props: {
   readonly root: string;
   readonly ruleset: EmailRuleset;
   readonly write: boolean;
-  readonly onChanged: () => void;
+  /** Avisa que se guardó algo; el detalle se recarga (y este panel se remonta), así que el aviso sube. */
+  readonly onChanged: (notice: string) => void;
 }) {
   const { api, tenantId } = useSession();
   const { t } = useI18n();
@@ -51,13 +52,14 @@ export function EmailRulesetPolicy(props: {
         await api.patch(root, body);
       }, done)
       .then((ok) => {
-        if (ok) props.onChanged();
+        if (ok) props.onChanged(done);
       });
   };
 
   return (
     <>
-      <ActionStatus action={action} />
+      {/* El aviso de éxito lo muestra el detalle (este panel se remonta al recargar); acá solo el error. */}
+      <ActionStatus action={{ ...action, notice: undefined }} />
       <Section title={t("emailRules.alias.title")}>
         <Select
           label={t("emailRules.field.aliasPolicy")}

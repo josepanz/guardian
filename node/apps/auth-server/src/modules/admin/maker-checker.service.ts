@@ -4,7 +4,7 @@
 // `maker-checker:approve` (checker, distinta del maker) lo aprueba y recién ahí se ejecuta, o lo
 // rechaza. Los pedidos vencen. Activo por `MAKER_CHECKER_ENABLED` o por tenant
 // (`settings.makerChecker.enabled`). El pedido pertenece a un tenant: otro tenant ve 404.
-import { ConflictException, Inject, Injectable } from "@nestjs/common";
+import { ConflictException, HttpException, Inject, Injectable } from "@nestjs/common";
 import type { MakerCheckerRequest, MakerCheckerStatus, Prisma, Tenant } from "@prisma/client";
 import type { AdminPrincipal } from "../../common/auth/principal";
 import { PolicyViolationException } from "../../common/http/problem.exceptions";
@@ -54,11 +54,11 @@ export interface MakerCheckerPolicyView {
   readonly ttlSeconds: number;
 }
 
-/** Acciones que, además de otra persona, exigen step-up MFA reciente en quien aprueba. */
-const STEP_UP_ON_APPROVAL: ReadonlySet<MakerAction> = new Set([
-  "master-key.rotate",
-  "master-key.retire",
-]);
+/**
+ * Quien APRUEBA (no quien rechaza) también acredita MFA reciente en TODAS las acciones: el segundo
+ * control de un doble control no puede ser una contraseña sola (si no, basta una cuenta débil para
+ * convalidar el pedido de un maker comprometido). Rechazar no exige nada: negarse siempre es seguro.
+ */
 const APPROVAL_STEP_UP = { acr: ACR_MFA, maxAge: 900 } as const;
 export interface ExecutionActor {
   readonly userId: string;
@@ -76,8 +76,22 @@ export interface MakerCheckerView {
   readonly status: string;
   readonly requestedBy: string;
   readonly decidedBy: string | null;
+  /** Código cerrado del último intento de aprobación que no se pudo ejecutar (el pedido sigue pendiente). */
+  readonly lastError: string | null;
+  readonly attempts: number;
   readonly expiresAt: string;
   readonly createdAt: string;
+}
+
+/**
+ * Código cerrado del fallo de un ejecutor (nunca el mensaje ni datos del pedido): el código de una
+ * regla de negocio (`PolicyViolationException`) o `HTTP_<estado>`; cualquier otra cosa, `EXECUTION_FAILED`.
+ */
+export function failureCode(err: unknown): string {
+  if (err instanceof PolicyViolationException && /^[A-Z0-9_]{1,48}$/.test(err.code))
+    return err.code;
+  if (err instanceof HttpException) return `HTTP_${String(err.getStatus())}`;
+  return "EXECUTION_FAILED";
 }
 
 @Injectable()
@@ -174,6 +188,8 @@ export class MakerCheckerService {
       status: r.status,
       requestedBy: r.requestedBy,
       decidedBy: r.decidedBy,
+      lastError: r.lastErrorCode ?? null,
+      attempts: r.attempts,
       expiresAt: r.expiresAt.toISOString(),
       createdAt: r.createdAt.toISOString(),
     };
@@ -231,6 +247,19 @@ export class MakerCheckerService {
     return toPage(rows, limit, (r) => this.view(r));
   }
 
+  private async execute(request: MakerCheckerRequest): Promise<void> {
+    const executor = this.executors.get(request.action as MakerAction);
+    const makerPublicId = request.requestedBy.replace(/^user:/, "");
+    const maker = await this.prisma.user.findFirst({ where: { publicId: makerPublicId } });
+    if (executor === undefined || maker === null) throw new ConflictException();
+    const payload = Object.fromEntries(
+      Object.entries(asConfig(request.payload)).filter(
+        (e): e is [string, string] => typeof e[1] === "string",
+      ),
+    );
+    await executor(payload, { userId: maker.id, userPublicId: maker.publicId });
+  }
+
   /** Aprueba (y ejecuta) o rechaza. El checker no puede ser el maker. */
   async decide(
     tenantId: string,
@@ -249,7 +278,7 @@ export class MakerCheckerService {
     }
     const actor = `user:${checker.userPublicId}`;
     if (request.requestedBy === actor) throw new ConflictException(); // el maker no se aprueba a sí mismo
-    if (approve && STEP_UP_ON_APPROVAL.has(request.action as MakerAction)) {
+    if (approve) {
       const verdict = evaluateStepUp(
         { acr: checker.acr, authTime: checker.authTime },
         APPROVAL_STEP_UP,
@@ -265,20 +294,42 @@ export class MakerCheckerService {
         decidedBy: actor,
         decidedAt: now,
         reason: reason ?? null,
+        ...(approve ? { attempts: { increment: 1 } } : {}),
       },
     });
     if (claimed.count === 0) throw new ConflictException();
     if (approve) {
-      const executor = this.executors.get(request.action as MakerAction);
-      const makerPublicId = request.requestedBy.replace(/^user:/, "");
-      const maker = await this.prisma.user.findFirst({ where: { publicId: makerPublicId } });
-      if (executor === undefined || maker === null) throw new ConflictException();
-      const payload = Object.fromEntries(
-        Object.entries(asConfig(request.payload)).filter(
-          (e): e is [string, string] => typeof e[1] === "string",
-        ),
-      );
-      await executor(payload, { userId: maker.id, userPublicId: maker.publicId });
+      try {
+        await this.execute(request);
+      } catch (err) {
+        // Aprobar y ejecutar van juntos: si el ejecutor falla, el pedido vuelve a pendiente con el
+        // código cerrado del fallo y se puede reintentar la aprobación (o rechazar).
+        const code = failureCode(err);
+        await this.prisma.makerCheckerRequest.updateMany({
+          where: { id: request.id, status: "approved" },
+          data: {
+            status: "pending",
+            decidedBy: null,
+            decidedAt: null,
+            reason: null,
+            lastErrorCode: code,
+          },
+        });
+        await this.audit.recordSafe({
+          scope: `tenant:${checker.tenantPublicId}`,
+          tenantId,
+          actor,
+          action: "maker-checker.approve",
+          resource: `maker-checker:${request.publicId}`,
+          outcome: "failure",
+          reason: `${request.action}:${code}`.slice(0, 64),
+        });
+        throw err instanceof HttpException ? err : new ConflictException();
+      }
+      await this.prisma.makerCheckerRequest.updateMany({
+        where: { id: request.id },
+        data: { lastErrorCode: null },
+      });
     }
     await this.audit.recordSafe({
       scope: `tenant:${checker.tenantPublicId}`,

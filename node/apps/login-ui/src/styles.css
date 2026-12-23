@@ -57,6 +57,7 @@ body {
 }
 
 .gd-page {
+  position: relative;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -82,6 +83,27 @@ body {
   left: 0.5rem;
   top: 0.5rem;
   z-index: 10;
+}
+
+/* Selector de idioma: discreto, arriba a la derecha de cada pantalla. */
+.gd-lang {
+  position: absolute;
+  top: calc(0.75rem * var(--gd-spacing));
+  right: calc(0.75rem * var(--gd-spacing));
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--gd-muted);
+}
+
+.gd-lang-select {
+  font: inherit;
+  color: var(--gd-text);
+  background: var(--gd-surface);
+  border: 1px solid var(--gd-muted);
+  border-radius: var(--gd-radius);
+  padding: 0.2rem 0.4rem;
 }
 
 .gd-card {
@@ -157,6 +179,13 @@ label {
   background: var(--gd-primary);
   color: var(--gd-on-primary);
   cursor: pointer;
+}
+
+/* Un enlace con aspecto de botón: sin subrayado y centrado, igual que el <button>. */
+a.gd-button {
+  display: inline-block;
+  text-align: center;
+  text-decoration: none;
 }
 
 .gd-button--secondary {
@@ -363,6 +392,8 @@ h3 {
 
 .gd-profile dd {
   margin: 0;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .gd-notice {
@@ -377,4 +408,74 @@ h3 {
   padding: 0.75rem;
   border: 2px solid var(--gd-accent);
   border-radius: var(--gd-radius);
+}
+
+/* Documentos legales del alta: la leyenda se lee como título del grupo. */
+fieldset legend {
+  padding: 0 0.25rem;
+  font-weight: 600;
+}
+
+/* Móvil: objetivos táctiles de al menos 44 px (WCAG 2.5.5) sin cambiar la identidad visual. */
+@media (max-width: 40rem) {
+  .gd-input,
+  .gd-select,
+  .gd-lang-select,
+  .gd-button {
+    min-height: 44px;
+  }
+
+  .gd-check {
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .gd-check input[type="checkbox"] {
+    inline-size: 1.4rem;
+    block-size: 1.4rem;
+  }
+
+  .gd-links {
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+  }
+
+  .gd-links a,
+  .gd-card a:not(.gd-button) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+/* Cerrar sesión: separado del último formulario (no queda pegado a "Cambiar contraseña"). */
+.gd-account-logout {
+  margin-block-start: calc(2rem * var(--gd-spacing));
+  padding-block-start: calc(1rem * var(--gd-spacing));
+  border-block-start: 1px solid var(--gd-muted);
+}
+
+@media (max-width: 40rem) {
+  .gd-account-logout .gd-button {
+    inline-size: 100%;
+  }
+}
+
+/* Acción dentro de un aviso: botón compacto junto al texto. */
+.gd-notice .gd-button {
+  margin-inline-start: 0.5rem;
+  padding: 0.35rem 0.9rem;
+}
+
+/* Atributos extensibles (oleada 22): campos de la propia persona en el alta y en Mi cuenta. */
+.gd-attributes {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--gd-muted);
+  border-radius: calc(var(--gd-radius) / 2);
+}
+
+.gd-attributes legend {
+  padding: 0 0.4rem;
+  font-weight: 600;
 }

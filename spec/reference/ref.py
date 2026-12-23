@@ -404,7 +404,8 @@ def canonical_query(q: str) -> str:
             continue
         n, _, v = pair.partition("=")
         pairs.append((pct_encode(pct_decode(n)), pct_encode(pct_decode(v))))
-    return "&".join(f"{n}={v}" for n, v in sorted(pairs))
+    # Orden ESTABLE por nombre (bytes): los valores de una clave repetida conservan su orden de aparición.
+    return "&".join(f"{n}={v}" for n, v in sorted(pairs, key=lambda p: p[0]))
 
 
 def grs_canonical(req, signed, ts: str, nonce: str) -> str:

@@ -24,7 +24,17 @@ export function useList<T>(
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | undefined>(undefined);
   const [tick, setTick] = useState(0);
-  const [cursor, setCursor] = useState<string | undefined>(undefined);
+  // El cursor va atado a la `key` con la que se obtuvo: al cambiar la key (filtros, "Incluir
+  // eliminados") la carga parte de la primera página y reemplaza la lista, sin mezclar páginas viejas.
+  const [pos, setPos] = useState<{ readonly key: string; readonly cursor: string | undefined }>({
+    key,
+    cursor: undefined,
+  });
+  // Estado derivado (patrón de React): si cambió la key, se olvida el cursor de la anterior para que
+  // volver a ella tampoco retome una página vieja.
+  if (pos.key !== key) setPos({ key, cursor: undefined });
+  const cursor = pos.key === key ? pos.cursor : undefined;
+  const [nextKey, setNextKey] = useState(key);
 
   // `load` cambia en cada render del padre: solo `key`, `tick` y `cursor` disparan la carga.
   const loadRef = useRef(load);
@@ -40,6 +50,7 @@ export function useList<T>(
         if (cancelled) return;
         setItems((prev) => (cursor === undefined ? p.items : [...prev, ...p.items]));
         setNext(p.nextCursor);
+        setNextKey(key);
         setError(undefined);
         setLoading(false);
       })
@@ -55,14 +66,16 @@ export function useList<T>(
 
   const reload = useCallback(() => {
     setLoading(true);
-    setCursor(undefined);
+    setPos({ key, cursor: undefined });
     setTick((n) => n + 1);
-  }, []);
+  }, [key]);
+  // Un cursor de otra key (la carga nueva aún no llegó) no sirve para "Cargar más".
+  const usableNext = nextKey === key ? next : null;
   const more = useCallback(() => {
-    if (next !== null) {
+    if (usableNext !== null) {
       setLoading(true);
-      setCursor(next);
+      setPos({ key, cursor: usableNext });
     }
-  }, [next]);
-  return { items, loading, error, hasMore: next !== null, more, reload };
+  }, [usableNext, key]);
+  return { items, loading, error, hasMore: usableNext !== null, more, reload };
 }

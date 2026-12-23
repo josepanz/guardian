@@ -187,7 +187,7 @@ export class PlayIntegrityService {
     req: { headers: Record<string, string>; body: string },
   ): Promise<{ status: number; body: Uint8Array }> {
     try {
-      return await this.outbound.request(url, { method: "POST", ...req });
+      return await this.outbound.request(url, { method: "POST", purpose: "attestation", ...req });
     } catch (e) {
       throw new AttestUnavailable(e instanceof OutboundError ? `OUTBOUND_${e.code}` : "OUTBOUND");
     }

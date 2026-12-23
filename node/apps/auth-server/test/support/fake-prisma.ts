@@ -18,6 +18,9 @@ interface Cond {
   has?: unknown;
   contains?: string;
   startsWith?: string;
+  path?: readonly string[];
+  equals?: unknown;
+  array_contains?: readonly unknown[];
 }
 
 const same = (a: unknown, b: unknown): boolean =>
@@ -46,6 +49,14 @@ function compareStrings(op: string, value: unknown, limit: unknown): boolean | u
 function matchesCond(value: unknown, cond: unknown): boolean {
   if (cond === null || typeof cond !== "object" || cond instanceof Date) return same(value, cond);
   const c = cond as Cond;
+  // Filtro JSON de Prisma (`path` + `equals` | `array_contains`), como lo parametriza PostgreSQL.
+  if (c.path !== undefined) {
+    const inner = (value as Record<string, unknown> | null)?.[c.path[0] ?? ""];
+    if (c.array_contains !== undefined) {
+      return Array.isArray(inner) && c.array_contains.every((x) => inner.includes(x));
+    }
+    return inner !== undefined && JSON.stringify(inner) === JSON.stringify(c.equals);
+  }
   if (c.in !== undefined && !c.in.some((x) => same(value, x))) return false;
   if (c.not !== undefined && matchesCond(value, c.not)) return false;
   if (c.has !== undefined && !(Array.isArray(value) && value.includes(c.has))) return false;
@@ -259,8 +270,10 @@ export class FakePrisma {
     deletedAt: null,
     settings: null,
     tokenProfile: "classic",
+    attributes: {},
   }));
   readonly client = new Table([["clientId"]], undefined, () => ({
+    attributes: {},
     publicId: nanoid(),
     status: "active",
     deletedAt: null,
@@ -367,6 +380,7 @@ export class FakePrisma {
     status: "active",
     deletedAt: null,
     mappedClaims: {},
+    attributes: {},
     emailVerified: false,
     failedLoginCount: 0,
     lockedUntil: null,
@@ -532,6 +546,7 @@ export class FakePrisma {
   }));
   readonly federationTransaction = new Table([["stateHash"]], undefined, () => ({ usedAt: null }));
   readonly role = new Table([["tenantId", "name"]], undefined, () => ({
+    attributes: {},
     publicId: nanoid(),
     system: false,
     privileged: false,
@@ -546,6 +561,7 @@ export class FakePrisma {
   }));
   readonly rolePermission = new Table([["roleId", "permissionId"]]);
   readonly resourceServer = new Table([["tenantId", "identifier"]], undefined, () => ({
+    attributes: {},
     publicId: nanoid(),
     description: null,
     status: "active",
@@ -577,7 +593,24 @@ export class FakePrisma {
     conditions: null,
     assignedBy: null,
   }));
-  readonly tenantMembership = new Table([["tenantId", "userId"]]);
+  readonly tenantMembership = new Table([["tenantId", "userId"]], undefined, () => ({
+    attributes: {},
+  }));
+  readonly attributeDefinition = new Table([["tenantId", "entity", "key"]], undefined, () => ({
+    publicId: nanoid(),
+    required: false,
+    defaultValue: null,
+    maxLength: null,
+    minValue: null,
+    maxValue: null,
+    pattern: null,
+    options: [],
+    editableBy: "admin",
+    pii: false,
+    claim: null,
+    position: 100,
+    deletedAt: null,
+  }));
   readonly makerCheckerRequest = new Table([], undefined, () => ({
     publicId: nanoid(),
     status: "pending",

@@ -241,16 +241,27 @@ describe("aprobaciones (maker-checker)", () => {
       if (c.method === "POST") return { status: 200, body: pending };
       return undefined;
     });
-    await user.click(await screen.findByRole("button", { name: "Aprobar role.assign" }));
+    await user.click(await screen.findByRole("button", { name: "Aprobar Asignar rol" }));
     await waitFor(() => {
       expect(calls.some((c) => c.path === `${T}/maker-checker/m1/approve`)).toBe(true);
     });
-    await user.click(await screen.findByRole("button", { name: "Rechazar role.assign" }));
+    await user.click(await screen.findByRole("button", { name: "Rechazar Asignar rol" }));
     await waitFor(() => {
       expect(calls.some((c) => c.path === `${T}/maker-checker/m1/reject`)).toBe(true);
     });
     // Solo la solicitud pendiente tiene acciones.
     expect(screen.getAllByRole("button", { name: /Aprobar|Rechazar/ })).toHaveLength(2);
+  });
+
+  it("muestra etiquetas legibles y, para una acción desconocida, su código", async () => {
+    mount("/approvals", (c) => {
+      if (c.path === `${T}/maker-checker/policy`) return { status: 200, body: POLICY };
+      return page([pending, { ...pending, id: "m9", action: "cosa.rara", status: "approved" }]);
+    });
+    const cells = await screen.findAllByRole("cell", { name: /^(Asignar rol|cosa\.rara)$/ });
+    expect(cells.map((c) => c.textContent)).toEqual(["Asignar rol", "cosa.rara"]);
+    expect(screen.queryByText("role.assign")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Crear tenant")).toBeInTheDocument(); // política también legible
   });
 
   it("si el backend rechaza (p. ej. aprobarte a vos mismo) muestra un 403 genérico", async () => {
@@ -259,7 +270,7 @@ describe("aprobaciones (maker-checker)", () => {
       if (c.path === `${T}/maker-checker/policy`) return { status: 200, body: POLICY };
       return c.method === "POST" ? { status: 403 } : page([pending]);
     });
-    await user.click(await screen.findByRole("button", { name: "Aprobar role.assign" }));
+    await user.click(await screen.findByRole("button", { name: "Aprobar Asignar rol" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("No tenés permiso");
   });
 });

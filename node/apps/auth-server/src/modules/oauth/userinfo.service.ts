@@ -6,6 +6,8 @@ import { Inject, Injectable } from "@nestjs/common";
 import { OAuthError } from "../../common/oauth/oauth-error";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { PrismaService } from "../../core/prisma/prisma.service";
+import { attributeClaims } from "../attributes/attribute-rules";
+import { AttributesService } from "../attributes/attributes.service";
 import { SessionCookiesService } from "../session/session-cookies.service";
 import { TenantService } from "../tenants/tenant.service";
 import { AccessTokenVerifierService } from "../tokens/access-token-verifier.service";
@@ -27,6 +29,7 @@ export class UserinfoService {
     private readonly cookies: SessionCookiesService,
     private readonly tenants: TenantService,
     private readonly prisma: PrismaService,
+    private readonly attributes: AttributesService,
   ) {}
 
   private extract(req: UserinfoRequest): { token: string; scheme: "bearer" | "dpop" | "cookie" } {
@@ -89,7 +92,15 @@ export class UserinfoService {
     if (user?.status !== "active") {
       throw new OAuthError("invalid_token", { reason: "USER_INACTIVE" });
     }
+    // Atributos extensibles (oleada 22): solo bajo `ext` y según el scope del token, como en el access token.
+    const ext = attributeClaims(
+      await this.attributes.defs(user.tenantId, "user"),
+      user.attributes,
+      new Set(claims.scope),
+      this.config.mapping.allowedClaims,
+    );
     return {
+      ...ext,
       sub: user.publicId,
       ...(claims.scope.includes("email")
         ? { email: user.email, email_verified: user.emailVerified }

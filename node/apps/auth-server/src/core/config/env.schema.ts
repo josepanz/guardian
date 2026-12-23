@@ -108,6 +108,8 @@ const schema = Joi.object<Record<string, unknown>>({
   LOGIN_IP_WINDOW_SECONDS: Joi.number().integer().min(60).max(86_400).default(900),
   PASSWORD_MAX_AGE_DAYS: Joi.number().integer().min(0).max(3650).default(0),
   PASSWORD_EXPIRY_WARNING_DAYS: Joi.number().integer().min(0).max(365).default(0),
+  LEGACY_HASH_MAX_CONCURRENCY: Joi.number().integer().min(1).max(16).default(2),
+  LEGACY_HASH_MAX_WAIT_MS: Joi.number().integer().min(0).max(30_000).default(2000),
   HIBP_ENABLED: Joi.boolean().default(false),
   HIBP_API_URL: Joi.string()
     .uri({ scheme: ["http", "https"] })
@@ -469,6 +471,8 @@ export function parseEnv(input: RawEnv): AppConfig {
       expiryWarningDays: env.PASSWORD_EXPIRY_WARNING_DAYS as number,
       hibpEnabled: env.HIBP_ENABLED as boolean,
       hibpApiUrl,
+      legacyHashMaxConcurrency: env.LEGACY_HASH_MAX_CONCURRENCY as number,
+      legacyHashMaxWaitMs: env.LEGACY_HASH_MAX_WAIT_MS as number,
     },
     userTokens: {
       emailVerificationTtlSeconds: env.EMAIL_VERIFICATION_TTL_SECONDS as number,

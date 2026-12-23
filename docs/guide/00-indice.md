@@ -82,6 +82,7 @@ flowchart LR
 | 12  | [Operación](12-operacion.md)                            | Monitoreo, rotaciones, verificación de cadenas, retención, backups y troubleshooting                                                       |
 | 13  | [Migración 1.0 a 1.1](13-migracion-1.0-a-1.1.md)        | Qué cambia y cómo actualizar                                                                                                               |
 | 14  | [Eventos de negocio (webhooks)](14-eventos-webhooks.md) | Contrato de los avisos firmados: catálogo, firma, reintentos, idempotencia y receptores                                                    |
+| 15  | [Extender guardian](15-extender-guardian.md)            | Atributos extensibles por tenant, vistas de solo lectura en la misma base y sincronización por webhooks: tres niveles sin tocar el código  |
 
 ## 0.4 Rutas de lectura sugeridas
 
@@ -96,6 +97,7 @@ flowchart LR
 - **Auditar o dar de alta integradores:** [4b](04b-api-administracion.md), [5](05-flujos.md) (maker-checker, M2M) y [12](12-operacion.md).
 - **Actualizar desde 1.0:** [13](13-migracion-1.0-a-1.1.md).
 - **Recibir avisos de usuarios en mi sistema:** [14](14-eventos-webhooks.md).
+- **Agregar datos propios a personas, roles o clientes sin modificar guardian:** [15](15-extender-guardian.md).
 
 ## 0.5 Documentos de referencia del repo
 

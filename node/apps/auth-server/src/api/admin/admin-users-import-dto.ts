@@ -6,6 +6,7 @@ import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
+  IsObject,
   IsOptional,
   IsString,
   MaxLength,
@@ -60,6 +61,11 @@ export class ImportUserRowDto {
   @IsString({ each: true })
   @MaxLength(64, { each: true })
   roles?: string[];
+
+  /** Atributos extensibles de la persona (solo claves declaradas por el tenant). */
+  @IsOptional()
+  @IsObject()
+  attributes?: Record<string, unknown>;
 }
 
 export class ImportUsersDto {

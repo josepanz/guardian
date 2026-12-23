@@ -8,6 +8,7 @@ import type { AdminPrincipal } from "../../common/auth/principal";
 import type { AuditService } from "../audit/audit.service";
 import type { AuthorizationService } from "../authz/authorization.service";
 import type { EmailRuleFlowsService } from "../email-rules/email-rule-flows.service";
+import { AttributesService } from "../attributes/attributes.service";
 import { WebhookEventsService } from "../webhooks/webhook-events.service";
 import { AdminUsersImportService } from "./admin-users-import.service";
 
@@ -27,6 +28,7 @@ async function setup(held: string[] = ["users:*", "roles:*"], flow: "allow" | "d
     { grantedKeys: () => Promise.resolve(held) } as unknown as AuthorizationService,
     { check: () => Promise.resolve(flow) } as unknown as EmailRuleFlowsService,
     new WebhookEventsService(prisma.asPrisma(), clock),
+    new AttributesService(prisma.asPrisma()),
   );
   const caller = {
     userId: "u-admin",
@@ -190,5 +192,35 @@ describe("AdminUsersImportService", () => {
     const text = JSON.stringify(input);
     expect(text).not.toContain("pbkdf2");
     expect(text).not.toContain("example.com");
+  });
+  it("valida atributos extensibles por fila: guarda lo válido y rechaza lo no declarado o mal tipado", async () => {
+    const s = await setup();
+    await s.prisma.attributeDefinition.create({
+      data: {
+        tenantId: s.tenantId,
+        entity: "user",
+        key: "department",
+        label: { es: "Área", en: "Dept", pt: "Área" },
+        type: "string",
+        required: true,
+      },
+    });
+    const res = await s.svc.import(
+      s.caller,
+      [
+        { username: "a@example.com", attributes: { department: "ventas" } },
+        { username: "b@example.com", attributes: { department: 5 } },
+        { username: "c@example.com", attributes: { nope: "x", department: "y" } },
+        { username: "d@example.com" },
+      ],
+      false,
+    );
+    expect(res.created).toBe(1);
+    expect(res.rejected).toEqual([
+      { index: 1, reason: "attributes_invalid", fields: ["department.type"] },
+      { index: 2, reason: "attributes_invalid", fields: ["nope.unknown"] },
+      { index: 3, reason: "attributes_invalid", fields: ["department.required"] },
+    ]);
+    expect(s.prisma.user.rows[0]?.attributes).toEqual({ department: "ventas" });
   });
 });

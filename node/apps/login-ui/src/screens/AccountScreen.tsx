@@ -19,7 +19,9 @@ import {
   type StepUpChallenge,
   type TotpSetup,
 } from "../api/account";
+import { readValues, splitReason } from "../api/attributes";
 import { Alert } from "../components/Alert";
+import { AttributeFields } from "../components/AttributeFields";
 import { Field } from "../components/Field";
 import { Layout } from "../components/Layout";
 import { QrCode } from "../components/QrCode";
@@ -81,6 +83,9 @@ export function AccountScreen(props: {
   const [phase, setPhase] = useState<Phase>("loading");
   const [me, setMe] = useState<Me | undefined>(undefined);
   const [sessions, setSessions] = useState<readonly AccountSession[]>([]);
+  // Sesiones que ESTA pantalla ya revocó: salen de la lista al instante y no vuelven aunque una lectura
+  // posterior (réplica, caché intermedia) todavía las traiga; una sesión revocada no resucita.
+  const [revoked, setRevoked] = useState<ReadonlySet<string>>(() => new Set());
   const [legal, setLegal] = useState<MyLegal | undefined>(undefined);
   const [wizard, setWizard] = useState<Wizard>({ kind: "none" });
   const [codes, setCodes] = useState<readonly string[] | undefined>(undefined);
@@ -89,6 +94,7 @@ export function AccountScreen(props: {
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const [passwordErrors, setPasswordErrors] = useState<readonly string[]>([]);
   const [nameError, setNameError] = useState<string | undefined>(undefined);
+  const [attrErrors, setAttrErrors] = useState<Readonly<Record<string, string>>>({});
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -222,6 +228,43 @@ export function AccountScreen(props: {
     })();
   }
 
+  function saveAttributes(event: SyntheticEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    if (me === undefined) return;
+    const patch = readValues(
+      me.attributes.fields,
+      new FormData(event.currentTarget),
+      me.attributes.values,
+    );
+    if (Object.keys(patch).length === 0) return;
+    void (async () => {
+      setBusy(true);
+      setError(undefined);
+      setNotice(undefined);
+      setAttrErrors({});
+      try {
+        await api.updateAttributes(patch);
+        setNotice(t("account.attributes.saved"));
+        await refresh();
+      } catch (e) {
+        if (e instanceof AccountError && e.status === 401) setPhase("anonymous");
+        else if (e instanceof AccountError && e.status === 422) {
+          const byField: Record<string, string> = {};
+          for (const r of e.reasons) {
+            const s = splitReason(r);
+            if (s !== undefined) byField[s.field] = t(`attr.reason.${s.reason}` as MessageKey);
+          }
+          setAttrErrors(byField);
+          setError(t("account.attributes.error"));
+        } else if (e instanceof AccountError && e.status === 429)
+          setError(t("mfa.error.rateLimited"));
+        else setError(t("account.error.generic"));
+      } finally {
+        setBusy(false);
+      }
+    })();
+  }
+
   function changePassword(event: SyntheticEvent<HTMLFormElement>): void {
     event.preventDefault();
     const form = event.currentTarget;
@@ -281,6 +324,7 @@ export function AccountScreen(props: {
   }
 
   const usable = me.mfa.factors.filter((f) => f.usable);
+  const visibleSessions = sessions.filter((s) => !revoked.has(s.id));
   const back = (
     <button
       type="button"
@@ -310,12 +354,17 @@ export function AccountScreen(props: {
                 days={me.passwordDaysRemaining ?? 0}
                 expiresAt={me.passwordExpiresAt}
               />{" "}
-              <a href="#account-password">{t("account.password.change")}</a>
+              <a className="gd-button gd-button--secondary" href="#account-password">
+                {t("account.password.change")}
+              </a>
             </Notice>
           )}
           {me.missingName && (
             <Notice>
-              {t("notice.name")} <a href="#account-profile">{t("notice.completeName")}</a>
+              {t("notice.name")}{" "}
+              <a className="gd-button gd-button--secondary" href="#account-profile">
+                {t("notice.completeName")}
+              </a>
             </Notice>
           )}
         </section>
@@ -386,6 +435,28 @@ export function AccountScreen(props: {
           </button>
         </form>
       </section>
+
+      {me.attributes.fields.length > 0 && (
+        <section aria-labelledby="account-attributes">
+          <h2 id="account-attributes">{t("account.attributes.title")}</h2>
+          <p className="gd-hint">{t("account.attributes.hint")}</p>
+          <form
+            key={JSON.stringify(me.attributes.values)}
+            onSubmit={saveAttributes}
+            noValidate
+            aria-busy={busy}
+          >
+            <AttributeFields
+              fields={me.attributes.fields}
+              values={me.attributes.values}
+              errors={attrErrors}
+            />
+            <button className="gd-button" type="submit" disabled={busy}>
+              {t("account.attributes.save")}
+            </button>
+          </form>
+        </section>
+      )}
 
       {legal !== undefined && (legal.accepted.length > 0 || legal.pending.length > 0) && (
         <section aria-labelledby="account-legal">
@@ -578,7 +649,7 @@ export function AccountScreen(props: {
       <section aria-labelledby="account-sessions">
         <h2 id="account-sessions">{t("account.sessions")}</h2>
         <ul className="gd-list" aria-label={t("account.sessions")}>
-          {sessions.map((s) => (
+          {visibleSessions.map((s) => (
             <li key={s.id}>
               <span>
                 {s.client ?? t("account.session.unknown")}
@@ -596,6 +667,7 @@ export function AccountScreen(props: {
                       go("/logout"); // revocar la sesión actual es cerrar sesión
                       return;
                     }
+                    setRevoked((prev) => new Set(prev).add(s.id));
                     setNotice(t("account.session.revoked"));
                     await refresh();
                   });
@@ -606,7 +678,7 @@ export function AccountScreen(props: {
             </li>
           ))}
         </ul>
-        {sessions.length > 1 && (
+        {visibleSessions.length > 1 && (
           <button
             type="button"
             className="gd-button gd-button--secondary"
@@ -614,6 +686,12 @@ export function AccountScreen(props: {
             onClick={() => {
               void run(async () => {
                 await api.revokeOthers();
+                // al instante: todas menos la actual salen de la lista, sin esperar la relectura
+                setRevoked((prev) => {
+                  const next = new Set(prev);
+                  for (const other of visibleSessions) if (!other.current) next.add(other.id);
+                  return next;
+                });
                 setNotice(t("account.session.revoked"));
                 await refresh();
               });
@@ -651,19 +729,21 @@ export function AccountScreen(props: {
         </section>
       )}
 
-      <button
-        type="button"
-        className="gd-button gd-button--secondary"
-        disabled={busy}
-        onClick={() => {
-          void run(async () => {
-            await api.logout();
-            go("/logout");
-          });
-        }}
-      >
-        {t("account.logout")}
-      </button>
+      <div className="gd-account-logout">
+        <button
+          type="button"
+          className="gd-button gd-button--secondary"
+          disabled={busy}
+          onClick={() => {
+            void run(async () => {
+              await api.logout();
+              go("/logout");
+            });
+          }}
+        >
+          {t("account.logout")}
+        </button>
+      </div>
     </Layout>
   );
 }

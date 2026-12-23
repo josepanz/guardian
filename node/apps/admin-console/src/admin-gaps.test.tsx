@@ -366,6 +366,23 @@ describe("webhooks", () => {
     expect(screen.queryByText("CLAVE-HMAC")).not.toBeInTheDocument();
   });
 
+  it("un 422 por la URL muestra la razón cerrada traducida, no el código crudo", async () => {
+    const user = userEvent.setup();
+    mount("/webhooks", (c) => {
+      if (c.path === `${T}/webhooks/events`) return { status: 200, body: CATALOG };
+      return c.method === "GET"
+        ? page([])
+        : { status: 422, body: { code: "WEBHOOK_INVALID", reasons: ["url.host"] } };
+    });
+    await user.type(await screen.findByLabelText("Nombre del webhook"), "Eventos");
+    await user.type(screen.getByLabelText("URL del receptor"), "https://otro.example.org/in");
+    await user.click(await screen.findByLabelText("Usuario creado (user.created)"));
+    await user.click(screen.getByRole("button", { name: "Crear webhook" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("lista de destinos permitidos");
+    expect(alert).not.toHaveTextContent("url.host");
+  });
+
   it("rotar la clave pide confirmación y muestra la nueva; pausar y restaurar (con clave nueva)", async () => {
     const user = userEvent.setup();
     const dead = hook({ id: "w-2", name: "Viejo", status: "disabled", deletedAt: DEL });
@@ -455,7 +472,7 @@ describe("webhooks: entregas, reentrega y prueba (18c)", () => {
     await user.click(screen.getByRole("button", { name: "Ver entregas de Eventos" }));
     const table = await screen.findByRole("table", { name: "Entregas de Eventos" });
     expect(within(table).getByText("Fallida (dead-letter)")).toBeInTheDocument();
-    expect(within(table).getByText(/RETRIES_EXHAUSTED/)).toBeInTheDocument();
+    expect(within(table).getByText("HTTP 503 · reintentos agotados")).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Estado"), "failed");
     await waitFor(() => {
@@ -628,10 +645,12 @@ describe("política de doble control y reglas de mapeo", () => {
       if (c.path === `${T}/maker-checker/policy`) return c.method === "PUT" ? POLICY : POLICY;
       return page([]);
     });
-    expect(await screen.findByText(/master-key.rotate, master-key.retire/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Rotar la master key, Retirar la master key/),
+    ).toBeInTheDocument();
     await user.click(screen.getByLabelText("Doble control activo"));
-    await user.click(screen.getByLabelText("role.assign"));
-    await user.click(screen.getByLabelText("permission.grant"));
+    await user.click(screen.getByLabelText("Asignar rol"));
+    await user.click(screen.getByLabelText("Otorgar permiso"));
     await user.click(screen.getByRole("button", { name: "Guardar política" }));
     await waitFor(() => {
       expect(calls.find((c) => c.method === "PUT")?.body).toEqual({

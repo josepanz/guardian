@@ -21,6 +21,7 @@ import { PrismaService } from "../../core/prisma/prisma.service";
 import { AuditService } from "../audit/audit.service";
 import { WebhookEventsService } from "../webhooks/webhook-events.service";
 import { AuthorizationService } from "../authz/authorization.service";
+import { PolicyViolationException } from "../../common/http/problem.exceptions";
 import { allPermissionsGranted, isValidPermissionKey } from "../authz/permission-matcher";
 import { PolicyEvaluator } from "../authz/policy-evaluator";
 import {
@@ -32,6 +33,8 @@ import {
   toPage,
   type Page,
 } from "./admin-support";
+import type { AttributeMap } from "../attributes/attribute-rules";
+import { AttributesService, toJson, type EntityAttributes } from "../attributes/attributes.service";
 import { MakerCheckerService, type MakerPayload } from "./maker-checker.service";
 
 export interface RoleView {
@@ -43,6 +46,8 @@ export interface RoleView {
   readonly status: string;
   readonly deletedAt: string | null;
   readonly permissions: readonly string[];
+  /** Atributos extensibles declarados para la entidad `role` (oleada 22). */
+  readonly attributes: AttributeMap;
 }
 
 export interface PermissionView {
@@ -75,6 +80,7 @@ export class AdminRolesService implements OnModuleInit {
     private readonly authz: AuthorizationService,
     private readonly makerChecker: MakerCheckerService,
     private readonly events: WebhookEventsService,
+    private readonly attributes: AttributesService,
   ) {}
 
   onModuleInit(): void {
@@ -192,10 +198,10 @@ export class AdminRolesService implements OnModuleInit {
 
   private async roleView(role: Role): Promise<RoleView> {
     const keys = (await this.keysOf([role.id])).get(role.id) ?? [];
-    return this.toRoleView(role, keys);
+    return this.toRoleView(role, keys, await this.attributes.forEntity(role.tenantId, "role"));
   }
 
-  private toRoleView(role: Role, keys: readonly string[]): RoleView {
+  private toRoleView(role: Role, keys: readonly string[], attrs: EntityAttributes): RoleView {
     return {
       id: role.publicId,
       name: role.name,
@@ -205,6 +211,7 @@ export class AdminRolesService implements OnModuleInit {
       status: role.status,
       deletedAt: role.deletedAt?.toISOString() ?? null,
       permissions: [...keys].sort(),
+      attributes: attrs.view(role.attributes),
     };
   }
 
@@ -231,14 +238,25 @@ export class AdminRolesService implements OnModuleInit {
 
   private async resolvePermissions(keys: readonly string[]): Promise<Permission[]> {
     const unique = [...new Set(keys)];
-    if (!unique.every(isValidPermissionKey)) throw new BadRequestException();
+    // 422 con razones cerradas: el formato inválido no se repite (puede traer cualquier cosa); un
+    // permiso bien formado pero fuera del catálogo se nombra (alfabeto acotado por la validación).
+    if (!unique.every(isValidPermissionKey)) {
+      throw new PolicyViolationException("ROLE_PERMISSION_INVALID", ["permission.format"]);
+    }
     const rows =
       unique.length === 0
         ? []
         : await this.prisma.permission.findMany({
             where: { key: { in: unique }, deletedAt: null },
           });
-    if (rows.length !== unique.length) throw new BadRequestException();
+    if (rows.length !== unique.length) {
+      const found = new Set(rows.map((r) => r.key));
+      const reasons = unique
+        .filter((k) => !found.has(k))
+        .slice(0, 10)
+        .map((k) => `permission.unknown:${k}`.slice(0, 80));
+      throw new PolicyViolationException("ROLE_PERMISSION_INVALID", reasons);
+    }
     return rows;
   }
 
@@ -255,7 +273,8 @@ export class AdminRolesService implements OnModuleInit {
       take: limit + 1,
     });
     const keys = await this.keysOf(rows.slice(0, limit).map((r) => r.id));
-    return toPage(rows, limit, (r) => this.toRoleView(r, keys.get(r.id) ?? []));
+    const attrs = await this.attributes.forEntity(tenantId, "role");
+    return toPage(rows, limit, (r) => this.toRoleView(r, keys.get(r.id) ?? [], attrs));
   }
 
   async getRole(tenantId: string, publicId: string, withDeleted = false): Promise<RoleView> {
@@ -269,8 +288,11 @@ export class AdminRolesService implements OnModuleInit {
       description?: string | undefined;
       privileged?: boolean | undefined;
       permissions?: readonly string[] | undefined;
+      attributes?: Record<string, unknown> | undefined;
     },
   ): Promise<RoleView> {
+    const attrs = await this.attributes.forEntity(caller.tenantId, "role");
+    const initial = attrs.initial(input.attributes, "admin");
     const perms = await this.resolvePermissions(input.permissions ?? []);
     await this.assertCanGrant(
       caller,
@@ -284,6 +306,7 @@ export class AdminRolesService implements OnModuleInit {
             name: input.name,
             description: input.description ?? null,
             privileged: input.privileged === true,
+            attributes: toJson(initial),
           },
         });
         for (const p of perms) {
@@ -296,6 +319,7 @@ export class AdminRolesService implements OnModuleInit {
       return this.toRoleView(
         role,
         perms.map((p) => p.key),
+        attrs,
       );
     } catch (e) {
       if (isUniqueViolation(e)) throw new ConflictException();
@@ -311,10 +335,20 @@ export class AdminRolesService implements OnModuleInit {
       description?: string | undefined;
       privileged?: boolean | undefined;
       status?: "active" | "disabled" | undefined;
+      attributes?: Record<string, unknown> | undefined;
     },
   ): Promise<RoleView> {
     const role = await this.findRole(caller.tenantId, publicId);
     if (role.system) throw new ConflictException();
+    const nextAttributes =
+      input.attributes === undefined
+        ? undefined
+        : (await this.attributes.forEntity(caller.tenantId, "role")).apply(
+            role.attributes,
+            input.attributes,
+            "admin",
+            "update",
+          );
     try {
       const updated = await this.prisma.$transaction(async (tx) => {
         const row = await tx.role.update({
@@ -324,6 +358,7 @@ export class AdminRolesService implements OnModuleInit {
             ...(input.description === undefined ? {} : { description: input.description }),
             ...(input.privileged === undefined ? {} : { privileged: input.privileged }),
             ...(input.status === undefined ? {} : { status: input.status }),
+            ...(nextAttributes === undefined ? {} : { attributes: toJson(nextAttributes) }),
           },
         });
         await this.emitRoleChanged(tx, caller.tenantId, row, "updated");
@@ -360,6 +395,7 @@ export class AdminRolesService implements OnModuleInit {
     return this.toRoleView(
       role,
       perms.map((p) => p.key),
+      await this.attributes.forEntity(caller.tenantId, "role"),
     );
   }
 
@@ -480,7 +516,7 @@ export class AdminRolesService implements OnModuleInit {
   async emitRoleChanged(
     tx: Prisma.TransactionClient,
     tenantId: string,
-    role: Pick<Role, "id" | "publicId" | "name">,
+    role: Pick<Role, "id" | "publicId" | "name"> & { readonly attributes?: unknown },
     change: "created" | "updated" | "deleted" | "restored",
   ): Promise<void> {
     const keys: string[] = [];
@@ -502,6 +538,10 @@ export class AdminRolesService implements OnModuleInit {
         name: role.name,
         change,
         permissions: keys.sort(),
+        attributes:
+          role.attributes === undefined
+            ? {}
+            : (await this.attributes.forEntity(tenantId, "role")).view(role.attributes),
         at: this.clock.nowDate().toISOString(),
       },
     });

@@ -7,6 +7,7 @@ import {
 } from "../src/asym.js";
 import { b64uEncode } from "../src/bytes.js";
 import {
+  canonicalQuery,
   parseAuthorization,
   signRequest,
   verifyRequest,
@@ -216,5 +217,39 @@ describe("canonicalRequest: recorte de OWS en tiempo lineal", () => {
     expect(performance.now() - started).toBeLessThan(500);
     expect(canonical).toContain(`x-big:a${pad}b`);
     expect(canonical).toContain("host:api.example.com");
+  });
+});
+
+describe("canonicalización de la query con claves repetidas (O-4)", () => {
+  it("ordena por clave y conserva el orden de los valores repetidos", () => {
+    expect(canonicalQuery("a=2&a=1&a=10")).toBe("a=2&a=1&a=10");
+    expect(canonicalQuery("b=1&a=2&b=0&a=1&c=9&b=2")).toBe("a=2&a=1&b=1&b=0&b=2&c=9");
+    expect(canonicalQuery("a=1&a=2")).not.toBe(canonicalQuery("a=2&a=1"));
+  });
+
+  it("invertir los valores repetidos de un parámetro invalida la firma", () => {
+    const base: GrsRequest = {
+      method: "GET",
+      target: "/v1/items?a=1&a=2&b=0",
+      headers: [["Host", "api.example.com"]],
+      body: Buffer.alloc(0),
+    };
+    const signed = signRequest({
+      request: base,
+      signedHeaders: ["host"],
+      ts: 1_700_000_000,
+      kid: "wh",
+      key: { alg: "hmac", key: hmacKey },
+    });
+    const check = (target: string): unknown =>
+      verifyRequestSignature({
+        request: { ...base, target },
+        authorization: signed.authorization,
+        keys: () => hmacKeys(),
+        now: 1_700_000_000,
+      });
+    expect(check("/v1/items?a=1&a=2&b=0")).toMatchObject({ kid: "wh" });
+    expect(check("/v1/items?b=0&a=1&a=2")).toMatchObject({ kid: "wh" }); // otras claves reordenadas
+    expect(() => check("/v1/items?a=2&a=1&b=0")).toThrow(code("INVALID_SIGNATURE"));
   });
 });

@@ -177,7 +177,7 @@ export function editedConfig(
 }
 
 export function SourcesPage() {
-  const { api, can, tenantId } = useSession();
+  const { api, can, tenantId, operatingTenant } = useSession();
   const { t } = useI18n();
   const [withDeleted, setWithDeleted] = useState(false);
   const list = useList(
@@ -330,7 +330,7 @@ export function SourcesPage() {
       <Section title={t("sources.title")}>
         <IncludeDeletedToggle checked={withDeleted} onChange={setWithDeleted} />
         <DataTable
-          caption={t("sources.caption", { tenant: tenantId })}
+          caption={t("sources.caption", { tenant: operatingTenant.name })}
           list={list}
           rowKey={(s) => s.id}
           columns={[
