@@ -530,7 +530,7 @@ curl -s https://auth.example.com/userinfo -H "Authorization: Bearer EXAMPLE_ACCE
 { "sub": "usr_EXAMPLE", "email": "ana@example.com", "email_verified": true, "name": "Ana Pérez" }
 ```
 
-`email` y `email_verified` solo con el scope `email`; `name` solo con `profile`. Errores: 401 `invalid_token` con `WWW-Authenticate: Bearer realm="guardian"`, o `DPoP error="invalid_token"` / `DPoP error="invalid_dpop_proof"`.
+`email` y `email_verified` solo con el scope `email`; `name` solo con `profile`. Los atributos extensibles que declaran un `claim` salen bajo el objeto `ext` si el token trae el scope del campo (y el nombre está en `GUARDIAN_MAPPED_CLAIMS_ALLOWED`): `{ "ext": { "dept": "ventas" } }`; nunca como claims de primer nivel ([15.2.5](15-extender-guardian.md)). Errores: 401 `invalid_token` con `WWW-Authenticate: Bearer realm="guardian"`, o `DPoP error="invalid_token"` / `DPoP error="invalid_dpop_proof"`.
 
 ### GET /oauth2/logout (RP-initiated)
 
@@ -938,13 +938,14 @@ El descubrimiento (`/.well-known/openid-configuration`) **no** publica este endp
 
 `:slug` es el slug del tenant. Requieren `Origin`/`Sec-Fetch-Site` válidos y rate limit estricto. Las respuestas son idénticas exista o no la cuenta (anti-enumeración).
 
-| Ruta                           | Cuerpo                                                                                                              | Respuesta                                                                                                                                                                                                                                                  |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET `/legal`                   | n/a                                                                                                                 | `{ "documents": [...] }` vigentes (mismo formato que `terms`, bloqueantes e informativos). **404** si el registro está apagado                                                                                                                             |
-| POST `/register`               | `email` (máx. 254), `password` (máx. 512), `displayName?` (máx. 100), `acceptedDocuments?` (ids públicos, hasta 10) | `202 {}`. Captcha de acción `register` si el tenant lo exige. Con documentos obligatorios vigentes, **422** `TERMS_REQUIRED` (`reasons: ["documents"]`) si `acceptedDocuments` no los cubre todos; se exige igual exista o no la cuenta (anti-enumeración) |
-| POST `/verify-email`           | `token` (16 a 128)                                                                                                  | `204`                                                                                                                                                                                                                                                      |
-| POST `/password-reset/request` | `email`                                                                                                             | `202 {}`. Captcha de acción `reset` si el tenant lo exige. El token y el correo se emiten fuera de la respuesta (el tiempo no revela si la cuenta existe)                                                                                                  |
-| POST `/password-reset/confirm` | `token` (16 a 128), `password` (máx. 512)                                                                           | `204`                                                                                                                                                                                                                                                      |
+| Ruta                           | Cuerpo                                                                                                                                                                     | Respuesta                                                                                                                                                                                                                                                  |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET `/register-fields`         | n/a                                                                                                                                                                        | `{ fields }`: campos extensibles `editableBy: self` **obligatorios** que pide el alta (404 si el registro está apagado)                                                                                                                                    |
+| GET `/legal`                   | n/a                                                                                                                                                                        | `{ "documents": [...] }` vigentes (mismo formato que `terms`, bloqueantes e informativos). **404** si el registro está apagado                                                                                                                             |
+| POST `/register`               | `email` (máx. 254), `password` (máx. 512), `displayName?` (máx. 100), `acceptedDocuments?` (ids públicos, hasta 10), `attributes?` (atributos `editableBy: self`, cap. 15) | `202 {}`. Captcha de acción `register` si el tenant lo exige. Con documentos obligatorios vigentes, **422** `TERMS_REQUIRED` (`reasons: ["documents"]`) si `acceptedDocuments` no los cubre todos; se exige igual exista o no la cuenta (anti-enumeración) |
+| POST `/verify-email`           | `token` (16 a 128)                                                                                                                                                         | `204`                                                                                                                                                                                                                                                      |
+| POST `/password-reset/request` | `email`                                                                                                                                                                    | `202 {}`. Captcha de acción `reset` si el tenant lo exige. El token y el correo se emiten fuera de la respuesta (el tiempo no revela si la cuenta existe)                                                                                                  |
+| POST `/password-reset/confirm` | `token` (16 a 128), `password` (máx. 512)                                                                                                                                  | `204`                                                                                                                                                                                                                                                      |
 
 La contraseña nueva se valida contra la política (largo, HIBP si `HIBP_ENABLED`): si no cumple, **422** con `{code, reasons}`. TTL de los tokens: `EMAIL_VERIFICATION_TTL_SECONDS` y `PASSWORD_RESET_TTL_SECONDS`.
 
@@ -1008,6 +1009,7 @@ WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values="u
 | -------------------------------------- | ------------------------------------------ | -------------------------------------------------------- |
 | GET `/v1/me`                           | n/a                                        | Perfil (abajo)                                           |
 | PATCH `/v1/me`                         | `{displayName}` (1 a 100 caracteres)       | `{displayName}` (normalizado)                            |
+| PATCH `/v1/me/attributes`              | `{attributes}` (solo `editableBy: self`)   | `{fields, values}` (abajo)                               |
 | GET `/v1/me/legal`                     | n/a                                        | Términos aceptados y pendientes (abajo)                  |
 | POST `/v1/me/factors/totp`             | n/a                                        | `{factorId, otpauthUri, secret}`                         |
 | POST `/v1/me/factors/totp/confirm`     | `{factorId, code}`                         | `{recoveryCodes?}`                                       |
@@ -1046,9 +1048,30 @@ curl -s https://auth.example.com/v1/me -H "Authorization: Bearer EXAMPLE_ACCESS_
     "factors": [],
     "recoveryRemaining": 8,
     "passkeyLogin": true
+  },
+  "attributes": {
+    "fields": [
+      {
+        "key": "nickname",
+        "label": { "es": "Apodo", "en": "Nickname", "pt": "Apelido" },
+        "type": "string",
+        "required": false,
+        "options": [],
+        "maxLength": 12,
+        "min": null,
+        "max": null
+      }
+    ],
+    "values": { "nickname": "ana" }
   }
 }
 ```
+
+`attributes` (oleada 22) lleva **solo** los campos extensibles que el tenant declaró `editableBy: self` y su valor; los de administración no se ven. Vacío si no hay ninguno. Es lo que lee `sessionAttributes` de `guardian-react`.
+
+#### PATCH /v1/me/attributes: editar los datos adicionales
+
+Cuerpo `{ "attributes": { "nickname": "anita", "pais": null } }`: parche (un campo con `null` se borra salvo que sea obligatorio). Responde `200 { fields, values }` con lo vigente. Solo acepta los campos `editableBy: self`: editar otro es **422** `ATTRIBUTES_INVALID` con la razón `<clave>.readonly`, una clave no declarada `<clave>.unknown`, y el resto de las razones cerradas por campo de [15.2.3](15-extender-guardian.md). Límite de tasa estricto; queda auditado (`me.attributes.update`) y emite `user.updated` con los atributos.
 
 Vencimiento de la contraseña: `passwordExpiresAt` y `passwordDaysRemaining` aparecen solo si `PASSWORD_MAX_AGE_DAYS` > 0 y la cuenta tiene contraseña local; `passwordExpiryWarning` es `true` cuando además `PASSWORD_EXPIRY_WARNING_DAYS` > 0 y quedan esos días o menos (es lo que usa "Mi cuenta" para su banner). `missingName` es `true` si `displayName` es nulo o está en blanco.
 

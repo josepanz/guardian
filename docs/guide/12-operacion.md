@@ -678,6 +678,49 @@ Usá el rango más chico posible; el servidor arranca con una advertencia si no 
 
 **Fuera de este control.** El SMTP del operador (variables `SMTP_*`) y Redis/PostgreSQL son configuración del operador, no de un admin de tenant; los protege la NetworkPolicy de egress.
 
+## 12.13 Contrato de lectura `guardian_api` y el rol `guardian_reader`
+
+La migración `20270107000200_guardian_api_views` (oleada 22) crea un esquema de **solo lectura** con vistas versionadas (`users_v1`, `tenants_v1`, `memberships_v1`, `roles_v1`, `user_roles_v1`, `clients_v1`, `resources_v1`) para que otro sistema **de la misma base** consulte sin leer las tablas internas. El contrato y las reglas para el integrador están en [15.3](15-extender-guardian.md); acá, la operación.
+
+**Qué crea la migración** (idempotente; se puede volver a correr):
+
+- el esquema `guardian_api` (si esa base ya tiene **otra** instalación de guardian en otro esquema, solo ocurre en pruebas, esta usa `guardian_api_<esquema>`; el comentario del esquema `guardian-api-contract:<esquema>` dice a cuál pertenece);
+- las vistas, con `security_barrier`; se ejecutan con los permisos de **quien las creó** (el usuario de migración), así que quien las lee **no necesita ni recibe** ningún permiso sobre las tablas;
+- el rol **`guardian_reader`**, `NOLOGIN`, con `USAGE` sobre el esquema y `SELECT` solo sobre las vistas. `PUBLIC` no tiene acceso al esquema.
+
+**Si el usuario de migración no puede crear roles** (hospedaje administrado), la migración **no falla**: avisa (`WARNING: guardian_reader no se creó`) y sigue. Un administrador de la base hace el paso a mano, una sola vez:
+
+```sql
+CREATE ROLE guardian_reader NOLOGIN NOINHERIT;
+GRANT USAGE ON SCHEMA guardian_api TO guardian_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA guardian_api TO guardian_reader;
+```
+
+**Cómo darle acceso a tu sistema** (elegí una):
+
+```sql
+-- a) un usuario propio de solo lectura que hereda el rol
+CREATE ROLE mi_app_lectura LOGIN PASSWORD 'EXAMPLE_CHANGE_ME' IN ROLE guardian_reader;
+ALTER ROLE mi_app_lectura SET search_path = mi_app, guardian_api;
+-- b) conceder el rol a un usuario que ya tenés
+GRANT guardian_reader TO mi_app_usuario;
+```
+
+El usuario recibe **solo lectura de las vistas**: ni siquiera ve las tablas de guardian (`permission denied`). Usá una conexión distinta de la de guardian y, si podés, una réplica de lectura.
+
+**Al actualizar guardian.** Cada migración que cambie una vista del contrato lo hará de forma **compatible** (columnas nuevas al final; ninguna se quita ni cambia de tipo dentro de `v1`). Un cambio incompatible sale como `*_v2` junto a la `v1`. La prueba de integración `guardian-api.int-spec.ts` fija las columnas de cada vista: cambiarlas rompe la CI.
+
+**Datos personales.** `attributes` incluye los campos marcados `pii`; quien lee las vistas ve el dato **sin enmascarar** (el enmascarado es de la auditoría de datos y del CSV). Tratá tu copia con la misma regla y no concedas `guardian_reader` de más.
+
+**Verificación rápida:**
+
+```sql
+SET ROLE guardian_reader;
+SELECT count(*) FROM guardian_api.users_v1;       -- funciona
+SELECT count(*) FROM "user";                      -- ERROR: permission denied
+RESET ROLE;
+```
+
 ## Recorrido de QA con Playwright (demo local)
 
 `node/e2e/walkthrough/` es un proyecto Playwright **aparte de los e2e del pipeline** (no corre en el CI): recorre contra una demo ya levantada (`http://localhost:3000`, UIs servidas por el auth-server) todas las pantallas y funciones de login-ui, Mi cuenta y admin-console, con capturas de página completa, y falla si encuentra errores de consola, respuestas HTTP >= 400 inesperadas, claves i18n sin traducir o scroll horizontal en móvil (390 px), tablet (768 px) y escritorio (1440 px).

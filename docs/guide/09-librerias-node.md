@@ -600,6 +600,20 @@ pnpm exec guardian-keyceremony split --mode shamir --n 5 --k 3 --generate --out-
 
 El procedimiento operativo completo (quién custodia cada parte, cuándo rotar) está en [12-operacion.md](12-operacion.md).
 
+### 9.3.14b Atributos extensibles del token (`principalAttributes`)
+
+Los campos extensibles que el tenant declara con `claim` y scope salen en el access token bajo el objeto `ext` ([15.2.5](15-extender-guardian.md)). `principalAttributes(principal)` los lee de forma **cautelosa y tipada**: devuelve un objeto **sin prototipo** con solo valores planos (texto, número, booleano) o listas de textos, ignora nombres no válidos y descarta objetos anidados, listas mixtas, números no finitos, textos de más de 1000 caracteres y listas de más de 50 ítems. `attributeAs.string|number|boolean|list(attrs, nombre)` devuelve el valor solo si es del tipo pedido. `ATTRIBUTES_CLAIM` vale `"ext"`. `guardian-express` y `guardian-nestjs` lo reexportan.
+
+```ts
+import { attributeAs, principalAttributes, type Principal } from "@josepanz/guardian-core";
+
+export function areaDe(principal: Principal): string {
+  return attributeAs.string(principalAttributes(principal), "dept") ?? "sin-area";
+}
+```
+
+El valor lo firmó guardian, pero igual conviene **validarlo al usarlo** (un `enum` puede ampliarse con el tiempo) y no tomar decisiones de autorización con atributos: para eso están los permisos.
+
 ### 9.3.15 Pipeline de acceso (`./access`)
 
 Es el motor que usan los adapters: `CredentialExtractor` (lee la credencial del request) → `CredentialVerifier` (verifica) → `PrincipalResolver` (arma el `Principal`). El subpath `@josepanz/guardian-core/access` reexporta solo piezas puras (apto para navegador, por ejemplo `permissionMatches`). El `Principal` tiene `kind` (`user` o `client`), `credentialType`, `subject`, `tenant?`, `clientId?`, `scopes`, `permissions`, `acr?`, `amr?`, `authTime?`, `kid?` y `claims`.
@@ -1616,6 +1630,10 @@ Props de `GuardianProvider` (extienden `GuardianHttpOptions`):
 | `refreshClientId`           | `string`     | —                     | `client_id` del cliente BFF público con `cookieSession`: renueva contra el token endpoint con el refresh de la cookie y CSRF firmado |
 | `fetch`, `locks`, `storage` | —            | globales              | Inyectables (pruebas)                                                                                                                |
 | `onSessionLost`             | `() => void` | —                     | Se invoca si el refresh falla: la sesión terminó                                                                                     |
+
+### Atributos de la persona (`sessionAttributes`)
+
+El `sessionPath` del BFF (por defecto `GET /v1/me`) devuelve `attributes: { fields, values }` con los campos `editableBy: self` del tenant ([4a §8](04a-api-publica.md)). `sessionAttributes(session)` los lee con type guards (nada se asume): `fields` (clave, etiqueta por idioma, tipo, obligatorio, opciones) y `values` (objeto sin prototipo, solo valores planos o listas de textos). `attributeLabel(campo, "es")` elige la etiqueta (cae a español y a la clave). Los valores se muestran como **texto**; guardar es `PATCH /v1/me/attributes` con `guardianFetch`.
 
 ### Ejemplo punta a punta: SPA React con sesión BFF
 

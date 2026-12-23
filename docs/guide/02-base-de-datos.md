@@ -136,3 +136,7 @@ WHERE n.nspname = 'guardian' AND tgname LIKE '%no_update_delete';
 ```
 
 Y desde la aplicación: `GET /health/ready` responde 200 solo si la base contesta. La verificación de las cadenas de auditoría está en [12. Operación](12-operacion.md).
+
+## Compartir la base con tu propio sistema
+
+Si otro sistema usa el mismo servidor y la misma base, **no leas las tablas de guardian**: la migración de la oleada 22 publica el esquema `guardian_api` con vistas de solo lectura y el rol `guardian_reader` (sin login). Tus tablas van en **tu** esquema, correlacionadas por el `public_id` de la persona. Contrato y reglas: [15.3](15-extender-guardian.md); operación y alta del rol: [12.13](12-operacion.md).

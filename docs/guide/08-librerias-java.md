@@ -219,6 +219,8 @@ Todos los módulos de adaptación (servlet, starters) hacen lo mismo: construyen
 2. **Verificadores** (`CredentialVerifier`): uno por tipo, verifican la credencial.
 3. **Resolver** (`PrincipalResolver`): arma el `Principal` (sujeto, tenant, cliente, scopes, permisos, `acr`, `auth_time`). `DefaultPrincipalResolver` lee los claims estándar `sub`, `tid`, `client_id`, `scope` (texto separado por espacios), `scopes`, `permissions`, `acr` y `auth_time`.
 
+`Principal.attributes()` (oleada 22) expone los **atributos extensibles** del claim `ext` ([15.2.5](15-extender-guardian.md)) como un mapa inmutable de valores planos (`String`, `Number`, `Boolean`) o `List<String>`; se descarta todo lo demás (objetos anidados, listas mixtas, números no finitos, nombres no válidos). Lectores tipados: `stringAttribute`, `numberAttribute`, `booleanAttribute` y `listAttribute` (devuelven `null` si falta o el tipo no coincide). Los claims estándar nunca viajan ahí. El constructor anterior de `Principal` sigue existiendo (atributos vacíos).
+
 Reglas del pipeline: sin credencial, `NO_CREDENTIALS`; con **más de una** credencial en la misma request (por ejemplo `x-api-key` y `Authorization: Bearer`), `AMBIGUOUS_CREDENTIALS`; un tipo sin verificador registrado, `UNSUPPORTED_CREDENTIAL`. Hacia afuera todo es `401` genérico (el motivo solo va al log, nivel `FINE`), salvo `503` cuando falla la infraestructura (`UPSTREAM_UNAVAILABLE`, `STORE_UNAVAILABLE`).
 
 ### Qué verificador usa cada tipo
