@@ -68,11 +68,15 @@ export class TokenExchangeGrant extends GrantHandler {
     let subject: string;
     let sid: string | undefined;
     let allowedScopes: string[];
+    // Nivel de autenticación del token de origen (RFC 9470): solo se hereda de tokens propios; de un
+    // emisor externo no se sabe cómo autenticó, así que el token derivado sale sin acr/amr/auth_time.
+    let assurance: { acr?: string; amr?: readonly string[]; authTime?: number } = {};
     const own = await this.verifyOwn(subjectToken, client);
     if (own !== undefined) {
       if (own.tenantPublicId !== tenant.publicId) this.invalid("SUBJECT_TENANT_MISMATCH");
       subject = own.token.sub;
       sid = own.sid;
+      assurance = inheritedAssurance(own);
       allowedScopes = parseScopes(own.scope.join(" ")).filter((s) => client.scopes.includes(s));
     } else {
       const external = await this.trusted.verify(subjectToken, client);
@@ -105,6 +109,7 @@ export class TokenExchangeGrant extends GrantHandler {
       audience,
       scope: scopes.join(" "),
       ...(sid === undefined ? {} : { sid }),
+      ...assurance,
       act: { sub: actor },
       dpopJkt: ctx.dpopJkt,
     });
@@ -116,4 +121,19 @@ export class TokenExchangeGrant extends GrantHandler {
       issuedTokenType: TOKEN_TYPE_ACCESS,
     };
   }
+}
+
+/** acr, amr y auth_time del token propio de origen, para que el token derivado no pierda el MFA. */
+function inheritedAssurance(own: AccessClaims): {
+  acr?: string;
+  amr?: readonly string[];
+  authTime?: number;
+} {
+  const raw = own.token.claims.amr;
+  const amr = Array.isArray(raw) ? raw.filter((m): m is string => typeof m === "string") : [];
+  return {
+    ...(own.acr === undefined ? {} : { acr: own.acr }),
+    ...(amr.length === 0 ? {} : { amr }),
+    ...(own.authTime === undefined ? {} : { authTime: own.authTime }),
+  };
 }
