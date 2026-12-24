@@ -277,6 +277,7 @@ sequenceDiagram
 - Parámetros: `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`, `subject_token`, `subject_token_type` (`urn:ietf:params:oauth:token-type:access_token` o `...:jwt`), opcional `requested_token_type` (solo `access_token`), `audience` o `resource`, `scope` y `actor_token`.
 - `subject_token` puede ser un access token **propio** (de una audiencia del cliente, mismo tenant) o un JWT de un **emisor de confianza** registrado en el tenant. El emisor define `iss`, JWKS (la registrada, sin descarga remota), algoritmos permitidos (`ES256`, `EdDSA`, `RS256`, nunca `none` ni simétricos), audiencias aceptadas, claims exigidos y qué clientes lo pueden usar.
 - El token emitido lleva `act: { "sub": <actor> }` (el `client_id` o el `sub` del `actor_token`), reduce el scope pero nunca lo amplía (`invalid_scope`, `SCOPE_WIDENED`) y no trae refresh.
+- Si el `subject_token` es propio, el token emitido **conserva** su `acr`, `amr` y `auth_time` (desde 1.12.1): el backend que exige `urn:guardian:acr:2` lo sigue viendo aunque el BFF haya intercambiado el token. Si viene de un emisor externo, el token emitido sale **sin** esos claims aunque el JWT externo los declare, porque guardian no puede saber cómo autenticó ese emisor.
 - Errores `invalid_grant` con motivos como `SUBJECT_TENANT_MISMATCH`, `SUBJECT_AUD`, `ACTOR_TOKEN_INVALID`, `ACTOR_TENANT_MISMATCH`.
 
 **jwt-bearer (RFC 7523)**
