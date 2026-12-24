@@ -151,7 +151,13 @@ describe("grants avanzados y protocolos auxiliares (e2e, sin base)", () => {
         act: { sub: svc.clientId },
         client_id: svc.clientId,
       });
-      expect(claims.sid).toBe(decodeJwt(String(user.access_token)).payload.sid);
+      const original = decodeJwt(String(user.access_token)).payload;
+      expect(claims.sid).toBe(original.sid);
+      // el token derivado conserva el nivel de autenticación del original (no pierde el MFA)
+      expect(original.acr).toBeDefined();
+      expect(claims.acr).toBe(original.acr);
+      expect(claims.amr).toEqual(original.amr);
+      expect(claims.auth_time).toBe(original.auth_time);
     });
 
     it("con actor_token, el claim act identifica al actor", async () => {
@@ -236,15 +242,24 @@ describe("grants avanzados y protocolos auxiliares (e2e, sin base)", () => {
     });
 
     it("un JWT de un emisor registrado se canjea por un token propio con act", async () => {
-      const subject = await signedJwt(ext, ext.kid, extClaims());
+      // aunque el emisor externo declare MFA, guardian no lo hereda: no sabe cómo autenticó
+      const subject = await signedJwt(
+        ext,
+        ext.kid,
+        extClaims({ acr: "urn:guardian:acr:2", amr: ["pwd", "otp"], auth_time: 1 }),
+      );
       const res = await exchange(subject, {
         subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
       }).expect(200);
-      expect(decodeJwt(String(bodyOf(res).access_token)).payload).toMatchObject({
+      const claims = decodeJwt(String(bodyOf(res).access_token)).payload;
+      expect(claims).toMatchObject({
         sub: world.user.publicId,
         act: { sub: svc.clientId },
         aud: [DOWNSTREAM],
       });
+      expect(claims).not.toHaveProperty("acr");
+      expect(claims).not.toHaveProperty("amr");
+      expect(claims).not.toHaveProperty("auth_time");
     });
 
     it("rechaza JWT externos: firma ajena, emisor no registrado, cliente no autorizado, aud, vencido o sujeto desconocido", async () => {
