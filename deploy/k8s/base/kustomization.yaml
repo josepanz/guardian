@@ -22,10 +22,10 @@ resources:
   # - externalsecret.yaml   # ver externalsecret.example.yaml (ExternalSecrets + Vault)
 images:
   - name: ghcr.io/josepanz/guardian-auth-server
-    newTag: 1.12.0 # guardian-auth-server
+    newTag: 1.12.1 # guardian-auth-server
   - name: ghcr.io/josepanz/guardian-auth-server-migrate
-    newTag: 1.12.0 # guardian-auth-server-migrate
+    newTag: 1.12.1 # guardian-auth-server-migrate
   - name: ghcr.io/josepanz/guardian-login-ui
-    newTag: 1.12.0 # guardian-login-ui
+    newTag: 1.12.1 # guardian-login-ui
   - name: ghcr.io/josepanz/guardian-admin-console
-    newTag: 1.12.0 # guardian-admin-console
+    newTag: 1.12.1 # guardian-admin-console

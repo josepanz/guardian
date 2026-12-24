@@ -10,7 +10,7 @@ services:
     image:
       # Imagen publicada con cada release (mismo numero de version que las otras cuatro). Si tu paquete de ghcr
       # es privado, agrega las credenciales del registro en el panel de Render.
-      url: ghcr.io/josepanz/guardian-standalone:1.12.0
+      url: ghcr.io/josepanz/guardian-standalone:1.12.1
     plan: free
     # Render inyecta PORT; el servidor lo lee. Sin Redis, sin disco: una sola instancia.
     numInstances: 1
