@@ -1,3 +1,9 @@
+## [1.12.1](https://github.com/josepanz/guardian/compare/v1.12.0...v1.12.1) (2026-12-24)
+
+### Bug Fixes
+
+* **auth-server:** el token exchange conserva acr, amr y auth_time del token propio ([5744199](https://github.com/josepanz/guardian/commit/57441998fedb88b4f68007ddd854e8737d90a16e))
+
 ## [1.12.0](https://github.com/josepanz/guardian/compare/v1.11.0...v1.12.0) (2026-12-23)
 
 ### Features
