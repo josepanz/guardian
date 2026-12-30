@@ -5,7 +5,7 @@ Este documento es **API pública versionada**: describe lo que se puede personal
 | Versión                                                     | Qué versiona                                                                         |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `THEME_API_VERSION = 1` (`@josepanz/guardian-react`)        | Variables CSS `--gd-*`, atributos `data-gd-*` y clases `gd-*` de las tablas de abajo |
-| `SCREEN_CATALOG_VERSION = 6` (`SCREEN_IDS` del auth-server) | Catálogo cerrado de `screenId`                                                       |
+| `SCREEN_CATALOG_VERSION = 7` (`SCREEN_IDS` del auth-server) | Catálogo cerrado de `screenId`                                                       |
 
 Reglas de compatibilidad: agregar una variable, clase o pantalla es compatible y sube la versión menor del catálogo; renombrar o quitar algo de las tablas es un cambio incompatible y sube la mayor. Un `screenId` nunca se reutiliza. Lo que **no** está en este documento (clases sin prefijo `gd-`, estructura del DOM, orden de los elementos) no es API y puede cambiar.
 
@@ -75,12 +75,16 @@ Un test de la admin-console compara esta lista con `SCREEN_IDS` del auth-server:
 | `data-gd-scheme`                                                                                                      | `<html>`                          | `light` o `dark` (esquema efectivo); antes de cargar el branding no existe y rige `prefers-color-scheme` |
 | `data-gd-button`, `data-gd-logo`                                                                                      | `<html>` y la raíz de la pantalla | `solid`/`outline` y `top`/`left`                                                                         |
 | `data-gd-screen`                                                                                                      | raíz de cada pantalla             | `screenId`                                                                                               |
+| `--gd-line`                                                                                                           | `:root` y `.gd-page`              | Línea fina de login-ui, derivada de `--gd-muted` y `--gd-surface` (se puede redefinir)                   |
+| `data-gd-captcha-status`                                                                                              | fila de estado del captcha        | `verifying`, `interaction`, `verified` o `failed`                                                        |
 
 Las variables inline que pone el branding **ganan** a las del CSS por defecto; para pisarlas desde `custom.css` hay que usar `!important` (o mejor, cambiar el token por API).
 
 ## 5. Clases estables
 
-**login-ui** (raíz `.gd-page`): `gd-page`, `gd-skip-link`, `gd-card`, `gd-card--wide`, `gd-logo`, `gd-title`, `gd-footer`, `gd-lang`, `gd-lang-label`, `gd-lang-select`, `gd-field`, `gd-input`, `gd-field-error`, `gd-button`, `gd-button--secondary`, `gd-actions`, `gd-links`, `gd-alert`, `gd-alert-region`, `gd-notice`, `gd-hint`, `gd-muted`, `gd-federation`, `gd-passkey`, `gd-captcha`, `gd-methods`, `gd-qr`, `gd-recovery-codes`, `gd-list`, `gd-profile`, `gd-scopes`, `gd-stepup`.
+**login-ui** (raíz `.gd-page`): `gd-page`, `gd-skip-link`, `gd-card`, `gd-card--wide`, `gd-logo`, `gd-title`, `gd-footer`, `gd-lang`, `gd-lang-label`, `gd-lang-select`, `gd-field`, `gd-input`, `gd-field-error`, `gd-button`, `gd-button--secondary`, `gd-actions`, `gd-links`, `gd-alert`, `gd-alert-region`, `gd-notice`, `gd-hint`, `gd-muted`, `gd-federation`, `gd-passkey`, `gd-captcha`, `gd-captcha-status`, `gd-captcha-mark`, `gd-captcha-retry`, `gd-methods`, `gd-qr`, `gd-recovery-codes`, `gd-list`, `gd-profile`, `gd-scopes`, `gd-stepup`.
+
+Desde 1.13.0 login-ui suma las clases `gd-captcha-*`, la variable `--gd-line` y el atributo `data-gd-captcha-status`, y cambia los valores por defecto de los tokens (cambio compatible: mismos nombres, sin `screenId` nuevos).
 
 **admin-console** (raíz `.gd-shell`): `gd-shell`, `gd-topbar`, `gd-who`, `gd-nav`, `gd-main`, `gd-skip-link`, `gd-title`, `gd-card`, `gd-logo`, `gd-table`, `gd-field`, `gd-input`, `gd-select`, `gd-check`, `gd-button`, `gd-button--secondary`, `gd-button--danger`, `gd-actions`, `gd-row-actions`, `gd-confirm`, `gd-filters`, `gd-chips`, `gd-alert`, `gd-alert-region`, `gd-alert-inline`, `gd-notice`, `gd-hint`, `gd-stepup`, `gd-secret`, `gd-secret-row`, `gd-profile`, `gd-branding`, `gd-preview`, `gd-diff`, `gd-label-row`, `gd-infotip`, `gd-infotip-button`, `gd-infotip-text`, `gd-tour-overlay`, `gd-tour-spot`, `gd-tour-popover`, `gd-tour-title`, `gd-tour-progress`.
 
