@@ -17,6 +17,7 @@ import {
 } from "class-validator";
 import type { Request, Response } from "express";
 import { Public } from "../common/decorators/public.decorator";
+import { Honeypot } from "../common/http/honeypot.interceptor";
 import { CaptchaGuard, RequireCaptcha } from "../modules/captcha/captcha.guard";
 import { FederationService } from "../modules/federation/federation.service";
 import { InteractionBindingGuard } from "../modules/interaction/interaction-binding.guard";
@@ -135,6 +136,7 @@ export class InteractionController {
   @Post(":id/login")
   @HttpCode(200)
   @RequireCaptcha("login")
+  @Honeypot("unauthorized")
   // CSRF y Origin ANTES del captcha: un CSRF vencido no quema el token de un solo uso.
   @UseGuards(InteractionCsrfGuard, CaptchaGuard)
   async login(

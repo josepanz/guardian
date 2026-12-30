@@ -569,14 +569,18 @@ Además, `Basic` en modo local se activa solo si hay un bean `Keyring` (por `mas
 
 **Captcha y seguridad**
 
-| Propiedad                           | Default               | Efecto                                                                                                                   |
-| ----------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `guardian.captcha.siteverify-url`   | —                     | URL de `siteverify` (compatible con Turnstile).                                                                          |
-| `guardian.captcha.secret`           | —                     | Secreta del sitio. Sin `siteverify-url` **y** `secret`, un handler con `@RequireCaptcha` responde `503` (fallo cerrado). |
-| `guardian.captcha.header`           | `x-captcha-token`     | Header con el token del widget.                                                                                          |
-| `guardian.captcha.mode`             | el de `guardian.mode` | `off`, `shadow` o `enforce` solo para el captcha.                                                                        |
-| `guardian.security.public-paths`    | vacío                 | Rutas Ant sin credencial (`/actuator/health`).                                                                           |
-| `guardian.security.method-security` | `true`                | Habilita `@PreAuthorize`.                                                                                                |
+| Propiedad                         | Default               | Efecto                                                                                                                                                                    |
+| --------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `guardian.captcha.siteverify-url` | —                     | URL de `siteverify` (compatible con Turnstile).                                                                                                                           |
+| `guardian.captcha.secret`         | —                     | Secreta del sitio. Sin `siteverify-url` **y** `secret`, un handler con `@RequireCaptcha` responde `503` (fallo cerrado).                                                  |
+| `guardian.captcha.header`         | `x-captcha-token`     | Header con el token del widget.                                                                                                                                           |
+| `guardian.captcha.mode`           | el de `guardian.mode` | `off`, `shadow` o `enforce` solo para el captcha.                                                                                                                         |
+| `guardian.captcha.hostnames`      | —                     | Hostnames aceptados (exactos o `*.dominio`, sin el apex); vacío = no se exige.                                                                                            |
+| `guardian.captcha.fail-mode`      | `closed`              | `open` deja pasar solo si `siteverify` no responde (red, 5xx, timeout); un token ausente o rechazado se rechaza igual. Por handler: `@RequireCaptcha(failMode = "open")`. |
+
+Desde 1.13.0 `CaptchaSiteverifyClient` envía una `idempotency_key` nueva (UUID) en cada verificación; `verify(response, remoteIp, action, idempotencyKey)` permite fijarla (no la tomes de datos del usuario final). `CaptchaPayload.customData()` expone el `cdata` opcional de GCT-1. `check(response, remoteIp, CaptchaPolicy)` exige acción y hostnames, admite `CaptchaFailMode.OPEN` y devuelve un `CaptchaVerification` con `action`, `hostname`, `customData` (`cdata`), `provider` y `failOpen`.
+| `guardian.security.public-paths` | vacío | Rutas Ant sin credencial (`/actuator/health`). |
+| `guardian.security.method-security` | `true` | Habilita `@PreAuthorize`. |
 
 ### Ejemplo completo de punta a punta
 

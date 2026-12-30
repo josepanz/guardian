@@ -6,6 +6,7 @@
 //    `.cf-turnstile` salvo `?render=explicit` y llama a `?onload=<función>`.
 import { defineGuardianCaptcha, setDefaultBaseUrl } from "./element";
 import { FrameApp } from "./frame-app";
+import { callGlobal, implicitParams } from "./implicit";
 import { parseUiOptions } from "./options";
 import { originOf } from "./protocol";
 import { themeFromData } from "./theme";
@@ -21,7 +22,7 @@ declare global {
 function boot(script: HTMLScriptElement): void {
   const data = script.dataset;
   if (data.gdnFrame !== undefined) {
-    const { sitekey, parentOrigin, action, locale } = data;
+    const { sitekey, parentOrigin, action, locale, cdata } = data;
     const ui = parseUiOptions({ mode: data.mode, execution: data.execution, size: data.size });
     const root = document.getElementById("gdn-root");
     const parent = window.parent;
@@ -34,6 +35,7 @@ function boot(script: HTMLScriptElement): void {
         parentOrigin,
         action: action ?? "default",
         locale: locale ?? "es",
+        ...(cdata === undefined ? {} : { cdata }),
         theme: themeFromData(data),
         ...(ui.mode === undefined ? {} : { mode: ui.mode }),
         ...(ui.execution === undefined ? {} : { execution: ui.execution }),
@@ -55,31 +57,12 @@ function boot(script: HTMLScriptElement): void {
   if (src.searchParams.get("render") !== "explicit") {
     const selector = compat ? ".guardian-captcha, .cf-turnstile" : ".guardian-captcha";
     for (const node of document.querySelectorAll<HTMLElement>(selector)) {
-      const sitekey = node.dataset.sitekey;
-      if (sitekey === undefined) continue;
-      // Atributos `data-*` del contenedor: mismas opciones que `render` (data-mode, data-appearance...).
-      const d = node.dataset;
-      api.render(node, {
-        sitekey,
-        action: d.action,
-        cData: d.cdata,
-        mode: d.mode,
-        appearance: d.appearance,
-        execution: d.execution,
-        retry: d.retry,
-        "retry-interval": d.retryInterval,
-        "refresh-expired": d.refreshExpired,
-        size: d.size,
-        theme: d.theme,
-        "response-field-name": d.responseFieldName,
-      });
+      const params = implicitParams(node, window);
+      if (params !== undefined) api.render(node, params);
     }
   }
   const onload = src.searchParams.get("onload");
-  if (onload !== null && /^[A-Za-z_$][\w$]*$/.test(onload)) {
-    const cb = (window as unknown as Record<string, unknown>)[onload];
-    if (typeof cb === "function") (cb as () => void)();
-  }
+  if (onload !== null) callGlobal(window, onload);
 }
 
 const current = document.currentScript;

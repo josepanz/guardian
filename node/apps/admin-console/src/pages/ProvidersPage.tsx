@@ -25,7 +25,7 @@ import {
   LifecycleActions,
   Section,
   Select,
-  stateLabel,
+  StateBadge,
 } from "../components/ui";
 import { useI18n } from "../i18n/I18nProvider";
 import type { MessageKey } from "../i18n";
@@ -325,7 +325,10 @@ export function ProvidersPage() {
             { header: t("integ.channel"), cell: (p) => p.channel },
             { header: t("integ.type"), cell: (p) => p.type },
             { header: t("integ.priority"), cell: (p) => p.priority },
-            { header: t("integ.status"), cell: (p) => stateLabel(t, p.status, p.deletedAt) },
+            {
+              header: t("integ.status"),
+              cell: (p) => <StateBadge status={p.status} deletedAt={p.deletedAt} />,
+            },
             {
               header: t("providers.secret"),
               cell: (p) =>

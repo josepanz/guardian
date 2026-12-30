@@ -1370,6 +1370,7 @@ Opciones (`WidgetOptions`; en el web component son atributos):
 | `radius` / `radius`                | entero 0 a 24           | —                                   | Radio de borde en px (valores inválidos se ignoran)       |
 | `refreshBeforeSeconds`             | `number`                | —                                   | Pide un token nuevo antes del vencimiento                 |
 | `callback`, `onError`, `onExpired` | funciones               | —                                   | Eventos (en React: `onToken`, `onError`, `onExpired`)     |
+| `onInteractive`                    | `(needed) => void`      | —                                   | El captcha necesita a la persona (o dejó de necesitarla)  |
 
 Los tokens de tema son los mismos que los del branding; ver [THEMING.md](../THEMING.md). El tema se valida en el widget, en el servidor y en el iframe, y se aplica solo por CSSOM.
 
@@ -1393,9 +1394,68 @@ Opciones de modo (atributo en el web component; en `render` de la API JS se acep
 | `size`                                      | `normal`, `compact`, `flexible`           | `normal`                                                                                                     | 320x70, 160x140 o ancho 100 %                                                                                                                                                                                                |
 | `responseFieldName` / `response-field-name` | nombre `^[A-Za-z][A-Za-z0-9_-]{0,63}$`    | web component: `guardian-captcha-response`; `render`: ídem (`cf-turnstile-response` con `?compat=turnstile`) | `<input type="hidden">` con el token dentro de tu formulario                                                                                                                                                                 |
 | `action`                                    | texto                                     | —                                                                                                            | Acción ligada al token                                                                                                                                                                                                       |
-| `cData`                                     | texto                                     | —                                                                                                            | Compatibilidad con Turnstile: se acepta pero **no viaja en el token** (GCT-1 no lleva datos de cliente; `cdata` de `siteverify` queda vacío)                                                                                 |
+| `cData` (`cdata`, `data-cdata`)             | `^[A-Za-z0-9_.:+/=-]{1,255}$`             | —                                                                                                            | Dato tuyo que viaja firmado en el token y `siteverify` devuelve en `cdata`. No es secreto. Lo inválido se ignora. **Requiere auth-server 1.13.0 o posterior** (uno anterior rechaza el iframe)                               |
 
 API JS (`window.guardianCaptcha`, y `window.turnstile` con `?compat=turnstile`): `render(container, params)`, `reset(id?)`, `remove(id?)`, `getResponse(id?)`, `isExpired(id?)` y `execute(id?)` (o `execute(container, params)`, que renderiza y arranca). `data-*` en el contenedor `.guardian-captcha` (`data-mode`, `data-appearance`, `data-retry-interval`...) equivale a los parámetros. El modo compatible con Turnstile sigue igual: los parámetros `sitekey`, `callback`, `error-callback`, `expired-callback`, `action`, `theme` y `language` no cambiaron.
+
+**Funciones por nombre en el render implícito.** En el contenedor `.guardian-captcha` (o `.cf-turnstile` con `?compat=turnstile`) `data-callback`, `data-error-callback` y `data-expired-callback` llevan el **nombre** de una función global (`^[A-Za-z_$][\w$]*$`; nunca se evalúa texto). La función se busca al llamarla, así que puede definirse después de `api.js`. `data-cdata` equivale a `cData`.
+
+```html
+<div
+  class="guardian-captcha"
+  data-sitekey="SITEKEY"
+  data-callback="onCaptcha"
+  data-cdata="pedido-42"
+></div>
+<script src="https://auth.example.com/captcha/v1/api.js" async defer></script>
+<script>
+  function onCaptcha(token) {
+    document.getElementById("send").disabled = false;
+  }
+</script>
+```
+
+### Proveedor externo en la página del sitio (`providerRender: "host"`, 1.13.0)
+
+Por defecto (`widget.providerRender: "frame"`) Turnstile, hCaptcha o reCAPTCHA se dibujan dentro del iframe de guardian. Con `"host"` (configuración del sitio) se dibujan en **tu** página, junto al iframe, que queda oculto mientras tanto. El widget lo hace solo: no cambia tu integración. Con `"host"` el servidor exige que el `hostname` del proveedor sea uno de los del sitio.
+
+```mermaid
+sequenceDiagram
+  participant H as Página del sitio (widget)
+  participant F as Iframe de guardian
+  participant P as Proveedor
+  F->>H: guardian-captcha:provider-render
+  H-->>F: guardian-captcha:provider-ack
+  H->>P: carga el script (una vez) y render
+  P-->>H: token
+  H-->>F: guardian-captcha:provider-token
+  F->>F: solve y redeem contra el servidor
+  F-->>H: token GCT-1
+```
+
+| Mensaje (`type`)                   | Sentido     | Campos                                                                       |
+| ---------------------------------- | ----------- | ---------------------------------------------------------------------------- |
+| `guardian-captcha:provider-render` | iframe→host | `id`, `provider`, `siteKey`, `scriptUrl`, `action?`, `cdata?`, `appearance?` |
+| `guardian-captcha:provider-ack`    | host→iframe | `id`                                                                         |
+| `guardian-captcha:provider-token`  | host→iframe | `id`, `token`                                                                |
+| `guardian-captcha:provider-error`  | host→iframe | `id`, `code` (`provider-load-failed`, `provider-error`, `provider-expired`)  |
+
+Las cadenas tienen de 1 a 2048 caracteres. El host solo acepta mensajes con el origen del servidor de captcha y la ventana de su iframe, y responde a ese origen (nunca `*`). El iframe solo acepta los de su ventana padre y el origen validado contra los hostnames del sitio; además confirma con el navegador (`ancestorOrigins` o `document.referrer`) que ese sea quien lo embebe. Si no puede confirmarlo, o la página no responde en 5 s (widget anterior a 1.13.0), informa `error` con `code: "provider-host-unavailable"` y manda el motivo al servidor, que decide si hay failover como con cualquier fallo del proveedor.
+
+- El host solo carga los tres scripts oficiales, **una vez**. Si `window.turnstile` es el modo compatible de este widget, lo aparta mientras carga el real y lo restaura; si tu página ya cargó el proveedor, lo reutiliza.
+- El `appearance` que mande el sitio (`gateway.appearance`) manda sobre el del host. Con `always` y un widget que se ocultaría, el éxito del proveedor queda visible 1,2 s.
+- `reset` y `remove` quitan también el widget del proveedor.
+- El iframe se crea con `referrerpolicy="origin"` (antes `no-referrer`): solo viaja el origen, que ya iba en la URL.
+
+**CSP de tu página en modo `host`**, además de `frame-src https://auth.example.com` y `script-src https://auth.example.com`:
+
+| Proveedor | `script-src`                                       | `frame-src`                                     | Además                                                                          |
+| --------- | -------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------- |
+| Turnstile | `https://challenges.cloudflare.com`                | `https://challenges.cloudflare.com`             | —                                                                               |
+| hCaptcha  | `https://js.hcaptcha.com` `https://*.hcaptcha.com` | `https://hcaptcha.com` `https://*.hcaptcha.com` | `style-src` y `connect-src` con `https://hcaptcha.com` `https://*.hcaptcha.com` |
+| reCAPTCHA | `https://www.google.com` `https://www.gstatic.com` | `https://www.google.com`                        | —                                                                               |
+
+`login-ui` no admite scripts de terceros en su CSP: los sitios que la usen deben quedar en `"frame"`.
 
 Ejemplos.
 
@@ -1519,6 +1579,35 @@ const result = await runHeadlessCaptcha({
   host: "app.example.com",
   answer: async () => "",
   interact: async () => ({ interacted: true, ...(await showMyCheckbox()) }),
+});
+```
+
+### Opciones de `siteverify` (1.13.0)
+
+`captcha(...)` (Express), `GuardianCaptchaModule.forRoot(...)` (NestJS) y `verifyCaptchaSiteverify(...)` (core) aceptan además:
+
+| Opción             | Efecto                                                                                                                                                                                                               |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `expectedAction`   | rechaza si el token no trae esa acción                                                                                                                                                                               |
+| `hostnames`        | rechaza si el `hostname` no está en la lista (exacto o `*.dominio`, sin el apex; lista vacía = ninguno)                                                                                                              |
+| `failMode`         | `closed` (default) o `open`: solo rige si `siteverify` **no responde** (red, 5xx, timeout). Un token inválido o ausente se rechaza siempre. Con `open` se avisa por `onFailOpen` (default: una línea JSON en stderr) |
+| `clientCredential` | cabeceras de un API Client con `captcha:forward-client-origin`; con ellas se informa IP y User-Agent del usuario en `x-guardian-client-*`                                                                            |
+| `forwardUserAgent` | manda `remoteua`. Requiere auth-server 1.13.0 o posterior (uno anterior rechaza el campo)                                                                                                                            |
+
+Cada verificación envía una `idempotency_key` nueva (UUID). En `verifyCaptchaSiteverify` se puede fijar con `input.idempotencyKey`; no la tomes de datos del usuario final. En NestJS la ruta puede fijar `@RequireCaptcha("login")` o `@RequireCaptcha({ action: "login", failMode: "open" })`.
+
+```ts
+import { GuardianCaptchaModule } from "@josepanz/guardian-nestjs/captcha";
+
+const credential = Buffer.from(
+  `${process.env.API_CLIENT_ID ?? ""}:${process.env.API_CLIENT_SECRET ?? ""}`,
+).toString("base64");
+
+GuardianCaptchaModule.forRoot({
+  siteverifyUrl: "https://auth.example.com/captcha/v1/siteverify",
+  secret: process.env.CAPTCHA_SECRET ?? "",
+  hostnames: ["app.example.com", "*.example.com"],
+  clientCredential: { authorization: `Basic ${credential}` },
 });
 ```
 

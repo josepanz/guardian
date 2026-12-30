@@ -11,6 +11,7 @@ import {
   Module,
   Optional,
   ServiceUnavailableException,
+  SetMetadata,
   UnauthorizedException,
   UseGuards,
   applyDecorators,
@@ -24,6 +25,7 @@ import {
   parseGuardianMode,
   routeLabel,
   verifyCaptchaSiteverify,
+  type CaptchaFailMode,
   type CaptchaVerifyOptions,
   type GuardianLog,
   type GuardianMode,
@@ -33,6 +35,15 @@ import { MODE_KEY } from "./decorators.js";
 import { templateOf } from "./guardian.guard.js";
 
 export const GUARDIAN_CAPTCHA_OPTIONS = Symbol("GUARDIAN_CAPTCHA_OPTIONS");
+export const CAPTCHA_ROUTE_KEY = "guardian:captchaRoute";
+
+/** Lo que una ruta puede fijar por encima de las opciones del módulo. */
+export interface CaptchaRouteOptions {
+  /** Acción que debe traer el token. */
+  readonly action?: string | undefined;
+  /** Qué hacer si el servidor de captcha no responde. */
+  readonly failMode?: CaptchaFailMode | undefined;
+}
 
 export interface CaptchaModuleOptions extends CaptchaVerifyOptions {
   /** `off` | `shadow` | `enforce` (default `enforce`); `@AccessMode()` lo cambia por ruta. */
@@ -60,13 +71,27 @@ export class CaptchaGuard implements CanActivate {
         context.getHandler(),
         context.getClass(),
       ]) ?? this.defaultMode;
+    const perRoute = this.reflector?.getAllAndOverride<CaptchaRouteOptions | undefined>(
+      CAPTCHA_ROUTE_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+    const options: CaptchaVerifyOptions = {
+      ...this.options,
+      ...(perRoute?.action === undefined ? {} : { expectedAction: perRoute.action }),
+      ...(perRoute?.failMode === undefined ? {} : { failMode: perRoute.failMode }),
+    };
+    const userAgent = g.headers["user-agent"];
     try {
       await checkCaptcha({
         mode,
         route: routeLabel(g.method, g.target, templateOf(req)),
         log: this.options.log,
         verify: () =>
-          verifyCaptchaSiteverify(this.options, { token: captchaTokenOf(g), remoteIp: g.ip }),
+          verifyCaptchaSiteverify(options, {
+            token: captchaTokenOf(g),
+            remoteIp: g.ip,
+            userAgent: typeof userAgent === "string" ? userAgent : undefined,
+          }),
       });
       return true;
     } catch (e) {
@@ -77,9 +102,18 @@ export class CaptchaGuard implements CanActivate {
   }
 }
 
-/** `@RequireCaptcha()`: exige un token válido en `X-Captcha-Token` antes del handler. */
-export const RequireCaptcha = (): MethodDecorator & ClassDecorator =>
-  applyDecorators(UseGuards(CaptchaGuard));
+/**
+ * `@RequireCaptcha()`: exige un token válido en `X-Captcha-Token` antes del handler. Con
+ * `@RequireCaptcha("login")` o `@RequireCaptcha({ action, failMode })` la ruta fija la acción
+ * esperada y el comportamiento ante un servidor de captcha que no responde.
+ */
+export const RequireCaptcha = (
+  route: string | CaptchaRouteOptions = {},
+): MethodDecorator & ClassDecorator =>
+  applyDecorators(
+    SetMetadata(CAPTCHA_ROUTE_KEY, typeof route === "string" ? { action: route } : route),
+    UseGuards(CaptchaGuard),
+  );
 
 @Module({})
 export class GuardianCaptchaModule {

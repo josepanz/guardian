@@ -2,6 +2,7 @@
 // administración de sitios, el modo gateway y la exigencia por tenant. `IP_REPUTATION` es un punto
 // de extensión opcional: sin proveedor enlazado, la reputación no suma al puntaje.
 import { Module } from "@nestjs/common";
+import { ApiClientsModule } from "../api-clients/api-clients.module";
 import { OutboundModule } from "../outbound/outbound.module";
 import { CaptchaAssetsService } from "./captcha-assets.service";
 import { CaptchaEnforcementService } from "./captcha-enforcement.service";
@@ -15,6 +16,7 @@ import { HcaptchaAdapter, RecaptchaAdapter, TurnstileAdapter } from "./gateway/g
 import { GatewayService } from "./gateway/gateway.service";
 import { ChallengeKindRegistry } from "./kinds/registry";
 import { EscalationService } from "./escalation.service";
+import { ForwardedOriginService } from "./forwarded-origin.service";
 import { RiskService } from "./risk.service";
 import { SiteRateLimiter } from "./site-rate-limiter.service";
 
@@ -27,6 +29,7 @@ const PROVIDERS = [
   CaptchaService,
   CaptchaAssetsService,
   CaptchaEnforcementService,
+  ForwardedOriginService,
   ChallengeKindRegistry,
   RiskService,
   SiteRateLimiter,
@@ -37,5 +40,5 @@ const PROVIDERS = [
   GatewayService,
 ];
 
-@Module({ imports: [OutboundModule], providers: PROVIDERS, exports: PROVIDERS })
+@Module({ imports: [OutboundModule, ApiClientsModule], providers: PROVIDERS, exports: PROVIDERS })
 export class CaptchaModule {}

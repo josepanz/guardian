@@ -9,16 +9,26 @@
 //      retry / retryInterval   reintento automático tras un error (máx. 5 seguidos)
 //      refreshExpired          auto (renueva antes de vencer) | manual (ofrece verificar de nuevo) | never
 //      size / responseFieldName / theme / primary / radius
-//  - `cData` se acepta por compatibilidad con Turnstile pero NO viaja en el token (GCT-1 no lo prevé).
+//  - `cData` viaja al servidor y `siteverify` lo devuelve (auth-server 1.13.0 o posterior).
+//  - Si el sitio usa `providerRender: "host"`, el iframe pide dibujar al proveedor externo en ESTA
+//    página: se dibuja junto al iframe (oculto mientras tanto) y se le devuelve el token.
 import { parseThemeTokens, themeQuery } from "./theme";
 import {
   isTrustedMessage,
   NAMESPACE,
+  PROVIDER_ACK,
+  PROVIDER_ERROR,
+  PROVIDER_TOKEN,
   originOf,
   parseFrameMessage,
+  parseProviderRender,
   type ParentMessage,
+  type ProviderRenderMessage,
+  type ProviderReplyMessage,
 } from "./protocol";
+import { renderHostProvider, type HostProviderHandle } from "./host-provider";
 import {
+  parseCdata,
   parseFieldName,
   parseUiOptions,
   RETRY_INTERVAL_DEFAULT_MS,
@@ -35,7 +45,7 @@ export interface WidgetOptions {
   /** Origen del servidor de captcha (por ejemplo `https://auth.example.com`). */
   readonly baseUrl: string;
   readonly action?: string;
-  /** Compatibilidad con Turnstile; no viaja en el token. */
+  /** Dato del integrador (compatible con Turnstile): `siteverify` lo devuelve. No es secreto. */
   readonly cData?: string;
   readonly locale?: string;
   readonly theme?: "light" | "dark" | "auto";
@@ -58,9 +68,14 @@ export interface WidgetOptions {
   readonly callback?: (token: string) => void;
   readonly onError?: (code: string) => void;
   readonly onExpired?: () => void;
+  /** `needed`: el captcha requiere a la persona (casilla, respuesta o reintento). */
+  readonly onInteractive?: (needed: boolean) => void;
 }
 
 const MAX_AUTO_RETRIES = 5;
+
+/** Cuánto se deja ver el éxito del proveedor cuando el sitio pide verlo y el host lo ocultaría. */
+export const PROVIDER_SUCCESS_HOLD_MS = 1200;
 
 const DIMENSIONS: Readonly<Record<WidgetSize, { width: string; height: string }>> = {
   normal: { width: "320px", height: "70px" },
@@ -86,6 +101,10 @@ export class CaptchaWidget {
   private removed = false;
   private ready = false;
   private pendingExecute = false;
+  private wantVisible = true;
+  private provider: HostProviderHandle | undefined;
+  private holdTimer: ReturnType<typeof setTimeout> | undefined;
+  private providerDone = false;
   private readonly listener: (e: MessageEvent<unknown>) => void;
 
   constructor(
@@ -111,6 +130,8 @@ export class CaptchaWidget {
     src.searchParams.set("origin", window.location.origin);
     if (opts.action !== undefined) src.searchParams.set("action", opts.action);
     if (opts.locale !== undefined) src.searchParams.set("locale", opts.locale);
+    const cdata = parseCdata(opts.cData);
+    if (cdata !== undefined) src.searchParams.set("cdata", cdata);
     if (mode !== undefined) src.searchParams.set("mode", mode);
     if (ui.execution !== undefined) src.searchParams.set("execution", ui.execution);
     if (ui.size !== undefined) src.searchParams.set("size", ui.size);
@@ -120,7 +141,8 @@ export class CaptchaWidget {
     iframe.src = src.toString();
     iframe.title = "captcha";
     iframe.setAttribute("sandbox", "allow-scripts allow-same-origin");
-    iframe.setAttribute("referrerpolicy", "no-referrer");
+    // Solo el origen (ya va en `origin=`): el iframe lo usa para confirmar quién lo embebe.
+    iframe.setAttribute("referrerpolicy", "origin");
     iframe.setAttribute("scrolling", "no");
     iframe.style.setProperty("border", "0");
     iframe.style.setProperty("width", DIMENSIONS[size].width);
@@ -143,12 +165,67 @@ export class CaptchaWidget {
   }
 
   private setVisible(visible: boolean): void {
-    if (visible) this.iframe.style.removeProperty("display");
+    this.wantVisible = visible;
+    this.applyVisibility();
+  }
+
+  /** Con el proveedor dibujado en el host, el iframe queda oculto aunque pida verse. */
+  private applyVisibility(): void {
+    if (this.wantVisible && this.provider === undefined)
+      this.iframe.style.removeProperty("display");
     else this.iframe.style.setProperty("display", "none");
+  }
+
+  private removeProvider(): void {
+    if (this.holdTimer !== undefined) clearTimeout(this.holdTimer);
+    this.holdTimer = undefined;
+    if (this.provider === undefined) return;
+    this.provider.remove();
+    this.provider = undefined;
+    this.applyVisibility();
+  }
+
+  private reply(msg: ProviderReplyMessage): void {
+    this.iframe.contentWindow?.postMessage(msg, this.frameOrigin);
+  }
+
+  private showProvider(request: ProviderRenderMessage): void {
+    this.removeProvider();
+    this.providerDone = false;
+    const { id } = request;
+    this.reply({ type: PROVIDER_ACK, id });
+    // El `appearance` del servidor manda sobre el del host.
+    const appearance = request.appearance ?? this.appearance;
+    const hostHides = this.appearance !== "always";
+    const slot = document.createElement("div");
+    slot.className = "gdn-provider";
+    this.iframe.after(slot);
+    this.provider = renderHostProvider(slot, request, appearance, {
+      onToken: (token) => {
+        this.providerDone = true;
+        this.reply({ type: PROVIDER_TOKEN, id, token });
+        if (appearance !== "always") this.removeProvider();
+        else if (hostHides) {
+          this.holdTimer = setTimeout(() => {
+            this.removeProvider();
+          }, PROVIDER_SUCCESS_HOLD_MS);
+        }
+      },
+      onError: (code) => {
+        this.removeProvider();
+        this.reply({ type: PROVIDER_ERROR, id, code });
+      },
+    });
+    this.applyVisibility();
   }
 
   private onMessage(e: MessageEvent<unknown>): void {
     if (this.removed || !isTrustedMessage(e, this.frameOrigin, this.iframe.contentWindow)) return;
+    const request = parseProviderRender(e.data);
+    if (request !== undefined) {
+      this.showProvider(request);
+      return;
+    }
     const msg = parseFrameMessage(e.data);
     if (msg === undefined) return;
     switch (msg.type) {
@@ -164,6 +241,7 @@ export class CaptchaWidget {
         this.scheduleRenewal();
         break;
       case "error":
+        this.removeProvider();
         this.opts.onError?.(msg.code);
         this.scheduleRetry();
         break;
@@ -186,9 +264,12 @@ export class CaptchaWidget {
         }
         break;
       case "interactive":
+        // Un éxito del proveedor que seguía a la vista no puede tapar un pedido nuevo del iframe.
+        if (msg.needed && this.providerDone) this.removeProvider();
         // El iframe necesita a la persona: se ve aunque el modo sea invisible o interaction-only.
         if (msg.needed) this.setVisible(true);
         else if (this.appearance !== "always") this.setVisible(false);
+        this.opts.onInteractive?.(msg.needed);
         break;
     }
   }
@@ -229,6 +310,7 @@ export class CaptchaWidget {
   }
 
   private expire(): void {
+    this.removeProvider();
     this.token = undefined;
     this.expired = true;
     if (this.field !== undefined) this.field.value = "";
@@ -256,6 +338,7 @@ export class CaptchaWidget {
   }
 
   reset(): void {
+    this.removeProvider();
     this.token = undefined;
     this.expired = false;
     this.retries = 0;
@@ -268,6 +351,7 @@ export class CaptchaWidget {
 
   remove(): void {
     this.removed = true;
+    this.removeProvider();
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.clearRetry();
     window.removeEventListener("message", this.listener);

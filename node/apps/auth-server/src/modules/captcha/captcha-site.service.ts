@@ -31,14 +31,23 @@ import {
   type Page,
 } from "../admin/admin-support";
 import { AuditService } from "../audit/audit.service";
-import { CaptchaEventsService, type EventFilters, type EventsPage } from "./captcha-events.service";
+import {
+  CaptchaEventsService,
+  type EventFilters,
+  type EventsPage,
+  type EventsTop,
+  type EventView,
+  type TopField,
+} from "./captcha-events.service";
 import { CaptchaKeysService } from "./captcha-keys.service";
 import {
   CaptchaMetricsService,
   type MetricBucketView,
   type MetricFilters,
+  type MetricRange,
 } from "./captcha-metrics.service";
 import type { SiteConfig } from "./captcha.types";
+import { hostAllowed } from "./hosts";
 import {
   newSiteKey,
   newSiteSecret,
@@ -72,6 +81,36 @@ export interface SiteView {
   readonly version: number;
   readonly createdAt: string;
   readonly deletedAt: string | null;
+}
+
+/** Filtros del listado de sitios (todos opcionales; se combinan). */
+export interface SiteFilters {
+  /** Texto contenido en el nombre o en alguno de los hostnames (sin distinguir mayúsculas). */
+  readonly search?: string | undefined;
+  readonly status?: string | undefined;
+  /** Proveedor configurado: el del gateway o `local` si no tiene. */
+  readonly provider?: string | undefined;
+  /** Modo del widget (`widget.mode`). */
+  readonly mode?: string | undefined;
+  /** Hostname concreto que el sitio admite (considera los comodines). */
+  readonly hostname?: string | undefined;
+}
+
+function matchesSite(site: CaptchaSite, f: SiteFilters): boolean {
+  if (f.status !== undefined && site.status !== f.status) return false;
+  if (f.hostname !== undefined && !hostAllowed(f.hostname.toLowerCase(), site.allowedHosts)) {
+    return false;
+  }
+  if (f.search !== undefined) {
+    const needle = f.search.toLowerCase();
+    const hay = [site.name, ...site.allowedHosts];
+    if (!hay.some((v) => v.toLowerCase().includes(needle))) return false;
+  }
+  if (f.provider === undefined && f.mode === undefined) return true;
+  const config = readSiteConfig(site.config);
+  if (f.provider !== undefined && (config.gateway?.provider ?? "local") !== f.provider)
+    return false;
+  return f.mode === undefined || config.widget.mode === f.mode;
 }
 
 export interface CreateSiteInput {
@@ -241,18 +280,23 @@ export class CaptchaSiteService {
     }
   }
 
-  async list(tenantId: string, opts: ListOptions) {
+  async list(tenantId: string, opts: ListOptions, filters: SiteFilters = {}) {
     const limit = pageLimit(opts.limit);
     const after = decodeCursor(opts.cursor);
-    const rows = await this.prisma.captchaSite.findMany({
+    const filtered = Object.values(filters).some((v) => v !== undefined);
+    // Con filtros se filtra en memoria (la config es JSON y los sitios por tenant son pocos).
+    const found = await this.prisma.captchaSite.findMany({
       where: {
         tenantId,
         ...(opts.includeDeleted === true ? {} : { deletedAt: null }),
         ...(after === undefined ? {} : { AND: [{ id: { gt: after } }] }),
       },
       orderBy: { id: "asc" },
-      take: limit + 1,
+      ...(filtered ? {} : { take: limit + 1 }),
     });
+    const rows = filtered
+      ? found.filter((r) => matchesSite(r, filters)).slice(0, limit + 1)
+      : found;
     const rates = await this.metrics.verifiedRates(rows.slice(0, limit).map((r) => r.id));
     const page: Page<SiteView> = toPage(rows, limit, (r) => this.view(r, rates.get(r.id) ?? null));
     return page;
@@ -439,11 +483,39 @@ export class CaptchaSiteService {
   async metricsOf(
     tenantId: string,
     publicId: string,
-    hours: number,
+    window: number | MetricRange,
     filters: MetricFilters = {},
   ): Promise<readonly MetricBucketView[]> {
     const site = await this.find(tenantId, publicId);
-    return this.metrics.recent(site.id, Math.min(Math.max(hours, 1), 24 * 30), filters);
+    return this.metrics.recent(
+      site.id,
+      typeof window === "number" ? Math.min(Math.max(window, 1), 24 * 30) : window,
+      filters,
+    );
+  }
+
+  /** Valores con más eventos del sitio (por `ipH`, IP o User-Agent). */
+  async eventsTopOf(
+    tenantId: string,
+    publicId: string,
+    by: TopField,
+    filters: EventFilters,
+    limit: number,
+  ): Promise<EventsTop> {
+    const site = await this.find(tenantId, publicId);
+    return this.events.top(site.id, by, filters, limit);
+  }
+
+  /** Eventos del sitio por lotes para exportar. Auditado: salen datos personales. */
+  async exportEvents(
+    admin: AdminPrincipal,
+    publicId: string,
+    format: string,
+    filters: EventFilters,
+  ): Promise<AsyncGenerator<readonly EventView[]>> {
+    const site = await this.find(admin.tenantId, publicId);
+    await this.record(admin, "export-events", site.publicId, `format:${format}`);
+    return this.events.each(site.id, filters);
   }
 
   /**

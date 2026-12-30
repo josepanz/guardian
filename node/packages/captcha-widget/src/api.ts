@@ -75,8 +75,22 @@ export class CaptchaApi {
     return res.json();
   }
 
-  async issue(host: string, action: string, locale: string, hp: string): Promise<Challenge> {
-    return parseChallenge(await this.post("issue", { host, action, locale, hp }));
+  async issue(
+    host: string,
+    action: string,
+    locale: string,
+    hp: string,
+    cdata?: string,
+  ): Promise<Challenge> {
+    return parseChallenge(
+      await this.post("issue", {
+        host,
+        action,
+        locale,
+        hp,
+        ...(cdata === undefined ? {} : { cdata }),
+      }),
+    );
   }
 
   async solve(challenge: string, answer: unknown, hp: string): Promise<SolveResponse> {

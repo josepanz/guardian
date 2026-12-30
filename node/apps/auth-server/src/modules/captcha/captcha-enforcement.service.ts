@@ -48,11 +48,12 @@ export class CaptchaEnforcementService {
     action: string,
     token: string | undefined,
     ip: string | undefined,
+    userAgent?: string,
   ): Promise<void> {
     const site = (await this.enforcedSites(tenantId)).get(action);
     if (site === undefined) return;
     if (token === undefined || token === "" || token.length > 4096) throw new ForbiddenException();
-    const outcome = await this.captcha.consumeToken(site, token, { ip, action });
+    const outcome = await this.captcha.consumeToken(site, token, { ip, action, userAgent });
     if (!outcome.ok) throw new ForbiddenException();
   }
 }

@@ -8,11 +8,12 @@ import { CaptchaWidget, type WidgetOptions } from "./controller";
 
 export interface GuardianCaptchaProps extends Omit<
   WidgetOptions,
-  "callback" | "onError" | "onExpired"
+  "callback" | "onError" | "onExpired" | "onInteractive"
 > {
   readonly onToken?: (token: string) => void;
   readonly onError?: (code: string) => void;
   readonly onExpired?: () => void;
+  readonly onInteractive?: (needed: boolean) => void;
   readonly className?: string;
 }
 
@@ -94,6 +95,9 @@ export const GuardianCaptcha = forwardRef<GuardianCaptchaHandle, GuardianCaptcha
         },
         onExpired: () => {
           handlers.current.onExpired?.();
+        },
+        onInteractive: (needed) => {
+          handlers.current.onInteractive?.(needed);
         },
       });
       widgetRef.current = widget;

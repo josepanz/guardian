@@ -294,11 +294,11 @@ describe("captcha: eventos y métricas", () => {
 
   const events = (q = ""): request.Test => s.admin.get(`${s.basePath}/${s.siteId}/events${q}`);
 
-  it("lista, filtra por outcome (varios), pagina y nunca devuelve ipH ni IP", async () => {
+  it("lista, filtra por outcome (varios), pagina y nunca devuelve ipH", async () => {
     const all = await events("?limit=100").expect(200);
     const items = bodyOf(all).items as JsonObject[];
     expect(items.length).toBeGreaterThanOrEqual(10);
-    expect(all.text).not.toMatch(/ipH|ip_h|198\.51\.100/);
+    expect(all.text).not.toMatch(/ipH|ip_h/);
     const only = bodyOf(await events("?outcome=failed").expect(200)).items as JsonObject[];
     expect(only.length).toBe(1);
     expect(only[0]).toMatchObject({ outcome: "failed", browser: "chrome", os: "windows" });

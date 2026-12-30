@@ -21,6 +21,7 @@ import {
   LifecycleActions,
   Section,
   stateLabel,
+  StateBadge,
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
@@ -100,7 +101,7 @@ export function ResourcesPage() {
             { header: t("resources.col.permissions"), cell: (r) => r.permissionsCount },
             {
               header: t("resources.col.status"),
-              cell: (r) => stateLabel(t, r.status, r.deletedAt),
+              cell: (r) => <StateBadge status={r.status} deletedAt={r.deletedAt} />,
             },
             {
               header: t("resources.col.actions"),

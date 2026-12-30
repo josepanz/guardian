@@ -214,7 +214,7 @@ describe("editor: gateway, límite de tasa y datos del cliente", () => {
     expect(screen.getByRole("checkbox", { name: /Guardar la IP en claro/ })).not.toBeChecked();
     expect(screen.queryByText(/Atención: la IP/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: /Guardar el User-Agent en claro/ }));
-    expect(screen.getByRole("alert")).toHaveTextContent(/datos personales.*base legal.*retención/s);
+    expect(screen.getByRole("note")).toHaveTextContent(/datos personales.*base legal.*retención/s);
   });
 
   it("envía solo las secciones cambiadas: events, rateLimit y gateway", async () => {
@@ -390,14 +390,14 @@ describe("eventos: IP y User-Agent en claro", () => {
     await screen.findByLabelText("Bits mínimos");
     await userEvent.click(screen.getByRole("tab", { name: "Eventos" }));
     const table = await screen.findByRole("table", { name: "Eventos del sitio principal" });
-    await within(table).findAllByText("gateway-hostname-mismatch");
+    await within(table).findAllByText("El proveedor informó otro hostname");
     expect(within(table).queryByRole("columnheader", { name: "IP" })).not.toBeInTheDocument();
     expect(
       within(table).queryByRole("columnheader", { name: "User-Agent" }),
     ).not.toBeInTheDocument();
   });
 
-  it("con datos en claro aparecen las columnas y se muestran como texto", async () => {
+  it("con datos en claro aparecen la columna IP y el User-Agent desplegable, como texto", async () => {
     editor(
       eventsHandler([
         event(1, { ip: "203.0.113.7", userAgent: "<b>Mozilla</b>" }),
@@ -408,7 +408,7 @@ describe("eventos: IP y User-Agent en claro", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Eventos" }));
     const table = await screen.findByRole("table", { name: "Eventos del sitio principal" });
     expect(await within(table).findByRole("columnheader", { name: "IP" })).toBeInTheDocument();
-    expect(within(table).getByRole("columnheader", { name: "User-Agent" })).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: "Cliente" })).toBeInTheDocument();
     expect(within(table).getByText("203.0.113.7")).toBeInTheDocument();
     expect(within(table).getByText("<b>Mozilla</b>")).toBeInTheDocument(); // texto, no HTML
     expect(table.querySelector("b")).toBeNull();
@@ -457,14 +457,14 @@ describe("modelo: campos nuevos", () => {
       gatewayMinScore: "0.5",
       gatewayExtraBits: "2",
       rateIssue: "",
-      storeIp: false,
-      storeUa: false,
+      storeIp: true,
+      storeUa: true,
       eventsRetention: "",
     });
     const { values, errors } = sectionsOf(form);
     expect(errors).toEqual([]);
     expect(values.rateLimit).toEqual({});
-    expect(values.events).toEqual({ storeClientIp: false, storeUserAgent: false });
+    expect(values.events).toEqual({ storeClientIp: true, storeUserAgent: true });
     expect(values.gateway).toMatchObject({ minScore: 0.5, clientFailoverExtraBits: 2 });
     expect(sectionsOf({ ...form, gatewayMinScore: "0,25" }).values.gateway).toMatchObject({
       minScore: 0.25,

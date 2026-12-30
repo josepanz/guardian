@@ -6,7 +6,9 @@ import { ApiError, type GuardianApi, type LegalDocument } from "../api/client";
 import { readValues, splitReason, type SelfField } from "../api/attributes";
 import { AttributeFields } from "../components/AttributeFields";
 import { Alert } from "../components/Alert";
-import { CaptchaSlot, NO_CAPTCHA, type CaptchaState } from "../components/CaptchaSlot";
+import { CaptchaSlot } from "../components/CaptchaSlot";
+import { Honeypot, honeypotValue } from "../components/Honeypot";
+import { useCaptchaGate } from "../components/useCaptchaGate";
 import { Field } from "../components/Field";
 import { Layout } from "../components/Layout";
 import { LegalDocuments } from "../components/LegalDocuments";
@@ -25,8 +27,7 @@ export function RegisterScreen(props: {
   const [errors, setErrors] = useState<readonly string[]>([]);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [captcha, setCaptcha] = useState<CaptchaState>(NO_CAPTCHA);
-  const [captchaNonce, setCaptchaNonce] = useState(0);
+  const captcha = useCaptchaGate();
   const password = useRef<HTMLInputElement>(null);
   const [documents, setDocuments] = useState<readonly LegalDocument[]>([]);
   const [accepted, setAccepted] = useState<ReadonlySet<string>>(new Set());
@@ -64,16 +65,17 @@ export function RegisterScreen(props: {
     const pass = form.get("password");
     const name = form.get("displayName");
     if (tenant === undefined || typeof email !== "string" || typeof pass !== "string") return;
-    if (captcha.required && captcha.token === undefined) {
-      setErrors([t("captcha.required")]);
-      return;
-    }
     if (!allAccepted) {
       setErrors([t("terms.required")]);
       return;
     }
-    setBusy(true);
     setErrors([]);
+    const answer = await captcha.acquire();
+    if (!answer.ok) {
+      setErrors([t(answer.message)]);
+      return;
+    }
+    setBusy(true);
     setFieldErrors({});
     try {
       await api.register(
@@ -81,9 +83,10 @@ export function RegisterScreen(props: {
         email.trim(),
         pass,
         typeof name === "string" ? name.trim() : undefined,
-        captcha.token,
+        answer.token,
         [...accepted],
         readValues(fields, form, undefined),
+        honeypotValue(form),
       );
       setDone(true);
     } catch (e) {
@@ -111,8 +114,7 @@ export function RegisterScreen(props: {
       password.current?.focus();
     } finally {
       setBusy(false);
-      setCaptcha((c) => ({ ...c, token: undefined })); // token de un solo uso, ya consumido
-      setCaptchaNonce((n) => n + 1);
+      captcha.consume(); // token de un solo uso, ya consumido
     }
   }
 
@@ -175,19 +177,18 @@ export function RegisterScreen(props: {
             />
           </fieldset>
         )}
-        <CaptchaSlot
-          api={api}
-          tenant={tenant}
-          action="register"
-          resetNonce={captchaNonce}
-          onChange={setCaptcha}
-        />
+        <Honeypot />
+        <CaptchaSlot api={api} tenant={tenant} action="register" gate={captcha} />
         <button
           className="gd-button"
           type="submit"
-          disabled={busy || !allAccepted || (captcha.required && captcha.token === undefined)}
+          disabled={busy || captcha.waiting || !allAccepted}
         >
-          {busy ? t("register.submitting") : t("register.submit")}
+          {captcha.waiting
+            ? t("captcha.waiting")
+            : busy
+              ? t("register.submitting")
+              : t("register.submit")}
         </button>
       </form>
       <nav className="gd-links">

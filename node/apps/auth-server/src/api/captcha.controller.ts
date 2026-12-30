@@ -29,6 +29,7 @@ import {
   type TenantCaptchaPolicy,
 } from "../modules/captcha/captcha-enforcement.service";
 import { CaptchaSiteService } from "../modules/captcha/captcha-site.service";
+import { ForwardedOriginService } from "../modules/captcha/forwarded-origin.service";
 import { runWithClientUserAgent } from "../modules/captcha/client-context";
 import {
   CaptchaService,
@@ -49,13 +50,29 @@ export class CaptchaController {
     private readonly captcha: CaptchaService,
     private readonly sites: CaptchaSiteService,
     private readonly assets: CaptchaAssetsService,
+    private readonly origins: ForwardedOriginService,
   ) {}
+
+  /**
+   * IP y User-Agent del cliente final de issue/solve/redeem: los de la request, o los que informa
+   * un API Client de confianza del tenant del sitio (un BFF que hace de proxy).
+   */
+  private async originOf(
+    req: Request,
+    siteKey: string,
+  ): Promise<{ ip: string | undefined; userAgent: string | undefined }> {
+    const forwarded = await this.origins.resolve(req);
+    const site = forwarded === undefined ? null : await this.sites.findBySiteKeyAnyStatus(siteKey);
+    const trusted = site !== null && site.tenantId === forwarded?.tenantId ? forwarded : undefined;
+    return { ip: trusted?.ip ?? req.ip, userAgent: trusted?.userAgent ?? req.get("user-agent") };
+  }
 
   @Post("issue")
   @HttpCode(200)
   @Throttle(captchaThrottle("issue"))
-  issue(@Req() req: Request, @Body() dto: IssueDto): Promise<IssueResult> {
-    return runWithClientUserAgent(req.get("user-agent"), () =>
+  async issue(@Req() req: Request, @Body() dto: IssueDto): Promise<IssueResult> {
+    const { ip, userAgent } = await this.originOf(req, dto.sitekey);
+    return runWithClientUserAgent(userAgent, () =>
       this.captcha.issue(
         {
           siteKey: dto.sitekey,
@@ -63,9 +80,10 @@ export class CaptchaController {
           action: dto.action,
           locale: dto.locale,
           honeypot: dto.hp,
+          cdata: dto.cdata,
         },
-        req.ip,
-        { userAgent: req.get("user-agent"), acceptLanguage: req.get("accept-language") },
+        ip,
+        { userAgent, acceptLanguage: req.get("accept-language") },
       ),
     );
   }
@@ -73,11 +91,12 @@ export class CaptchaController {
   @Post("solve")
   @HttpCode(200)
   @Throttle(captchaThrottle("redeem"))
-  solve(@Req() req: Request, @Body() dto: SolveDto): Promise<SolveResult> {
-    return runWithClientUserAgent(req.get("user-agent"), () =>
+  async solve(@Req() req: Request, @Body() dto: SolveDto): Promise<SolveResult> {
+    const { ip, userAgent } = await this.originOf(req, dto.sitekey);
+    return runWithClientUserAgent(userAgent, () =>
       this.captcha.solve(
         { siteKey: dto.sitekey, challenge: dto.challenge, answer: dto.answer, honeypot: dto.hp },
-        req.ip,
+        ip,
       ),
     );
   }
@@ -85,23 +104,26 @@ export class CaptchaController {
   @Post("redeem")
   @HttpCode(200)
   @Throttle(captchaThrottle("redeem"))
-  redeem(
+  async redeem(
     @Req() req: Request,
     @Body() dto: RedeemDto,
   ): Promise<{ token: string; expiresAt: number }> {
-    return runWithClientUserAgent(req.get("user-agent"), () =>
-      this.captcha.redeem(
-        { siteKey: dto.sitekey, ticket: dto.ticket, signals: dto.signals },
-        req.ip,
-      ),
+    const { ip, userAgent } = await this.originOf(req, dto.sitekey);
+    return runWithClientUserAgent(userAgent, () =>
+      this.captcha.redeem({ siteKey: dto.sitekey, ticket: dto.ticket, signals: dto.signals }, ip),
     );
   }
 
   @Post("siteverify")
   @HttpCode(200)
   @Throttle(captchaThrottle("siteverify"))
-  siteverify(@Body() dto: SiteverifyDto): Promise<Record<string, unknown>> {
+  async siteverify(
+    @Req() req: Request,
+    @Body() dto: SiteverifyDto,
+  ): Promise<Record<string, unknown>> {
     return this.captcha.siteverify({
+      forwarded: await this.origins.resolve(req),
+      remoteua: dto.remoteua,
       secret: dto.secret,
       response: dto.response,
       remoteip: dto.remoteip,
@@ -150,6 +172,8 @@ export class CaptchaController {
           parentOrigin: q.origin,
           action: q.action ?? DEFAULT_ACTION,
           locale: q.locale ?? config.defaultLocale,
+          providerRender: config.widget.providerRender,
+          ...(q.cdata === undefined ? {} : { cdata: q.cdata }),
           theme: {
             ...(q.theme === undefined ? {} : { theme: q.theme }),
             ...(q.primary === undefined ? {} : { primary: q.primary.toLowerCase() }),

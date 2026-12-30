@@ -24,8 +24,8 @@ import {
   Section,
   SecretOnce,
   Select,
-  stateLabel,
   TableScroll,
+  StateBadge,
 } from "../components/ui";
 import { useI18n } from "../i18n/I18nProvider";
 import type { Translate } from "../i18n";
@@ -374,7 +374,10 @@ export function OAuthClientsPage() {
               header: "Grants",
               cell: (c) => c.grantTypes.map((g) => g.split(":").at(-1)).join(", "),
             },
-            { header: t("integ.status"), cell: (c) => stateLabel(t, c.status, c.deletedAt) },
+            {
+              header: t("integ.status"),
+              cell: (c) => <StateBadge status={c.status} deletedAt={c.deletedAt} />,
+            },
             {
               header: t("integ.actions"),
               cell: (c) => (

@@ -621,6 +621,13 @@ export const AUDIT_CODES = {
     "The plain IP and User-Agent stored in the events of captcha site {{resourceId}} were deleted ({{reason}}).",
     { resourceId: "string", reason: "string" },
   ),
+  CAPTCHA_EVENTS_EXPORTED: T(
+    "Eventos de captcha exportados",
+    "Captcha events exported",
+    "Se exportaron eventos del sitio de captcha {{resourceId}}, que pueden incluir IP y User-Agent ({{reason}}).",
+    "Events of captcha site {{resourceId}} were exported; they may include IP and User-Agent ({{reason}}).",
+    { resourceId: "string", reason: "string" },
+  ),
   // --- sin clasificar (acción que el catálogo todavía no conoce)
   OTHER_EVENT: T(
     "Evento",
@@ -799,6 +806,7 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
   if (a.startsWith("admin.notification-providers.")) return "NOTIFICATION_PROVIDER_CHANGED";
   if (a === "admin.captcha-sites.on-suspended") return "CAPTCHA_BYPASS_CHANGED";
   if (a === "admin.captcha-sites.clear-client-data") return "CAPTCHA_CLIENT_DATA_CLEARED";
+  if (a === "admin.captcha-sites.export-events") return "CAPTCHA_EVENTS_EXPORTED";
   if (a === "admin.email-rules.import") return "EMAIL_RULES_IMPORTED";
   if (a === "admin.email-rules.flows-update") return "EMAIL_RULES_FLOWS_CHANGED";
   if (a.startsWith("admin.email-rulesets.")) return "EMAIL_RULESET_CHANGED";

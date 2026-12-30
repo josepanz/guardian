@@ -28,6 +28,10 @@ export interface FrameInput {
   readonly theme?: { readonly theme?: string; readonly primary?: string; readonly radius?: string };
   /** Modo, ejecución y tamaño del widget (valores de un conjunto cerrado, ya validados). */
   readonly widget?: { readonly mode: string; readonly execution?: string; readonly size?: string };
+  /** Dónde dibujar al proveedor externo (`frame` o `host`). */
+  readonly providerRender?: string;
+  /** `cdata` del integrador (ya validado por el DTO). */
+  readonly cdata?: string;
 }
 
 /** CSP del iframe: `frame-ancestors` sale de los hostnames del sitio, nunca `*`. */
@@ -74,7 +78,7 @@ export function frameHtml(i: FrameInput): string {
 <html lang="${escapeHtml(i.locale)}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>captcha</title></head>
 <body><div id="gdn-root"></div>
-<script src="/captcha/v1/api.js?frame=1" data-gdn-frame="1" ${a("sitekey", i.siteKey)} ${a("parent-origin", i.parentOrigin)} ${a("action", i.action)} ${a("locale", i.locale)}${themeAttrs(i)}${widgetAttrs(i)}></script>
+<script src="/captcha/v1/api.js?frame=1" data-gdn-frame="1" ${a("sitekey", i.siteKey)} ${a("parent-origin", i.parentOrigin)} ${a("action", i.action)} ${a("locale", i.locale)}${themeAttrs(i)}${widgetAttrs(i)}${i.providerRender === undefined ? "" : ` ${a("provider-render", i.providerRender)}`}${i.cdata === undefined ? "" : ` ${a("cdata", i.cdata)}`}></script>
 </body>
 </html>
 `;

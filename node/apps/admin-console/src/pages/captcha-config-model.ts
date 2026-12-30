@@ -9,6 +9,7 @@ import {
   numOrNull,
   obj,
   str,
+  strOrNull,
   strings,
   type Json,
   type Parser,
@@ -22,6 +23,9 @@ export const PROMPT_LANGS = ["es", "en", "pt"] as const;
 export const ANSWERS_MAX = 10;
 export const CLICK_MODES = ["never", "always", "risk"] as const;
 export const WIDGET_MODES = ["managed", "non_interactive", "invisible"] as const;
+export const PROVIDER_RENDERS = ["frame", "host"] as const;
+/** Vacío = el valor por defecto del proveedor. */
+export const APPEARANCES = ["", "always", "interaction-only", "execute"] as const;
 export const ON_SUSPENDED = ["reject", "bypass"] as const;
 /** Pesos de las señales de interacción (el servidor los vuelve a validar, 0 a 100). */
 export const SIGNAL_WEIGHTS = [
@@ -52,6 +56,8 @@ export interface SiteDetail {
   readonly hasGatewaySecret: boolean;
   /** Verificados / emitidos de las últimas 24 h (0..1); `null` sin emisiones. */
   readonly verifiedRate: number | null;
+  /** Fecha de alta (`null` si el servidor no la informa). */
+  readonly createdAt: string | null;
   readonly config: Json;
 }
 const orDefault =
@@ -67,6 +73,7 @@ export const siteDetail: Parser<SiteDetail> = obj<SiteDetail>({
   version: num,
   hasGatewaySecret: bool,
   verifiedRate: orDefault(numOrNull, null),
+  createdAt: orDefault(strOrNull, null),
   config: (v) => (isRecord(v) ? v : undefined),
 });
 
@@ -104,6 +111,8 @@ export interface FormState {
   readonly clickMode: string;
   readonly riskThreshold: string;
   readonly widgetMode: string;
+  readonly providerRender: string;
+  readonly gatewayAppearance: string;
   readonly onSuspended: string;
   readonly enforced: string;
   readonly bindIp: boolean;
@@ -126,7 +135,7 @@ export interface FormState {
   readonly escRequireGateway: string;
   readonly escBlockAt: string;
   readonly escFailoverQuota: string;
-  /** Datos del cliente en claro en los eventos (apagados por defecto) y retención propia. */
+  /** Datos del cliente en claro en los eventos (encendidos por defecto) y retención propia. */
   readonly storeIp: boolean;
   readonly storeUa: boolean;
   readonly eventsRetention: string;
@@ -165,6 +174,8 @@ export function formFromConfig(config: Json): FormState {
     clickMode: asText(rec(config.interaction).clickMode, "never"),
     riskThreshold: asText(rec(config.interaction).riskThreshold, "35"),
     widgetMode: asText(rec(config.widget).mode, "managed"),
+    providerRender: asText(rec(config.widget).providerRender, "frame"),
+    gatewayAppearance: asText(gateway.appearance, ""),
     onSuspended: asText(config.onSuspended, "reject"),
     enforced: Array.isArray(config.enforcedActions)
       ? (config.enforcedActions as unknown[]).filter((a) => typeof a === "string").join(", ")
@@ -187,8 +198,8 @@ export function formFromConfig(config: Json): FormState {
     escRequireGateway: esc.requireGatewayAt === null ? "" : asText(esc.requireGatewayAt, "20"),
     escBlockAt: asText(esc.blockAt, ""),
     escFailoverQuota: asText(esc.failoverQuota, "2"),
-    storeIp: events.storeClientIp === true,
-    storeUa: events.storeUserAgent === true,
+    storeIp: events.storeClientIp !== false,
+    storeUa: events.storeUserAgent !== false,
     eventsRetention: asText(events.retentionDays, ""),
     riddles: riddles.flatMap((r, i) => {
       const o = rec(r);
@@ -299,7 +310,9 @@ export function sectionsOf(form: FormState): Sections {
     bad("interaction.riskThreshold");
   } else values.interaction = { clickMode: form.clickMode, riskThreshold: threshold };
   if (!(WIDGET_MODES as readonly string[]).includes(form.widgetMode)) bad("widget.mode");
-  else values.widget = { mode: form.widgetMode };
+  else if (!(PROVIDER_RENDERS as readonly string[]).includes(form.providerRender))
+    bad("widget.providerRender");
+  else values.widget = { mode: form.widgetMode, providerRender: form.providerRender };
   if (!(ON_SUSPENDED as readonly string[]).includes(form.onSuspended)) bad("onSuspended.invalid");
   else values.onSuspended = form.onSuspended;
   const actions = form.enforced.split(/[\s,]+/).filter((a) => a !== "");
@@ -319,6 +332,7 @@ export function sectionsOf(form: FormState): Sections {
       provider: form.gatewayProvider,
       siteKey: form.gatewaySiteKey.trim(),
       failover: form.gatewayFailover,
+      ...(form.gatewayAppearance === "" ? {} : { appearance: form.gatewayAppearance }),
       ...(minScore === undefined ? {} : { minScore }),
       ...(extraBits === undefined ? {} : { clientFailoverExtraBits: extraBits }),
     };

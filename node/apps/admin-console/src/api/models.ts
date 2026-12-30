@@ -222,6 +222,8 @@ export interface CaptchaSite {
   /** Verificados / emitidos de las últimas 24 h (0..1); `null` sin emisiones. */
   readonly verifiedRate: number | null;
   readonly deletedAt: string | null;
+  /** Configuración pública del sitio (de acá salen proveedor y modo). */
+  readonly config: Json;
 }
 export const captchaSite: Parser<CaptchaSite> = obj<CaptchaSite>({
   id: str,
@@ -233,6 +235,7 @@ export const captchaSite: Parser<CaptchaSite> = obj<CaptchaSite>({
   secretGraceUntil: strOrNull,
   verifiedRate: withDefault(numOrNull, null),
   deletedAt: withDefault(strOrNull, null),
+  config: withDefault(record, {}),
 });
 
 export interface MasterKey {
@@ -1097,3 +1100,11 @@ export const attributeDefinition: Parser<AttributeDefinition> = obj<AttributeDef
   position: withDefault(num, 100),
   deletedAt: withDefault(strOrNull, null),
 });
+
+/** Proveedor y modo del widget según la configuración del sitio (con los defaults del servidor). */
+export const siteProvider = (site: Pick<CaptchaSite, "config">): string => {
+  const gateway = record(site.config.gateway);
+  return str(gateway?.provider) ?? "local";
+};
+export const siteMode = (site: Pick<CaptchaSite, "config">): string =>
+  str(record(site.config.widget)?.mode) ?? "managed";

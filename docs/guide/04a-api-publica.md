@@ -1340,7 +1340,7 @@ sequenceDiagram
 
 ### POST /captcha/v1/issue
 
-Pide un desafío. Cuerpo: `sitekey` (1 a 128), `host` (hostname de la página, 1 a 253, validado contra los del sitio), `action?`, `locale?` (`^[a-z]{2}$`), `hp?` (campo señuelo; un humano lo deja vacío).
+Pide un desafío. Cuerpo: `sitekey` (1 a 128), `host` (hostname de la página, 1 a 253, validado contra los del sitio), `action?`, `locale?` (`^[a-z]{2}$`), `hp?` (campo señuelo; un humano lo deja vacío), `cdata?` (dato del integrador, `^[A-Za-z0-9_.:+/=-]{1,255}$`; viaja firmado hasta el token y `siteverify` lo devuelve. No es secreto: el payload del token es legible).
 
 ```bash
 curl -s https://auth.example.com/captcha/v1/issue -H "Content-Type: application/json" \
@@ -1365,14 +1365,14 @@ Cuerpo: `sitekey`, `challenge` (1 a 4096), `answer` (obligatorio; el tipo depend
 
 #### Desafío `gateway` (proveedor externo)
 
-El desafío `gateway` trae `params: { provider, siteKey, scriptUrl, action, cdata }`. **Convención:** el widget renderiza el proveedor con la `action` fija `guardian-captcha` y `cdata` = el id del desafío (`params.cdata`); solo Turnstile los admite y los devuelve, hCaptcha y reCAPTCHA los ignoran. La `answer` es `{ "token": "<token del proveedor>" }`. El servidor lo confirma contra el `siteverify` del proveedor y, además de `success: true`, **exige**:
+El desafío `gateway` trae `params: { provider, siteKey, scriptUrl, action, cdata, providerRender, appearance? }`. `providerRender` es `frame` (default: el widget dibuja al proveedor dentro del iframe de guardian) o `host` (lo dibuja en la página del sitio); sale de `config.widget.providerRender`. `appearance` (`always`, `interaction-only` o `execute`) solo está si el sitio definió `gateway.appearance`. El `params.cdata` es del protocolo entre widget y proveedor (id del desafío) y no tiene relación con el `cdata` del integrador. **Convención:** el widget renderiza el proveedor con la `action` fija `guardian-captcha` y `cdata` = el id del desafío (`params.cdata`); solo Turnstile los admite y los devuelve, hCaptcha y reCAPTCHA los ignoran. La `answer` es `{ "token": "<token del proveedor>" }`. El servidor lo confirma contra el `siteverify` del proveedor y, además de `success: true`, **exige**:
 
-| Campo del proveedor | Regla                                                                                                                                                                                                                                                                                          | `errorCode` del evento      |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| `hostname`          | Obligatorio. Debe ser el host firmado en el desafío **y** estar entre los hosts permitidos del sitio (mismo comodín `*.dominio` que el resto), o el hostname del propio servidor de captcha (el widget del proveedor corre en el iframe de guardian, así que el proveedor suele informar ese). | `gateway-hostname-mismatch` |
-| `action`            | Si el proveedor la devuelve (no vacía), debe ser `guardian-captcha`.                                                                                                                                                                                                                           | `gateway-action-mismatch`   |
-| `cdata`             | Si el proveedor lo devuelve (no vacío), debe ser el id del desafío: liga el token del proveedor a este desafío.                                                                                                                                                                                | `gateway-cdata-mismatch`    |
-| `score` (reCAPTCHA) | Si lo devuelve, debe ser mayor o igual a `gateway.minScore` (0 a 1, default 0,5).                                                                                                                                                                                                              | `gateway-low-score`         |
+| Campo del proveedor | Regla                                                                                                                                                                                                                                                                                                                            | `errorCode` del evento      |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `hostname`          | Obligatorio. Debe ser el host firmado en el desafío **y** estar entre los hosts permitidos del sitio (mismo comodín `*.dominio`). Con `widget.providerRender: "frame"` (default) también vale el hostname del propio servidor de captcha (el proveedor corre en el iframe de guardian); con `"host"` **no**: solo los del sitio. | `gateway-hostname-mismatch` |
+| `action`            | Si el proveedor la devuelve (no vacía), debe ser `guardian-captcha`.                                                                                                                                                                                                                                                             | `gateway-action-mismatch`   |
+| `cdata`             | Si el proveedor lo devuelve (no vacío), debe ser el id del desafío: liga el token del proveedor a este desafío.                                                                                                                                                                                                                  | `gateway-cdata-mismatch`    |
+| `score` (reCAPTCHA) | Si lo devuelve, debe ser mayor o igual a `gateway.minScore` (0 a 1, default 0,5).                                                                                                                                                                                                                                                | `gateway-low-score`         |
 
 Cada incumplimiento es un **fallo**: no hay ticket, la IP suma un fallo para la escalera de riesgo y queda un evento `failed` con ese `errorCode`. Nunca se registra el token del proveedor.
 
@@ -1408,7 +1408,9 @@ Reglas del canje: si el desafío exigió click (`interaction: "click"`) y no lle
 
 ### POST /captcha/v1/siteverify
 
-Compatible con Turnstile. Lo llama el **backend del sitio**, no el navegador. Cuerpo form-urlencoded o JSON: `secret` (hasta 512, la secreta del sitio), `response` (el token, hasta 4096), `remoteip?` (hasta 64), `idempotency_key?` (hasta 256).
+Compatible con Turnstile. Lo llama el **backend del sitio**, no el navegador. Cuerpo form-urlencoded o JSON: `secret` (hasta 512, la secreta del sitio), `response` (el token, hasta 4096), `remoteip?` (hasta 64), `idempotency_key?` (hasta 256), `remoteua?` (User-Agent del cliente final, hasta 2048; se guarda recortado a 512 y de él salen `browser` y `os` del evento, si el sitio guarda el User-Agent).
+
+Repetir una `idempotency_key` devuelve el mismo éxito para el mismo token: generala por verificación y **nunca** la tomes de un dato que controle el cliente final (como un `X-Request-Id` entrante), o el token deja de ser de un solo uso.
 
 ```bash
 curl -s https://auth.example.com/captcha/v1/siteverify \
@@ -1422,12 +1424,23 @@ curl -s https://auth.example.com/captcha/v1/siteverify \
   "hostname": "app.example.com",
   "error-codes": [],
   "action": "login",
-  "cdata": "",
-  "metadata": { "kind": "pow", "level": 0 }
+  "cdata": "pedido-42",
+  "metadata": { "kind": "pow", "level": 0, "provider": "local" }
 }
 ```
 
-El contrato de `siteverify` no cambia con el modo gateway ni con el failover endurecido: el token GCT-1 es el mismo (no distingue si el desafío fue el del proveedor o un PoW de respaldo). `metadata.bypass: true` aparece solo con el token de un sitio suspendido con `onSuspended: bypass` (`kind: "bypass"`). `cdata` queda vacío: el token GCT-1 no lleva datos de cliente.
+El contrato de `siteverify` no cambia con el modo gateway ni con el failover endurecido: el token GCT-1 es el mismo (no distingue si el desafío fue el del proveedor o un PoW de respaldo). `metadata.bypass: true` aparece solo con el token de un sitio suspendido con `onSuspended: bypass` (`kind: "bypass"`). `cdata` es el que se mandó en `issue` (vacío si no hubo); `metadata.provider` es `local`, `turnstile`, `hcaptcha` o `recaptcha`.
+
+#### Origen del cliente informado por un backend
+
+Cuando quien llama es un backend (BFF) puede informar la IP y el User-Agent del cliente final con las cabeceras `x-guardian-client-ip` y `x-guardian-client-user-agent` en `siteverify` (y en `issue`, `solve` y `redeem` si hace de proxy). **Solo se creen** si la misma llamada trae la credencial de un API Client (Basic, `x-api-key`, Bearer M2M o GRS-1) del **mismo tenant** del sitio con el scope `captcha:forward-client-origin` (`captcha:*` también lo cubre). Sin eso se ignoran en silencio y la llamada sigue igual. Tienen prioridad sobre `remoteip` y `remoteua`; la IP debe ser una IPv4 o IPv6 válida. `TRUSTED_PROXIES` sigue decidiendo la IP de la conexión como antes.
+
+```bash
+curl -s https://auth.example.com/captcha/v1/siteverify \
+  -u "$CLIENT_ID:$CLIENT_SECRET" \
+  -H "x-guardian-client-ip: 203.0.113.10" -H "x-guardian-client-user-agent: Mozilla/5.0" \
+  -d secret=EXAMPLE_SITE_SECRET -d response=EXAMPLE_GCT1_TOKEN
+```
 
 Un token inválido o ya usado responde `200` con:
 
@@ -1443,7 +1456,7 @@ Script del widget con la API de Turnstile (`render`, `reset`, `getResponse`, `re
 
 ### GET /captcha/v1/frame
 
-Documento HTML del iframe aislado, con `frame-ancestors` armado con los hostnames del sitio (nunca `*`). Query: `sitekey` y `origin` (obligatorios; el hostname de `origin` debe estar entre los permitidos del sitio, si no **404**), `action?`, `locale?`, y tokens de tema `theme` (`light`, `dark` o `auto`), `primary` (`RRGGBB` sin `#`) y `radius` (0 a 24); más `mode` (`managed`, `non_interactive` o `invisible`; sin él rige `widget.mode` del sitio), `execution` (`render` o `execute`) y `size` (`normal`, `compact` o `flexible`).
+Documento HTML del iframe aislado, con `frame-ancestors` armado con los hostnames del sitio (nunca `*`). Query: `sitekey` y `origin` (obligatorios; el hostname de `origin` debe estar entre los permitidos del sitio, si no **404**), `action?`, `locale?`, y tokens de tema `theme` (`light`, `dark` o `auto`), `primary` (`RRGGBB` sin `#`) y `radius` (0 a 24); más `mode` (`managed`, `non_interactive` o `invisible`; sin él rige `widget.mode` del sitio), `execution` (`render` o `execute`) y `size` (`normal`, `compact` o `flexible`), y `cdata?` (mismas reglas que en `issue`; el documento lo expone como `data-cdata`). El documento lleva además `data-provider-render`.
 
 ### Sitio suspendido (`onSuspended`)
 

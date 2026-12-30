@@ -17,7 +17,7 @@ import {
   LifecycleActions,
   Section,
   Select,
-  stateLabel,
+  StateBadge,
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
@@ -136,7 +136,7 @@ export function TenantsPage() {
             { header: t("tenants.col.name"), cell: (row) => row.name },
             {
               header: t("tenants.col.status"),
-              cell: (row) => stateLabel(t, row.status, row.deletedAt),
+              cell: (row) => <StateBadge status={row.status} deletedAt={row.deletedAt} />,
             },
             {
               header: t("tenants.col.passkey"),
