@@ -71,6 +71,7 @@ export class ConsoleApi {
     path: string,
     body?: unknown,
     extra: Readonly<Record<string, string>> = {},
+    signal?: AbortSignal,
   ): Promise<Reply> {
     let res: Response;
     try {
@@ -82,6 +83,7 @@ export class ConsoleApi {
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        ...(signal === undefined ? {} : { signal }),
       });
     } catch {
       throw new ApiError(0);
@@ -110,8 +112,8 @@ export class ConsoleApi {
   }
 
   /** GET y parseo; si la respuesta no cumple el esquema es un error 502 (la UI no adivina). */
-  async get<T>(path: string, parse: Parser<T>): Promise<T> {
-    const { body } = await this.request("GET", path);
+  async get<T>(path: string, parse: Parser<T>, signal?: AbortSignal): Promise<T> {
+    const { body } = await this.request("GET", path, undefined, {}, signal);
     const value = parse(body);
     if (value === undefined) throw new ApiError(502);
     return value;

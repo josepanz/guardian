@@ -4,11 +4,12 @@
 import { useState, type SyntheticEvent } from "react";
 import { percent } from "./captcha-site-model";
 import { page, record, str } from "../api/parse";
-import { captchaSite } from "../api/models";
+import { captchaSite, siteMode, siteProvider } from "../api/models";
 import { query, tenantPath } from "../api/http";
 import {
   ActionStatus,
   Alert,
+  Badge,
   ConfirmButton,
   DataTable,
   Field,
@@ -16,13 +17,21 @@ import {
   LifecycleActions,
   SecretOnce,
   Section,
-  stateLabel,
+  Select,
+  StateBadge,
 } from "../components/ui";
+import { HostChips, splitHosts } from "../components/HostChips";
+import type { MessageKey } from "../i18n";
+import { WIDGET_MODES } from "./captcha-config-model";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 import { Tour } from "../tour/Tour";
+
+const STATUSES = ["active", "suspended", "revoked"] as const;
+const SITE_PROVIDERS = ["local", "turnstile", "hcaptcha", "recaptcha"] as const;
+const NO_FILTERS = { search: "", status: "", provider: "", mode: "", hostname: "" };
 
 export function CaptchaPage(props: { readonly navigate?: (path: string) => void }) {
   const { api, can, tenantId, operatingTenant } = useSession();
@@ -30,14 +39,35 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
   const [withDeleted, setWithDeleted] = useState(false);
   const [graceHours, setGraceHours] = useState("");
   const [graceError, setGraceError] = useState<string | undefined>(undefined);
+  // Borrador de los campos de texto y filtros aplicados (los desplegables aplican al elegir).
+  const [draft, setDraft] = useState(NO_FILTERS);
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [hosts, setHosts] = useState<readonly string[]>([]);
+  const [hostDraft, setHostDraft] = useState("");
   const list = useList(
     (c) =>
       api.get(
-        tenantPath(tenantId, `/captcha-sites${query({ cursor: c, includeDeleted: withDeleted })}`),
+        tenantPath(
+          tenantId,
+          `/captcha-sites${query({ cursor: c, includeDeleted: withDeleted, ...filters })}`,
+        ),
         page(captchaSite),
       ),
-    `captcha:${tenantId}:${String(withDeleted)}`,
+    `captcha:${tenantId}:${String(withDeleted)}:${JSON.stringify(filters)}`,
   );
+  const filtered = Object.values(filters).some((v) => v !== "");
+  const apply = (next: typeof NO_FILTERS): void => {
+    setDraft(next);
+    setFilters({ ...next, search: next.search.trim(), hostname: next.hostname.trim() });
+  };
+  const option = (value: string, label: string): { value: string; label: string } => ({
+    value,
+    label,
+  });
+  const all = option("", t("captcha.filter.all"));
+  const statusText = (s: string): string =>
+    (STATUSES as readonly string[]).includes(s) ? t(`common.status.${s}` as MessageKey) : s;
+  const providerText = (p: string): string => (p === "local" ? t("captchaSite.provider.local") : p);
   const [secret, setSecret] = useState<{ title: string; value: string } | undefined>(undefined);
   const action = useAction();
 
@@ -46,12 +76,14 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
     const form = event.currentTarget;
     const data = new FormData(form);
     const name = data.get("name");
-    const hosts = data.get("hosts");
-    if (typeof name !== "string" || typeof hosts !== "string") return;
+    if (typeof name !== "string") return;
+    // Lo escrito y todavía no agregado también se envía; el servidor valida cada hostname.
+    const pending = splitHosts(hostDraft.toLowerCase());
+    const allowedHosts = [...new Set([...hosts, ...pending])];
     const ok = await action.run(async () => {
       const res = await api.post(tenantPath(tenantId, "/captcha-sites"), {
         name: name.trim(),
-        allowedHosts: hosts.split(/[\s,]+/).filter((h) => h !== ""),
+        allowedHosts,
       });
       const value = str(record(res.body)?.secret);
       if (value !== undefined)
@@ -59,6 +91,8 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
     }, t("captcha.created"));
     if (ok) {
       form.reset();
+      setHosts([]);
+      setHostDraft("");
       list.reload();
     }
   }
@@ -114,19 +148,102 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
             <Alert message={graceError} />
           </>
         )}
+        <form
+          className="gd-toolbar"
+          aria-label={t("captcha.filter.title")}
+          onSubmit={(e) => {
+            e.preventDefault();
+            apply(draft);
+          }}
+          noValidate
+        >
+          <Field
+            label={t("captcha.filter.search")}
+            type="search"
+            value={draft.search}
+            maxLength={100}
+            onChange={(e) => {
+              setDraft({ ...draft, search: e.target.value });
+            }}
+          />
+          <Field
+            label={t("captcha.filter.hostname")}
+            value={draft.hostname}
+            maxLength={253}
+            autoComplete="off"
+            onChange={(e) => {
+              setDraft({ ...draft, hostname: e.target.value });
+            }}
+          />
+          <Select
+            label={t("captcha.filter.status")}
+            value={draft.status}
+            options={[all, ...STATUSES.map((s) => option(s, statusText(s)))]}
+            onChange={(e) => {
+              apply({ ...draft, status: e.target.value });
+            }}
+          />
+          <Select
+            label={t("captcha.filter.provider")}
+            value={draft.provider}
+            options={[all, ...SITE_PROVIDERS.map((p) => option(p, providerText(p)))]}
+            onChange={(e) => {
+              apply({ ...draft, provider: e.target.value });
+            }}
+          />
+          <Select
+            label={t("captcha.filter.mode")}
+            value={draft.mode}
+            options={[all, ...WIDGET_MODES.map((m) => option(m, m))]}
+            onChange={(e) => {
+              apply({ ...draft, mode: e.target.value });
+            }}
+          />
+          <button type="submit" className="gd-button gd-button--secondary">
+            {t("captcha.filter.apply")}
+          </button>
+          {filtered && (
+            <button
+              type="button"
+              className="gd-button gd-button--quiet"
+              onClick={() => {
+                apply(NO_FILTERS);
+              }}
+            >
+              {t("captcha.filter.clear")}
+            </button>
+          )}
+        </form>
         <DataTable
           caption={t("captcha.caption", { tenant: operatingTenant.name })}
           list={list}
+          empty={filtered ? t("captcha.filter.empty") : t("captcha.empty")}
           rowKey={(s) => s.id}
           columns={[
             { header: t("captcha.col.name"), cell: (s) => s.name },
+            {
+              header: t("captcha.col.state"),
+              cell: (s) => (
+                <StateBadge
+                  status={s.status}
+                  deletedAt={s.deletedAt}
+                  label={statusText(s.status)}
+                />
+              ),
+            },
+            {
+              header: t("captcha.col.provider"),
+              cell: (s) =>
+                siteProvider(s) === "local" ? t("captcha.provider.localShort") : siteProvider(s),
+            },
+            { header: t("captcha.col.mode"), cell: (s) => <Badge>{siteMode(s)}</Badge> },
             { header: t("captcha.col.sitekey"), cell: (s) => <code>{s.siteKey}</code> },
             { header: t("captcha.col.hosts"), cell: (s) => s.allowedHosts.join(", ") },
-            { header: t("captcha.col.state"), cell: (s) => stateLabel(t, s.status, s.deletedAt) },
             { header: t("captcha.col.grace"), cell: (s) => when(s.secretGraceUntil) },
             {
               header: t("captcha.col.verifiedRate"),
               tip: t("captcha.verifiedRate.tip"),
+              numeric: true,
               cell: (s) => percent(s.verifiedRate ?? undefined, locale),
             },
             {
@@ -134,13 +251,14 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
               cell: (s) =>
                 s.deletedAt === null && props.navigate !== undefined ? (
                   <a
+                    aria-label={t("captcha.configure", { name: s.name })}
                     href={`/captcha/${encodeURIComponent(s.id)}/config`}
                     onClick={(e) => {
                       e.preventDefault();
                       props.navigate?.(`/captcha/${encodeURIComponent(s.id)}/config`);
                     }}
                   >
-                    {t("captcha.configure", { name: s.name })}
+                    {t("captcha.short.configure")}
                   </a>
                 ) : null,
             },
@@ -180,6 +298,7 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
                           type="button"
                           className="gd-button gd-button--secondary"
                           disabled={action.busy}
+                          aria-label={t("captcha.rotateSecret", { name: s.name })}
                           onClick={() => {
                             const body = rotateBody();
                             if (body === undefined) return;
@@ -196,12 +315,13 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
                               .then(list.reload);
                           }}
                         >
-                          {t("captcha.rotateSecret", { name: s.name })}
+                          {t("captcha.short.rotateSecret")}
                         </button>
                         <button
                           type="button"
                           className="gd-button gd-button--secondary"
                           disabled={action.busy}
+                          aria-label={t("captcha.rotateSitekey", { name: s.name })}
                           onClick={() => {
                             const body = rotateBody();
                             if (body === undefined) return;
@@ -212,13 +332,14 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
                               .then(list.reload);
                           }}
                         >
-                          {t("captcha.rotateSitekey", { name: s.name })}
+                          {t("captcha.short.rotateSitekey")}
                         </button>
                       </>
                     )}
                     {s.deletedAt === null && can("captcha:delete") && (
                       <ConfirmButton
                         label={t("captcha.delete", { name: s.name })}
+                        short={t("captcha.short.delete")}
                         onConfirm={() => {
                           void action
                             .run(async () => {
@@ -243,11 +364,13 @@ export function CaptchaPage(props: { readonly navigate?: (path: string) => void 
             noValidate
           >
             <Field label={t("captcha.fieldName")} name="name" maxLength={100} required />
-            <Field
+            <HostChips
               label={t("captcha.fieldHosts")}
-              name="hosts"
               help={t("help.captcha.hosts")}
-              required
+              values={hosts}
+              draft={hostDraft}
+              onValues={setHosts}
+              onDraft={setHostDraft}
             />
             <button className="gd-button" type="submit" disabled={action.busy}>
               {t("captcha.createSite")}
