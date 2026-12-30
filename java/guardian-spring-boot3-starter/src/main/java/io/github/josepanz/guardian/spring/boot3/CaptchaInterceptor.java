@@ -1,7 +1,10 @@
 package io.github.josepanz.guardian.spring.boot3;
 
 import io.github.josepanz.guardian.core.GuardianException;
+import io.github.josepanz.guardian.core.captcha.CaptchaFailMode;
+import io.github.josepanz.guardian.core.captcha.CaptchaPolicy;
 import io.github.josepanz.guardian.core.captcha.CaptchaSiteverifyClient;
+import io.github.josepanz.guardian.core.captcha.CaptchaVerification;
 import io.github.josepanz.guardian.core.mode.GuardianEvent;
 import io.github.josepanz.guardian.core.mode.GuardianEventLog;
 import io.github.josepanz.guardian.core.mode.GuardianMode;
@@ -10,6 +13,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.logging.Logger;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
@@ -24,10 +29,14 @@ import org.springframework.web.servlet.HandlerInterceptor;
  */
 public final class CaptchaInterceptor implements HandlerInterceptor {
 
+  private static final Logger LOG = Logger.getLogger(CaptchaInterceptor.class.getName());
+
   private final CaptchaSiteverifyClient client;
   private final String header;
   private final GuardianMode mode;
   private final GuardianEventLog log;
+  private final List<String> hostnames;
+  private final CaptchaFailMode failMode;
 
   /**
    * Crea el interceptor en modo {@code ENFORCE}.
@@ -50,6 +59,28 @@ public final class CaptchaInterceptor implements HandlerInterceptor {
    */
   public CaptchaInterceptor(
       CaptchaSiteverifyClient client, String header, GuardianMode mode, GuardianEventLog log) {
+    this(client, header, mode, log, null, CaptchaFailMode.CLOSED);
+  }
+
+  /**
+   * Crea el interceptor con modo, hostnames aceptados y comportamiento sin respuesta.
+   *
+   * @param client cliente de siteverify, o {@code null} si no está configurado
+   * @param header header con el token
+   * @param mode {@code OFF}, {@code SHADOW} o {@code ENFORCE}
+   * @param log destino de los eventos de {@code SHADOW} ({@code null} = {@code java.util.logging})
+   * @param hostnames hostnames aceptados ({@code null} o vacío = no se exige)
+   * @param failMode qué hacer si el servidor no responde ({@code null} = {@code CLOSED})
+   */
+  public CaptchaInterceptor(
+      CaptchaSiteverifyClient client,
+      String header,
+      GuardianMode mode,
+      GuardianEventLog log,
+      List<String> hostnames,
+      CaptchaFailMode failMode) {
+    this.hostnames = hostnames == null || hostnames.isEmpty() ? null : hostnames;
+    this.failMode = failMode == null ? CaptchaFailMode.CLOSED : failMode;
     this.client = client;
     this.header = header;
     this.mode = mode == null ? GuardianMode.ENFORCE : mode;
@@ -87,8 +118,17 @@ public final class CaptchaInterceptor implements HandlerInterceptor {
     String token = request.getHeader(header);
     if (token != null) {
       try {
-        if (client.verify(
-            token, request.getRemoteAddr(), need.action().isEmpty() ? null : need.action())) {
+        CaptchaPolicy policy =
+            CaptchaPolicy.defaults()
+                .withExpectedAction(need.action().isEmpty() ? null : need.action())
+                .withHostnames(hostnames)
+                .withFailMode(
+                    need.failMode().isEmpty() ? failMode : parseFailMode(need.failMode()));
+        CaptchaVerification result = client.check(token, request.getRemoteAddr(), policy);
+        if (result.success()) {
+          if (result.failOpen()) {
+            LOG.warning("captcha fail-open: el servidor de captcha no respondió en " + route);
+          }
           if (shadow) {
             log.log(GuardianEvent.allow(GuardianEvent.Check.CAPTCHA, route, null, null));
           }
@@ -112,6 +152,16 @@ public final class CaptchaInterceptor implements HandlerInterceptor {
     }
     reject(response, status, error);
     return false;
+  }
+
+  static CaptchaFailMode parseFailMode(String value) {
+    if (value == null || value.isEmpty() || "closed".equalsIgnoreCase(value)) {
+      return CaptchaFailMode.CLOSED;
+    }
+    if ("open".equalsIgnoreCase(value)) {
+      return CaptchaFailMode.OPEN;
+    }
+    throw new IllegalArgumentException("guardian.captcha.fail-mode inválido: " + value);
   }
 
   private void shadowDeny(String route, String reason, int status) {

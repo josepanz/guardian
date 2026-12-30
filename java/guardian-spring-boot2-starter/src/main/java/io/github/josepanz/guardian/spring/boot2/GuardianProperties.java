@@ -537,6 +537,28 @@ public class GuardianProperties {
     /** Header con el token del widget. */
     private String header = "x-captcha-token";
 
+    /** Hostnames aceptados (exactos o {@code *.dominio}); vacío = no se exige. */
+    private List<String> hostnames = new ArrayList<String>();
+
+    /** {@code closed} (default) u {@code open}: qué hacer si el servidor de captcha no responde. */
+    private String failMode = "closed";
+
+    public List<String> getHostnames() {
+      return hostnames;
+    }
+
+    public void setHostnames(List<String> hostnames) {
+      this.hostnames = hostnames;
+    }
+
+    public String getFailMode() {
+      return failMode;
+    }
+
+    public void setFailMode(String failMode) {
+      this.failMode = failMode;
+    }
+
     /** {@code off}, {@code shadow} o {@code enforce}; vacío = el de {@code guardian.mode}. */
     private String mode;
 

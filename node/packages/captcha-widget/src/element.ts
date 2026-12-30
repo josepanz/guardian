@@ -13,6 +13,7 @@ export class GuardianCaptchaElement extends HTMLElement {
     "sitekey",
     "base-url",
     "action",
+    "cdata",
     "locale",
     "theme",
     "primary",
@@ -57,6 +58,7 @@ export class GuardianCaptchaElement extends HTMLElement {
     if (sitekey === null || baseUrl === undefined) return;
     const action = this.getAttribute("action");
     const locale = this.getAttribute("locale");
+    const cData = this.getAttribute("cdata") ?? this.getAttribute("data-cdata");
     // Tokens de tema validados (valores fuera de forma se descartan; ver theme.ts).
     const tokens = parseThemeTokens({
       theme: this.getAttribute("theme"),
@@ -81,6 +83,7 @@ export class GuardianCaptchaElement extends HTMLElement {
       ...ui,
       ...(action === null ? {} : { action }),
       ...(locale === null ? {} : { locale }),
+      ...(cData === null ? {} : { cData }),
       ...tokens,
       callback: (token) => {
         this.field.value = token;

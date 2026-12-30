@@ -46,6 +46,11 @@ const FIELD_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 export const parseFieldName = (v: unknown): string | undefined =>
   typeof v === "string" && FIELD_NAME.test(v) ? v : undefined;
 
+const CDATA = /^[A-Za-z0-9_.:+/=-]{1,255}$/;
+/** Dato del integrador que viaja al servidor (misma regla que el servidor). */
+export const parseCdata = (v: unknown): string | undefined =>
+  typeof v === "string" && CDATA.test(v) ? v : undefined;
+
 /** Valida las opciones de UI de cualquier origen (atributos, props, parámetros de render). */
 export interface UiOptions {
   readonly mode?: WidgetMode;

@@ -10,6 +10,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Cliente de {@code siteverify} compatible con Turnstile: el servidor del integrador canjea el
@@ -46,8 +47,42 @@ public final class CaptchaSiteverifyClient {
    * @throws GuardianException {@code UPSTREAM_UNAVAILABLE} si no hay respuesta utilizable
    */
   public boolean verify(String response, String remoteIp, String expectedAction) {
+    return verify(response, remoteIp, expectedAction, null);
+  }
+
+  /**
+   * Verifica un token con una {@code idempotency_key} propia. Repetir la clave devuelve el mismo
+   * éxito para el mismo token: nunca tomarla de un dato que controle el cliente final.
+   *
+   * @param response token entregado por el widget
+   * @param remoteIp IP del cliente o {@code null}
+   * @param expectedAction acción esperada o {@code null} para no exigirla
+   * @param idempotencyKey clave de esta verificación o {@code null} para un UUID nuevo
+   * @return {@code true} solo si el servidor confirma {@code success} (y la acción, si se exige)
+   * @throws GuardianException {@code UPSTREAM_UNAVAILABLE} si no hay respuesta utilizable
+   */
+  public boolean verify(
+      String response, String remoteIp, String expectedAction, String idempotencyKey) {
+    CaptchaPolicy policy =
+        CaptchaPolicy.defaults()
+            .withExpectedAction(expectedAction)
+            .withIdempotencyKey(idempotencyKey);
+    return check(response, remoteIp, policy).success();
+  }
+
+  /**
+   * Verifica un token con una política y devuelve los datos del resultado.
+   *
+   * @param response token entregado por el widget
+   * @param remoteIp IP del cliente o {@code null}
+   * @param policy exigencias
+   * @return resultado
+   * @throws GuardianException {@code UPSTREAM_UNAVAILABLE} si no hay respuesta utilizable (con
+   *     {@link CaptchaFailMode#OPEN}, el error de red, 5xx o timeout devuelve un pase)
+   */
+  public CaptchaVerification check(String response, String remoteIp, CaptchaPolicy policy) {
     if (response == null || response.isEmpty() || response.length() > 4096) {
-      return false;
+      return CaptchaVerification.rejected();
     }
     StringBuilder body = new StringBuilder();
     body.append("secret=").append(enc(new String(secret, StandardCharsets.UTF_8)));
@@ -55,17 +90,27 @@ public final class CaptchaSiteverifyClient {
     if (remoteIp != null) {
       body.append("&remoteip=").append(enc(remoteIp));
     }
+    String key = policy.idempotencyKey();
+    body.append("&idempotency_key=").append(enc(key == null ? UUID.randomUUID().toString() : key));
     Map<String, String> headers = new LinkedHashMap<String, String>();
     headers.put("Content-Type", "application/x-www-form-urlencoded");
     headers.put("Accept", "application/json");
-    HttpReply r =
-        transport.execute(
-            "POST", url, headers, body.toString().getBytes(StandardCharsets.US_ASCII));
-    if (r.status() >= 500) {
-      throw new GuardianException("UPSTREAM_UNAVAILABLE", "siteverify: HTTP " + r.status());
+    HttpReply r;
+    try {
+      r =
+          transport.execute(
+              "POST", url, headers, body.toString().getBytes(StandardCharsets.US_ASCII));
+      if (r.status() >= 500) {
+        throw new GuardianException("UPSTREAM_UNAVAILABLE", "siteverify: HTTP " + r.status());
+      }
+    } catch (GuardianException e) {
+      if (policy.failMode() == CaptchaFailMode.OPEN && "UPSTREAM_UNAVAILABLE".equals(e.getCode())) {
+        return CaptchaVerification.failedOpen();
+      }
+      throw e;
     }
     if (r.status() != 200) {
-      return false;
+      return CaptchaVerification.rejected();
     }
     Map<String, Object> json;
     try {
@@ -73,10 +118,21 @@ public final class CaptchaSiteverifyClient {
     } catch (GuardianException e) {
       throw new GuardianException("UPSTREAM_UNAVAILABLE", "siteverify: respuesta inválida");
     }
-    if (!Boolean.TRUE.equals(json.get("success"))) {
-      return false;
+    if (!Boolean.TRUE.equals(json.get("success"))
+        || !policy.accepts(json.get("action"), json.get("hostname"))) {
+      return CaptchaVerification.rejected();
     }
-    return expectedAction == null || expectedAction.equals(json.get("action"));
+    Object metadata = json.get("metadata");
+    Object provider = metadata instanceof Map ? ((Map<?, ?>) metadata).get("provider") : null;
+    return CaptchaVerification.verified(
+        text(json.get("action")),
+        text(json.get("hostname")),
+        text(json.get("cdata")),
+        text(provider));
+  }
+
+  private static String text(Object o) {
+    return o instanceof String && !((String) o).isEmpty() ? (String) o : null;
   }
 
   private static String enc(String s) {

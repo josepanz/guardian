@@ -27,6 +27,7 @@ import {
   Section,
   Select,
   stateLabel,
+  StateBadge,
 } from "../components/ui";
 import { ExportCsvButton } from "../components/ExportCsvButton";
 import { InfoTip } from "../components/InfoTip";
@@ -168,7 +169,10 @@ export function ClientsPage() {
             { header: t("clients.col.name"), cell: (c) => c.name },
             { header: "client_id", cell: (c) => <code>{c.clientId}</code> },
             { header: t("clients.col.modes"), cell: (c) => c.allowedAuthModes.join(", ") },
-            { header: t("clients.col.status"), cell: (c) => stateLabel(t, c.status, c.deletedAt) },
+            {
+              header: t("clients.col.status"),
+              cell: (c) => <StateBadge status={c.status} deletedAt={c.deletedAt} />,
+            },
             { header: t("clients.col.expires"), cell: (c) => when(c.expiresAt) },
             { header: t("clients.col.lastUsed"), cell: (c) => when(c.lastUsedAt) },
             {
@@ -218,7 +222,10 @@ export function ClientsPage() {
           rowKey={(p) => p.id}
           columns={[
             { header: t("clients.col.name"), cell: (p) => p.name },
-            { header: t("clients.col.status"), cell: (p) => stateLabel(t, p.status, p.deletedAt) },
+            {
+              header: t("clients.col.status"),
+              cell: (p) => <StateBadge status={p.status} deletedAt={p.deletedAt} />,
+            },
             {
               header: t("identity.actions"),
               cell: (p) => (

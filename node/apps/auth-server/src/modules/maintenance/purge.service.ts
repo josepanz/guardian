@@ -28,6 +28,20 @@ const TX_TIMEOUT_MS = 60_000;
 const DEVICE_RETENTION_MS = 3_600_000;
 const WEBHOOK_EVENT_BATCH = 5000;
 
+export const CAPTCHA_PURGE_BATCH = 5000;
+export const CAPTCHA_PURGE_MAX_BATCHES = 100;
+
+/** Repite un borrado acotado hasta que no queda nada o se alcanza el tope de lotes. */
+async function inBatches(one: (take: number) => Promise<number>): Promise<number> {
+  let total = 0;
+  for (let i = 0; i < CAPTCHA_PURGE_MAX_BATCHES; i++) {
+    const n = await one(CAPTCHA_PURGE_BATCH);
+    total += n;
+    if (n < CAPTCHA_PURGE_BATCH) break;
+  }
+  return total;
+}
+
 @Injectable()
 export class PurgeService {
   private readonly logger = new Logger(PurgeService.name);
@@ -59,21 +73,81 @@ export class PurgeService {
   }
 
   /**
+   * Tablas de captcha, por lotes (`CAPTCHA_PURGE_BATCH` filas, hasta `CAPTCHA_PURGE_MAX_BATCHES` lotes
+   * por tabla y corrida). Cada lote es una sentencia corta; lo que sobre sale en la corrida siguiente.
+   * Borrar es idempotente: no necesita el advisory lock.
+   */
+  private async purgeCaptcha(
+    now: Date,
+    cutoffs: { failureCutoff: Date; metricCutoff: Date; eventsCutoff: Date },
+  ): Promise<Record<string, number>> {
+    const db = this.prisma;
+    const captchaRedemption = await inBatches(async (take) => {
+      const rows = await db.captchaRedemption.findMany({
+        where: { expiresAt: { lt: now } },
+        select: { cid: true },
+        take,
+      });
+      if (rows.length === 0) return 0;
+      const where = { cid: { in: rows.map((r) => r.cid) } };
+      return (await db.captchaRedemption.deleteMany({ where })).count;
+    });
+    const captchaFailure = await inBatches(async (take) => {
+      const rows = await db.captchaFailure.findMany({
+        where: { createdAt: { lt: cutoffs.failureCutoff } },
+        select: { id: true },
+        take,
+      });
+      if (rows.length === 0) return 0;
+      const where = { id: { in: rows.map((r) => r.id) } };
+      return (await db.captchaFailure.deleteMany({ where })).count;
+    });
+    // La métrica tiene clave compuesta: el lote es un tramo de buckets (del más viejo en adelante).
+    const captchaMetric = await inBatches(async (take) => {
+      const rows = await db.captchaMetricHourly.findMany({
+        where: { bucket: { lt: cutoffs.metricCutoff } },
+        select: { bucket: true },
+        orderBy: { bucket: "asc" },
+        take,
+      });
+      const last = rows.at(-1);
+      if (last === undefined) return 0;
+      const where = { bucket: { lte: last.bucket } };
+      return (await db.captchaMetricHourly.deleteMany({ where })).count;
+    });
+    const captchaEvent = await this.purgeEvents({ ts: { lt: cutoffs.eventsCutoff } });
+    return {
+      captchaRedemption,
+      captchaFailure,
+      captchaMetric,
+      captchaEvent,
+      captchaEventSiteRetention: await this.purgeSiteEvents(now),
+    };
+  }
+
+  private purgeEvents(where: Prisma.CaptchaEventWhereInput): Promise<number> {
+    return inBatches(async (take) => {
+      const rows = await this.prisma.captchaEvent.findMany({ where, select: { id: true }, take });
+      if (rows.length === 0) return 0;
+      const ids = { id: { in: rows.map((r) => r.id) } };
+      return (await this.prisma.captchaEvent.deleteMany({ where: ids })).count;
+    });
+  }
+
+  /**
    * Retención propia de cada sitio (`config.events.retentionDays`): sus eventos más viejos se van
    * antes que con el tope global. Nunca más tarde que el global (`CAPTCHA_EVENTS_RETENTION_DAYS`).
    */
-  private async purgeSiteEvents(tx: Prisma.TransactionClient, now: Date): Promise<number> {
+  private async purgeSiteEvents(now: Date): Promise<number> {
     const globalDays = this.config.captcha.eventsRetentionDays;
     // Pocos sitios por instalación: se lee la config de todos y se decide en memoria (sin filtro JSON).
-    const sites = await tx.captchaSite.findMany({ select: { id: true, config: true } });
+    const sites = await this.prisma.captchaSite.findMany({ select: { id: true, config: true } });
     let total = 0;
     for (const site of sites) {
       const days = readSiteConfig(site.config).events.retentionDays;
       if (days === undefined || days >= globalDays) continue;
       const cutoff = new Date(now.getTime() - days * 86_400_000);
-      total += (
-        await tx.captchaEvent.deleteMany({ where: { siteId: site.id, ts: { lt: cutoff } } })
-      ).count;
+      total += await this.purgeEvents({ siteId: site.id, ts: { lt: cutoff } });
     }
     return total;
   }
@@ -160,19 +234,9 @@ export class PurgeService {
           credentialEvent: (
             await tx.credentialEvent.deleteMany({ where: { createdAt: { lt: eventCutoff } } })
           ).count,
-          captchaRedemption: (await tx.captchaRedemption.deleteMany({ where: expired })).count,
-          captchaFailure: (
-            await tx.captchaFailure.deleteMany({ where: { createdAt: { lt: failureCutoff } } })
-          ).count,
-          captchaMetric: (
-            await tx.captchaMetricHourly.deleteMany({ where: { bucket: { lt: metricCutoff } } })
-          ).count,
-          captchaEvent: (await tx.captchaEvent.deleteMany({ where: { ts: { lt: eventsCutoff } } }))
-            .count,
           loginIpLock: (await tx.loginIpLock.deleteMany({ where: { updatedAt: { lt: ipCutoff } } }))
             .count,
         };
-        counts.captchaEventSiteRetention = await this.purgeSiteEvents(tx, now);
         Object.assign(counts, await this.purgeWebhooks(tx, now));
         counts.dataAuditLog = await this.purgeDataAudit(tx, now);
         counts.makerCheckerExpired = (
@@ -186,6 +250,11 @@ export class PurgeService {
       { timeout: TX_TIMEOUT_MS },
     );
     if (result.purged) {
+      // Las tablas de captcha crecen mucho: fuera de la transacción, por lotes cortos.
+      Object.assign(
+        result.counts,
+        await this.purgeCaptcha(now, { failureCutoff, metricCutoff, eventsCutoff }),
+      );
       const total = Object.values(result.counts).reduce((a, b) => a + b, 0);
       if (total > 0) this.logger.log(`Purga de filas vencidas: ${JSON.stringify(result.counts)}`);
     }

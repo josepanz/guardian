@@ -410,7 +410,7 @@ describe("límite de tasa por sitio e IP (opcional)", () => {
   });
 });
 
-describe("IP y User-Agent en claro en los eventos (opcional)", () => {
+describe("IP y User-Agent en claro en los eventos", () => {
   const eventsOf = async (s: SiteSeed, q = ""): Promise<JsonObject[]> => {
     await flush();
     return bodyOf(await s.admin.get(`${s.basePath}/${s.siteId}/events?limit=100${q}`).expect(200))
@@ -424,8 +424,17 @@ describe("IP y User-Agent en claro en los eventos (opcional)", () => {
       .set("Accept-Language", "es")
       .send({ sitekey: s.siteKey, host: "app.example.org" });
 
-  it("por defecto no se guarda nada en claro (solo ipH)", async () => {
+  it("por defecto se guardan los dos (y siempre el ipH)", async () => {
     const s = await seedSite(t, "e16-default");
+    await issueFrom(s, "203.0.113.7").expect(200);
+    const rows = await eventsOf(s);
+    expect(rows[0]).toMatchObject({ ip: "203.0.113.7", userAgent: FIREFOX });
+  });
+
+  it("apagados por sitio no se guarda nada en claro (solo ipH)", async () => {
+    const s = await seedSite(t, "e16-off", {
+      config: { events: { storeClientIp: false, storeUserAgent: false } },
+    });
     await issueFrom(s, "203.0.113.7").expect(200);
     const rows = await eventsOf(s);
     expect(rows).toHaveLength(1);
@@ -488,7 +497,7 @@ describe("IP y User-Agent en claro en los eventos (opcional)", () => {
     expect(last).toMatchObject({ ip: null, userAgent: null });
   });
 
-  it("una IP o un UA enormes se truncan (64 / 512) y sin permiso de escritura no se borra", async () => {
+  it("una IP o un UA enormes se truncan (45 / 512) y sin permiso de escritura no se borra", async () => {
     const s = await seedSite(t, "e16-trunc", {
       config: { events: { storeClientIp: true, storeUserAgent: true } },
     });

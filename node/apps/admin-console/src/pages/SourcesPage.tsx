@@ -24,7 +24,7 @@ import {
   Section,
   SecretOnce,
   Select,
-  stateLabel,
+  StateBadge,
 } from "../components/ui";
 import { useI18n } from "../i18n/I18nProvider";
 import type { MessageKey, Translate } from "../i18n";
@@ -340,7 +340,10 @@ export function SourcesPage() {
               header: t("sources.enabled"),
               cell: (s) => (s.enabled ? t("sources.yes") : t("sources.no")),
             },
-            { header: t("integ.status"), cell: (s) => stateLabel(t, s.status, s.deletedAt) },
+            {
+              header: t("integ.status"),
+              cell: (s) => <StateBadge status={s.status} deletedAt={s.deletedAt} />,
+            },
             { header: t("integ.priority"), cell: (s) => s.priority },
             {
               header: t("sources.federatedMfa"),

@@ -16,6 +16,7 @@ import {
 } from "class-validator";
 import type { Request } from "express";
 import { Public } from "../common/decorators/public.decorator";
+import { Honeypot } from "../common/http/honeypot.interceptor";
 import { CaptchaGuard, RequireCaptcha } from "../modules/captcha/captcha.guard";
 import { STRICT } from "./strict-throttle";
 import { OriginGuard } from "../modules/session/csrf.guards";
@@ -113,6 +114,7 @@ export class AccountController {
   @HttpCode(202)
   @Throttle(STRICT)
   @RequireCaptcha("register")
+  @Honeypot("accepted")
   // Origin ANTES del captcha: un Origin inválido no quema el token de un solo uso.
   @UseGuards(OriginGuard, CaptchaGuard)
   async register(
@@ -139,6 +141,7 @@ export class AccountController {
   @HttpCode(202)
   @Throttle(STRICT)
   @RequireCaptcha("reset")
+  @Honeypot("accepted")
   // Origin ANTES del captcha: un Origin inválido no quema el token de un solo uso.
   @UseGuards(OriginGuard, CaptchaGuard)
   async requestReset(
@@ -152,6 +155,7 @@ export class AccountController {
   @Post("password-reset/confirm")
   @HttpCode(204)
   @Throttle(STRICT)
+  @Honeypot("bad-request")
   async confirmReset(
     @Req() req: Request,
     @Param("slug") slug: string,

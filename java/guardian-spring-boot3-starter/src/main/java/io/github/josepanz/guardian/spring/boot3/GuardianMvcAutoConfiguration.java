@@ -55,7 +55,9 @@ public class GuardianMvcAutoConfiguration {
                 // modo propio del captcha o, si no hay, el global (guardian.mode)
                 GuardianProperties.parseMode(
                     p.getCaptcha().getMode(), "guardian.captcha.mode", p.resolveMode()),
-                log.getIfAvailable(GuardianEventLog::jul)));
+                log.getIfAvailable(GuardianEventLog::jul),
+                p.getCaptcha().getHostnames(),
+                CaptchaInterceptor.parseFailMode(p.getCaptcha().getFailMode())));
       }
     };
   }

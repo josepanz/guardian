@@ -15,18 +15,21 @@ import {
   Notice,
   Section,
   Select,
+  Skeleton,
 } from "../components/ui";
 import { InfoTip } from "../components/InfoTip";
 import { Tabs } from "../components/Tabs";
 import { CaptchaAnalyticsPanel } from "./CaptchaAnalyticsPanel";
 import { CaptchaEventsPanel } from "./CaptchaEventsPanel";
 import { CaptchaSnippetsPanel } from "./CaptchaSnippetsPanel";
+import { CaptchaSummaryPanel } from "./CaptchaSummaryPanel";
 import { DICTIONARIES, type MessageKey } from "../i18n";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 import { Tour } from "../tour/Tour";
 import { percent } from "./captcha-site-model";
 import {
+  APPEARANCES,
   CLICK_MODES,
   KINDS,
   LOCAL_KINDS,
@@ -35,6 +38,7 @@ import {
   WIDGET_MODES,
   PROMPT_LANGS,
   PROVIDERS,
+  PROVIDER_RENDERS,
   changedSections,
   formFromConfig,
   redacted,
@@ -115,7 +119,7 @@ export function CaptchaConfigPage(props: {
 
   if (loadError !== undefined) return <Alert message={loadError} />;
   if (site === undefined || form === undefined || initial === undefined) {
-    return <p>{t("common.loading")}</p>;
+    return <Skeleton lines={6} />;
   }
 
   const set = (patch: Partial<FormState>): void => {
@@ -421,6 +425,19 @@ export function CaptchaConfigPage(props: {
                 set({ widgetMode: e.target.value });
               }}
             />
+            <Select
+              label={t("captchaCfg.providerRender")}
+              help={t("help.captcha.providerRender")}
+              value={form.providerRender}
+              disabled={ro}
+              options={PROVIDER_RENDERS.map((m) => ({
+                value: m,
+                label: t(`captchaCfg.providerRender.${m}`),
+              }))}
+              onChange={(e) => {
+                set({ providerRender: e.target.value });
+              }}
+            />
           </Section>
 
           <Section title={t("captchaCfg.suspended")}>
@@ -494,6 +511,18 @@ export function CaptchaConfigPage(props: {
               disabled={ro}
               onChange={(e) => {
                 set({ gatewaySiteKey: e.target.value });
+              }}
+            />
+            <Select
+              label={t("captchaCfg.appearance")}
+              value={form.gatewayAppearance}
+              disabled={ro}
+              options={APPEARANCES.map((a) => ({
+                value: a,
+                label: t(`captchaCfg.appearance.${a === "" ? "default" : a}`),
+              }))}
+              onChange={(e) => {
+                set({ gatewayAppearance: e.target.value });
               }}
             />
             <Check
@@ -686,7 +715,7 @@ export function CaptchaConfigPage(props: {
               }}
             />
             {(form.storeIp || form.storeUa || initial.storeIp || initial.storeUa) && (
-              <div role="alert" className="gd-alert">
+              <div role="note" className="gd-warning">
                 <p>{t("captchaCfg.events.warning")}</p>
               </div>
             )}
@@ -936,6 +965,11 @@ export function CaptchaConfigPage(props: {
         tabs={[
           { id: "config", label: t("captchaSite.tab.config"), content: editor },
           {
+            id: "summary",
+            label: t("captchaSite.tab.summary"),
+            content: <CaptchaSummaryPanel site={site} />,
+          },
+          {
             id: "events",
             label: t("captchaSite.tab.events"),
             content: (
@@ -960,7 +994,16 @@ export function CaptchaConfigPage(props: {
           {
             id: "integration",
             label: t("captchaSite.tab.integration"),
-            content: <CaptchaSnippetsPanel siteKey={site.siteKey} />,
+            content: (
+              <CaptchaSnippetsPanel
+                siteKey={site.siteKey}
+                hostProvider={
+                  initial.providerRender === "host" && initial.gatewaySiteKey !== ""
+                    ? initial.gatewayProvider
+                    : undefined
+                }
+              />
+            ),
           },
         ]}
       />

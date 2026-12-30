@@ -8,8 +8,34 @@ import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react
 import { useBranding } from "../branding/BrandingBoundary";
 import { LANGS, LANG_NAMES, isLang } from "../i18n";
 import { useI18n } from "../i18n/I18nProvider";
+import type { MessageKey } from "../i18n";
 import { ROUTES, type RouteName } from "../router";
+import { SCHEMES, isScheme } from "../theme/scheme-storage";
 import { useSession } from "../state/session";
+
+type RouteId = (typeof ROUTES)[number]["name"];
+
+/** Agrupación del menú (solo presentación: rutas, permisos y `screenId` no cambian). */
+const NAV_GROUPS: readonly {
+  readonly label: MessageKey | undefined;
+  readonly routes: readonly RouteId[];
+}[] = [
+  { label: undefined, routes: ["home"] },
+  {
+    label: "nav.group.identity",
+    routes: ["tenants", "users", "roles", "attributes", "consumers", "sources"],
+  },
+  {
+    label: "nav.group.access",
+    routes: ["clients", "oauth-clients", "trusted-issuers", "resources", "webhooks"],
+  },
+  { label: "nav.group.security", routes: ["captcha", "email-rules", "login-policy", "legal"] },
+  {
+    label: "nav.group.platform",
+    routes: ["providers", "master-keys", "signing-keys", "maintenance", "branding"],
+  },
+  { label: "nav.group.records", routes: ["audit", "data-audit", "approvals"] },
+];
 
 export function Layout(props: {
   readonly route: RouteName;
@@ -18,7 +44,8 @@ export function Layout(props: {
   readonly children: ReactNode;
 }) {
   const { me, can, stepUp, reauthenticate, logout, tenantId, operatingTenant } = useSession();
-  const { applyTo } = useBranding();
+  const { applyTo, scheme, setScheme, schemeForced } = useBranding();
+  const schemeId = useId();
   const { lang, setLang, t } = useI18n();
   const langId = useId();
   const shell = useRef<HTMLDivElement>(null);
@@ -62,6 +89,25 @@ export function Layout(props: {
             ))}
           </select>
         </div>
+        <div className="gd-field gd-lang gd-scheme">
+          <label htmlFor={schemeId}>{t("app.scheme.label")}</label>
+          <select
+            id={schemeId}
+            className="gd-select"
+            value={scheme}
+            disabled={schemeForced}
+            title={schemeForced ? t("app.scheme.forced") : undefined}
+            onChange={(e) => {
+              if (isScheme(e.target.value)) setScheme(e.target.value);
+            }}
+          >
+            {SCHEMES.map((s) => (
+              <option key={s} value={s}>
+                {t(`app.scheme.${s}`)}
+              </option>
+            ))}
+          </select>
+        </div>
         <button
           type="button"
           className="gd-button gd-button--secondary"
@@ -73,22 +119,34 @@ export function Layout(props: {
         </button>
       </header>
       <nav className="gd-nav" aria-label={t("app.nav")}>
-        <ul>
-          {ROUTES.filter((r) => r.permission === undefined || can(r.permission)).map((r) => (
-            <li key={r.name}>
-              <a
-                href={r.path}
-                aria-current={navRoute === r.name ? "page" : undefined}
-                onClick={(e) => {
-                  e.preventDefault();
-                  props.navigate(r.path);
-                }}
-              >
-                {t(r.titleKey)}
-              </a>
-            </li>
-          ))}
-        </ul>
+        {NAV_GROUPS.map((group) => {
+          const items = group.routes.flatMap((name) => {
+            const r = ROUTES.find((x) => x.name === name);
+            return r !== undefined && (r.permission === undefined || can(r.permission)) ? [r] : [];
+          });
+          if (items.length === 0) return null;
+          return (
+            <div key={group.label ?? "home"} className="gd-nav-group">
+              {group.label !== undefined && <p className="gd-nav-label">{t(group.label)}</p>}
+              <ul aria-label={group.label === undefined ? undefined : t(group.label)}>
+                {items.map((r) => (
+                  <li key={r.name}>
+                    <a
+                      href={r.path}
+                      aria-current={navRoute === r.name ? "page" : undefined}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        props.navigate(r.path);
+                      }}
+                    >
+                      {t(r.titleKey)}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
       </nav>
       <main id="main" className="gd-main">
         {stepUp !== undefined && (
