@@ -165,6 +165,26 @@ describe("captcha con modo", () => {
     return a;
   };
 
+  it("expectedAction rechaza y failMode open solo cubre al servidor caído", async () => {
+    const down = express();
+    down.post(
+      "/c",
+      captcha({
+        siteverifyUrl: "http://127.0.0.1:1/x",
+        secret: "falsa",
+        allowInsecureHttp: true,
+        timeoutMs: 300,
+        failMode: "open",
+        onFailOpen: () => undefined,
+      }),
+      (_q, r) => {
+        r.send("ok");
+      },
+    );
+    await request(down).post("/c").set("X-Captcha-Token", "t").expect(200);
+    await request(down).post("/c").expect(401);
+  });
+
   it("enforce rechaza; shadow registra y deja pasar; off no consulta", async () => {
     await request(mk()).post("/c/1").set("X-Captcha-Token", "t").expect(401);
     const events: GuardianLogEvent[] = [];

@@ -36,7 +36,12 @@ export function captcha(options: CaptchaMiddlewareOptions): RequestHandler {
         typeof route?.path === "string" ? route.path : undefined,
       ),
       log: options.log,
-      verify: () => verifyCaptchaSiteverify(options, { token: captchaTokenOf(g), remoteIp: g.ip }),
+      verify: () =>
+        verifyCaptchaSiteverify(options, {
+          token: captchaTokenOf(g),
+          remoteIp: g.ip,
+          userAgent: req.get("user-agent"),
+        }),
     }).then(
       () => {
         next();
