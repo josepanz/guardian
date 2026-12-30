@@ -187,6 +187,8 @@ export interface AppConfig {
   };
   readonly mfa: MfaConfig;
   readonly captcha: CaptchaConfig;
+  /** `AUTH_HONEYPOT_FIELD`: campo señuelo de login, registro y reset; vacío = apagado. */
+  readonly honeypotField: string;
   readonly notifications: NotificationsConfig;
   readonly makerChecker: {
     readonly enabled: boolean;
