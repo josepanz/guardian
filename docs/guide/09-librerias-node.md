@@ -1597,6 +1597,12 @@ const result = await runHeadlessCaptcha({
 Cada verificación envía una `idempotency_key` nueva (UUID). En `verifyCaptchaSiteverify` se puede fijar con `input.idempotencyKey`; no la tomes de datos del usuario final. En NestJS la ruta puede fijar `@RequireCaptcha("login")` o `@RequireCaptcha({ action: "login", failMode: "open" })`.
 
 ```ts
+import { GuardianCaptchaModule } from "@josepanz/guardian-nestjs/captcha";
+
+const credential = Buffer.from(
+  `${process.env.API_CLIENT_ID ?? ""}:${process.env.API_CLIENT_SECRET ?? ""}`,
+).toString("base64");
+
 GuardianCaptchaModule.forRoot({
   siteverifyUrl: "https://auth.example.com/captcha/v1/siteverify",
   secret: process.env.CAPTCHA_SECRET ?? "",

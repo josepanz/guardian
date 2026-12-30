@@ -46,11 +46,18 @@ export function isKnownScript(provider: HostProviderId, scriptUrl: string): bool
   }
 }
 
+/**
+ * `src` del script, armado SOLO con la constante del proveedor: la URL que llega por `postMessage`
+ * se valida con `isKnownScript` pero nunca se usa tal cual (su query no viaja al `<script>`).
+ */
+export function trustedScriptSrc(provider: HostProviderId): string {
+  return `${PROVIDERS[provider].script}?render=explicit`;
+}
+
 const loads = new WeakMap<Window, Map<HostProviderId, Promise<ProviderLib>>>();
 
 function loadScript(
   provider: HostProviderId,
-  scriptUrl: string,
   win: Window,
   timeoutMs: number,
 ): Promise<ProviderLib> {
@@ -78,7 +85,7 @@ function loadScript(
     }, timeoutMs);
     // El proveedor no se instala si ya ve un global con su nombre: se aparta mientras carga.
     if (previous !== undefined) Reflect.deleteProperty(win, name);
-    script.src = scriptUrl;
+    script.src = trustedScriptSrc(provider);
     script.async = true;
     script.onload = (): void => {
       finish(globals[name]);
@@ -90,12 +97,7 @@ function loadScript(
   });
 }
 
-function load(
-  provider: HostProviderId,
-  scriptUrl: string,
-  win: Window,
-  timeoutMs: number,
-): Promise<ProviderLib> {
+function load(provider: HostProviderId, win: Window, timeoutMs: number): Promise<ProviderLib> {
   // La página ya cargó el proveedor por su cuenta: se usa el suyo, sin tocar nada.
   const present = (win as unknown as Record<string, unknown>)[PROVIDERS[provider].global];
   if (isProviderLib(present)) return Promise.resolve(present);
@@ -106,7 +108,7 @@ function load(
   }
   let pending = byProvider.get(provider);
   if (pending === undefined) {
-    pending = loadScript(provider, scriptUrl, win, timeoutMs);
+    pending = loadScript(provider, win, timeoutMs);
     byProvider.set(provider, pending);
     // Un fallo no queda cacheado: el próximo pedido vuelve a intentar.
     const map = byProvider;
@@ -177,7 +179,7 @@ export function renderHostProvider(
       fail("provider-load-failed");
     });
   } else {
-    load(provider, scriptUrl, win, env.timeoutMs ?? PROVIDER_SCRIPT_TIMEOUT_MS).then(
+    load(provider, win, env.timeoutMs ?? PROVIDER_SCRIPT_TIMEOUT_MS).then(
       (ready) => {
         // reCAPTCHA termina de inicializarse después del `onload` de su script.
         if (provider === "recaptcha" && ready.ready !== undefined) {

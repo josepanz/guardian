@@ -218,3 +218,15 @@ describe("render implícito", () => {
     expect(make("con espacio").searchParams.has("cdata")).toBe(false);
   });
 });
+
+describe("src del script del proveedor", () => {
+  it("se arma solo con la constante: la query del mensaje no viaja al <script>", async () => {
+    const { isKnownScript, trustedScriptSrc } = await import("./host-provider");
+    const hostile = "https://challenges.cloudflare.com/turnstile/v0/api.js?onload=evil&x=<y>";
+    expect(isKnownScript("turnstile", hostile)).toBe(true);
+    expect(trustedScriptSrc("turnstile")).toBe(
+      "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit",
+    );
+    expect(isKnownScript("turnstile", "https://evil.example.com/turnstile/v0/api.js")).toBe(false);
+  });
+});
