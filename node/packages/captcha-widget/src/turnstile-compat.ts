@@ -5,6 +5,7 @@
 // `mode`) a `WidgetOptions`; cada opción se acepta en kebab-case (Turnstile) o camelCase y se valida
 // en `options.ts`. Con `?compat=turnstile` el script expone además `window.turnstile`.
 import { CaptchaWidget, type WidgetOptions } from "./controller";
+import { COMPAT_MARKER } from "./host-provider";
 import { parseUiOptions } from "./options";
 
 export type RenderParams = Readonly<Record<string, unknown>>;
@@ -40,7 +41,7 @@ export function createApi(
   const resolve = (id: string | undefined): CaptchaWidget | undefined =>
     widgets.get(id ?? last ?? "");
 
-  return {
+  const api: CaptchaApiSurface = {
     render(container, params) {
       const target =
         typeof container === "string" ? document.querySelector<HTMLElement>(container) : container;
@@ -110,4 +111,7 @@ export function createApi(
       callback();
     },
   };
+  // Marca no enumerable: permite distinguirla del proveedor real en `providerRender: "host"`.
+  Object.defineProperty(api, COMPAT_MARKER, { value: true });
+  return api;
 }

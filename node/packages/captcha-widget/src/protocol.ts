@@ -3,7 +3,7 @@
 // confiable NUNCA sale del mensaje ni del hash de la URL. El widget solo acepta mensajes cuyo
 // `origin` sea el del servidor de captcha y cuya `source` sea la ventana de SU iframe; el iframe solo
 // acepta mensajes del origen del sitio que el servidor validó contra los hostnames del sitio.
-import { parseMode, type WidgetMode } from "./options";
+import { parseAppearance, parseMode, type Appearance, type WidgetMode } from "./options";
 
 export const NAMESPACE = "guardian-captcha";
 
@@ -109,4 +109,82 @@ export function originOf(url: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+// ------------------------------------------------------------ proveedor en la página host
+// Protocolo de `providerRender: "host"` (el proveedor externo se dibuja en la página del sitio y no
+// dentro del iframe). Los mensajes llevan el espacio de nombres en `type` y van SOLO entre el origen
+// del captcha y el origen del sitio (nunca `*`). El `id` correlaciona pedido y respuesta.
+export const PROVIDER_RENDER = `${NAMESPACE}:provider-render` as const;
+export const PROVIDER_ACK = `${NAMESPACE}:provider-ack` as const;
+export const PROVIDER_TOKEN = `${NAMESPACE}:provider-token` as const;
+export const PROVIDER_ERROR = `${NAMESPACE}:provider-error` as const;
+
+export const HOST_PROVIDERS = ["turnstile", "hcaptcha", "recaptcha"] as const;
+export type HostProviderId = (typeof HOST_PROVIDERS)[number];
+
+export const HOST_PROVIDER_ERRORS = [
+  "provider-load-failed",
+  "provider-error",
+  "provider-expired",
+] as const;
+export type HostProviderError = (typeof HOST_PROVIDER_ERRORS)[number];
+
+export interface ProviderRenderMessage {
+  readonly type: typeof PROVIDER_RENDER;
+  readonly id: string;
+  readonly provider: HostProviderId;
+  readonly siteKey: string;
+  readonly scriptUrl: string;
+  readonly action?: string;
+  readonly cdata?: string;
+  readonly appearance?: Appearance;
+}
+
+export type ProviderReplyMessage =
+  | { readonly type: typeof PROVIDER_ACK; readonly id: string }
+  | { readonly type: typeof PROVIDER_TOKEN; readonly id: string; readonly token: string }
+  | { readonly type: typeof PROVIDER_ERROR; readonly id: string; readonly code: HostProviderError };
+
+const MAX_TEXT = 2048;
+const bounded = (v: unknown): v is string =>
+  typeof v === "string" && v.length >= 1 && v.length <= MAX_TEXT;
+
+/** Pedido del iframe para dibujar al proveedor en el host, o `undefined` si no tiene la forma exacta. */
+export function parseProviderRender(data: unknown): ProviderRenderMessage | undefined {
+  if (!isObject(data) || data.type !== PROVIDER_RENDER) return undefined;
+  const { id, siteKey, scriptUrl, action, cdata } = data;
+  const provider = HOST_PROVIDERS.find((p) => p === data.provider);
+  if (!bounded(id) || !bounded(siteKey) || !bounded(scriptUrl) || provider === undefined) {
+    return undefined;
+  }
+  if ((action !== undefined && !bounded(action)) || (cdata !== undefined && !bounded(cdata))) {
+    return undefined;
+  }
+  const appearance = parseAppearance(data.appearance);
+  return {
+    type: PROVIDER_RENDER,
+    id,
+    provider,
+    siteKey,
+    scriptUrl,
+    ...(action === undefined ? {} : { action }),
+    ...(cdata === undefined ? {} : { cdata }),
+    ...(appearance === undefined ? {} : { appearance }),
+  };
+}
+
+/** Respuesta del host al iframe, o `undefined`. */
+export function parseProviderReply(data: unknown): ProviderReplyMessage | undefined {
+  if (!isObject(data) || !bounded(data.id)) return undefined;
+  const { id } = data;
+  if (data.type === PROVIDER_ACK) return { type: PROVIDER_ACK, id };
+  if (data.type === PROVIDER_TOKEN) {
+    return bounded(data.token) ? { type: PROVIDER_TOKEN, id, token: data.token } : undefined;
+  }
+  if (data.type === PROVIDER_ERROR) {
+    const code = HOST_PROVIDER_ERRORS.find((c) => c === data.code);
+    return code === undefined ? undefined : { type: PROVIDER_ERROR, id, code };
+  }
+  return undefined;
 }

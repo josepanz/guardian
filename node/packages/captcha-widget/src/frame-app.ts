@@ -4,11 +4,33 @@
 // del sitio (validado por el servidor al servir el frame; nunca del hash de la URL). Solo acepta
 // mensajes cuyo origen sea ese y cuya fuente sea la ventana padre. Estilos solo por CSSOM (la CSP del
 // frame prohíbe estilos en línea). El campo señuelo (honeypot) viaja como `hp`.
+// Con `providerRender: "host"` el proveedor externo lo dibuja la página del sitio: el iframe lo pide
+// por mensaje y recibe el token (ver `protocol.ts`).
 import { CaptchaApi, HttpError, isWebdriver, type Challenge, type InteractionSignals } from "./api";
 import type { Execution, WidgetMode, WidgetSize } from "./options";
 import { t } from "./i18n";
-import { providerFailure, providerParamsOf, runProvider } from "./gateway-provider";
-import { isTrustedMessage, NAMESPACE, parseParentMessage, type FrameMessage } from "./protocol";
+import {
+  providerFailure,
+  providerParamsOf,
+  runProvider,
+  type GatewayAnswer,
+  type ProviderFailure,
+  type ProviderParams,
+} from "./gateway-provider";
+import {
+  HOST_PROVIDERS,
+  isTrustedMessage,
+  NAMESPACE,
+  originOf,
+  parseParentMessage,
+  parseProviderReply,
+  PROVIDER_ERROR,
+  PROVIDER_RENDER,
+  PROVIDER_TOKEN,
+  type FrameMessage,
+  type HostProviderError,
+  type ProviderReplyMessage,
+} from "./protocol";
 import { solvePow } from "./pow";
 import { framePalette, type FramePalette, type ThemeTokens } from "./theme";
 
@@ -23,6 +45,8 @@ export interface FrameConfig {
   readonly mode?: WidgetMode;
   readonly execution?: Execution;
   readonly size?: WidgetSize;
+  /** Dato del integrador que viaja en `issue`. */
+  readonly cdata?: string;
 }
 
 type Style = Partial<Record<string, string>>;
@@ -47,6 +71,24 @@ const MAX_POINTER_MOVES = 10_000;
 const MAX_RATE_LIMIT_RETRIES = 3;
 const ERROR_COLOR = "#dc2626";
 
+/** Plazo para que la página host confirme que va a dibujar al proveedor. */
+export const PROVIDER_ACK_TIMEOUT_MS = 5000;
+
+/** La persona (o el sitio) reinició el widget mientras se esperaba al proveedor del host. */
+class Aborted extends Error {}
+
+/**
+ * Origen de quien embebe el iframe según el navegador (`ancestorOrigins` o, donde no existe,
+ * `referrer`), solo si coincide con el que el servidor validó contra los hostnames del sitio.
+ */
+export function resolveHostOrigin(
+  validated: string,
+  env: { readonly ancestorOrigins?: ArrayLike<string> | undefined; readonly referrer: string },
+): string | undefined {
+  const actual = env.ancestorOrigins?.[0] ?? originOf(env.referrer);
+  return actual === validated ? actual : undefined;
+}
+
 /** Lo medido en la casilla. `interacted` es `isTrusted` del evento: un evento sintético no cuenta. */
 interface ClickSignals {
   readonly interacted: boolean;
@@ -70,6 +112,10 @@ export class FrameApp {
   private lastClick: ClickSignals | undefined;
   private rateLimitTimer: ReturnType<typeof setTimeout> | undefined;
   private rateLimitRetries = 0;
+  private onProviderReply: ((msg: ProviderReplyMessage) => void) | undefined;
+  private abortProvider: (() => void) | undefined;
+  private providerSeq = 0;
+  private readonly instance = Math.random().toString(36).slice(2, 10);
 
   constructor(
     private readonly root: HTMLElement,
@@ -113,9 +159,15 @@ export class FrameApp {
   start(): void {
     window.addEventListener("message", (e: MessageEvent<unknown>) => {
       if (!isTrustedMessage(e, this.cfg.parentOrigin, this.parent)) return;
+      const reply = parseProviderReply(e.data);
+      if (reply !== undefined) {
+        this.onProviderReply?.(reply);
+        return;
+      }
       const msg = parseParentMessage(e.data);
       if (msg === undefined) return;
-      if (msg.type === "expired") this.showRefresh();
+      if (msg.type === "reset" && this.abortProvider !== undefined) this.abortProvider();
+      else if (msg.type === "expired") this.showRefresh();
       else if (msg.type === "reset" && this.execution === "execute") this.idle();
       else void this.run();
     });
@@ -178,6 +230,7 @@ export class FrameApp {
     if (this.rateLimitTimer !== undefined) clearTimeout(this.rateLimitTimer);
     this.rateLimitTimer = undefined;
     let clicked = again !== undefined;
+    let restart = false;
     this.lastClick = again;
     try {
       if (again === undefined) this.text(t(this.cfg.locale, "verifying"), true);
@@ -207,10 +260,16 @@ export class FrameApp {
       }
       this.fail("failed", clicked);
     } catch (e) {
-      if (e instanceof HttpError && e.status === 429) this.rateLimited(e.retryAfterSeconds ?? 60);
+      if (e instanceof Aborted) restart = true;
+      else if (e instanceof HttpError && e.status === 429)
+        this.rateLimited(e.retryAfterSeconds ?? 60);
       else this.fail("failed", clicked);
     } finally {
       this.running = false;
+    }
+    if (restart) {
+      if (this.execution === "execute") this.idle();
+      else await this.run();
     }
   }
 
@@ -237,6 +296,7 @@ export class FrameApp {
       this.cfg.action,
       this.cfg.locale,
       this.honeypot.value,
+      this.cfg.cdata,
     );
   }
 
@@ -547,8 +607,82 @@ export class FrameApp {
   private collectGateway(c: Challenge): Promise<unknown> {
     const params = providerParamsOf(c.params);
     if (params === undefined) return Promise.resolve(providerFailure("provider-error"));
+    if (c.params.providerRender === "host") return this.collectFromHost(params, c.params);
     const slot = el("div");
     this.box.replaceChildren(slot);
     return runProvider(slot, params);
+  }
+
+  /**
+   * La página host no puede dibujar al proveedor: se avisa al sitio y el motivo viaja al servidor,
+   * que decide si hay desafío local de respaldo (igual que cuando falla el proveedor).
+   */
+  private hostUnavailable(): GatewayAnswer {
+    this.send({ ns: NAMESPACE, type: "error", code: "provider-host-unavailable" });
+    return providerFailure("host-unavailable");
+  }
+
+  /** Pide a la página host que dibuje al proveedor y espera su token (o el motivo del fallo). */
+  private collectFromHost(
+    params: ProviderParams,
+    raw: Readonly<Record<string, unknown>>,
+  ): Promise<GatewayAnswer> {
+    const origin = resolveHostOrigin(this.cfg.parentOrigin, {
+      ancestorOrigins: (window.location as { ancestorOrigins?: ArrayLike<string> }).ancestorOrigins,
+      referrer: document.referrer,
+    });
+    const provider = HOST_PROVIDERS.find((p) => p === params.provider);
+    if (origin === undefined || provider === undefined) {
+      return Promise.resolve(this.hostUnavailable());
+    }
+    this.text(t(this.cfg.locale, "verifying"), true);
+    this.providerSeq += 1;
+    const id = `${this.instance}-${String(this.providerSeq)}`;
+    const failures: Readonly<Record<HostProviderError, ProviderFailure>> = {
+      "provider-load-failed": `${provider}-load-failed`,
+      "provider-error": "provider-error",
+      "provider-expired": "provider-expired",
+    };
+    return new Promise((resolve, reject) => {
+      const finish = (): void => {
+        clearTimeout(ack);
+        this.onProviderReply = undefined;
+        this.abortProvider = undefined;
+      };
+      // Un widget anterior a 1.13.0 ignora el pedido: sin confirmación no se espera para siempre.
+      const ack = setTimeout(() => {
+        finish();
+        resolve(this.hostUnavailable());
+      }, PROVIDER_ACK_TIMEOUT_MS);
+      this.abortProvider = (): void => {
+        finish();
+        reject(new Aborted());
+      };
+      this.onProviderReply = (msg): void => {
+        if (msg.id !== id) return;
+        clearTimeout(ack);
+        if (msg.type === PROVIDER_TOKEN) {
+          finish();
+          resolve({ token: msg.token });
+        } else if (msg.type === PROVIDER_ERROR) {
+          finish();
+          resolve(providerFailure(failures[msg.code]));
+        }
+      };
+      const appearance = typeof raw.appearance === "string" ? raw.appearance : undefined;
+      this.parent.postMessage(
+        {
+          type: PROVIDER_RENDER,
+          id,
+          provider,
+          siteKey: params.siteKey,
+          scriptUrl: params.scriptUrl,
+          ...(params.action === undefined ? {} : { action: params.action }),
+          ...(params.cdata === undefined ? {} : { cdata: params.cdata }),
+          ...(appearance === undefined ? {} : { appearance }),
+        },
+        origin,
+      );
+    });
   }
 }
