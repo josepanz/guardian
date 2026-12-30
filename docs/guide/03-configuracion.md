@@ -210,6 +210,8 @@ Un despliegue chico (free-tier, una app que no usa SMS) no necesita un proveedor
 | `CAPTCHA_REDEEM_RATE_LIMIT`      | `60`    | 1 a 100000  | Límite de resoluciones de desafío.                              |
 | `CAPTCHA_SITEVERIFY_RATE_LIMIT`  | `300`   | 1 a 100000  | Límite de llamadas a `siteverify`.                              |
 
+**Campo señuelo en los formularios de cuenta.** `AUTH_HONEYPOT_FIELD` (default vacío = apagado; nombre `^[A-Za-z][A-Za-z0-9_-]{0,63}$`, p. ej. `website`; no puede ser `email`, `password`, `token`, `displayName`, `acceptedDocuments` ni `attributes`). Si el body de login, registro o reset trae ese campo **con valor**, se rechaza sin revelar el motivo: login responde 401 como una credencial inválida; registro y pedido de reset responden 202 sin hacer nada; confirmar un reset responde 400 como un token inválido. El campo vacío o ausente no cambia nada.
+
 La oleada 16b **no agrega variables de entorno**: lo nuevo es por sitio (panel o `PATCH`, [4b §8](04b-api-administracion.md)) y convive con estas. Las gracias `CAPTCHA_SECRET_GRACE_SECONDS` y `CAPTCHA_SITEKEY_GRACE_SECONDS` son el **default** de cada rotación: se pueden pisar con `graceHours` (0 a 168) al rotar. `CAPTCHA_ISSUE_RATE_LIMIT`, `CAPTCHA_REDEEM_RATE_LIMIT` y `CAPTCHA_SITEVERIFY_RATE_LIMIT` siguen rigiendo siempre; el `rateLimit` de un sitio es un límite **adicional** por sitio e IP (sin configurar, no cambia nada). `CAPTCHA_EVENTS_RETENTION_DAYS` es el tope global de retención de eventos: la `events.retentionDays` de un sitio solo puede acortarla.
 
 ## 3.11 Purga, auditoría de datos y retención

@@ -1522,6 +1522,29 @@ const result = await runHeadlessCaptcha({
 });
 ```
 
+### Opciones de `siteverify` (1.13.0)
+
+`captcha(...)` (Express), `GuardianCaptchaModule.forRoot(...)` (NestJS) y `verifyCaptchaSiteverify(...)` (core) aceptan además:
+
+| Opción             | Efecto                                                                                                                                                                                                               |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `expectedAction`   | rechaza si el token no trae esa acción                                                                                                                                                                               |
+| `hostnames`        | rechaza si el `hostname` no está en la lista (exacto o `*.dominio`, sin el apex; lista vacía = ninguno)                                                                                                              |
+| `failMode`         | `closed` (default) o `open`: solo rige si `siteverify` **no responde** (red, 5xx, timeout). Un token inválido o ausente se rechaza siempre. Con `open` se avisa por `onFailOpen` (default: una línea JSON en stderr) |
+| `clientCredential` | cabeceras de un API Client con `captcha:forward-client-origin`; con ellas se informa IP y User-Agent del usuario en `x-guardian-client-*`                                                                            |
+| `forwardUserAgent` | manda `remoteua`. Requiere auth-server 1.13.0 o posterior (uno anterior rechaza el campo)                                                                                                                            |
+
+Cada verificación envía una `idempotency_key` nueva (UUID). En `verifyCaptchaSiteverify` se puede fijar con `input.idempotencyKey`; no la tomes de datos del usuario final. En NestJS la ruta puede fijar `@RequireCaptcha("login")` o `@RequireCaptcha({ action: "login", failMode: "open" })`.
+
+```ts
+GuardianCaptchaModule.forRoot({
+  siteverifyUrl: "https://auth.example.com/captcha/v1/siteverify",
+  secret: process.env.CAPTCHA_SECRET ?? "",
+  hostnames: ["app.example.com", "*.example.com"],
+  clientCredential: { authorization: `Basic ${credential}` },
+});
+```
+
 ### Ejemplo punta a punta: captcha en un formulario
 
 Instalación: `pnpm add @josepanz/guardian-captcha-widget react`. En el servidor, el backend del formulario confirma el token con `guardian-express/captcha` o `guardian-nestjs/captcha` (9.5 y 9.4). El caso completo está en [11-casos.md](11-casos.md).
