@@ -2,7 +2,8 @@
 // y, si la acción exige captcha, monta el widget de `@josepanz/guardian-captcha-widget` (adapter React:
 // iframe aislado del propio servidor, mismo origen). Informa al formulario (`gate`) el token y el
 // estado, y muestra una fila de estado con espacio reservado (el formulario no salta): verificando,
-// requiere a la persona, verificado o falló, con "Reintentar". Sin política (o si no se pudo leer), la
+// requiere a la persona, verificado (solo el ícono; el texto queda para lectores) o falló, con
+// "Reintentar". Sin política (o si no se pudo leer), la
 // ranura queda oculta y es el servidor quien decide (fallo cerrado allá).
 import { GuardianCaptcha } from "@josepanz/guardian-captcha-widget/react";
 import { useEffect, useState } from "react";
@@ -85,7 +86,13 @@ export function CaptchaSlot(props: {
           />
           <div className="gd-captcha-status" data-gd-captcha-status={state.status}>
             <span className="gd-captcha-mark" aria-hidden="true" />
-            <span aria-live="polite">{t(`captcha.status.${state.status}`)}</span>
+            {/* En éxito el widget ya lo dice en pantalla: acá solo se anuncia, sin repetirlo. */}
+            <span
+              aria-live="polite"
+              className={state.status === "verified" ? "gd-captcha-quiet" : undefined}
+            >
+              {t(`captcha.status.${state.status}`)}
+            </span>
             {(failed || state.slow) && (
               <button type="button" className="gd-captcha-retry" onClick={consume}>
                 {t("captcha.retry")}

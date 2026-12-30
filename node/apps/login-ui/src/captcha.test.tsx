@@ -219,7 +219,8 @@ describe("captcha en registro y reset", () => {
     });
     expect(new URL(frame().src).searchParams.get("sitekey")).toBe("gck_register");
     fromFrame(token("tok-registro"));
-    expect(screen.getByText("Listo, ya podés continuar.")).toBeInTheDocument();
+    // El éxito no se repite a la vista: queda el ícono y el texto solo para lectores de pantalla.
+    expect(screen.getByText("Listo, ya podés continuar.")).toHaveClass("gd-captcha-quiet");
     await user.type(screen.getByLabelText("Correo electrónico"), "ana@example.com");
     await user.type(screen.getByLabelText("Contraseña"), "una frase larga y segura");
     await user.click(await screen.findByRole("button", { name: "Crear cuenta" }));
