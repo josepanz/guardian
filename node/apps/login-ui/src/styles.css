@@ -4,45 +4,51 @@
    (montado) se carga después de este archivo. Contraste AA con los colores por defecto; el foco
    visible nunca se oculta. */
 :root {
-  --gd-primary: #1d4ed8;
+  --gd-primary: #2f5d62;
   --gd-on-primary: #ffffff;
-  --gd-accent: #0f766e;
-  --gd-bg: #f4f6fa;
+  --gd-accent: #2f6fb0;
+  --gd-bg: #f3f4f5;
   --gd-surface: #ffffff;
-  --gd-text: #111827;
-  --gd-muted: #4b5563;
-  --gd-danger: #b91c1c;
-  --gd-radius: 8px;
+  --gd-text: #1c2024;
+  --gd-muted: #565e66;
+  --gd-danger: #a3303a;
+  --gd-radius: 6px;
   --gd-spacing: 1;
-  --gd-shadow: 0 1px 3px rgb(0 0 0 / 15%);
+  --gd-shadow: 0 1px 2px rgb(20 28 36 / 6%), 0 16px 32px -24px rgb(20 28 36 / 30%);
   --gd-font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color-scheme: light dark;
 }
 
 :root[data-gd-scheme="dark"] {
-  --gd-primary: #93b4ff;
+  --gd-primary: #93c5bf;
   --gd-on-primary: #111111;
-  --gd-accent: #5eead4;
-  --gd-bg: #0f172a;
-  --gd-surface: #1e293b;
-  --gd-text: #f1f5f9;
-  --gd-muted: #cbd5e1;
-  --gd-danger: #fca5a5;
-  --gd-shadow: 0 1px 3px rgb(0 0 0 / 50%);
+  --gd-accent: #9dc1f0;
+  --gd-bg: #14171a;
+  --gd-surface: #1c2125;
+  --gd-text: #e8eaec;
+  --gd-muted: #a7b0b8;
+  --gd-danger: #f2a4a8;
+  --gd-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 16px 32px -24px rgb(0 0 0 / 70%);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-gd-scheme]) {
-    --gd-primary: #93b4ff;
+    --gd-primary: #93c5bf;
     --gd-on-primary: #111111;
-    --gd-accent: #5eead4;
-    --gd-bg: #0f172a;
-    --gd-surface: #1e293b;
-    --gd-text: #f1f5f9;
-    --gd-muted: #cbd5e1;
-    --gd-danger: #fca5a5;
-    --gd-shadow: 0 1px 3px rgb(0 0 0 / 50%);
+    --gd-accent: #9dc1f0;
+    --gd-bg: #14171a;
+    --gd-surface: #1c2125;
+    --gd-text: #e8eaec;
+    --gd-muted: #a7b0b8;
+    --gd-danger: #f2a4a8;
+    --gd-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 16px 32px -24px rgb(0 0 0 / 70%);
   }
+}
+
+/* Línea fina derivada del color atenuado: se recalcula donde el branding lo cambia. */
+:root,
+.gd-page {
+  --gd-line: color-mix(in srgb, var(--gd-muted) 26%, var(--gd-surface));
 }
 
 * {
@@ -51,6 +57,7 @@
 
 body {
   margin: 0;
+  line-height: 1.5;
   font-family: var(--gd-font-family);
   background: var(--gd-bg);
   color: var(--gd-text);
@@ -64,7 +71,8 @@ body {
   align-items: center;
   justify-content: center;
   gap: calc(1rem * var(--gd-spacing));
-  padding: calc(1rem * var(--gd-spacing));
+  padding: calc(3.5rem * var(--gd-spacing)) calc(1rem * var(--gd-spacing))
+    calc(1.5rem * var(--gd-spacing));
   background: var(--gd-bg);
   color: var(--gd-text);
   font-family: var(--gd-font-family);
@@ -100,17 +108,18 @@ body {
 .gd-lang-select {
   font: inherit;
   color: var(--gd-text);
-  background: var(--gd-surface);
-  border: 1px solid var(--gd-muted);
+  background: transparent;
+  border: 1px solid var(--gd-line);
   border-radius: var(--gd-radius);
   padding: 0.2rem 0.4rem;
 }
 
 .gd-card {
   width: 100%;
-  max-width: 26rem;
+  max-width: 25rem;
   background: var(--gd-surface);
-  border-radius: calc(var(--gd-radius) + 4px);
+  border: 1px solid var(--gd-line);
+  border-radius: calc(var(--gd-radius) * 2);
   padding: calc(2rem * var(--gd-spacing));
   box-shadow: var(--gd-shadow);
 }
@@ -123,7 +132,7 @@ body {
   display: block;
   max-height: 3rem;
   max-width: 12rem;
-  margin: 0 auto calc(1rem * var(--gd-spacing));
+  margin: 0 auto calc(1.25rem * var(--gd-spacing));
 }
 
 [data-gd-logo="left"] .gd-logo {
@@ -132,8 +141,17 @@ body {
 }
 
 .gd-title {
-  margin: 0 0 calc(0.75rem * var(--gd-spacing));
-  font-size: 1.5rem;
+  margin: 0 0 calc(0.375rem * var(--gd-spacing));
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+/* La frase que sigue al título acompaña sin competir. */
+.gd-title + p {
+  margin-block: 0 calc(1.5rem * var(--gd-spacing));
+  color: var(--gd-muted);
 }
 
 .gd-title:focus {
@@ -143,19 +161,21 @@ body {
 .gd-field {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.375rem;
   margin-bottom: calc(1rem * var(--gd-spacing));
 }
 
 label {
-  font-weight: 600;
+  font-size: 0.9375rem;
+  font-weight: 500;
 }
 
 .gd-input,
 .gd-select {
   font: inherit;
-  padding: 0.6rem 0.75rem;
-  border: 1px solid var(--gd-muted);
+  min-width: 0;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--gd-muted) 75%, var(--gd-surface));
   border-radius: var(--gd-radius);
   background: var(--gd-surface);
   color: var(--gd-text);
@@ -166,15 +186,15 @@ label {
 }
 
 :focus-visible {
-  outline: 3px solid var(--gd-accent);
+  outline: 2px solid var(--gd-accent);
   outline-offset: 2px;
 }
 
 .gd-button {
   font: inherit;
   font-weight: 600;
-  padding: 0.7rem 1.25rem;
-  border: 2px solid var(--gd-primary);
+  padding: 0.6rem 1.25rem;
+  border: 1px solid var(--gd-primary);
   border-radius: var(--gd-radius);
   background: var(--gd-primary);
   color: var(--gd-on-primary);
@@ -188,15 +208,28 @@ a.gd-button {
   text-decoration: none;
 }
 
+/* La acción principal del formulario ocupa todo el ancho de la columna. */
+.gd-card form > .gd-button {
+  inline-size: 100%;
+}
+
 .gd-button--secondary {
   background: transparent;
-  color: var(--gd-primary);
-  border: 1px solid var(--gd-primary);
+  color: var(--gd-text);
+  border: 1px solid color-mix(in srgb, var(--gd-muted) 75%, var(--gd-surface));
 }
 
 [data-gd-button="outline"] .gd-button {
   background: transparent;
   color: var(--gd-primary);
+}
+
+.gd-button:not(:disabled):hover {
+  filter: brightness(1.08);
+}
+
+.gd-button--secondary:not(:disabled):hover {
+  border-color: var(--gd-primary);
 }
 
 .gd-button:disabled {
@@ -212,11 +245,12 @@ a.gd-button {
 
 .gd-alert {
   margin: 0 0 calc(1rem * var(--gd-spacing));
-  padding: 0.6rem 0.75rem;
-  border-left: 4px solid var(--gd-danger);
-  background: var(--gd-bg);
+  padding: 0.625rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--gd-danger) 35%, var(--gd-surface));
+  background: color-mix(in srgb, var(--gd-danger) 6%, var(--gd-surface));
   color: var(--gd-danger);
-  border-radius: calc(var(--gd-radius) / 2);
+  border-radius: var(--gd-radius);
+  font-size: 0.9375rem;
 }
 
 .gd-field-error {
@@ -227,18 +261,21 @@ a.gd-button {
 .gd-links {
   display: flex;
   justify-content: space-between;
-  margin-top: calc(1rem * var(--gd-spacing));
-  font-size: 0.9rem;
+  gap: 0.25rem 1rem;
+  flex-wrap: wrap;
+  margin-top: calc(1.25rem * var(--gd-spacing));
+  font-size: 0.875rem;
 }
 
 a {
   color: var(--gd-primary);
+  text-underline-offset: 0.2em;
 }
 
 .gd-muted,
 .gd-footer {
   color: var(--gd-muted);
-  font-size: 0.85rem;
+  font-size: 0.8125rem;
 }
 
 .gd-scopes {
@@ -280,7 +317,113 @@ a {
 
 @media (prefers-reduced-motion: no-preference) {
   .gd-button {
-    transition: opacity 0.15s;
+    transition:
+      opacity 0.15s,
+      filter 0.15s,
+      border-color 0.15s;
+  }
+}
+
+/* Campo señuelo: fuera de la pantalla (ver components/Honeypot.tsx). */
+.gd-hp {
+  position: absolute;
+  left: -10000px;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+}
+
+/* Captcha: el widget y su fila de estado. La marca es un anillo que gira mientras se verifica y se
+   cierra en una tilde al terminar. */
+.gd-captcha {
+  margin-bottom: calc(1rem * var(--gd-spacing));
+}
+
+.gd-captcha iframe {
+  /* Igual que el documento del iframe: si difieren, el navegador le pinta un fondo blanco. El
+     esquema oscuro lo recibe por el parámetro `theme`. */
+  color-scheme: normal;
+  display: block;
+  max-width: 100%;
+}
+
+.gd-captcha-status {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+  color: var(--gd-muted);
+  font-size: 0.875rem;
+  border-block-start: 1px solid var(--gd-line);
+}
+
+.gd-captcha-mark {
+  position: relative;
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  border: 2px solid var(--gd-line);
+  border-block-start-color: var(--gd-primary);
+  border-radius: 50%;
+}
+
+[data-gd-captcha-status="interaction"] {
+  color: var(--gd-text);
+}
+
+[data-gd-captcha-status="interaction"] .gd-captcha-mark {
+  border-color: var(--gd-primary);
+  border-style: dashed;
+}
+
+[data-gd-captcha-status="verified"] .gd-captcha-mark {
+  border-color: var(--gd-primary);
+  background: var(--gd-primary);
+}
+
+[data-gd-captcha-status="verified"] .gd-captcha-mark::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0.3rem;
+  inset-block-start: 0.1rem;
+  inline-size: 0.25rem;
+  block-size: 0.55rem;
+  border: solid var(--gd-on-primary);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+[data-gd-captcha-status="failed"] {
+  color: var(--gd-danger);
+}
+
+[data-gd-captcha-status="failed"] .gd-captcha-mark {
+  border-color: var(--gd-danger);
+}
+
+.gd-captcha-retry {
+  margin-inline-start: auto;
+  min-height: 2.75rem;
+  padding: 0 0.25rem;
+  border: 0;
+  background: transparent;
+  color: var(--gd-primary);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-gd-captcha-status="verifying"] .gd-captcha-mark {
+    animation: gd-turn 0.9s linear infinite;
+  }
+}
+
+@keyframes gd-turn {
+  to {
+    transform: rotate(360deg);
   }
 }
 
@@ -417,6 +560,17 @@ fieldset legend {
 }
 
 /* Móvil: objetivos táctiles de al menos 44 px (WCAG 2.5.5) sin cambiar la identidad visual. */
+@media (max-width: 30rem) {
+  .gd-page {
+    justify-content: flex-start;
+  }
+
+  .gd-card {
+    padding: calc(1.25rem * var(--gd-spacing));
+    box-shadow: none;
+  }
+}
+
 @media (max-width: 40rem) {
   .gd-input,
   .gd-select,

@@ -270,6 +270,10 @@ function parseCaptchaPolicy(v: unknown): CaptchaPolicy {
 /** Cabecera con el token de captcha de un solo uso (GCT-1); el servidor lo consume en el acto. */
 const CAPTCHA_HEADER = "X-Captcha-Token";
 
+/** Campo señuelo: solo viaja si llegó con valor (una persona nunca lo completa). */
+const trap = (website: string | undefined): { readonly website?: string } =>
+  website === undefined ? {} : { website };
+
 const TRACE = /^[0-9a-f]{32}$/;
 
 export class GuardianApi {
@@ -450,11 +454,17 @@ export class GuardianApi {
     });
   }
 
-  login(id: string, email: string, password: string, captchaToken?: string): Promise<NextStep> {
+  login(
+    id: string,
+    email: string,
+    password: string,
+    captchaToken?: string,
+    website?: string,
+  ): Promise<NextStep> {
     return this.#post(
       id,
       "login",
-      { email, password },
+      { email, password, ...trap(website) },
       captchaToken === undefined ? {} : { [CAPTCHA_HEADER]: captchaToken },
     );
   }
@@ -621,6 +631,7 @@ export class GuardianApi {
     captchaToken?: string,
     acceptedDocuments?: readonly string[],
     attributes?: Readonly<Record<string, unknown>>,
+    website?: string,
   ): Promise<void> {
     return this.#form(
       tenant,
@@ -633,6 +644,7 @@ export class GuardianApi {
           ? {}
           : { acceptedDocuments }),
         ...(attributes === undefined || Object.keys(attributes).length === 0 ? {} : { attributes }),
+        ...trap(website),
       },
       captchaToken,
     );
@@ -642,11 +654,16 @@ export class GuardianApi {
     return this.#form(tenant, "verify-email", { token });
   }
 
-  requestReset(tenant: string, email: string, captchaToken?: string): Promise<void> {
-    return this.#form(tenant, "password-reset/request", { email }, captchaToken);
+  requestReset(
+    tenant: string,
+    email: string,
+    captchaToken?: string,
+    website?: string,
+  ): Promise<void> {
+    return this.#form(tenant, "password-reset/request", { email, ...trap(website) }, captchaToken);
   }
 
-  confirmReset(tenant: string, token: string, password: string): Promise<void> {
-    return this.#form(tenant, "password-reset/confirm", { token, password });
+  confirmReset(tenant: string, token: string, password: string, website?: string): Promise<void> {
+    return this.#form(tenant, "password-reset/confirm", { token, password, ...trap(website) });
   }
 }

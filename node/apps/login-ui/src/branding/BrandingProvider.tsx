@@ -43,6 +43,9 @@ interface BrandingValue {
   readonly captchaTheme: CaptchaTheme;
 }
 
+/** Color por defecto del widget: el texto de sus botones es blanco, por eso el oscuro es medio. */
+const CAPTCHA_PRIMARY = { light: "#2f5d62", dark: "#3f7f86" } as const;
+
 const BrandingContext = createContext<BrandingValue | undefined>(undefined);
 
 const prefersDark = (): boolean =>
@@ -131,15 +134,15 @@ export function BrandingProvider(props: {
     };
   }, []);
 
+  // El iframe siempre recibe el esquema y los colores efectivos de la página: así su texto se lee
+  // sobre la tarjeta aunque su documento no herede el esquema de quien lo embebe.
   const captchaTheme = useMemo<CaptchaTheme>(() => {
-    if (doc === undefined) return {};
-    const tokens = resolveScreenTokens(doc, "captcha-widget");
-    const mode = doc.colorScheme ?? "auto";
+    const tokens = doc === undefined ? {} : resolveScreenTokens(doc, "captcha-widget");
+    const mode = doc?.colorScheme ?? "auto";
     const scheme = mode === "auto" ? (dark ? "dark" : "light") : mode;
-    const primary = tokens.palette?.[scheme]?.primary;
     return {
-      ...(doc.colorScheme === undefined ? {} : { theme: scheme }),
-      ...(primary === undefined ? {} : { primary }),
+      theme: scheme,
+      primary: tokens.palette?.[scheme]?.primary ?? CAPTCHA_PRIMARY[scheme],
       ...(tokens.radius === undefined ? {} : { radius: tokens.radius }),
     };
   }, [doc, dark]);
