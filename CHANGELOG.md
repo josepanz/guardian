@@ -1,3 +1,22 @@
+## [1.13.0](https://github.com/josepanz/guardian/compare/v1.12.1...v1.13.0) (2026-12-30)
+
+### Features
+
+* **admin-console:** diseño sobrio, apariencia, etiquetas de estado y cargas ([86e7e09](https://github.com/josepanz/guardian/commit/86e7e09c5c89da5ca882c60b920b5d4b7e88810c))
+* **admin-console:** observabilidad de captcha en la consola ([1042a03](https://github.com/josepanz/guardian/commit/1042a037ebc00b2585cdfd65b3ef821e06350d2b))
+* **auth:** campo señuelo opcional en login, registro y reset ([da13967](https://github.com/josepanz/guardian/commit/da13967d7cfe9105e6ddcee2a608d5c24557f7e3))
+* **captcha:** observabilidad de eventos, métricas y contrato para el widget ([74088dc](https://github.com/josepanz/guardian/commit/74088dc33a9c04957e2888abcc14311a2d4ca052))
+* **core:** cdata en GCT-1 y opciones de acción, hostnames y failMode en siteverify ([59068fe](https://github.com/josepanz/guardian/commit/59068fe94c5a295a8ee05a70d0865d815ea558ee))
+* **java:** siteverify con política de captcha, cdata en GCT-1 y fail-mode en Spring ([08f15d1](https://github.com/josepanz/guardian/commit/08f15d17c1cad21f780d0dc135b3c3ace2cde4e1))
+* **login-ui:** estado del captcha, envío con espera, señuelo y diseño sobrio ([4542ca3](https://github.com/josepanz/guardian/commit/4542ca3ca0b3fc3e56e01943ee2d246673f18039))
+* **nestjs,express:** acción y failMode por ruta en el guard de captcha ([904c360](https://github.com/josepanz/guardian/commit/904c360e113d10e57a4e076cbd1640a6b16fe5d4))
+* **widget:** proveedor en la página host, callbacks por nombre y cdata ([1f04f1b](https://github.com/josepanz/guardian/commit/1f04f1b292a00cc90f57ea27fa8bb13b79b95904))
+
+### Bug Fixes
+
+* **login-ui:** no repetir a la vista el aviso de captcha verificado ([8717ba3](https://github.com/josepanz/guardian/commit/8717ba3bafbc4646fec20a411dd3671aa12e4497))
+* **widget:** el script del proveedor en modo host se arma solo con la URL oficial ([5ef46f0](https://github.com/josepanz/guardian/commit/5ef46f085f0981da8b0f7172e08f862a590b027e))
+
 ## [1.12.1](https://github.com/josepanz/guardian/compare/v1.12.0...v1.12.1) (2026-12-24)
 
 ### Bug Fixes
