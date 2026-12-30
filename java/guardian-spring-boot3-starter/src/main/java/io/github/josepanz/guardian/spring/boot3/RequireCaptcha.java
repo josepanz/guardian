@@ -21,4 +21,11 @@ public @interface RequireCaptcha {
    * @return acción o vacío para no exigirla
    */
   String action() default "";
+
+  /**
+   * Qué hacer en este handler si el servidor de captcha no responde.
+   *
+   * @return {@code closed}, {@code open} o vacío para usar {@code guardian.captcha.fail-mode}
+   */
+  String failMode() default "";
 }
