@@ -12,7 +12,20 @@ import { PrismaService } from "../../core/prisma/prisma.service";
 import { DEFAULT_ACTION, isGatewayProvider, type SiteConfig } from "./captcha.types";
 import { hostMatches } from "./hosts";
 
-export type MetricField = "issued" | "solved" | "failed" | "redeemed" | "escalated";
+export const METRIC_FIELDS = [
+  "issued",
+  "solved",
+  "failed",
+  "redeemed",
+  "escalated",
+  "verified",
+  "invalid",
+  "duplicate",
+  "expired",
+  "bypass",
+] as const;
+export type MetricField = (typeof METRIC_FIELDS)[number];
+export type MetricTotals = Readonly<Record<MetricField, number>>;
 
 const HOUR_MS = 3_600_000;
 export const OTHER = "other";
@@ -68,15 +81,7 @@ export function boundedDims(
 ): MetricDims {
   const known = new Set([DEFAULT_ACTION, ...config.enforcedActions]);
   const pattern = site.allowedHosts.find((p) => hostMatches(raw.host, p));
-  const gateway = raw.kind === "gateway";
-  const provider =
-    raw.kind === undefined
-      ? OTHER
-      : gateway
-        ? config.gateway !== undefined && isGatewayProvider(config.gateway.provider)
-          ? config.gateway.provider
-          : OTHER
-        : "local";
+  const provider = providerOf(config, raw.kind);
   return {
     browser: raw.browser,
     os: raw.os,
@@ -92,13 +97,32 @@ export function boundedDims(
   };
 }
 
-export interface MetricBucketView {
-  readonly bucket: string;
-  readonly issued: number;
-  readonly solved: number;
-  readonly failed: number;
-  readonly redeemed: number;
-  readonly escalated: number;
+export type MetricBucketView = MetricTotals & { readonly bucket: string };
+
+/** Ventana pedida: `hours` hacia atrás o `from`/`to` explícitos (el bucket se toma por su inicio). */
+export interface MetricRange {
+  readonly from: Date;
+  readonly to: Date;
+}
+
+export const MAX_METRIC_HOURS = 720;
+
+const zeroTotals = (): Record<MetricField, number> =>
+  Object.fromEntries(METRIC_FIELDS.map((f) => [f, 0])) as Record<MetricField, number>;
+
+export function totalsOf(rows: readonly MetricBucketView[]): MetricTotals {
+  const out = zeroTotals();
+  for (const r of rows) for (const f of METRIC_FIELDS) out[f] += r[f];
+  return out;
+}
+
+/** Proveedor de un desafío según su tipo (`other` sin dato). */
+export function providerOf(config: Pick<SiteConfig, "gateway">, kind: string | undefined): string {
+  if (kind === undefined) return OTHER;
+  if (kind !== "gateway") return "local";
+  return config.gateway !== undefined && isGatewayProvider(config.gateway.provider)
+    ? config.gateway.provider
+    : OTHER;
 }
 
 export interface MetricFilters {
@@ -178,14 +202,20 @@ export class CaptchaMetricsService {
   /** Serie horaria (suma de todas las dimensiones que cumplen los filtros). */
   async recent(
     siteId: string,
-    hours: number,
+    window: number | MetricRange,
     filters: MetricFilters = {},
   ): Promise<readonly MetricBucketView[]> {
-    const since = new Date(this.bucketNow().getTime() - (hours - 1) * HOUR_MS);
+    const range =
+      typeof window === "number"
+        ? { gte: new Date(this.bucketNow().getTime() - (window - 1) * HOUR_MS) }
+        : {
+            gte: new Date(Math.floor(window.from.getTime() / HOUR_MS) * HOUR_MS),
+            lte: window.to,
+          };
     const rows = await this.prisma.captchaMetricHourly.findMany({
       where: {
         siteId,
-        bucket: { gte: since },
+        bucket: range,
         ...(filters.action === undefined ? {} : { action: filters.action }),
         ...(filters.hostname === undefined ? {} : { hostname: filters.hostname }),
         ...(filters.browser === undefined ? {} : { browser: filters.browser }),
@@ -195,25 +225,11 @@ export class CaptchaMetricsService {
       },
       orderBy: { bucket: "asc" },
     });
-    const byBucket = new Map<
-      string,
-      { -readonly [K in keyof MetricBucketView]: MetricBucketView[K] }
-    >();
+    const byBucket = new Map<string, Record<MetricField, number> & { bucket: string }>();
     for (const r of rows) {
       const key = r.bucket.toISOString();
-      const acc = byBucket.get(key) ?? {
-        bucket: key,
-        issued: 0,
-        solved: 0,
-        failed: 0,
-        redeemed: 0,
-        escalated: 0,
-      };
-      acc.issued += r.issued;
-      acc.solved += r.solved;
-      acc.failed += r.failed;
-      acc.redeemed += r.redeemed;
-      acc.escalated += r.escalated;
+      const acc = byBucket.get(key) ?? { bucket: key, ...zeroTotals() };
+      for (const f of METRIC_FIELDS) acc[f] += r[f];
       byBucket.set(key, acc);
     }
     return [...byBucket.values()].sort((a, b) => a.bucket.localeCompare(b.bucket));

@@ -317,5 +317,10 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     description:
       "O IP e o User-Agent em claro guardados nos eventos do site de captcha {{resourceId}} foram apagados ({{reason}}).",
   },
+  CAPTCHA_EVENTS_EXPORTED: {
+    name: "Eventos de captcha exportados",
+    description:
+      "Foram exportados eventos do site de captcha {{resourceId}}, que podem incluir IP e User-Agent ({{reason}}).",
+  },
   OTHER_EVENT: { name: "Evento", description: "Evento de segurança ({{action}})." },
 };

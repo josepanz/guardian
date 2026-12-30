@@ -14,7 +14,7 @@ import {
   MinLength,
   ValidateNested,
 } from "class-validator";
-import { ACTION_RE } from "../modules/captcha/captcha.types";
+import { ACTION_RE, CDATA_RE } from "../modules/captcha/captcha.types";
 
 const ACTION = new RegExp(ACTION_RE);
 
@@ -43,6 +43,11 @@ export class IssueDto {
   @IsString()
   @MaxLength(64)
   hp?: string;
+
+  /** Dato del integrador: se firma en el token y `siteverify` lo devuelve. */
+  @IsOptional()
+  @Matches(CDATA_RE)
+  cdata?: string;
 }
 
 export class SolveDto {
@@ -136,6 +141,12 @@ export class SiteverifyDto {
   @IsString()
   @MaxLength(256)
   idempotency_key?: string;
+
+  /** User-Agent del cliente final (se recorta a 512 al guardarlo). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  remoteua?: string;
 }
 
 export class FrameQuery {
@@ -183,4 +194,8 @@ export class FrameQuery {
   @IsOptional()
   @IsIn(["normal", "compact", "flexible"])
   size?: "normal" | "compact" | "flexible";
+
+  @IsOptional()
+  @Matches(CDATA_RE)
+  cdata?: string;
 }

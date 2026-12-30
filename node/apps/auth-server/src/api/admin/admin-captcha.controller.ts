@@ -33,21 +33,39 @@ import {
   Min,
 } from "class-validator";
 import type { Response } from "express";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { CurrentAdmin, type AdminPrincipal } from "../../common/auth/principal";
 import { RequirePermissions } from "../../common/decorators/require-permissions.decorator";
 import type { Page } from "../../modules/admin/admin-support";
 import {
   EVENT_OUTCOMES,
+  EVENT_PROVIDERS,
   InvalidEventFilterError,
+  TOP_FIELDS,
+  type EventFilters,
   type EventOutcome,
   type EventsPage,
+  type EventsTop,
+  type EventView,
+  type TopField,
 } from "../../modules/captcha/captcha-events.service";
 import {
+  MAX_METRIC_HOURS,
   METRIC_LEVELS,
   METRIC_PROVIDERS,
+  totalsOf,
   type MetricBucketView,
+  type MetricRange,
+  type MetricTotals,
 } from "../../modules/captcha/captcha-metrics.service";
-import { ACTION_RE } from "../../modules/captcha/captcha.types";
+import {
+  ACTION_RE,
+  GATEWAY_PROVIDERS,
+  LOCAL_KINDS,
+  WIDGET_MODES,
+} from "../../modules/captcha/captcha.types";
+import { toCsv } from "../../modules/email-rules/email-rules-csv";
 import { BROWSERS, OSES } from "../../modules/captcha/ua";
 import {
   CaptchaSiteService,
@@ -58,6 +76,31 @@ import { AdminVisibilityService } from "../../modules/admin/admin-visibility.ser
 import { IncludeDeletedQuery } from "./admin-dto";
 
 const ACTION = new RegExp(ACTION_RE);
+
+export class SitesQuery extends IncludeDeletedQuery {
+  /** Texto contenido en el nombre o en un hostname. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(253)
+  search?: string;
+
+  @IsOptional()
+  @IsIn(["active", "suspended", "revoked"])
+  status?: string;
+
+  @IsOptional()
+  @IsIn(["local", ...GATEWAY_PROVIDERS])
+  provider?: string;
+
+  @IsOptional()
+  @IsIn(WIDGET_MODES)
+  mode?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(253)
+  hostname?: string;
+}
 
 export class CreateCaptchaSiteDto {
   @IsString()
@@ -150,6 +193,20 @@ export class MetricsQuery {
   @Max(720)
   hours?: number;
 
+  /** Ventana explícita (máx. 720 h). Sin `from`, se cuentan `hours` (24) hacia atrás desde `to`. */
+  @IsOptional()
+  @IsISO8601()
+  from?: string;
+
+  @IsOptional()
+  @IsISO8601()
+  to?: string;
+
+  /** `true`: responde `{ items, totals }` en lugar del arreglo. */
+  @IsOptional()
+  @IsIn(["true", "false"])
+  totals?: "true" | "false";
+
   /** Filtros de dimensión (valores acotados: ver `captcha-metrics.service.ts`). */
   @IsOptional()
   @Matches(ACTION)
@@ -231,6 +288,40 @@ export class EventsQuery {
   @MaxLength(100)
   userAgent?: string;
 
+  /** Id del desafío: la traza emitido -> resuelto -> verificado/duplicado. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  cid?: string;
+
+  @IsOptional()
+  @IsIn(EVENT_PROVIDERS)
+  provider?: string;
+
+  @IsOptional()
+  @IsIn([...LOCAL_KINDS, "gateway", "bypass"])
+  kind?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  level?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  errorCode?: string;
+
+  @IsOptional()
+  @IsIn(BROWSERS)
+  browser?: string;
+
+  @IsOptional()
+  @IsIn(OSES)
+  os?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(200)
@@ -242,6 +333,99 @@ export class EventsQuery {
   @Min(1)
   @Max(100)
   limit?: number;
+
+  /** `true`: agrega `total` (hasta 10000) y `totalCapped`. */
+  @IsOptional()
+  @IsIn(["true", "false"])
+  withTotal?: "true" | "false";
+}
+
+export class EventsTopQuery extends EventsQuery {
+  @IsIn(TOP_FIELDS)
+  by!: TopField;
+}
+
+export class EventsExportQuery extends EventsQuery {
+  @IsOptional()
+  @IsIn(["csv", "ndjson"])
+  format?: "csv" | "ndjson";
+}
+
+const EXPORT_COLUMNS = [
+  "id",
+  "ts",
+  "outcome",
+  "kind",
+  "level",
+  "action",
+  "hostname",
+  "browser",
+  "os",
+  "interaction",
+  "interacted",
+  "solveMs",
+  "score",
+  "errorCode",
+  "ip",
+  "userAgent",
+  "cid",
+  "provider",
+] as const satisfies readonly (keyof EventView)[];
+
+async function* exportLines(
+  format: "csv" | "ndjson",
+  batches: AsyncGenerator<readonly EventView[]>,
+  first: IteratorResult<readonly EventView[]>,
+): AsyncGenerator<string> {
+  if (format === "csv") yield toCsv([EXPORT_COLUMNS]);
+  for (let next = first; next.done !== true; next = await batches.next()) {
+    yield format === "csv"
+      ? toCsv(next.value.map((e) => EXPORT_COLUMNS.map((c) => e[c])))
+      : next.value.map((e) => `${JSON.stringify(e)}\n`).join("");
+  }
+}
+
+function metricRange(q: MetricsQuery): number | MetricRange {
+  const hours = q.hours ?? 24;
+  if (q.from === undefined && q.to === undefined) return hours;
+  const to = q.to === undefined ? new Date() : new Date(q.to);
+  const from = q.from === undefined ? new Date(to.getTime() - hours * 3_600_000) : new Date(q.from);
+  const span = to.getTime() - from.getTime();
+  if (!(span >= 0 && span <= MAX_METRIC_HOURS * 3_600_000)) {
+    throw new BadRequestException("from/to");
+  }
+  return { from, to };
+}
+
+/** Filtros de la consulta, ya tipados. */
+function eventFilters(q: EventsQuery): EventFilters {
+  return {
+    outcomes: q.outcome,
+    hostname: q.hostname,
+    action: q.action,
+    from: q.from === undefined ? undefined : new Date(q.from),
+    to: q.to === undefined ? undefined : new Date(q.to),
+    sameIpAs: q.sameIpAs,
+    ip: q.ip,
+    ipPrefix: q.ipPrefix,
+    userAgent: q.userAgent,
+    cid: q.cid,
+    provider: q.provider,
+    kind: q.kind,
+    level: q.level,
+    errorCode: q.errorCode,
+    browser: q.browser,
+    os: q.os,
+    cursor: q.cursor,
+    limit: q.limit,
+    withTotal: q.withTotal === "true",
+  };
+}
+
+/** Filtro de IP/UA inválido: 400 genérico (sin devolver el valor recibido). */
+function badFilter(e: unknown): never {
+  if (e instanceof InvalidEventFilterError) throw new BadRequestException(e.filter);
+  throw e;
 }
 
 @Controller("v1/admin/tenants/:tenantId/captcha-sites")
@@ -255,9 +439,15 @@ export class AdminCaptchaController {
   @RequirePermissions("captcha:read")
   async list(
     @CurrentAdmin() admin: AdminPrincipal,
-    @Query() q: IncludeDeletedQuery,
+    @Query() q: SitesQuery,
   ): Promise<Page<SiteView>> {
-    return this.sites.list(admin.tenantId, await this.visibility.options(admin, q));
+    return this.sites.list(admin.tenantId, await this.visibility.options(admin, q), {
+      search: q.search,
+      status: q.status,
+      provider: q.provider,
+      mode: q.mode,
+      hostname: q.hostname,
+    });
   }
 
   /** Restaura un sitio borrado (vuelve `suspended`). */
@@ -339,12 +529,14 @@ export class AdminCaptchaController {
 
   @Get(":siteId/metrics")
   @RequirePermissions("captcha:read")
-  metrics(
+  async metrics(
     @CurrentAdmin() admin: AdminPrincipal,
     @Param("siteId") siteId: string,
     @Query() q: MetricsQuery,
-  ): Promise<readonly MetricBucketView[]> {
-    return this.sites.metricsOf(admin.tenantId, siteId, q.hours ?? 24, {
+  ): Promise<
+    readonly MetricBucketView[] | { items: readonly MetricBucketView[]; totals: MetricTotals }
+  > {
+    const items = await this.sites.metricsOf(admin.tenantId, siteId, metricRange(q), {
       action: q.action,
       hostname: q.hostname,
       browser: q.browser,
@@ -352,6 +544,7 @@ export class AdminCaptchaController {
       provider: q.provider,
       level: q.level,
     });
+    return q.totals === "true" ? { items, totals: totalsOf(items) } : items;
   }
 
   /** Log de eventos del sitio, más nuevos primero (paginado por cursor, máx. 100 por página). */
@@ -362,37 +555,50 @@ export class AdminCaptchaController {
     @Param("siteId") siteId: string,
     @Query() q: EventsQuery,
   ): Promise<EventsPage> {
-    return this.listEvents(admin, siteId, q);
+    return this.sites.eventsOf(admin.tenantId, siteId, eventFilters(q)).catch(badFilter);
   }
 
-  private async listEvents(
-    admin: AdminPrincipal,
-    siteId: string,
-    q: EventsQuery,
-  ): Promise<EventsPage> {
-    try {
-      return await this.queryEvents(admin, siteId, q);
-    } catch (e) {
-      // Filtro de IP/UA inválido: 400 genérico (sin devolver el valor recibido).
-      if (e instanceof InvalidEventFilterError) throw new BadRequestException(e.filter);
-      throw e;
-    }
+  /** Conteos agrupados: `by=ipH|ip|userAgent`, con los filtros del log (`limit` 10, máx. 100). */
+  @Get(":siteId/events/top")
+  @RequirePermissions("captcha:read")
+  eventsTop(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("siteId") siteId: string,
+    @Query() q: EventsTopQuery,
+  ): Promise<EventsTop> {
+    return this.sites
+      .eventsTopOf(admin.tenantId, siteId, q.by, eventFilters(q), q.limit ?? 10)
+      .catch(badFilter);
   }
 
-  private queryEvents(admin: AdminPrincipal, siteId: string, q: EventsQuery): Promise<EventsPage> {
-    return this.sites.eventsOf(admin.tenantId, siteId, {
-      outcomes: q.outcome,
-      hostname: q.hostname,
-      action: q.action,
-      from: q.from === undefined ? undefined : new Date(q.from),
-      to: q.to === undefined ? undefined : new Date(q.to),
-      sameIpAs: q.sameIpAs,
-      ip: q.ip,
-      ipPrefix: q.ipPrefix,
-      userAgent: q.userAgent,
-      cursor: q.cursor,
-      limit: q.limit,
+  /**
+   * Exportación del log (CSV o NDJSON) en streaming, con los mismos filtros; hasta 100000 filas.
+   * Auditada. El CSV escapa los inicios de fórmula.
+   */
+  @Get(":siteId/events/export")
+  @RequirePermissions("captcha:read")
+  async eventsExport(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("siteId") siteId: string,
+    @Query() q: EventsExportQuery,
+    @Res() res: Response,
+  ): Promise<void> {
+    const format = q.format ?? "csv";
+    const batches = await this.sites.exportEvents(admin, siteId, format, eventFilters(q));
+    // El primer lote valida los filtros ANTES de enviar cabeceras.
+    const first = await batches.next().catch(badFilter);
+    res.status(200).set({
+      "Content-Type":
+        format === "csv" ? "text/csv; charset=utf-8" : "application/x-ndjson; charset=utf-8",
+      "Content-Disposition": `attachment; filename="captcha-events.${format}"`,
+      "Cache-Control": "no-store",
     });
+    try {
+      await pipeline(Readable.from(exportLines(format, batches, first)), res);
+    } catch {
+      // El cliente cortó o la base falló con las cabeceras ya enviadas: la respuesta queda trunca.
+      res.destroy();
+    }
   }
 
   /**

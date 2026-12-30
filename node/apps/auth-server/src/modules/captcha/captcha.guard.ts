@@ -62,6 +62,7 @@ export class CaptchaGuard implements CanActivate {
       action,
       typeof header === "string" ? header : undefined,
       req.ip,
+      req.headers["user-agent"],
     );
     return true;
   }
