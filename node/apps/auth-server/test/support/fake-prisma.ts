@@ -190,6 +190,28 @@ class Table {
     return Promise.resolve(args?.take === undefined ? found : found.slice(0, args.take));
   }
 
+  count(args?: { where?: Record<string, unknown>; take?: number }): Promise<number> {
+    const n = this.rows.filter((r) => matches(r, args?.where)).length;
+    return Promise.resolve(Math.min(n, args?.take ?? n));
+  }
+
+  /** `groupBy` de una sola columna con `_count._all`, ordenado por la cuenta descendente. */
+  groupBy(args: {
+    by: readonly string[];
+    where?: Record<string, unknown>;
+    take?: number;
+  }): Promise<Row[]> {
+    const field = args.by[0] ?? "";
+    const counts = new Map<unknown, number>();
+    for (const r of this.rows) {
+      if (matches(r, args.where)) counts.set(r[field], (counts.get(r[field]) ?? 0) + 1);
+    }
+    const out = [...counts]
+      .sort((a, b) => b[1] - a[1])
+      .map(([value, n]): Row => ({ [field]: value, _count: { _all: n } }));
+    return Promise.resolve(out.slice(0, args.take ?? out.length));
+  }
+
   create(args: { data: Row }): Promise<Row> {
     for (const cols of this.uniques) {
       // Igual que PostgreSQL: un NULL en una columna única no choca con otro NULL.
@@ -245,10 +267,6 @@ class Table {
     const count = this.rows.length - keep.length;
     this.rows.splice(0, this.rows.length, ...keep);
     return Promise.resolve({ count });
-  }
-
-  count(args?: { where?: Record<string, unknown> }): Promise<number> {
-    return Promise.resolve(this.rows.filter((r) => matches(r, args?.where)).length);
   }
 
   async createMany(args: { data: Row[] }): Promise<{ count: number }> {
@@ -673,9 +691,14 @@ export class FakePrisma {
       failed: 0,
       redeemed: 0,
       escalated: 0,
+      verified: 0,
+      invalid: 0,
+      duplicate: 0,
+      expired: 0,
+      bypass: 0,
     }),
   );
-  readonly captchaEvent = new Table();
+  readonly captchaEvent = new Table([], undefined, () => ({ cid: null, provider: null }));
   readonly platformSetting = new Table([["key"]]);
   readonly notificationProvider = new Table([["name"]], undefined, () => ({
     publicId: nanoid(),

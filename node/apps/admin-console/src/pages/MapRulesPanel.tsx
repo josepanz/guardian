@@ -17,7 +17,7 @@ import {
   LifecycleActions,
   Section,
   Select,
-  stateLabel,
+  StateBadge,
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
@@ -82,7 +82,10 @@ export function MapRulesPanel(props: { readonly source: IdentitySource }) {
                 ? t("mapRules.effect.role", { target: r.target })
                 : t("mapRules.effect.claim", { target: r.target, value: r.claimValue ?? "" }),
           },
-          { header: t("mapRules.status"), cell: (r) => stateLabel(t, r.status, r.deletedAt) },
+          {
+            header: t("mapRules.status"),
+            cell: (r) => <StateBadge status={r.status} deletedAt={r.deletedAt} />,
+          },
           {
             header: t("mapRules.actions"),
             cell: (r) => (

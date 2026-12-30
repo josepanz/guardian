@@ -55,6 +55,9 @@ import {
   verifyCaptchaSiteverify,
   type GuardianRequest,
   type PublicJwk,
+  type CaptchaResult,
+  type CaptchaVerifyInput,
+  type CaptchaVerifyOptions,
 } from "../src/index.js";
 import { bearerExtractor, captchaTokenOf, grs1Extractor } from "../src/access/extractors.js";
 
@@ -1069,6 +1072,7 @@ describe("siteverify", () => {
       secret: "secreta-falsa",
       response: "tok",
       remoteip: "1.2.3.4",
+      idempotency_key: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown,
     });
     handler = (_q, res) => {
       json(res, 200, { success: true });
@@ -1113,6 +1117,83 @@ describe("siteverify", () => {
         { token: "t" },
       ),
     ).rejects.toThrow("INSECURE_URL");
+  });
+});
+
+describe("siteverify 1.13: acción, hostnames, failMode y origen del cliente", () => {
+  const o = { siteverifyUrl: "", secret: "secreta-falsa", ...http };
+  const verify = (
+    extra: Partial<CaptchaVerifyOptions>,
+    input: Partial<CaptchaVerifyInput> = {},
+  ): Promise<CaptchaResult> =>
+    verifyCaptchaSiteverify(
+      { ...o, siteverifyUrl: `${base}/siteverify`, ...extra },
+      { token: "t", ...input },
+    );
+  const answer = (body: Record<string, unknown>): void => {
+    handler = (_q, res) => {
+      json(res, 200, body);
+    };
+  };
+
+  it("exige la acción y el hostname (con comodín, sin apex)", async () => {
+    answer({ success: true, action: "login", hostname: "App.example.com", cdata: "x1" });
+    await expect(
+      verify({ expectedAction: "login", hostnames: ["*.example.com"] }),
+    ).resolves.toEqual({
+      success: true,
+      action: "login",
+      hostname: "App.example.com",
+      cdata: "x1",
+    });
+    await expect(verify({ expectedAction: "reset" })).rejects.toMatchObject({ status: 401 });
+    await expect(verify({ hostnames: ["example.com"] })).rejects.toMatchObject({ status: 401 });
+    await expect(verify({ hostnames: [] })).rejects.toMatchObject({ status: 401 });
+    answer({ success: true, hostname: "example.com" });
+    await expect(verify({ hostnames: ["*.example.com"] })).rejects.toMatchObject({ status: 401 });
+    await expect(verify({ expectedAction: "login" })).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("failMode open solo deja pasar cuando no hay respuesta; nunca un rechazo ni sin token", async () => {
+    let passes = 0;
+    const open = { failMode: "open" as const, onFailOpen: () => (passes += 1) };
+    answer({ success: false });
+    await expect(verify(open)).rejects.toMatchObject({ status: 401 });
+    handler = (_q, res) => {
+      json(res, 502, {});
+    };
+    await expect(verify(open)).resolves.toEqual({ success: true, failOpen: true });
+    await expect(
+      verify({ ...open, siteverifyUrl: "http://127.0.0.1:1/x", timeoutMs: 300 }),
+    ).resolves.toMatchObject({ failOpen: true });
+    await expect(verify(open, { token: undefined })).rejects.toMatchObject({ status: 401 });
+    await expect(verify({ ...open, secret: "" })).rejects.toMatchObject({ status: 503 });
+    await expect(verify({ failMode: "closed" })).rejects.toMatchObject({ status: 503 });
+    expect(passes).toBe(2);
+  });
+
+  it("idempotency_key explícita; origen del cliente solo con credencial o forwardUserAgent", async () => {
+    let body: Record<string, unknown> = {};
+    let headers: Record<string, unknown> = {};
+    handler = (req, res, raw) => {
+      body = JSON.parse(raw) as Record<string, unknown>;
+      headers = req.headers;
+      json(res, 200, { success: true });
+    };
+    await verify({}, { idempotencyKey: "k-1", userAgent: "ua-final", remoteIp: "1.2.3.4" });
+    expect(body.idempotency_key).toBe("k-1");
+    expect(body).not.toHaveProperty("remoteua");
+    expect(headers).not.toHaveProperty("x-guardian-client-ip");
+    await verify(
+      { forwardUserAgent: true, clientCredential: { authorization: "Basic eDp5" } },
+      { userAgent: "ua-final", remoteIp: "1.2.3.4" },
+    );
+    expect(body.remoteua).toBe("ua-final");
+    expect(headers).toMatchObject({
+      authorization: "Basic eDp5",
+      "x-guardian-client-ip": "1.2.3.4",
+      "x-guardian-client-user-agent": "ua-final",
+    });
   });
 });
 

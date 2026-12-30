@@ -31,7 +31,7 @@ const es = {
   // Datos del cliente en los eventos
   "captchaCfg.events": "Datos del cliente en los eventos",
   "captchaCfg.events.hint":
-    "Por defecto solo se guarda un hash de la IP con fecha y el navegador y sistema en categorías gruesas. Guardar la IP o el User-Agent en claro permite investigar abusos, pero son datos personales.",
+    "Cada evento guarda un hash de la IP con fecha y el navegador y sistema en categorías gruesas. Además, la IP y el User-Agent en claro se guardan por defecto: sirven para investigar abusos, son datos personales y podés apagarlos acá.",
   "captchaCfg.events.storeIp": "Guardar la IP en claro en los eventos",
   "captchaCfg.events.storeUa": "Guardar el User-Agent en claro en los eventos",
   "captchaCfg.events.retention": "Retención de los eventos de este sitio (días, vacío = la global)",
@@ -101,7 +101,7 @@ export const captchaGuard: Pack<typeof es> = {
     "captchaCfg.rate.siteverify": "Verifications (siteverify) per minute",
     "captchaCfg.events": "Client data in events",
     "captchaCfg.events.hint":
-      "By default only a dated hash of the IP and coarse browser and OS buckets are stored. Storing the plain IP or User-Agent helps investigate abuse, but it is personal data.",
+      "Each event stores a dated hash of the IP and the browser and system in coarse buckets. The plain IP and User-Agent are also stored by default: they help investigate abuse, they are personal data and you can turn them off here.",
     "captchaCfg.events.storeIp": "Store the plain IP in events",
     "captchaCfg.events.storeUa": "Store the plain User-Agent in events",
     "captchaCfg.events.retention": "Retention of this site's events (days, empty = the global one)",
@@ -165,7 +165,7 @@ export const captchaGuard: Pack<typeof es> = {
     "captchaCfg.rate.siteverify": "Verificações (siteverify) por minuto",
     "captchaCfg.events": "Dados do cliente nos eventos",
     "captchaCfg.events.hint":
-      "Por padrão só se guarda um hash do IP com data e o navegador e sistema em categorias grossas. Guardar o IP ou o User-Agent em claro ajuda a investigar abusos, mas são dados pessoais.",
+      "Cada evento guarda um hash do IP com data e o navegador e sistema em categorias amplas. O IP e o User-Agent em claro também são guardados por padrão: ajudam a investigar abusos, são dados pessoais e você pode desligá-los aqui.",
     "captchaCfg.events.storeIp": "Guardar o IP em claro nos eventos",
     "captchaCfg.events.storeUa": "Guardar o User-Agent em claro nos eventos",
     "captchaCfg.events.retention": "Retenção dos eventos deste site (dias, vazio = a global)",

@@ -5,6 +5,7 @@ import { captchaConfig } from "./groups/captcha-config";
 import { captchaEscalation } from "./groups/captcha-escalation";
 import { captchaGuard } from "./groups/captcha-guard";
 import { captchaSite } from "./groups/captcha-site";
+import { captchaConsole } from "./groups/captcha-console";
 import { branding } from "./groups/branding";
 import { identity } from "./groups/identity";
 import { emailRules } from "./groups/email-rules";
@@ -115,6 +116,7 @@ export const pt: Messages = {
   ...captchaSite.pt,
   ...captchaGuard.pt,
   ...captchaEscalation.pt,
+  ...captchaConsole.pt,
   ...emailRules.pt,
   ...resources.pt,
   ...legal.pt,

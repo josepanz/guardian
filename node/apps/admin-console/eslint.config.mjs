@@ -45,14 +45,16 @@ export default [
   },
   {
     // Lo único que se guarda en el navegador: la preferencia de idioma (clave "gd-admin-lang") y los
-    // flags booleanos de "tutorial ya visto" (clave versionada "gd-admin-tours:v1"); las pruebas los
-    // leen y los limpian. Nunca tokens ni datos de sesión.
+    // flags booleanos de "tutorial ya visto" (clave versionada "gd-admin-tours:v1") y la apariencia
+    // elegida (clave "gd-admin-scheme"); las pruebas los leen y los limpian. Nunca tokens ni datos de sesión.
     files: [
       "src/i18n/storage.ts",
       "src/i18n/i18n.test.tsx",
       "src/tour/tour-storage.ts",
       "src/tour/tour.test.tsx",
       "src/test/setup.ts",
+      "src/theme/scheme-storage.ts",
+      "src/captcha-console.test.tsx",
     ],
     rules: { "no-restricted-properties": "off", "no-restricted-globals": "off" },
   },

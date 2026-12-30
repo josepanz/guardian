@@ -15,6 +15,7 @@ import {
   Section,
   Select,
   stateLabel,
+  StateBadge,
 } from "../components/ui";
 import { AttributeFields, AttributesEditor } from "../components/AttributeFields";
 import { displayValue, readAttributes } from "../attributes/attribute-form";
@@ -121,7 +122,10 @@ export function UsersPage() {
           columns={[
             { header: t("users.col.email"), cell: (u) => u.email },
             { header: t("users.col.name"), cell: (u) => u.displayName ?? t("common.none") },
-            { header: t("users.col.status"), cell: (u) => stateLabel(t, u.status, u.deletedAt) },
+            {
+              header: t("users.col.status"),
+              cell: (u) => <StateBadge status={u.status} deletedAt={u.deletedAt} />,
+            },
             { header: t("users.col.lastLogin"), cell: (u) => when(u.lastLoginAt) },
             {
               header: t("identity.actions"),

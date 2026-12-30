@@ -18,6 +18,7 @@ import {
   LifecycleActions,
   Section,
   stateLabel,
+  StateBadge,
 } from "../components/ui";
 import { ExportCsvButton } from "../components/ExportCsvButton";
 import { useAction } from "../hooks/useAction";
@@ -137,7 +138,10 @@ export function RolesPage() {
                 `${r.system ? t("roles.type.system") : t("roles.type.regular")}${r.privileged ? t("roles.type.privilegedSuffix") : ""}`,
             },
             { header: t("roles.col.permissions"), cell: (r) => r.permissions.length },
-            { header: t("roles.col.status"), cell: (r) => stateLabel(t, r.status, r.deletedAt) },
+            {
+              header: t("roles.col.status"),
+              cell: (r) => <StateBadge status={r.status} deletedAt={r.deletedAt} />,
+            },
             {
               header: t("identity.actions"),
               cell: (r) => (

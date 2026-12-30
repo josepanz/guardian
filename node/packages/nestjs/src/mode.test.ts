@@ -75,6 +75,12 @@ class CaptchaController {
   @Post("check") @Public() @RequireCaptcha() check(): string {
     return "ok";
   }
+  @Post("open") @Public() @RequireCaptcha({ failMode: "open" }) open(): string {
+    return "ok";
+  }
+  @Post("action") @Public() @RequireCaptcha("reset") action(): string {
+    return "ok";
+  }
   @Post("shadow") @Public() @AccessMode("shadow") @RequireCaptcha() shadow(): string {
     return "ok";
   }
@@ -203,6 +209,37 @@ describe("captcha con modo", () => {
         r();
       }),
     );
+  });
+
+  it("por ruta: la acción se exige y failMode open solo cubre al servidor caído", async () => {
+    const down = GuardianCaptchaModule.forRoot({
+      siteverifyUrl: "http://127.0.0.1:1/x",
+      secret: "falsa",
+      allowInsecureHttp: true,
+      timeoutMs: 300,
+      onFailOpen: () => undefined,
+    });
+    await boot({ extra: [down] });
+    await request(srv()).post("/c/open").set("X-Captcha-Token", "t").expect(201);
+    await request(srv()).post("/c/open").expect(401);
+    await request(srv()).post("/c/check").set("X-Captcha-Token", "t").expect(503);
+    await app.close();
+    const wrong = createServer((_q, res) => {
+      res
+        .setHeader("content-type", "application/json")
+        .end(JSON.stringify({ success: true, action: "login" }));
+    });
+    await new Promise<void>((r) => wrong.listen(0, "127.0.0.1", r));
+    const siteverifyUrl = `http://127.0.0.1:${String((wrong.address() as AddressInfo).port)}/v`;
+    await boot({
+      extra: [
+        GuardianCaptchaModule.forRoot({ siteverifyUrl, secret: "s", allowInsecureHttp: true }),
+      ],
+    });
+    await request(srv()).post("/c/check").set("X-Captcha-Token", "t").expect(201);
+    await request(srv()).post("/c/action").set("X-Captcha-Token", "t").expect(401);
+    wrong.closeAllConnections();
+    wrong.close();
   });
 
   it("enforce rechaza; shadow por ruta deja pasar y registra; off del módulo no consulta", async () => {

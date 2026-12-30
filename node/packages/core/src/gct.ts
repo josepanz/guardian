@@ -32,6 +32,9 @@ export const GCT_FIELDS = [
   "exp",
 ] as const;
 export const GCT_MAX_TTL_SECONDS = 600;
+/** Único campo opcional del payload: va al final y solo si el integrador lo envió. */
+export const GCT_CDATA_FIELD = "cdata";
+export const GCT_CDATA_MAX = 255;
 export const GCT_IAT_SKEW_SECONDS = 60;
 
 export interface CaptchaPayload {
@@ -46,6 +49,8 @@ export interface CaptchaPayload {
   readonly ipH: string;
   readonly iat: number;
   readonly exp: number;
+  /** Dato del integrador (1 a 255 caracteres); ausente en los tokens sin él. */
+  readonly cdata?: string;
 }
 
 function utcDate(ts: number): string {
@@ -78,6 +83,13 @@ export function issueFromRecord(
   if (keys.length !== GCT_FIELDS.length || keys.some((k, i) => k !== GCT_FIELDS[i])) {
     fail("BAD_PAYLOAD");
   }
+  return sign(ring, payload);
+}
+
+function sign(
+  ring: KeyDeriver,
+  payload: Readonly<Record<string, unknown>>,
+): { payloadJson: string; keyHex: string; token: string } {
   const { v, sid } = payload;
   if (!isInt(v) || typeof sid !== "string") return fail("BAD_PAYLOAD");
   const payloadJson = JSON.stringify(payload);
@@ -99,7 +111,11 @@ export function issueCaptchaToken(ring: KeyDeriver, payload: CaptchaPayload): st
   if (payload.cid === "") fail("BAD_PAYLOAD");
   const ordered: Record<string, unknown> = {};
   for (const f of GCT_FIELDS) ordered[f] = payload[f];
-  return issueFromRecord(ring, ordered).token;
+  const { cdata } = payload;
+  if (cdata === undefined) return issueFromRecord(ring, ordered).token;
+  if (!isCdata(cdata)) fail("BAD_PAYLOAD");
+  ordered[GCT_CDATA_FIELD] = cdata;
+  return sign(ring, ordered).token;
 }
 
 export interface VerifyCaptchaOptions {
@@ -112,6 +128,9 @@ export interface VerifyCaptchaOptions {
   /** Segundos Unix. */
   readonly now: number;
 }
+
+const isCdata = (v: unknown): v is string =>
+  typeof v === "string" && v.length > 0 && v.length <= GCT_CDATA_MAX;
 
 export function verifyCaptchaToken(ring: KeyDeriver, opts: VerifyCaptchaOptions): CaptchaPayload {
   const parts = opts.token.split(".");
@@ -137,9 +156,12 @@ export function verifyCaptchaToken(ring: KeyDeriver, opts: VerifyCaptchaOptions)
   if (!macOk) fail("INVALID_MAC");
 
   const names = Object.keys(p);
-  if (names.length !== GCT_FIELDS.length || !GCT_FIELDS.every((f) => names.includes(f))) {
+  const { cdata } = p;
+  const expected = GCT_FIELDS.length + (cdata === undefined ? 0 : 1);
+  if (names.length !== expected || !GCT_FIELDS.every((f) => names.includes(f))) {
     return fail("BAD_PAYLOAD");
   }
+  if (cdata !== undefined && !isCdata(cdata)) return fail("BAD_PAYLOAD");
   const payload: CaptchaPayload = {
     v: version,
     sid: strField(p, "sid"),
@@ -151,6 +173,7 @@ export function verifyCaptchaToken(ring: KeyDeriver, opts: VerifyCaptchaOptions)
     ipH: strField(p, "ipH"),
     iat: intField(p, "iat"),
     exp: intField(p, "exp"),
+    ...(cdata === undefined ? {} : { cdata }),
   };
   if (payload.cid === "") return fail("BAD_PAYLOAD");
   if (payload.sid !== opts.expectedSite) fail("SITE_MISMATCH");

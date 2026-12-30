@@ -30,7 +30,18 @@ export {
   parseParentMessage,
   originOf,
   NAMESPACE,
+  parseProviderRender,
+  parseProviderReply,
+  HOST_PROVIDERS,
+  HOST_PROVIDER_ERRORS,
 } from "./protocol";
-export type { FrameMessage, ParentMessage } from "./protocol";
+export type {
+  FrameMessage,
+  HostProviderError,
+  HostProviderId,
+  ParentMessage,
+  ProviderRenderMessage,
+  ProviderReplyMessage,
+} from "./protocol";
 export { parseThemeTokens, themeFromData, themeQuery } from "./theme";
 export type { ThemeMode, ThemeTokens } from "./theme";

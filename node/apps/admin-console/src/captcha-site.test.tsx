@@ -5,6 +5,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import {
+  metricSeries,
   snippetOf,
   summarize,
   SNIPPET_KINDS,
@@ -144,13 +145,14 @@ describe("pestañas y eventos", () => {
     const tabs = screen.getAllByRole("tab");
     expect(tabs.map((x) => x.textContent)).toEqual([
       "Configuración",
+      "Resumen",
       "Eventos",
       "Analytics",
       "Integración",
     ]);
     expect(tabs[0]).toHaveAttribute("aria-selected", "true");
     tabs[0]?.focus();
-    await userEvent.keyboard("{ArrowRight}");
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}");
     expect(screen.getByRole("tab", { name: "Eventos" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tabpanel")).toBeInTheDocument();
   });
@@ -168,7 +170,7 @@ describe("pestañas y eventos", () => {
     await screen.findByLabelText("Bits mínimos");
     await userEvent.click(screen.getByRole("tab", { name: "Eventos" }));
     const table = await screen.findByRole("table", { name: "Eventos del sitio principal" });
-    expect(await within(table).findAllByText("click_required")).toHaveLength(2);
+    expect(await within(table).findAllByText("Faltó marcar la casilla")).toHaveLength(2);
     expect(within(table).getAllByText("chrome / windows").length).toBeGreaterThan(0);
     expect(within(table).getByText("Casilla")).toBeInTheDocument();
     expect(within(table).getByText("Automática")).toBeInTheDocument();
@@ -252,7 +254,7 @@ describe("analytics", () => {
   ];
 
   it("summarize: totales, tasas y solo horas con actividad (más nueva primero)", () => {
-    const s = summarize(series);
+    const s = summarize(metricSeries(series) ?? []);
     expect(s).toMatchObject({ issued: 20, solved: 18, failed: 2, redeemed: 16, escalated: 4 });
     expect(s.solveRate).toBeCloseTo(0.9);
     expect(s.escalationRate).toBeCloseTo(0.2);
@@ -305,8 +307,18 @@ describe("analytics", () => {
 });
 
 describe("integración: snippets", () => {
-  it("trae solo React, Next.js, NestJS, Java y variables, con la sitekey y sin secreta", () => {
-    expect(SNIPPET_KINDS).toEqual(["react", "next", "nestjs", "java", "env"]);
+  it("cubre instalación, HTML, frameworks, migración y variables, con la sitekey y sin secreta", () => {
+    expect(SNIPPET_KINDS).toEqual([
+      "install",
+      "html",
+      "explicit",
+      "react",
+      "next",
+      "nestjs",
+      "java",
+      "migrate",
+      "env",
+    ]);
     const input = { siteKey: "gck_demo123", baseUrl: "https://auth.example.com/" };
     const all = SNIPPET_KINDS.map((k) => snippetOf(k, input)).join("\n");
     expect(all).toContain("@josepanz/guardian-captcha-widget/react");
@@ -329,8 +341,9 @@ describe("integración: snippets", () => {
     setup();
     await screen.findByLabelText("Bits mínimos");
     await userEvent.click(screen.getByRole("tab", { name: "Integración" }));
-    expect(await screen.findByRole("heading", { name: "Java (Spring Boot)" })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /^Copiar / })).toHaveLength(5);
+    expect(await screen.findByRole("tab", { name: "Instalación" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "CSP de tu página" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "NestJS" }));
     await userEvent.click(screen.getByRole("button", { name: "Copiar NestJS" }));
     await waitFor(() => {
       expect(write).toHaveBeenCalledTimes(1);
@@ -346,6 +359,7 @@ describe("integración: snippets", () => {
     await screen.findByLabelText("Bits mínimos");
     await userEvent.click(screen.getByRole("tab", { name: "Integración" }));
     const url = await screen.findByLabelText("URL del servidor guardian");
+    await userEvent.click(screen.getByRole("tab", { name: "NestJS" }));
     await userEvent.clear(url);
     await userEvent.type(url, "https://id.example.org");
     expect(document.body.textContent).toContain("https://id.example.org/captcha/v1/siteverify");

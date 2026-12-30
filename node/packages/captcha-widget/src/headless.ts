@@ -22,6 +22,8 @@ export interface HeadlessCaptchaOptions {
   readonly host: string;
   readonly action?: string;
   readonly locale?: string;
+  /** Dato del integrador que `siteverify` devuelve (auth-server 1.13.0 o posterior). */
+  readonly cdata?: string;
   /** Respuesta a un desafío no automático; el PoW no pasa por acá. */
   readonly answer: (challenge: Challenge) => Promise<unknown>;
   /** Campo señuelo (honeypot): déjalo vacío salvo que tu UI lo muestre. */
@@ -59,7 +61,7 @@ export async function runHeadlessCaptcha(
   const action = options.action ?? "default";
   const locale = options.locale ?? "es";
   const hp = options.honeypot ?? "";
-  let challenge = await api.issue(options.host, action, locale, hp);
+  let challenge = await api.issue(options.host, action, locale, hp, options.cdata);
   let click: Partial<InteractionSignals> | undefined;
   for (let attempt = 0; attempt < (options.attempts ?? 3); attempt++) {
     if (
@@ -82,7 +84,7 @@ export async function runHeadlessCaptcha(
         ...(click?.pointerMoves === undefined ? {} : { pointerMoves: click.pointerMoves }),
       });
     }
-    challenge = res.next ?? (await api.issue(options.host, action, locale, hp));
+    challenge = res.next ?? (await api.issue(options.host, action, locale, hp, options.cdata));
   }
   return undefined;
 }

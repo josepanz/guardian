@@ -1,171 +1,217 @@
-// Pestaña "Analytics": totales por resultado, tasas de resolución y de escalamiento y la serie
-// horaria (solo horas con actividad), con filtros de rango, acción, hostname, navegador y sistema.
-import { useEffect, useMemo, useState } from "react";
+// Pestaña "Analytics": totales por resultado (los calcula el servidor), tasas de resolución y de
+// escalamiento y la serie de actividad (por hora, o por día en rangos de más de 48 horas), con
+// filtros de rango, acción, hostname, navegador, sistema, proveedor y nivel.
+import { useState } from "react";
 import { query, tenantPath } from "../api/http";
-import { Alert, Section, Select, TableScroll } from "../components/ui";
+import { InfoTip } from "../components/InfoTip";
+import { Alert, Field, Section, Select, Skeleton, TableScroll } from "../components/ui";
+import { useResource } from "../hooks/useResource";
+import type { MessageKey } from "../i18n";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
 import { Tour } from "../tour/Tour";
 import {
   BROWSERS,
+  METRIC_FIELDS,
   METRIC_LEVELS,
   METRIC_PROVIDERS,
   OSES,
   RANGES,
-  metricSeries,
+  groupByDay,
+  metrics,
   percent,
   summarize,
-  type MetricBucket,
+  type MetricField,
   type RangeKey,
 } from "./captcha-site-model";
 
 const OTHER = "other";
+const HOUR_MS = 3_600_000;
+const DAILY_FROM_HOURS = 48;
+const MAX_CUSTOM_HOURS = 720;
+const SERIES: readonly MetricField[] = [
+  "issued",
+  "solved",
+  "failed",
+  "verified",
+  "redeemed",
+  "escalated",
+];
+
+const HELP: Readonly<Record<MetricField, MessageKey>> = {
+  issued: "captchaSite.outcome.issued.help",
+  solved: "captchaSite.outcome.solved.help",
+  failed: "captchaSite.outcome.failed.help",
+  verified: "captchaSite.outcome.verified.help",
+  invalid: "captchaSite.outcome.invalid.help",
+  duplicate: "captchaSite.outcome.duplicate.help",
+  expired: "captchaSite.outcome.expired.help",
+  bypass: "captchaSite.outcome.bypass.help",
+  escalated: "captchaSite.analytics.help.escalated",
+  redeemed: "captchaSite.analytics.help.redeemed",
+};
+
+/** Barra proporcional detrás de la cifra; decorativa (la cifra siempre está escrita). */
+function Bar(props: { readonly value: number; readonly max: number }) {
+  return (
+    <svg className="gd-bar" aria-hidden="true" focusable="false">
+      <rect
+        height="100%"
+        width={`${String(props.max === 0 ? 0 : (props.value / props.max) * 100)}%`}
+      />
+    </svg>
+  );
+}
+
+/** Rango pedido a la API: horas hacia atrás o `from`/`to`; `undefined` si es inválido. */
+function windowOf(
+  range: RangeKey | "custom",
+  from: string,
+  to: string,
+): { readonly hours: number; readonly params: Record<string, string> } | undefined {
+  if (range !== "custom") return { hours: RANGES[range], params: { hours: String(RANGES[range]) } };
+  const start = new Date(from);
+  const end = new Date(to);
+  const hours = (end.getTime() - start.getTime()) / HOUR_MS;
+  if (!(hours > 0 && hours <= MAX_CUSTOM_HOURS)) return undefined;
+  return { hours, params: { from: start.toISOString(), to: end.toISOString() } };
+}
 
 export function CaptchaAnalyticsPanel(props: {
   readonly siteId: string;
   readonly actions: readonly string[];
   readonly hostnames: readonly string[];
 }) {
-  const { api, tenantId, describe } = useSession();
-  const { t, when, locale } = useI18n();
-  const [range, setRange] = useState<RangeKey>("24h");
-  const [action, setAction] = useState("");
-  const [hostname, setHostname] = useState("");
-  const [browser, setBrowser] = useState("");
-  const [os, setOs] = useState("");
-  const [provider, setProvider] = useState("");
-  const [level, setLevel] = useState("");
-  const [result, setResult] = useState<
-    { readonly key: string; readonly series: readonly MetricBucket[] } | undefined
-  >(undefined);
-  const [error, setError] = useState<string | undefined>(undefined);
+  const { api, tenantId } = useSession();
+  const { t, when, num, locale } = useI18n();
+  const [range, setRange] = useState<RangeKey | "custom">("24h");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [filters, setFilters] = useState({
+    action: "",
+    hostname: "",
+    browser: "",
+    os: "",
+    provider: "",
+    level: "",
+  });
 
   const path = tenantPath(tenantId, `/captcha-sites/${encodeURIComponent(props.siteId)}/metrics`);
-  const key = JSON.stringify([range, action, hostname, browser, os, provider, level]);
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .get(
-        `${path}${query({ hours: String(RANGES[range]), action, hostname, browser, os, provider, level })}`,
-        metricSeries,
-      )
-      .then((series) => {
-        if (cancelled) return;
-        setError(undefined);
-        setResult({ key, series });
-      })
-      .catch((e: unknown) => {
-        if (!cancelled) setError(describe(e) ?? t("err.generic"));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, path, key, range, action, hostname, browser, os, provider, level, describe, t]);
-
-  // Mientras llegan los datos de otro filtro, no se muestran los del anterior.
-  const current = result?.key === key ? result.series : undefined;
-  const summary = useMemo(
-    () => (current === undefined ? undefined : summarize(current)),
-    [current],
+  const window_ = windowOf(range, from, to);
+  const search = query({ ...window_?.params, ...filters, totals: true });
+  const result = useResource(
+    `metrics:${path}:${window_ === undefined ? "invalid" : search}`,
+    (signal) =>
+      window_ === undefined
+        ? Promise.resolve({ items: [], totals: undefined })
+        : api.get(`${path}${search}`, metrics, signal),
   );
+
+  const summary =
+    window_ === undefined || result.data === undefined
+      ? undefined
+      : summarize(result.data.items, result.data.totals);
+  const daily = window_ !== undefined && window_.hours > DAILY_FROM_HOURS;
+  const rows = summary === undefined ? [] : daily ? groupByDay(summary.rows) : summary.rows;
+  const series = daily ? [...rows].sort((a, b) => (a.bucket < b.bucket ? 1 : -1)) : rows;
+  const max = Math.max(0, ...series.flatMap((r) => SERIES.map((f) => r[f])));
+  const day = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
+  const active = summary !== undefined && METRIC_FIELDS.some((f) => summary[f] > 0);
+
   const all = { value: "", label: t("captchaSite.analytics.all") };
   const other = { value: OTHER, label: t("captchaSite.analytics.other") };
+  const pairs = (values: readonly string[]): { value: string; label: string }[] =>
+    values.map((v) => ({ value: v, label: v }));
+  const select = (name: keyof typeof filters, options: { value: string; label: string }[]) => (
+    <Select
+      label={t(`captchaSite.analytics.${name}`)}
+      value={filters[name]}
+      options={[all, ...options]}
+      onChange={(e) => {
+        setFilters({ ...filters, [name]: e.target.value });
+      }}
+    />
+  );
 
   return (
     <Section title={t("captchaSite.analytics.title")} tour="captcha-analytics">
       <Tour id="captcha-analytics" />
-      <div className="gd-filters" data-tour="captcha-analytics-filters">
+      <div className="gd-toolbar" data-tour="captcha-analytics-filters">
         <Select
           label={t("captchaSite.analytics.range")}
           value={range}
-          options={(Object.keys(RANGES) as RangeKey[]).map((r) => ({
+          options={[...(Object.keys(RANGES) as RangeKey[]), "custom" as const].map((r) => ({
             value: r,
             label: t(`captchaSite.analytics.range.${r}`),
           }))}
           onChange={(e) => {
-            setRange(e.target.value as RangeKey);
+            setRange(e.target.value as RangeKey | "custom");
           }}
         />
-        <Select
-          label={t("captchaSite.analytics.action")}
-          value={action}
-          options={[
-            all,
-            ...["default", ...props.actions.filter((a) => a !== "default")].map((a) => ({
-              value: a,
-              label: a,
-            })),
-            other,
-          ]}
-          onChange={(e) => {
-            setAction(e.target.value);
-          }}
-        />
-        <Select
-          label={t("captchaSite.analytics.hostname")}
-          value={hostname}
-          options={[all, ...props.hostnames.map((h) => ({ value: h, label: h })), other]}
-          onChange={(e) => {
-            setHostname(e.target.value);
-          }}
-        />
-        <Select
-          label={t("captchaSite.analytics.browser")}
-          value={browser}
-          options={[all, ...BROWSERS.map((b) => ({ value: b, label: b }))]}
-          onChange={(e) => {
-            setBrowser(e.target.value);
-          }}
-        />
-        <Select
-          label={t("captchaSite.analytics.os")}
-          value={os}
-          options={[all, ...OSES.map((o) => ({ value: o, label: o }))]}
-          onChange={(e) => {
-            setOs(e.target.value);
-          }}
-        />
-        <Select
-          label={t("captchaSite.analytics.provider")}
-          value={provider}
-          options={[
-            all,
-            ...METRIC_PROVIDERS.map((p) => ({
-              value: p,
-              label: p === "local" ? t("captchaSite.provider.local") : p,
-            })),
-            other,
-          ]}
-          onChange={(e) => {
-            setProvider(e.target.value);
-          }}
-        />
-        <Select
-          label={t("captchaSite.analytics.level")}
-          value={level}
-          options={[
-            all,
-            ...METRIC_LEVELS.map((l) => ({ value: l, label: t(`captchaSite.level.${l}`) })),
-            other,
-          ]}
-          onChange={(e) => {
-            setLevel(e.target.value);
-          }}
-        />
+        {range === "custom" && (
+          <>
+            <Field
+              label={t("captchaSite.analytics.from")}
+              type="datetime-local"
+              value={from}
+              onChange={(e) => {
+                setFrom(e.target.value);
+              }}
+            />
+            <Field
+              label={t("captchaSite.analytics.to")}
+              type="datetime-local"
+              value={to}
+              onChange={(e) => {
+                setTo(e.target.value);
+              }}
+            />
+          </>
+        )}
+        {select("action", [
+          ...pairs(["default", ...props.actions.filter((a) => a !== "default")]),
+          other,
+        ])}
+        {select("hostname", [...pairs(props.hostnames), other])}
+        {select("browser", pairs(BROWSERS))}
+        {select("os", pairs(OSES))}
+        {select("provider", [
+          ...METRIC_PROVIDERS.map((p) => ({
+            value: p,
+            label: p === "local" ? t("captchaSite.provider.local") : p,
+          })),
+          other,
+        ])}
+        {select("level", [
+          ...METRIC_LEVELS.map((l) => ({ value: l, label: t(`captchaSite.level.${l}`) })),
+          other,
+        ])}
       </div>
-      <Alert message={error} />
-      {summary === undefined && error === undefined && <p>{t("common.loading")}</p>}
-      {summary?.rows.length === 0 && <p className="gd-hint">{t("captchaSite.analytics.empty")}</p>}
-      {summary !== undefined && summary.rows.length > 0 && (
+      {window_ === undefined && (
+        <p className="gd-hint" role="status">
+          {t("captchaSite.analytics.rangeInvalid")}
+        </p>
+      )}
+      <Alert message={result.error} />
+      {window_ !== undefined && result.loading && <Skeleton lines={5} />}
+      {summary !== undefined && !active && (
+        <p className="gd-hint">{t("captchaSite.analytics.empty")}</p>
+      )}
+      {summary !== undefined && active && (
         <>
           <h3>{t("captchaSite.analytics.totals")}</h3>
           <dl className="gd-stats">
-            {(["issued", "solved", "failed", "redeemed", "escalated"] as const).map((k) => (
+            {METRIC_FIELDS.map((k) => (
               <div key={k}>
-                <dt>{t(`captchaSite.analytics.${k}`)}</dt>
-                <dd>{summary[k]}</dd>
+                <dt>
+                  {t(`captchaSite.analytics.${k}`)}
+                  <InfoTip label={t(`captchaSite.analytics.${k}`)} text={t(HELP[k])} />
+                </dt>
+                <dd>{num(summary[k])}</dd>
               </div>
             ))}
+          </dl>
+          <dl className="gd-stats gd-stats--rates">
             <div>
               <dt>{t("captchaSite.analytics.solveRate")}</dt>
               <dd>{percent(summary.solveRate, locale)}</dd>
@@ -177,26 +223,31 @@ export function CaptchaAnalyticsPanel(props: {
           </dl>
           <TableScroll>
             <table className="gd-table">
-              <caption>{t("captchaSite.analytics.series")}</caption>
+              <caption>
+                {t(daily ? "captchaSite.analytics.seriesDaily" : "captchaSite.analytics.series")}
+              </caption>
               <thead>
                 <tr>
-                  <th scope="col">{t("captchaSite.analytics.hour")}</th>
-                  <th scope="col">{t("captchaSite.analytics.issued")}</th>
-                  <th scope="col">{t("captchaSite.analytics.solved")}</th>
-                  <th scope="col">{t("captchaSite.analytics.failed")}</th>
-                  <th scope="col">{t("captchaSite.analytics.redeemed")}</th>
-                  <th scope="col">{t("captchaSite.analytics.escalated")}</th>
+                  <th scope="col">
+                    {t(daily ? "captchaSite.analytics.day" : "captchaSite.analytics.hour")}
+                  </th>
+                  {SERIES.map((f) => (
+                    <th key={f} scope="col" className="gd-num">
+                      {t(`captchaSite.analytics.${f}`)}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
-                {summary.rows.map((r) => (
+                {series.map((r) => (
                   <tr key={r.bucket}>
-                    <th scope="row">{when(r.bucket)}</th>
-                    <td>{r.issued}</td>
-                    <td>{r.solved}</td>
-                    <td>{r.failed}</td>
-                    <td>{r.redeemed}</td>
-                    <td>{r.escalated}</td>
+                    <th scope="row">{daily ? day.format(new Date(r.bucket)) : when(r.bucket)}</th>
+                    {SERIES.map((f) => (
+                      <td key={f} className="gd-num gd-bar-cell">
+                        <Bar value={r[f]} max={max} />
+                        <span>{num(r[f])}</span>
+                      </td>
+                    ))}
                   </tr>
                 ))}
               </tbody>

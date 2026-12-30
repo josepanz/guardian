@@ -370,9 +370,9 @@ describe("opciones del widget (página)", () => {
     }
   });
 
-  it("cData se acepta (compatibilidad) pero no viaja al iframe", () => {
+  it("cData viaja al iframe (el servidor lo devuelve en siteverify)", () => {
     const x = parentWidget({ cData: "dato" });
-    expect(x.iframe.src).not.toContain("dato");
+    expect(new URL(x.iframe.src).searchParams.get("cdata")).toBe("dato");
   });
 });
 

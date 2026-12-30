@@ -9,6 +9,8 @@ import {
   CLICK_MODES,
   ON_SUSPENDED,
   WIDGET_MODES,
+  PROVIDER_RENDERS,
+  GATEWAY_APPEARANCES,
   isGatewayProvider,
   isKindId,
   isRecord,
@@ -45,7 +47,7 @@ export const DEFAULT_CONFIG: SiteConfig = {
     solveTooFast: 15,
   },
   interaction: { clickMode: "never", riskThreshold: 35 },
-  widget: { mode: "managed" },
+  widget: { mode: "managed", providerRender: "frame" },
   onSuspended: "reject",
   defaultLocale: "es",
   rateLimit: {},
@@ -58,7 +60,7 @@ export const DEFAULT_CONFIG: SiteConfig = {
     blockAt: null,
     failoverQuota: 2,
   },
-  events: { storeClientIp: false, storeUserAgent: false },
+  events: { storeClientIp: true, storeUserAgent: true },
 };
 
 const RATE_KEYS = ["issuePerMinute", "redeemPerMinute", "siteverifyPerMinute"] as const;
@@ -164,8 +166,9 @@ function readEvents(raw: unknown): EventsConfig {
   const o = isRecord(raw) ? raw : {};
   const retentionDays = int(o.retentionDays, 1, RETENTION_MAX);
   return {
-    storeClientIp: o.storeClientIp === true,
-    storeUserAgent: o.storeUserAgent === true,
+    // Encendidos salvo que el sitio los haya apagado explícitamente.
+    storeClientIp: o.storeClientIp !== false,
+    storeUserAgent: o.storeUserAgent !== false,
     ...(retentionDays === undefined ? {} : { retentionDays }),
   };
 }
@@ -185,14 +188,13 @@ function parseRateLimit(raw: unknown, problems: string[]): RateLimitConfig {
   return out;
 }
 
-/** Reemplazo completo de `events` (lo no enviado vuelve al default: apagado). */
+/** Reemplazo completo de `events` (lo no enviado vuelve al default: encendido). */
 function parseEvents(raw: unknown, problems: string[]): EventsConfig {
   if (!isRecord(raw)) {
     problems.push("events.invalid");
     return DEFAULT_CONFIG.events;
   }
-  let storeClientIp = false;
-  let storeUserAgent = false;
+  let { storeClientIp, storeUserAgent } = DEFAULT_CONFIG.events;
   let retentionDays: number | undefined;
   for (const [k, v] of Object.entries(raw)) {
     if (k === "storeClientIp" || k === "storeUserAgent") {
@@ -279,7 +281,9 @@ function parseGateway(raw: unknown): GatewaySiteConfig | undefined {
   const { siteKey, failover } = raw;
   if (typeof siteKey !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(siteKey)) return undefined;
   if (typeof failover !== "boolean") return undefined;
+  const appearance = oneOf(GATEWAY_APPEARANCES, raw.appearance);
   return {
+    ...(appearance === undefined ? {} : { appearance }),
     provider: raw.provider,
     siteKey,
     failover,
@@ -298,6 +302,9 @@ function parseGatewayStrict(raw: unknown, problems: string[]): GatewaySiteConfig
   if (isRecord(raw)) {
     if (raw.minScore !== undefined && score(raw.minScore) === undefined) {
       problems.push("gateway.minScore");
+    }
+    if (raw.appearance !== undefined && oneOf(GATEWAY_APPEARANCES, raw.appearance) === undefined) {
+      problems.push("gateway.appearance");
     }
     if (
       raw.clientFailoverExtraBits !== undefined &&
@@ -361,11 +368,7 @@ export function readSiteConfig(json: unknown): SiteConfig {
     minSolveMs,
     scoring: readScoring(raw.scoring),
     interaction: readInteraction(raw.interaction),
-    widget: {
-      mode:
-        oneOf(WIDGET_MODES, isRecord(raw.widget) ? raw.widget.mode : undefined) ??
-        DEFAULT_CONFIG.widget.mode,
-    },
+    widget: readWidget(raw.widget),
     onSuspended: oneOf(ON_SUSPENDED, raw.onSuspended) ?? DEFAULT_CONFIG.onSuspended,
     defaultLocale:
       typeof raw.defaultLocale === "string" && LOCALE_RE.test(raw.defaultLocale)
@@ -622,12 +625,24 @@ function parseWidget(
   base: SiteConfig["widget"],
   problems: string[],
 ): SiteConfig["widget"] {
-  const mode = isRecord(raw) ? oneOf(WIDGET_MODES, raw.mode ?? base.mode) : undefined;
-  if (mode === undefined) {
+  if (!isRecord(raw)) {
     problems.push("widget.mode");
     return base;
   }
-  return { mode };
+  const mode = oneOf(WIDGET_MODES, raw.mode ?? base.mode);
+  const providerRender = oneOf(PROVIDER_RENDERS, raw.providerRender ?? base.providerRender);
+  if (mode === undefined) problems.push("widget.mode");
+  if (providerRender === undefined) problems.push("widget.providerRender");
+  return mode === undefined || providerRender === undefined ? base : { mode, providerRender };
+}
+
+function readWidget(raw: unknown): SiteConfig["widget"] {
+  const o = isRecord(raw) ? raw : {};
+  return {
+    mode: oneOf(WIDGET_MODES, o.mode) ?? DEFAULT_CONFIG.widget.mode,
+    providerRender:
+      oneOf(PROVIDER_RENDERS, o.providerRender) ?? DEFAULT_CONFIG.widget.providerRender,
+  };
 }
 
 function parsePowBits(raw: unknown, problems: string[]): SiteConfig["powBits"] {

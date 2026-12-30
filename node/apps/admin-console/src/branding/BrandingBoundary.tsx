@@ -18,6 +18,11 @@ import {
   type ReactNode,
 } from "react";
 import type { ConsoleApi } from "../api/http";
+import {
+  readStoredScheme,
+  writeStoredScheme,
+  type SchemePreference,
+} from "../theme/scheme-storage";
 
 interface BrandingValue {
   /** Aplica los tokens de `screen` (mezclados sobre el global) a un elemento raíz. */
@@ -25,6 +30,10 @@ interface BrandingValue {
   /** Vuelve a leer el branding de plataforma (tras guardarlo). */
   readonly reload: () => void;
   readonly fontOrigins: readonly string[];
+  /** Apariencia elegida por la persona; no pisa un `colorScheme` fijado por el branding. */
+  readonly scheme: SchemePreference;
+  readonly setScheme: (scheme: SchemePreference) => void;
+  readonly schemeForced: boolean;
 }
 
 const Ctx = createContext<BrandingValue | undefined>(undefined);
@@ -40,7 +49,10 @@ export function BrandingBoundary(props: {
   const { api } = props;
   const [doc, setDoc] = useState<BrandingTokens | undefined>(undefined);
   const [fontOrigins, setFontOrigins] = useState<readonly string[]>([]);
-  const [dark, setDark] = useState<boolean>(prefersDark);
+  const [systemDark, setDark] = useState<boolean>(prefersDark);
+  const [scheme, setSchemeState] = useState<SchemePreference>(readStoredScheme);
+  const dark = scheme === "system" ? systemDark : scheme === "dark";
+  const schemeForced = doc?.colorScheme === "light" || doc?.colorScheme === "dark";
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -81,9 +93,22 @@ export function BrandingBoundary(props: {
   }, [api, tick]);
 
   useEffect(() => {
-    if (doc !== undefined)
-      applyBranding(document.documentElement, doc, { fontOrigins, prefersDark: dark });
-  }, [doc, fontOrigins, dark]);
+    const root = document.documentElement;
+    if (doc !== undefined) {
+      applyBranding(root, doc, { fontOrigins, prefersDark: dark });
+    } else if (scheme === "system") {
+      delete root.dataset.gdScheme;
+      root.style.removeProperty("color-scheme");
+    } else {
+      root.dataset.gdScheme = scheme;
+      root.style.setProperty("color-scheme", scheme);
+    }
+  }, [doc, fontOrigins, dark, scheme]);
+
+  const setScheme = useCallback((next: SchemePreference) => {
+    writeStoredScheme(next);
+    setSchemeState(next);
+  }, []);
 
   const applyTo = useCallback(
     (el: HTMLElement, screen: string): void => {
@@ -95,8 +120,8 @@ export function BrandingBoundary(props: {
     setTick((n) => n + 1);
   }, []);
   const value = useMemo<BrandingValue>(
-    () => ({ applyTo, reload, fontOrigins }),
-    [applyTo, reload, fontOrigins],
+    () => ({ applyTo, reload, fontOrigins, scheme, setScheme, schemeForced }),
+    [applyTo, reload, fontOrigins, scheme, setScheme, schemeForced],
   );
   return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
 }

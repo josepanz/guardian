@@ -73,19 +73,23 @@ describe("User-Agent guardable", () => {
 });
 
 describe("config 16b: gateway, rateLimit y events", () => {
-  it("defaults seguros: sin límite propio y nada en claro", () => {
+  it("defaults: sin límite propio; IP y User-Agent se guardan", () => {
     const c = readSiteConfig({});
     expect(c.rateLimit).toEqual({});
-    expect(c.events).toEqual({ storeClientIp: false, storeUserAgent: false });
+    expect(c.events).toEqual({ storeClientIp: true, storeUserAgent: true });
     const gw = readSiteConfig({ gateway: { provider: "turnstile", siteKey: "k", failover: true } });
     expect(gw.gateway).toMatchObject({ minScore: 0.5, clientFailoverExtraBits: 2 });
-    // lo guardado inválido vuelve al default (nunca a "guardar la IP")
+    // lo guardado inválido vuelve al default; solo un `false` explícito apaga
     const bad = readSiteConfig({
       events: { storeClientIp: "true", retentionDays: -3 },
       rateLimit: { issuePerMinute: 0, redeemPerMinute: 9 },
       gateway: { provider: "turnstile", siteKey: "k", failover: true, minScore: 7 },
     });
-    expect(bad.events).toEqual({ storeClientIp: false, storeUserAgent: false });
+    expect(bad.events).toEqual({ storeClientIp: true, storeUserAgent: true });
+    expect(readSiteConfig({ events: { storeClientIp: false } }).events).toEqual({
+      storeClientIp: false,
+      storeUserAgent: true,
+    });
     expect(bad.rateLimit).toEqual({ redeemPerMinute: 9 });
     expect(bad.gateway?.minScore).toBe(0.5);
   });
@@ -109,7 +113,7 @@ describe("config 16b: gateway, rateLimit y events", () => {
     expect(r.config.rateLimit).toEqual({ issuePerMinute: 10, siteverifyPerMinute: 100 });
     expect(r.config.events).toEqual({
       storeClientIp: true,
-      storeUserAgent: false,
+      storeUserAgent: true,
       retentionDays: 14,
     });
     expect(r.config.gateway).toMatchObject({ minScore: 0.8, clientFailoverExtraBits: 0 });
@@ -152,9 +156,9 @@ describe("config 16b: gateway, rateLimit y events", () => {
     if (!r.ok) expect(r.problems).toContain(problem);
   });
 
-  it("DEFAULT_CONFIG no guarda datos personales", () => {
-    expect(DEFAULT_CONFIG.events.storeClientIp).toBe(false);
-    expect(DEFAULT_CONFIG.events.storeUserAgent).toBe(false);
+  it("DEFAULT_CONFIG guarda IP y User-Agent", () => {
+    expect(DEFAULT_CONFIG.events.storeClientIp).toBe(true);
+    expect(DEFAULT_CONFIG.events.storeUserAgent).toBe(true);
   });
 });
 

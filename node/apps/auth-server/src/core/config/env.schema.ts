@@ -91,6 +91,11 @@ const schema = Joi.object<Record<string, unknown>>({
     .allow(""),
   INTERACTION_TTL_SECONDS: Joi.number().integer().min(60).max(3600).default(600),
   AUTH_CODE_TTL_SECONDS: Joi.number().integer().min(10).max(300).default(60),
+  AUTH_HONEYPOT_FIELD: Joi.string()
+    .allow("")
+    .pattern(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/)
+    .invalid("email", "password", "token", "displayName", "acceptedDocuments", "attributes")
+    .default(""),
   // Device authorization grant (RFC 8628): vida del device_code/user_code (§3.2: corta) y intervalo
   // mínimo de polling (§3.5); el servidor lo sube 5 s en cada `slow_down`.
   DEVICE_CODE_TTL_SECONDS: Joi.number().integer().min(60).max(1800).default(900),
@@ -445,6 +450,7 @@ export function parseEnv(input: RawEnv): AppConfig {
       clockSkewSeconds: env.CLOCK_SKEW_SECONDS as number,
       jwksCacheSeconds: env.JWKS_CACHE_SECONDS as number,
     },
+    honeypotField: env.AUTH_HONEYPOT_FIELD as string,
     oauth: {
       loginUiUrl,
       adminConsoleUrl,

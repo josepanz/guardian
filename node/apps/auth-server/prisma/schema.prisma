@@ -1326,6 +1326,13 @@ model CaptchaMetricHourly {
   redeemed  Int      @default(0)
   // Desafíos emitidos en un escalón por encima del primero (escalamiento de la escalera).
   escalated Int      @default(0)
+  // Desde 1.13.0: un contador por resultado (mismo significado que el `outcome` del evento).
+  // `verified` = `siteverify` correcto sin bypass (`redeemed` incluye también el bypass).
+  verified  Int      @default(0)
+  invalid   Int      @default(0)
+  duplicate Int      @default(0)
+  expired   Int      @default(0)
+  bypass    Int      @default(0)
 
   site CaptchaSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
 
@@ -1333,8 +1340,8 @@ model CaptchaMetricHourly {
   @@map("captcha_metric_hourly")
 }
 
-// Log de eventos por sitio (oleada 15b). Siempre guarda la IP solo como HMAC con fecha (`ipH`); la IP
-// y el User-Agent en claro son opcionales por sitio (oleada 16b).
+// Log de eventos por sitio (oleada 15b). Siempre guarda la IP como HMAC con fecha (`ipH`); la IP y el
+// User-Agent en claro se guardan por defecto desde 1.13.0 y cada sitio puede apagarlos.
 // Se escribe con buffer en memoria (se puede perder el buffer si el pod cae) y se purga por
 // `CAPTCHA_EVENTS_RETENTION_DAYS`.
 model CaptchaEvent {
@@ -1354,16 +1361,22 @@ model CaptchaEvent {
   solveMs     Int?     @map("solve_ms")
   score       Int?
   errorCode   String?  @map("error_code")
-  // IP y User-Agent en claro: OPCIONALES por sitio (`config.events`), nulos salvo que el sitio los
-  // active. Datos personales: se borran con la purga por retención o a pedido.
+  // IP y User-Agent en claro (`config.events`, encendidos por defecto): nulos si el sitio los apagó.
+  // Datos personales: se borran con la purga por retención o a pedido.
   ip          String?
   userAgent   String?  @map("user_agent")
+  // Id del desafío: une emitido -> resuelto -> verificado/duplicado.
+  cid         String?
+  // `local|turnstile|hcaptcha|recaptcha|other`; nulo si no se sabe.
+  provider    String?
 
   site CaptchaSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
 
   @@index([siteId, ts(sort: Desc)])
   @@index([siteId, ipH])
   @@index([siteId, ip])
+  @@index([siteId, cid])
+  @@index([siteId, outcome, ts(sort: Desc)], map: "captcha_event_site_id_outcome_ts_idx")
   @@index([ts])
   @@map("captcha_event")
 }

@@ -17,7 +17,7 @@ import {
   IncludeDeletedToggle,
   LifecycleActions,
   Section,
-  stateLabel,
+  StateBadge,
 } from "../components/ui";
 import { useI18n } from "../i18n/I18nProvider";
 import { useAction } from "../hooks/useAction";
@@ -173,7 +173,10 @@ export function TrustedIssuersPage() {
             { header: t("issuers.algs"), cell: (i) => i.allowedAlgs.join(", ") },
             { header: t("issuers.keys"), cell: (i) => i.keyCount },
             { header: t("issuers.audiences"), cell: (i) => i.allowedAudiences.length },
-            { header: t("integ.status"), cell: (i) => stateLabel(t, i.status, i.deletedAt) },
+            {
+              header: t("integ.status"),
+              cell: (i) => <StateBadge status={i.status} deletedAt={i.deletedAt} />,
+            },
             {
               header: t("integ.actions"),
               cell: (i) => (

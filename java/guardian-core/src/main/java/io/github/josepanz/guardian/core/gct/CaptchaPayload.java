@@ -26,6 +26,7 @@ public final class CaptchaPayload {
   private final String ipHash;
   private final long issuedAt;
   private final long expiresAt;
+  private final String customData;
 
   /**
    * Crea el payload.
@@ -52,6 +53,38 @@ public final class CaptchaPayload {
       String ipHash,
       long issuedAt,
       long expiresAt) {
+    this(
+        version, siteId, challengeId, kind, level, action, host, ipHash, issuedAt, expiresAt, null);
+  }
+
+  /**
+   * Crea el payload con el dato opcional del integrador.
+   *
+   * @param version versión de la master key
+   * @param siteId id del sitio
+   * @param challengeId id único del desafío
+   * @param kind tipo de desafío
+   * @param level nivel de la escalera de riesgo
+   * @param action acción protegida
+   * @param host hostname del sitio
+   * @param ipHash {@code ipH} o cadena vacía sin ligadura de IP
+   * @param issuedAt emisión, segundos Unix
+   * @param expiresAt expiración, segundos Unix
+   * @param customData {@code cdata} (1 a 255 caracteres) o {@code null}
+   */
+  public CaptchaPayload(
+      long version,
+      String siteId,
+      String challengeId,
+      String kind,
+      long level,
+      String action,
+      String host,
+      String ipHash,
+      long issuedAt,
+      long expiresAt,
+      String customData) {
+    this.customData = customData;
     this.version = version;
     this.siteId = siteId;
     this.challengeId = challengeId;
@@ -65,8 +98,8 @@ public final class CaptchaPayload {
   }
 
   /**
-   * Construye el payload desde un objeto JSON ya parseado, validando que tenga exactamente las 10
-   * claves con sus tipos ({@code cid} no vacío).
+   * Construye el payload desde un objeto JSON ya parseado, validando que tenga las 10 claves con
+   * sus tipos ({@code cid} no vacío) y, como mucho, {@code cdata} al final.
    *
    * @param raw claves y valores ({@code Long} para enteros, {@code String} para cadenas)
    * @param requireOrder si es {@code true} (emisión), las claves deben venir en el orden normativo
@@ -74,8 +107,18 @@ public final class CaptchaPayload {
    * @throws GuardianException {@code BAD_PAYLOAD}
    */
   public static CaptchaPayload fromMap(Map<String, Object> raw, boolean requireOrder) {
-    if (!raw.keySet().equals(new HashSet<String>(ORDER))
-        || (requireOrder && !new ArrayList<String>(raw.keySet()).equals(ORDER))) {
+    List<String> keys = ORDER;
+    String customData = null;
+    if (raw.containsKey("cdata")) {
+      keys = new ArrayList<String>(ORDER);
+      keys.add("cdata");
+      customData = str(raw.get("cdata"));
+      if (customData.isEmpty() || customData.length() > 255) {
+        throw new GuardianException("BAD_PAYLOAD");
+      }
+    }
+    if (!raw.keySet().equals(new HashSet<String>(keys))
+        || (requireOrder && !new ArrayList<String>(raw.keySet()).equals(keys))) {
       throw new GuardianException("BAD_PAYLOAD");
     }
     String cid = str(raw.get("cid"));
@@ -92,7 +135,17 @@ public final class CaptchaPayload {
         str(raw.get("host")),
         str(raw.get("ipH")),
         lng(raw.get("iat")),
-        lng(raw.get("exp")));
+        lng(raw.get("exp")),
+        customData);
+  }
+
+  /**
+   * Dato del integrador.
+   *
+   * @return {@code cdata} o {@code null}
+   */
+  public String customData() {
+    return customData;
   }
 
   private static String str(Object o) {
@@ -226,6 +279,7 @@ public final class CaptchaPayload {
         + issuedAt
         + ",\"exp\":"
         + expiresAt
+        + (customData == null ? "" : ",\"cdata\":" + Json.quote(customData))
         + "}";
   }
 }

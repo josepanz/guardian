@@ -41,6 +41,8 @@ import { GuardianCaptcha } from "@josepanz/guardian-captcha-widget/react";
 
 El token se verifica en el servidor contra `POST /captcha/v1/siteverify` (ver [`@josepanz/guardian-express/captcha`](../express/README.md) y `@josepanz/guardian-nestjs/captcha`). También se sirve como script desde el propio auth-server (`GET /captcha/v1/api.js`), que es el bundle `./iife`.
 
+Desde 1.13.0: render implícito con `data-callback`, `data-error-callback`, `data-expired-callback` y `data-cdata`; y, si el sitio usa `providerRender: "host"`, el proveedor externo se dibuja en tu página (CSP y protocolo en [`docs/guide/09-librerias-node.md`](../../../docs/guide/09-librerias-node.md), sección 9.7).
+
 ## Exports
 
 - `.`: `CaptchaWidget`, `defineGuardianCaptcha`, `GuardianCaptchaElement`, `createApi`, `solvePow`, helpers del protocolo del iframe.
