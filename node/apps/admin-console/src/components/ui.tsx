@@ -160,8 +160,54 @@ export function Check(
   );
 }
 
+export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
+
+/** Etiqueta de estado. El tono refuerza el texto: el color nunca es la única señal. */
+export function Badge(props: { readonly tone?: Tone; readonly children: ReactNode }) {
+  return <span className={`gd-badge gd-badge--${props.tone ?? "neutral"}`}>{props.children}</span>;
+}
+
+const stateTone = (status: string, deletedAt: string | null): Tone => {
+  if (deletedAt !== null) return "neutral";
+  if (status === "active") return "success";
+  if (status === "suspended" || status === "disabled" || status === "inactive") return "warning";
+  return status === "revoked" || status === "locked" ? "danger" : "neutral";
+};
+
+/** Estado de una fila (`active`, `suspended`…); lo borrado lógicamente se muestra como eliminado. */
+export function StateBadge(props: {
+  readonly status: string;
+  readonly deletedAt: string | null;
+  /** Rótulo propio (p. ej. traducido); por defecto, el valor del servidor. */
+  readonly label?: string | undefined;
+}) {
+  const { t } = useI18n();
+  return (
+    <Badge tone={stateTone(props.status, props.deletedAt)}>
+      {props.deletedAt === null && props.label !== undefined
+        ? props.label
+        : stateLabel(t, props.status, props.deletedAt)}
+    </Badge>
+  );
+}
+
+/** Carga en curso: barras de relleno; el texto queda para lectores de pantalla. */
+export function Skeleton(props: { readonly lines?: number }) {
+  const { t } = useI18n();
+  return (
+    <div className="gd-skeleton" role="status">
+      <span className="gd-sr-only">{t("common.loading")}</span>
+      {Array.from({ length: props.lines ?? 3 }, (_, i) => (
+        <span key={i} className="gd-skeleton-line" aria-hidden="true" />
+      ))}
+    </div>
+  );
+}
+
 export interface Column<T> {
   readonly header: string;
+  /** Columna numérica: alineada a la derecha y con cifras tabulares. */
+  readonly numeric?: boolean;
   readonly cell: (row: T) => ReactNode;
   /** Ayuda contextual (botón "i") junto al encabezado. */
   readonly tip?: string;
@@ -196,7 +242,11 @@ export function DataTable<T>(props: {
           <thead>
             <tr>
               {columns.map((c) => (
-                <th key={c.header} scope="col">
+                <th
+                  key={c.header}
+                  scope="col"
+                  className={c.numeric === true ? "gd-num" : undefined}
+                >
                   {c.header}
                   {c.tip !== undefined && <InfoTip label={c.header} text={c.tip} />}
                 </th>
@@ -207,14 +257,16 @@ export function DataTable<T>(props: {
             {list.items.map((row) => (
               <tr key={props.rowKey(row)}>
                 {columns.map((c) => (
-                  <td key={c.header}>{c.cell(row)}</td>
+                  <td key={c.header} className={c.numeric === true ? "gd-num" : undefined}>
+                    {c.cell(row)}
+                  </td>
                 ))}
               </tr>
             ))}
           </tbody>
         </table>
       </TableScroll>
-      {list.loading && <p>{t("common.loading")}</p>}
+      {list.loading && <Skeleton />}
       {!list.loading && list.items.length === 0 && list.error === undefined && (
         <p className="gd-hint">{props.empty ?? t("common.empty")}</p>
       )}
@@ -230,6 +282,8 @@ export function DataTable<T>(props: {
 /** Botón que pide confirmación antes de ejecutar (acciones destructivas). */
 export function ConfirmButton(props: {
   readonly label: string;
+  /** Texto visible corto cuando `label` ya identifica la fila (pasa a ser el nombre accesible). */
+  readonly short?: string;
   readonly confirmLabel?: string;
   readonly disabled?: boolean;
   readonly onConfirm: () => void;
@@ -242,11 +296,12 @@ export function ConfirmButton(props: {
         type="button"
         className="gd-button gd-button--secondary gd-button--danger"
         disabled={props.disabled}
+        aria-label={props.short === undefined ? undefined : props.label}
         onClick={() => {
           setAsking(true);
         }}
       >
-        {props.label}
+        {props.short ?? props.label}
       </button>
     );
   }
@@ -373,9 +428,10 @@ export function LifecycleActions(props: {
         type="button"
         className="gd-button gd-button--secondary"
         disabled={props.busy === true}
+        aria-label={t("common.restore", { name: props.name })}
         onClick={props.onRestore}
       >
-        {t("common.restore", { name: props.name })}
+        {t("common.restoreShort")}
       </button>
     );
   }
@@ -385,13 +441,16 @@ export function LifecycleActions(props: {
       type="button"
       className="gd-button gd-button--secondary"
       disabled={props.busy === true}
+      aria-label={
+        active
+          ? t("common.deactivate", { name: props.name })
+          : t("common.activate", { name: props.name })
+      }
       onClick={() => {
         props.onStatus(active ? props.inactive : "active");
       }}
     >
-      {active
-        ? t("common.deactivate", { name: props.name })
-        : t("common.activate", { name: props.name })}
+      {active ? t("common.deactivateShort") : t("common.activateShort")}
     </button>
   );
 }

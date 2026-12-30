@@ -15,7 +15,7 @@ import {
   LifecycleActions,
   Section,
   SecretOnce,
-  stateLabel,
+  StateBadge,
 } from "../components/ui";
 import { useI18n } from "../i18n/I18nProvider";
 import { useAction } from "../hooks/useAction";
@@ -101,7 +101,10 @@ export function WebhooksPage() {
               header: t("webhooks.events"),
               cell: (w) => w.events.map((e) => eventLabel(t, e)).join(", "),
             },
-            { header: t("integ.status"), cell: (w) => stateLabel(t, w.status, w.deletedAt) },
+            {
+              header: t("integ.status"),
+              cell: (w) => <StateBadge status={w.status} deletedAt={w.deletedAt} />,
+            },
             {
               header: t("webhooks.key"),
               cell: (w) => t("webhooks.generation", { n: w.secretGeneration }),

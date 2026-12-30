@@ -12,6 +12,7 @@ const sources = import.meta.glob(
     "!./pages/oauth-grants.ts",
     "!./i18n/storage.ts",
     "!./tour/tour-storage.ts",
+    "!./theme/scheme-storage.ts",
   ],
   {
     query: "?raw",
@@ -20,19 +21,23 @@ const sources = import.meta.glob(
   },
 );
 
-// Los ÚNICOS módulos que tocan el almacenamiento del navegador (el idioma y los flags de tutorial).
-const storageModules = import.meta.glob(["./i18n/storage.ts", "./tour/tour-storage.ts"], {
-  query: "?raw",
-  import: "default",
-  eager: true,
-});
+// Los ÚNICOS módulos que tocan el almacenamiento del navegador (idioma, tutoriales y apariencia).
+const storageModules = import.meta.glob(
+  ["./i18n/storage.ts", "./tour/tour-storage.ts", "./theme/scheme-storage.ts"],
+  { query: "?raw", import: "default", eager: true },
+);
 
 describe("guardas estáticas", () => {
   it("el almacenamiento del navegador solo lo usan módulos exceptuados y acotados", () => {
     expect(Object.keys(storageModules).sort()).toEqual([
       "./i18n/storage.ts",
+      "./theme/scheme-storage.ts",
       "./tour/tour-storage.ts",
     ]);
+    const scheme = String(storageModules["./theme/scheme-storage.ts"]);
+    // Solo un valor de un conjunto cerrado, validado al leer.
+    expect(scheme).toMatch(/isScheme\(value\) \? value : "system"/);
+    expect(scheme).not.toMatch(/sessionStorage|indexedDB|document\.cookie/);
     const tours = String(storageModules["./tour/tour-storage.ts"]);
     // Clave versionada y solo flags booleanos (nada de tokens ni datos de sesión).
     expect(tours).toMatch(/TOUR_STORAGE_KEY = "gd-admin-tours:v\d+"/);

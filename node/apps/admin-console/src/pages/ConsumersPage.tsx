@@ -11,7 +11,7 @@ import {
   IncludeDeletedToggle,
   LifecycleActions,
   Section,
-  stateLabel,
+  StateBadge,
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useList } from "../hooks/useList";
@@ -88,7 +88,7 @@ export function ConsumersPage() {
             },
             {
               header: t("consumers.col.status"),
-              cell: (c) => stateLabel(t, c.status, c.deletedAt),
+              cell: (c) => <StateBadge status={c.status} deletedAt={c.deletedAt} />,
             },
             {
               header: t("identity.actions"),
@@ -170,7 +170,7 @@ export function ConsumersPage() {
             { header: t("consumers.col.audience"), cell: (s) => <code>{s.audience}</code> },
             {
               header: t("consumers.col.status"),
-              cell: (s) => stateLabel(t, s.status, s.deletedAt),
+              cell: (s) => <StateBadge status={s.status} deletedAt={s.deletedAt} />,
             },
             {
               header: t("identity.actions"),
