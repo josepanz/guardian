@@ -22,7 +22,7 @@ JWT firmado (RFC 7519, serialización compacta JWS de RFC 7515), con `typ: "at+j
 | `sid`, `scope`, `amr`, `acr`, `auth_time` | no          | `sid` y `amr`/`acr`/`auth_time` cuando hay sesión de usuario      |
 | `cnf`                                     | condicional | cuando el token está ligado por DPoP (RFC 9449) o mTLS (RFC 8705) |
 
-- **TTL:** 5 a 15 minutos. **Modos:** `embedded` (permisos en el token) o `reference` (introspección RFC 7662), elegido por audience.
+- **TTL:** 5 a 15 minutos (excepción: los tokens de atestación de app, §1.3). **Modos:** `embedded` (permisos en el token) o `reference` (introspección RFC 7662), elegido por audience.
 
 ### 1.1 Verificación (orden obligatorio)
 
@@ -54,6 +54,17 @@ Los niveles se ordenan por el sufijo numérico: un token con nivel mayor cumple 
 `amr`: `pwd`, `otp` (TOTP y OTP por email), `sms`, `hwk` (WebAuthn), `rec` (código de recuperación; valor propio, no registrado en RFC 8176) y `mfa`, que se agrega cuando el segundo factor cuenta. Un código de recuperación NO agrega `mfa` salvo que la política del tenant lo indique (`recoveryCountsAsMfa`).
 
 Step-up (RFC 9470): un endpoint puede exigir un `acr` mínimo y/o un `auth_time` reciente (`max_age`). Si el token no alcanza, responde `401` con `WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values="...", max_age="..."`. El cliente reautentica con `/oauth2/authorize` (`acr_values`, `max_age`); si la sesión SSO tiene un `acr` menor al pedido, el servidor abre una interacción de step-up en lugar de reutilizarla.
+
+### 1.3 Grant de atestación de app (`urn:guardian:grant-type:app-attestation`)
+
+Token de cliente sin usuario para una app nativa pública que prueba su integridad (Play Integrity o App Attest) sobre un desafío del servidor de un solo uso, ligado al cliente.
+
+- `sub` y `client_id` MUST ser el client_id. El servidor MUST NOT emitir refresh ni ID token.
+- `amr` MUST ser `["attest"]`. `att` MUST ser `android` o `ios`. `att_verdict` MUST ser `pass` o `fail`.
+- `fail` solo MAY emitirse con el cliente en modo `shadow` (observación). Con `off` el grant MUST rechazarse; en `enforce` sin prueba válida MUST NOT emitirse token.
+- TTL de 60 a 900 segundos (600 por defecto).
+- Un resource server que confíe en la atestación MUST exigir `att_verdict = "pass"`.
+- `att` y `att_verdict` son claims reservados.
 
 ## 2. Refresh token
 

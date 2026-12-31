@@ -48,7 +48,7 @@ Guardian no inventa primitivas: son construcciones sobre HKDF, HMAC-SHA256, AES-
 | CREDENTIAL-VERIFY | Verificación delegada de credenciales por un resource server.                                                                                                             | [CREDENTIAL-VERIFY](../../spec/CREDENTIAL-VERIFY.md) |
 | REMOTE-VERIFIER   | Contrato del verificador remoto de usuarios de un integrador.                                                                                                             | [REMOTE-VERIFIER](../../spec/REMOTE-VERIFIER.md)     |
 
-El `auth-server` rechaza siempre los grants `implicit` y `password` (`unsupported_grant_type`, motivo `GRANT_FORBIDDEN`). Los grants que acepta son `authorization_code`, `client_credentials`, `refresh_token`, `urn:ietf:params:oauth:grant-type:token-exchange` y `urn:ietf:params:oauth:grant-type:jwt-bearer`.
+El `auth-server` rechaza siempre los grants `implicit` y `password` (`unsupported_grant_type`, motivo `GRANT_FORBIDDEN`). Los grants que acepta son `authorization_code`, `client_credentials`, `refresh_token`, `urn:ietf:params:oauth:grant-type:token-exchange`, `urn:ietf:params:oauth:grant-type:jwt-bearer`, `urn:ietf:params:oauth:grant-type:device_code` y [`urn:guardian:grant-type:app-attestation`](#521-grant-de-atestación-de-app).
 
 ---
 
@@ -995,7 +995,33 @@ Reglas que conviene recordar:
 - **Avisos no bloqueantes (oleada 20d).** Si el login termina con términos pendientes **y** con avisos (contraseña por vencer, nombre faltante), los avisos se difieren: el servidor marca la interacción (`notice_pending`) y `POST /v1/interactions/:id/terms` responde `next: "notice"` en lugar de seguir; login-ui muestra el aviso y "Más tarde" continúa con consentimiento o `resume`. Se entregan una sola vez y no en un step-up ni en un login nativo (como siempre).
 - **Pantalla de consentimiento abierta a mano.** Si alguien navega a `/consent` con términos pendientes, `GET /v1/interactions/:id` devuelve `step: "terms"` y login-ui navega a `/terms` en vez de mostrar los permisos (el servidor igual bloquea el código).
 
-## 5.21 Enlaces útiles
+## 5.21 Grant de atestación de app
+
+`urn:guardian:grant-type:app-attestation` entrega a una app móvil oficial un **token de cliente sin usuario**. No usa secreto (un binario no lo puede guardar): la app prueba su integridad con Play Integrity o App Attest sobre un desafío del servidor. Usa la misma configuración `attestation` del cliente y los mismos verificadores que el [login nativo](04a-api-publica.md#atestación-de-app-play-integrity-y-app-attest), y se habilita por cliente en `grantTypes`.
+
+```mermaid
+sequenceDiagram
+  participant App
+  participant OS as Play Integrity / App Attest
+  participant AS as auth-server
+  participant API
+  App->>AS: POST /v1/native/attestation/challenge client_id
+  AS-->>App: challenge (120 s, un solo uso)
+  App->>OS: prueba sobre el challenge
+  OS-->>App: integrity_token, attestation_object o assertion
+  App->>AS: POST /oauth2/token grant_type=app-attestation, challenge, platform, prueba
+  AS-->>App: access_token o invalid_grant
+  App->>API: Authorization: Bearer
+```
+
+- La app usa el `challenge` como `nonce` de Play Integrity o como `clientData` de App Attest.
+- El token: `sub` y `client_id` iguales al cliente (identidad de **máquina**, no de una persona), audiencias y scopes del cliente (`scope` solo puede reducir), `amr: ["attest"]`, `att: "android" | "ios"` y `att_verdict: "pass" | "fail"`. Vida: `APP_ATTESTATION_TOKEN_TTL_SECONDS` (600), sin refresh token: se pide uno nuevo con otra prueba. Admite DPoP como cualquier grant.
+- Modos: `enforce` solo emite con prueba válida (503 si el verificador no responde); `shadow` emite siempre y marca `att_verdict: "fail"`; `off` rechaza el grant.
+- **En `shadow` el token no prueba nada.** Las APIs deben exigir `att_verdict === "pass"` (en Node, `principalAttestation(principal)`, [9.3.14c](09-librerias-node.md)).
+- La atestación sube el costo de un cliente falso, pero no identifica a nadie ni es infalible: no le des a este token permisos que correspondan a un usuario.
+- Auditoría: `APP_ATTESTATION_VERIFIED` / `APP_ATTESTATION_FAILED` (con `origin: token`; motivos del login nativo más `CHALLENGE_INVALID`, `CHALLENGE_EXPIRED`, `CHALLENGE_REPLAY`) y `TOKEN_ISSUED` / `TOKEN_DENIED` del endpoint de token.
+
+## 5.22 Enlaces útiles
 
 - Especificaciones normativas y vectores: [`spec/`](../../spec/README.md).
 - Modelo de seguridad y de amenazas: [SECURITY-MODEL](../SECURITY-MODEL.md) y [THREAT-MODEL](../THREAT-MODEL.md).
