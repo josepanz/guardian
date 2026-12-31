@@ -160,6 +160,17 @@ describe("grants avanzados y protocolos auxiliares (e2e, sin base)", () => {
       expect(claims.auth_time).toBe(original.auth_time);
     });
 
+    it("con openid en el scope, el issuer va en aud junto a la audiencia pedida y sirve en /userinfo", async () => {
+      const user = await userTokens();
+      const res = await exchange(String(user.access_token), {
+        scope: "openid reports:read",
+      }).expect(200);
+      const at = String(bodyOf(res).access_token);
+      expect(decodeJwt(at).payload.aud).toEqual([DOWNSTREAM, ISSUER]);
+      const info = await http().get("/userinfo").set("Authorization", `Bearer ${at}`).expect(200);
+      expect(bodyOf(info).sub).toBe(world.user.publicId);
+    });
+
     it("con actor_token, el claim act identifica al actor", async () => {
       const user = await userTokens();
       const actor = await seedConfidential(t, world);
@@ -255,7 +266,7 @@ describe("grants avanzados y protocolos auxiliares (e2e, sin base)", () => {
       expect(claims).toMatchObject({
         sub: world.user.publicId,
         act: { sub: svc.clientId },
-        aud: [DOWNSTREAM],
+        aud: [DOWNSTREAM, ISSUER], // el scope incluye openid: el issuer va en aud
       });
       expect(claims).not.toHaveProperty("acr");
       expect(claims).not.toHaveProperty("amr");

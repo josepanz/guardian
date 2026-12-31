@@ -73,6 +73,7 @@ export class DiscoveryService {
         "urn:ietf:params:oauth:grant-type:token-exchange",
         "urn:ietf:params:oauth:grant-type:jwt-bearer",
         "urn:ietf:params:oauth:grant-type:device_code",
+        "urn:guardian:grant-type:app-attestation",
       ],
       token_endpoint_auth_methods_supported: ["none", ...CLIENT_AUTH],
       token_endpoint_auth_signing_alg_values_supported: ["ES256", "EdDSA", "RS256"],

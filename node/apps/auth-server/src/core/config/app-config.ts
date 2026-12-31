@@ -147,6 +147,10 @@ export interface AppConfig {
     readonly playServiceAccountFile: string | undefined;
     /** Alternativa: el JSON en una variable de entorno. */
     readonly playServiceAccountJson: string | undefined;
+    /** Grant de atestación de app: TTL del token y límites por minuto. */
+    readonly tokenTtlSeconds: number;
+    readonly ipRateLimit: number;
+    readonly clientRateLimit: number;
   };
   /** Salida a la red hacia IdP, LDAP y verificadores remotos (anti-SSRF). */
   readonly outbound: {

@@ -188,6 +188,7 @@ const HEADERS_OF: Record<string, string[]> = {
   basic: ["authorization"],
   bearer: ["authorization"],
   clientCredentials: ["authorization"],
+  appAttestation: ["authorization"],
   grs1: ["authorization"],
   apiKey: ["x-api-key"],
 };

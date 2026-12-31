@@ -3,6 +3,12 @@
 // identidad se inyectan como listas (`GRANT_HANDLERS`, `IDENTITY_SOURCES`); agregar uno es
 // registrarlo acá, sin tocar el endpoint ni el servicio de autenticación.
 import { Module } from "@nestjs/common";
+import { AttestationModule } from "../attestation/attestation.module";
+import { AppAttestationChallengeIssuer } from "../grants/app-attestation-challenge.issuer";
+import { AppAttestationChallengeService } from "../grants/app-attestation-challenge.service";
+import { AppAttestationRateLimiter } from "../grants/app-attestation-rate-limiter";
+import { AppAttestationGrant } from "../grants/app-attestation.grant";
+import { OAuthPrimitivesModule } from "./oauth-primitives.module";
 import { AppleNotificationsService } from "../federation/apple-notifications.service";
 import { FederationService } from "../federation/federation.service";
 import { SourceSecretService } from "../identity/source-secret.service";
@@ -61,9 +67,7 @@ import { ResourcesModule } from "../resources/resources.module";
 import { TokenIssuerService } from "../tokens/token-issuer.service";
 import { TokenProfileService } from "../tokens/token-profile.service";
 import { IntrospectionService } from "./introspection.service";
-import { JtiService } from "./jti.service";
 import { LogoutService } from "./logout.service";
-import { OpaqueTokenService } from "./opaque-token.service";
 import { RevocationService } from "./revocation.service";
 import { UserinfoService } from "./userinfo.service";
 
@@ -74,6 +78,7 @@ const GRANTS = [
   RefreshTokenGrant,
   TokenExchangeGrant,
   JwtBearerGrant,
+  AppAttestationGrant,
 ];
 
 @Module({
@@ -87,10 +92,13 @@ const GRANTS = [
     ResourcesModule,
     AttributesModule,
     LegalModule,
+    OAuthPrimitivesModule,
+    AttestationModule,
   ],
   providers: [
-    OpaqueTokenService,
-    JtiService,
+    AppAttestationChallengeService,
+    AppAttestationChallengeIssuer,
+    AppAttestationRateLimiter,
     TenantService,
     BrandingService,
     PrismaApiKeyRegistry,
@@ -167,8 +175,8 @@ const GRANTS = [
     AuthorizeService,
     AuthorizeRequestService,
     AuthorizationCodeIssuer,
-    OpaqueTokenService,
-    JtiService,
+    OAuthPrimitivesModule,
+    AppAttestationChallengeIssuer,
     ParService,
     InteractionService,
     MfaFlowService,

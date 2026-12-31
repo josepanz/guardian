@@ -117,3 +117,26 @@ export const attributeAs = {
     return Array.isArray(v) ? (v as readonly string[]) : undefined;
   },
 } as const;
+
+// ------------------------------------------------------------------ atestación de app
+
+/** Plataforma y veredicto de un token del grant `urn:guardian:grant-type:app-attestation`. */
+export interface PrincipalAttestation {
+  readonly platform: "android" | "ios";
+  /** `fail` solo lo emite un cliente en `shadow`: ese token NO prueba nada. */
+  readonly verdict: "pass" | "fail";
+}
+
+/**
+ * Claims `att` y `att_verdict` tipados; `undefined` si el token no es de atestación (sin `attest` en
+ * `amr`) o los claims no tienen un valor conocido. Para confiar, exigí `verdict === "pass"`.
+ */
+export function principalAttestation(principal: {
+  readonly claims: Readonly<Record<string, unknown>>;
+}): PrincipalAttestation | undefined {
+  const { amr, att, att_verdict: verdict } = principal.claims;
+  if (!strList(amr).includes("attest")) return undefined;
+  if (att !== "android" && att !== "ios") return undefined;
+  if (verdict !== "pass" && verdict !== "fail") return undefined;
+  return { platform: att, verdict };
+}

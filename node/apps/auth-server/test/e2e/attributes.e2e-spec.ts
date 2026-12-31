@@ -400,7 +400,7 @@ describe("atributos extensibles (e2e, sin base)", () => {
     beforeAll(async () => {
       const u = await makeUser(t, a.tenant.id, "yo@alfa.example.com", {
         displayName: "Yo",
-        attributes: { area: "ventas", nick: "yo", doc: "123" },
+        attributes: { area: "ventas", nick: "yo", doc: "doc-oculto-zq" },
       });
       who = { publicId: u.publicId };
       me = api(t, await tokenFor(t, u, a.tenant, { audience: t.config.selfApi.audience }));
@@ -411,13 +411,13 @@ describe("atributos extensibles (e2e, sin base)", () => {
       const attrs = profile.attributes as { fields: JsonObject[]; values: JsonObject };
       expect(attrs.fields.map((f) => f.key)).toEqual(["nick"]);
       expect(attrs.values).toEqual({ nick: "yo" });
-      expect(JSON.stringify(profile)).not.toContain("123");
+      expect(JSON.stringify(profile)).not.toContain("doc-oculto-zq");
       const done = bodyOf(
         await me.patch("/v1/me/attributes", { attributes: { nick: "nuevo" } }).expect(200),
       );
       expect((done as { values: JsonObject }).values).toEqual({ nick: "nuevo" });
       const row = t.prisma.user.rows.find((x) => x.publicId === who.publicId);
-      expect(row?.attributes).toEqual({ area: "ventas", nick: "nuevo", doc: "123" });
+      expect(row?.attributes).toEqual({ area: "ventas", nick: "nuevo", doc: "doc-oculto-zq" });
     });
 
     it("no puede tocar lo que es del administrador ni claves no declaradas", async () => {
