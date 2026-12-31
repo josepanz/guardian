@@ -38,6 +38,14 @@ describe("captcha headless", () => {
     expect(solve).toHaveBeenCalledWith("c1", { nonce: expect.any(String) as string }, "");
   });
 
+  it("envía el idioma base del locale (es-PY -> es) y no envía uno inválido", async () => {
+    const issue = vi.fn(() => Promise.resolve(pow));
+    await runHeadlessCaptcha({ ...base, locale: "es-PY", answer: vi.fn() }, api({ issue }).fake);
+    expect(issue).toHaveBeenLastCalledWith("app.example.com", "default", "es", "", undefined);
+    await runHeadlessCaptcha({ ...base, locale: "!!", answer: vi.fn() }, api({ issue }).fake);
+    expect(issue).toHaveBeenLastCalledWith("app.example.com", "default", undefined, "", undefined);
+  });
+
   it("los desafíos interactivos los responde la UI y se reintenta con el siguiente", async () => {
     const answer = vi.fn(() => Promise.resolve("3"));
     const solve = vi

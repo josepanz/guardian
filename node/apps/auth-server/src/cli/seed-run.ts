@@ -66,6 +66,8 @@ export interface SeedReport {
 export interface CaptchaSeedDeps {
   readonly keys: CaptchaKeys;
   readonly sink: SecretsSink | undefined;
+  /** Host de la login-ui propia (`LOGIN_UI_URL`) para el resguardo del login propio. */
+  readonly loginUiHost: string;
   /** Se invoca DESPUÉS de confirmar la transacción (registra `audit_event`). */
   readonly onCommitted?: (events: readonly CaptchaAuditEvent[]) => Promise<void>;
 }
@@ -238,6 +240,7 @@ export async function runSeed(
           platformSlug: plan.tenant.slug,
           dryRun: false,
           sink: captcha.sink,
+          loginUiHost: captcha.loginUiHost,
         });
         captchaSites = applied.report;
         events = applied.events;
@@ -305,6 +308,7 @@ export async function previewCaptchaSites(
         platformSlug: plan.tenant.slug,
         dryRun: true,
         sink: undefined,
+        loginUiHost: captcha.loginUiHost,
       }),
     plan.transaction,
   );

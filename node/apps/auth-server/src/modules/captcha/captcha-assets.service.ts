@@ -5,7 +5,7 @@
 // se arma con escape estricto: ningún valor del request llega sin escapar al documento.
 import { Injectable, Logger, type OnModuleInit } from "@nestjs/common";
 import { readFile } from "node:fs/promises";
-import type { SiteConfig } from "./captcha.types";
+import type { SiteConfig, WidgetFooter } from "./captcha.types";
 import { GATEWAY_FRONT_END } from "./gateway/gateway.types";
 import { frameAncestors } from "./hosts";
 
@@ -28,6 +28,12 @@ export interface FrameInput {
   readonly theme?: { readonly theme?: string; readonly primary?: string; readonly radius?: string };
   /** Modo, ejecución y tamaño del widget (valores de un conjunto cerrado, ya validados). */
   readonly widget?: { readonly mode: string; readonly execution?: string; readonly size?: string };
+  /** Idioma por defecto del sitio: el frame lo usa si no sabe mostrar `locale`. */
+  readonly defaultLocale?: string;
+  /** Tiempo mínimo visible del estado "verificando" (`widget.minVerifyingMs` del sitio). */
+  readonly minVerifyingMs?: number;
+  /** Pie del sitio (validado por `site-config`); viaja escapado en `data-*`, nunca como HTML. */
+  readonly footer?: WidgetFooter | null;
   /** Dónde dibujar al proveedor externo (`frame` o `host`). */
   readonly providerRender?: string;
   /** `cdata` del integrador (ya validado por el DTO). */
@@ -72,13 +78,27 @@ function widgetAttrs(i: FrameInput): string {
   );
 }
 
+function uiAttrs(i: FrameInput): string {
+  const f = i.footer ?? undefined;
+  return (
+    (i.defaultLocale === undefined ? "" : ` data-default-locale="${escapeHtml(i.defaultLocale)}"`) +
+    (i.minVerifyingMs === undefined
+      ? ""
+      : ` data-min-verifying-ms="${escapeHtml(String(i.minVerifyingMs))}"`) +
+    (f === undefined ? "" : ` data-footer-text="${escapeHtml(f.text)}"`) +
+    (f?.linkText === undefined || f.linkUrl === undefined
+      ? ""
+      : ` data-footer-link-text="${escapeHtml(f.linkText)}" data-footer-link-url="${escapeHtml(f.linkUrl)}"`)
+  );
+}
+
 export function frameHtml(i: FrameInput): string {
   const a = (name: string, value: string): string => `data-${name}="${escapeHtml(value)}"`;
   return `<!doctype html>
 <html lang="${escapeHtml(i.locale)}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>captcha</title></head>
 <body><div id="gdn-root"></div>
-<script src="/captcha/v1/api.js?frame=1" data-gdn-frame="1" ${a("sitekey", i.siteKey)} ${a("parent-origin", i.parentOrigin)} ${a("action", i.action)} ${a("locale", i.locale)}${themeAttrs(i)}${widgetAttrs(i)}${i.providerRender === undefined ? "" : ` ${a("provider-render", i.providerRender)}`}${i.cdata === undefined ? "" : ` ${a("cdata", i.cdata)}`}></script>
+<script src="/captcha/v1/api.js?frame=1" data-gdn-frame="1" ${a("sitekey", i.siteKey)} ${a("parent-origin", i.parentOrigin)} ${a("action", i.action)} ${a("locale", i.locale)}${themeAttrs(i)}${widgetAttrs(i)}${uiAttrs(i)}${i.providerRender === undefined ? "" : ` ${a("provider-render", i.providerRender)}`}${i.cdata === undefined ? "" : ` ${a("cdata", i.cdata)}`}></script>
 </body>
 </html>
 `;

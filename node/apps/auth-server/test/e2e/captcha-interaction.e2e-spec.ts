@@ -268,6 +268,8 @@ describe("captcha: eventos y métricas", () => {
   let s: SiteSeed;
   beforeAll(async () => {
     s = await seedSite(t, "ev-site", {
+      // `localhost`: host de la login-ui de los tests (resguardo del login propio).
+      allowedHosts: ["app.example.org", "*.example.net", "localhost"],
       config: { enforcedActions: ["login"], interaction: { clickMode: "always" } },
     });
     // 3 flujos completos con IPs/UAs distintos + un fallo

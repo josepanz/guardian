@@ -4,6 +4,9 @@
 // los mismos verificadores que el login nativo. Scope y audiencia como en `client_credentials`; `sub`
 // es el client_id; sin refresh ni id_token. En `enforce` sin prueba válida no hay token; en `shadow` se
 // emite igual con `att_verdict: "fail"` (ese token NO prueba nada); en `off` el grant se rechaza.
+// Límites: ver `AppAttestationRateLimiter` (por IP, y por cliente solo contra los fallos). DPoP lo
+// resuelve el token endpoint igual que en los demás grants: con prueba válida el token sale ligado
+// (`cnf.jkt`, `token_type: DPoP`).
 import { Inject, Injectable } from "@nestjs/common";
 import { OAuthError } from "../../common/oauth/oauth-error";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
@@ -53,6 +56,7 @@ export class AppAttestationGrant extends GrantHandler {
     const { client, tenant, params } = ctx;
     await this.limiter.ip("token", ctx.ip);
     await this.limiter.client("token", client.id);
+    await this.limiter.guard(client.id, ctx.ip);
     if (client.applicationType !== "native" || client.type !== "public" || ctx.method !== "none") {
       throw new OAuthError("unauthorized_client", { reason: "ATTEST_CLIENT_NOT_NATIVE" });
     }
@@ -73,12 +77,15 @@ export class AppAttestationGrant extends GrantHandler {
     const rejected = await this.challenges.redeem(client.id, challenge);
     if (rejected !== undefined) {
       await this.attestation.record(target, { ok: false, reason: rejected, unavailable: false });
+      await this.limiter.failure(client.id, ctx.ip);
       throw new OAuthError("invalid_grant", { reason: rejected });
     }
     const outcome = await this.attestation.evaluate(target, cfg, evidenceOf(platform, params), [
       challenge,
     ]);
     if (!outcome.ok && cfg.mode === "enforce") {
+      // Un proveedor caído no es culpa de la IP: solo la prueba rechazada cuenta como fallo.
+      if (!outcome.unavailable) await this.limiter.failure(client.id, ctx.ip);
       throw new OAuthError(outcome.unavailable ? "temporarily_unavailable" : "invalid_grant", {
         reason: outcome.reason,
       });

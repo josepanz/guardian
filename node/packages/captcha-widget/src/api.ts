@@ -78,7 +78,8 @@ export class CaptchaApi {
   async issue(
     host: string,
     action: string,
-    locale: string,
+    /** Idioma base (`es`); `undefined` no lo envía y rige el `defaultLocale` del sitio. */
+    locale: string | undefined,
     hp: string,
     cdata?: string,
   ): Promise<Challenge> {
@@ -86,7 +87,7 @@ export class CaptchaApi {
       await this.post("issue", {
         host,
         action,
-        locale,
+        ...(locale === undefined ? {} : { locale }),
         hp,
         ...(cdata === undefined ? {} : { cdata }),
       }),

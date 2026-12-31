@@ -259,7 +259,8 @@ describe("captcha: CaptchaGuard en login, registro y reset", () => {
         siteKey: "gck_ui_test",
         secretHash: "x",
         masterKeyVersion: 1,
-        allowedHosts: ["app.example.org"],
+        // `localhost`: host de la login-ui de los tests (resguardo del login propio).
+        allowedHosts: ["app.example.org", "localhost"],
         config: { enforcedActions: ["login", "register", "reset"] },
       },
     });
@@ -343,7 +344,8 @@ describe("captcha: orden de guards (CSRF y Origin antes del captcha)", () => {
         siteKey: "gck_orden_test",
         secretHash: "x",
         masterKeyVersion: 1,
-        allowedHosts: ["app.example.org"],
+        // `localhost`: host de la login-ui de los tests (resguardo del login propio).
+        allowedHosts: ["app.example.org", "localhost"],
         config: { enforcedActions: ["login", "register", "reset"] },
       },
     });

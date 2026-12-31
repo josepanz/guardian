@@ -11,6 +11,7 @@ import { buildStartupConfig, buildUiConfig, standaloneKeys } from "./standalone.
 import { buildMfaConfig, buildNotificationsConfig, mfaNotifyKeys } from "./mfa-notify.schema";
 import { CLAIM_NAME, isReservedClaim } from "../../common/reserved-claims";
 import type { AppConfig, MasterKeyProviderName, NodeEnv, SigningAlgorithm } from "./app-config";
+import { expandTrustedProxies } from "./cloudflare-ranges";
 
 const range = (r: Range): Joi.NumberSchema => Joi.number().integer().min(r.min).max(r.max);
 
@@ -103,7 +104,10 @@ const schema = Joi.object<Record<string, unknown>>({
   // Grant de atestación de app: TTL del token y límites por minuto (desafío y canje, cada uno).
   APP_ATTESTATION_TOKEN_TTL_SECONDS: Joi.number().integer().min(60).max(900).default(600),
   APP_ATTESTATION_IP_RATE_LIMIT: Joi.number().integer().min(1).max(100_000).default(30),
-  APP_ATTESTATION_CLIENT_RATE_LIMIT: Joi.number().integer().min(1).max(1_000_000).default(600),
+  // Tope DURO de intentos por minuto y por cliente (0 = apagado): lo comparten todas las instalaciones y
+  // cualquiera puede agotarlo; el freno por cliente que importa es el de fallos (abajo).
+  APP_ATTESTATION_CLIENT_RATE_LIMIT: Joi.number().integer().min(0).max(1_000_000).default(0),
+  APP_ATTESTATION_CLIENT_FAILURE_LIMIT: Joi.number().integer().min(1).max(1_000_000).default(60),
   PAR_TTL_SECONDS: Joi.number().integer().min(10).max(600).default(90),
   DPOP_MAX_AGE_SECONDS: Joi.number().integer().min(10).max(300).default(60),
   CLIENT_ASSERTION_MAX_SECONDS: Joi.number().integer().min(30).max(600).default(300),
@@ -306,7 +310,8 @@ export function parseEnv(input: RawEnv): AppConfig {
   const provider = env.MASTER_KEY_PROVIDER as MasterKeyProviderName;
   const allowEnvInProduction = env.MASTER_KEY_ALLOW_ENV_IN_PRODUCTION === true;
 
-  const trustedProxies = csv(str("TRUSTED_PROXIES") ?? "");
+  // `cloudflare` expande los rangos publicados de Cloudflare (Render y otros PaaS lo ponen delante).
+  const trustedProxies = expandTrustedProxies(csv(str("TRUSTED_PROXIES") ?? ""));
   if (!trustedProxies.every(validCidrOrIp)) problems.push("TRUSTED_PROXIES: IP o CIDR inválido");
 
   const corsAllowedOrigins = csv(str("CORS_ALLOWED_ORIGINS") ?? "");
@@ -511,6 +516,7 @@ export function parseEnv(input: RawEnv): AppConfig {
       tokenTtlSeconds: env.APP_ATTESTATION_TOKEN_TTL_SECONDS as number,
       ipRateLimit: env.APP_ATTESTATION_IP_RATE_LIMIT as number,
       clientRateLimit: env.APP_ATTESTATION_CLIENT_RATE_LIMIT as number,
+      clientFailureLimit: env.APP_ATTESTATION_CLIENT_FAILURE_LIMIT as number,
     },
     outbound: {
       allowedHosts: outboundHosts,

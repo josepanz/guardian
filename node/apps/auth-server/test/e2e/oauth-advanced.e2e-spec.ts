@@ -171,6 +171,90 @@ describe("grants avanzados y protocolos auxiliares (e2e, sin base)", () => {
       expect(bodyOf(info).sub).toBe(world.user.publicId);
     });
 
+    // Form crudo: `audience`/`resource` repetidos (RFC 8693 §2.1) tal como los manda un cliente real.
+    const rawExchange = (client: ClientSeed, pairs: [string, string][]): request.Test =>
+      http()
+        .post("/oauth2/token")
+        .set("Authorization", basic(client.clientId, client.secret ?? ""))
+        .type("form")
+        .send(new URLSearchParams(pairs).toString());
+
+    it("varias audiencias: el token lleva todas en aud (más el issuer con openid) y sirve en /userinfo", async () => {
+      const user = await userTokens();
+      const res = await rawExchange(svc, [
+        ["grant_type", EXCHANGE],
+        ["subject_token", String(user.access_token)],
+        ["subject_token_type", AT_TYPE],
+        ["audience", AUDIENCE],
+        ["audience", DOWNSTREAM],
+        ["scope", "openid reports:read"],
+      ]).expect(200);
+      const at = String(bodyOf(res).access_token);
+      expect(decodeJwt(at).payload.aud).toEqual([AUDIENCE, DOWNSTREAM, ISSUER]);
+      const info = await http().get("/userinfo").set("Authorization", `Bearer ${at}`).expect(200);
+      expect(bodyOf(info).sub).toBe(world.user.publicId);
+      // `resource` y `audience` juntos: la unión de ambos
+      const mixed = await rawExchange(svc, [
+        ["grant_type", EXCHANGE],
+        ["subject_token", String(user.access_token)],
+        ["subject_token_type", AT_TYPE],
+        ["resource", DOWNSTREAM],
+        ["audience", AUDIENCE],
+        ["scope", "reports:read"],
+      ]).expect(200);
+      expect(decodeJwt(String(bodyOf(mixed).access_token)).payload.aud).toEqual([
+        DOWNSTREAM,
+        AUDIENCE,
+      ]);
+    });
+
+    it("varias audiencias: una no permitida rechaza todo; repetidas o de más son invalid_request", async () => {
+      const user = await userTokens();
+      const base: [string, string][] = [
+        ["grant_type", EXCHANGE],
+        ["subject_token", String(user.access_token)],
+        ["subject_token_type", AT_TYPE],
+      ];
+      const foreign = await rawExchange(svc, [
+        ...base,
+        ["audience", DOWNSTREAM],
+        ["audience", "https://evil.example.com"],
+      ]).expect(400);
+      expect(foreign.body).toMatchObject({ error: "invalid_target" });
+      expect(foreign.body).not.toHaveProperty("access_token");
+      const dup = await rawExchange(svc, [
+        ...base,
+        ["audience", DOWNSTREAM],
+        ["audience", DOWNSTREAM],
+      ]).expect(400);
+      expect(dup.body).toMatchObject({ error: "invalid_request" });
+      const many = Array.from({ length: 11 }, (_, i): [string, string] => [
+        "audience",
+        `https://a${String(i)}.example.com`,
+      ]);
+      expect((await rawExchange(svc, [...base, ...many]).expect(400)).body).toMatchObject({
+        error: "invalid_request",
+      });
+      // en token-exchange solo audience/resource se repiten: un scope repetido sigue rechazado
+      const scopeTwice = await rawExchange(svc, [
+        ...base,
+        ["scope", "openid"],
+        ["scope", "reports:read"],
+      ]).expect(400);
+      expect(scopeTwice.body).toMatchObject({ error: "invalid_request" });
+    });
+
+    it("en otros grants un audience/resource repetido sigue siendo invalid_request", async () => {
+      for (const name of ["audience", "resource"]) {
+        const res = await rawExchange(svc, [
+          ["grant_type", "client_credentials"],
+          [name, AUDIENCE],
+          [name, DOWNSTREAM],
+        ]).expect(400);
+        expect(res.body).toMatchObject({ error: "invalid_request" });
+      }
+    });
+
     it("con actor_token, el claim act identifica al actor", async () => {
       const user = await userTokens();
       const actor = await seedConfidential(t, world);

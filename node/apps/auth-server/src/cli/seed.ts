@@ -8,6 +8,9 @@
 // en producción, GUARDIAN_SEED_CONFIRM = el slug del tenant. Sin contraseña por defecto.
 // GUARDIAN_SEED_TX_TIMEOUT_MS (10000) y GUARDIAN_SEED_TX_MAX_WAIT_MS (5000) amplían la transacción
 // del seed contra una base lejana (P2028); no cambian los plazos del servidor.
+// GUARDIAN_SEED_DRY_RUN=true equivale a --dry-run (la bandera o la variable, cualquiera lo activa;
+// otro valor que no sea true/false sale con 2). Al arrancar se informa el modo y el log final dice
+// "Seed (dry-run): nada se escribió" o "Seed aplicado".
 // `captchaSites` del seed.json: sitios de captcha declarativos; las secretas de los NUEVOS van al
 // archivo GUARDIAN_SEED_SECRETS_OUT (0600), nunca a la salida.
 // `federationSources`: fuentes de login con Google/Apple; el secreto sale de una variable o archivo
@@ -27,21 +30,49 @@ import { CaptchaKeysService } from "../modules/captcha/captcha-keys.service";
 import { SourceSecretService } from "../modules/identity/source-secret.service";
 import { fileSecretsSink, SeedCaptchaConfigError } from "./seed-captcha";
 import { previewCaptchaSites, runSeed, SEED_ACTOR, type CaptchaSeedDeps } from "./seed-run";
-import { parseSeedArgs, resolveSeedPlan, SeedConfigError } from "./seed-settings";
+import { loginUiHostOf } from "../modules/captcha/site-config";
+import {
+  parseSeedArgs,
+  resolveSeedDryRun,
+  resolveSeedPlan,
+  SeedConfigError,
+} from "./seed-settings";
 
 const out = (o: object): void => {
   process.stdout.write(`${JSON.stringify(o)}\n`);
 };
 
+const DRY_RUN_DONE = "Seed (dry-run): nada se escribió";
+
 async function main(): Promise<number> {
-  const args = parseSeedArgs(process.argv.slice(2));
-  if (args === undefined) {
+  const parsed = parseSeedArgs(process.argv.slice(2));
+  if (parsed === undefined) {
     process.stderr.write(
       "Uso: guardian-seed [--file <seed.json>] [--confirm <slug>] [--secrets-out <archivo>] [--dry-run]\n",
     );
     return 2;
   }
   const env = readProcessEnv();
+  // Trampa de `node -e '...process.argv.push("--dry-run"); require(".../seed.js")'`: ahí argv queda
+  // [node, "--dry-run"] y `slice(2)` no lo ve. Pedir dry-run nunca debe terminar aplicando: se honra.
+  const strayDryRun = process.argv[1] === "--dry-run";
+  const dryRun = resolveSeedDryRun(env, { ...parsed, dryRun: parsed.dryRun || strayDryRun });
+  if (dryRun === undefined) {
+    out({
+      level: "error",
+      msg: "Configuración del seed inválida",
+      problems: ["GUARDIAN_SEED_DRY_RUN: se espera true o false"],
+    });
+    return 2;
+  }
+  const args = { ...parsed, dryRun };
+  out({
+    level: "info",
+    msg: dryRun
+      ? "Seed: modo dry-run (no escribe nada)"
+      : "Seed: modo aplicar (escribe en la base)",
+    dryRun,
+  });
   let plan;
   try {
     plan = resolveSeedPlan(env, args);
@@ -58,7 +89,8 @@ async function main(): Promise<number> {
   if (args.dryRun && !hasSites) {
     out({
       level: "info",
-      msg: "Seed (dry-run): no se escribió nada",
+      msg: DRY_RUN_DONE,
+      dryRun: true,
       tenant: plan.tenant.slug,
       admin: plan.admin.email.replace(/^(.).*(@.*)$/, "$1***$2"),
       production: plan.production,
@@ -95,6 +127,7 @@ async function main(): Promise<number> {
       captcha = {
         keys: new CaptchaKeysService(keyRing),
         sink: plan.secretsOut === undefined ? undefined : fileSecretsSink(plan.secretsOut),
+        loginUiHost: loginUiHostOf(config.oauth.loginUiUrl),
         onCommitted: async (events) => {
           for (const e of events) {
             await audit.recordSafe({
@@ -111,7 +144,7 @@ async function main(): Promise<number> {
     }
     if (args.dryRun && captcha !== undefined) {
       const captchaSites = await previewCaptchaSites(prisma, plan, captcha);
-      out({ level: "info", msg: "Seed (dry-run): no se escribió nada", captchaSites });
+      out({ level: "info", msg: DRY_RUN_DONE, dryRun: true, captchaSites });
       return 0;
     }
     const sourceSecrets = keyRing === undefined ? undefined : new SourceSecretService(keyRing);
@@ -132,7 +165,7 @@ async function main(): Promise<number> {
             },
           },
     );
-    out({ level: "info", msg: "Seed aplicado", ...report });
+    out({ level: "info", msg: "Seed aplicado", dryRun: false, ...report });
     return 0;
   } finally {
     keyRing?.onModuleDestroy();
