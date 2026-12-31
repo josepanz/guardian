@@ -21,8 +21,10 @@ import {
 import { bodyOf, type JsonObject } from "../support/http";
 import {
   AUDIENCE,
+  basic,
   decodeJwt,
   seedClient,
+  seedConfidential,
   seedWorld,
   tokenRequest,
   verifyAccessToken,
@@ -262,6 +264,43 @@ describe("canje Android", () => {
     expect(bodyOf(noPlatform).error).toBe("invalid_request");
     const noChallenge = await exchange(on, { platform: "android" }).expect(400);
     expect(bodyOf(noChallenge).error).toBe("invalid_request");
+  });
+});
+
+describe("token-exchange", () => {
+  beforeEach(() => boot());
+
+  it("un token por atestación no sirve como subject_token ni como actor_token", async () => {
+    playOk();
+    const client = await app("enforce");
+    const res = await android(client, await challengeFor(client)).expect(200);
+    const attToken = String(bodyOf(res).access_token);
+    const svc = await seedConfidential(t, world, {
+      grantTypes: ["client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange"],
+      scopes: ["catalog:read"],
+    });
+    const AT = "urn:ietf:params:oauth:token-type:access_token";
+    const send = (body: Record<string, string>) =>
+      request(t.app.getHttpServer())
+        .post("/oauth2/token")
+        .set("Authorization", basic(svc.clientId, svc.secret ?? ""))
+        .type("form")
+        .send({
+          grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+          subject_token_type: AT,
+          ...body,
+        });
+    const asSubject = await send({ subject_token: attToken }).expect(400);
+    expect(bodyOf(asSubject).error).toBe("invalid_grant");
+    const own = await tokenRequest(t, { grant_type: "client_credentials" })
+      .set("Authorization", basic(svc.clientId, svc.secret ?? ""))
+      .expect(200);
+    const asActor = await send({
+      subject_token: String(bodyOf(own).access_token),
+      actor_token: attToken,
+      actor_token_type: AT,
+    }).expect(400);
+    expect(bodyOf(asActor).error).toBe("invalid_grant");
   });
 });
 

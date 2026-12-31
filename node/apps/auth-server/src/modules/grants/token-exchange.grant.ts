@@ -74,6 +74,8 @@ export class TokenExchangeGrant extends GrantHandler {
     const own = await this.verifyOwn(subjectToken, client);
     if (own !== undefined) {
       if (own.tenantPublicId !== tenant.publicId) this.invalid("SUBJECT_TENANT_MISMATCH");
+      // Un token por atestación de app es de un cliente, no de un usuario: no se delega.
+      if (isAppAttestationToken(own)) this.invalid("SUBJECT_APP_ATTESTATION");
       subject = own.token.sub;
       sid = own.sid;
       assurance = inheritedAssurance(own);
@@ -99,6 +101,7 @@ export class TokenExchangeGrant extends GrantHandler {
       const actorClaims = await this.verifyOwn(actorToken, client);
       if (actorClaims === undefined) return this.invalid("ACTOR_TOKEN_INVALID");
       if (actorClaims.tenantPublicId !== tenant.publicId) this.invalid("ACTOR_TENANT_MISMATCH");
+      if (isAppAttestationToken(actorClaims)) this.invalid("ACTOR_APP_ATTESTATION");
       actor = actorClaims.token.sub;
     }
 
@@ -124,6 +127,11 @@ export class TokenExchangeGrant extends GrantHandler {
 }
 
 /** acr, amr y auth_time del token propio de origen, para que el token derivado no pierda el MFA. */
+/** Token emitido por el grant de atestación de app (lleva `att`). */
+function isAppAttestationToken(c: AccessClaims): boolean {
+  return c.token.claims.att !== undefined;
+}
+
 function inheritedAssurance(own: AccessClaims): {
   acr?: string;
   amr?: readonly string[];
