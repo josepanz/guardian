@@ -1,3 +1,17 @@
+## [1.15.0](https://github.com/josepanz/guardian/compare/v1.14.0...v1.15.0) (2026-12-31)
+
+### Features
+
+* **auth-server:** grant de atestación de app para tokens de cliente sin usuario ([8b6ffa7](https://github.com/josepanz/guardian/commit/8b6ffa768bace405fa46dc12a7aff9483af9d44f))
+* **auth-server:** token-exchange agrega el issuer a aud cuando el scope trae openid ([2e788ae](https://github.com/josepanz/guardian/commit/2e788ae8ce40e503dca2144ade122c71b5e4262c))
+* **auth-server:** token-exchange rechaza tokens por atestación de app ([5769879](https://github.com/josepanz/guardian/commit/5769879dadb2ef203a8f40c5139494f40a846c81))
+* **client:** estrategia appAttestation y solicitud del token por atestación de app ([823a759](https://github.com/josepanz/guardian/commit/823a759de58939deefc05cb91cee2b2c28cad443))
+* **core:** TTL mínimo configurable del access token y lectura tipada de los claims de atestación ([e145dc1](https://github.com/josepanz/guardian/commit/e145dc1188c77924d46f134d2ad2015c13668a50))
+
+### Bug Fixes
+
+* **client:** quitar regex polinomial al normalizar baseUrl; test de atributos determinista ([03f099d](https://github.com/josepanz/guardian/commit/03f099dafaae7341e73fc97a1b50a913d67a841c))
+
 ## [1.14.0](https://github.com/josepanz/guardian/compare/v1.13.0...v1.14.0) (2026-12-31)
 
 ### Features
