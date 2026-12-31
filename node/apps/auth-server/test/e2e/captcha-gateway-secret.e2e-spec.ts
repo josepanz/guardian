@@ -104,4 +104,20 @@ describe("captcha: reemplazo de la secreta del proveedor gateway", () => {
       .expect(404);
     expect(opened()).toBe("cuarta");
   });
+
+  it("POST y PATCH con gatewaySecret exigen el mismo step-up; sin él no cambian", async () => {
+    const { admin, tenant } = s.world;
+    const weak = api(t, await tokenFor(t, admin, tenant, { acr: "urn:guardian:acr:1" }));
+    const patched = await weak.patch(path(), { gatewaySecret: "no" }).expect(401);
+    expect(patched.headers["www-authenticate"]).toContain("insufficient_user_authentication");
+    const created = await weak
+      .post(s.basePath, { name: "sin-mfa", allowedHosts: ["app.example.org"], gatewaySecret: "no" })
+      .expect(401);
+    expect(created.headers["www-authenticate"]).toContain("insufficient_user_authentication");
+    expect(t.prisma.captchaSite.rows.some((r) => r.name === "sin-mfa")).toBe(false);
+    expect(opened()).toBe("cuarta");
+    // Sin secreta, el mismo token débil sigue pudiendo editar el sitio como antes.
+    await weak.patch(path(), { name: "renombrado" }).expect(200);
+    expect(row().name).toBe("renombrado");
+  });
 });
