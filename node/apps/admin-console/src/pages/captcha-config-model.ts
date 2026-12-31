@@ -482,3 +482,35 @@ function trimmed(prompts: Readonly<Record<string, string>>): Record<string, stri
       .filter(([, v]) => v !== ""),
   );
 }
+
+/** Acciones que exige el propio guardian y que resuelve su login-ui (espejo del servidor). */
+export const LOGIN_UI_ACTIONS = ["login", "register", "reset"] as const;
+
+/** Mismo criterio que el servidor: hostname exacto o `*.dominio` (nunca el apex). */
+function hostAllowed(host: string, patterns: readonly string[]): boolean {
+  const h = host.toLowerCase();
+  return patterns.some((p) =>
+    p.startsWith("*.") ? h.endsWith(p.slice(1)) && h.length > p.length - 1 : h === p,
+  );
+}
+
+/**
+ * Avisos del resguardo del login propio, ANTES de guardar (el servidor es quien rechaza, con los
+ * mismos códigos). Con `login`, `register` o `reset` exigidos el sitio lo usa la login-ui de
+ * guardian: el proveedor no puede dibujarse en la página host y los hostnames deben admitir el host
+ * de la login-ui. La consola no siempre conoce ese host: sin `loginUiHost` se devuelve el
+ * recordatorio `enforcedActions.loginUiHostCheck` en lugar de la comprobación.
+ */
+export function loginUiWarnings(
+  form: Pick<FormState, "enforced" | "providerRender">,
+  hostnames: readonly string[],
+  loginUiHost?: string,
+): string[] {
+  const actions = form.enforced.split(/[\s,]+/).filter((a) => a !== "");
+  if (!actions.some((a) => (LOGIN_UI_ACTIONS as readonly string[]).includes(a))) return [];
+  const out: string[] = [];
+  if (loginUiHost === undefined) out.push("enforcedActions.loginUiHostCheck");
+  else if (!hostAllowed(loginUiHost, hostnames)) out.push("enforcedActions.loginUiHostNotAllowed");
+  if (form.providerRender === "host") out.push("enforcedActions.providerRenderHost");
+  return out;
+}

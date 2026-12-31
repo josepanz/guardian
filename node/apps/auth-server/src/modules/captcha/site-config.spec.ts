@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { RiddleEntry } from "./captcha.types";
-import { answerRefs, validateRiddles } from "./site-config";
+import {
+  answerRefs,
+  DEFAULT_CONFIG,
+  loginUiGuardProblems,
+  loginUiHostOf,
+  validateRiddles,
+} from "./site-config";
 
 const seal = (id: string, answer: string): string => `mac(${id}:${answer})`;
 const base: RiddleEntry[] = [
@@ -74,5 +80,56 @@ describe("validateRiddles", () => {
 
   it("answerRefs es posicional", () => {
     expect(answerRefs(3)).toEqual(["r1", "r2", "r3"]);
+  });
+});
+
+describe("loginUiGuardProblems (resguardo del login propio)", () => {
+  const cfg = (enforcedActions: string[], providerRender: "frame" | "host" = "frame") => ({
+    enforcedActions,
+    widget: { ...DEFAULT_CONFIG.widget, providerRender },
+  });
+
+  it("sin acciones propias (login, register, reset) no hay nada que resguardar", () => {
+    expect(
+      loginUiGuardProblems(cfg([], "host"), ["shop.example.com"], "login.example.com"),
+    ).toEqual([]);
+    expect(
+      loginUiGuardProblems(
+        cfg(["contact", "email"], "host"),
+        ["shop.example.com"],
+        "login.example.com",
+      ),
+    ).toEqual([]);
+    expect(
+      loginUiGuardProblems(cfg(["contact", "register"]), ["shop.example.com"], "login.example.com"),
+    ).toEqual(["enforcedActions.loginUiHostNotAllowed"]);
+  });
+
+  it("exige el host de la login-ui en los hostnames (exacto o comodín) y providerRender distinto de host", () => {
+    expect(
+      loginUiGuardProblems(cfg(["login"]), ["login.example.com"], "login.example.com"),
+    ).toEqual([]);
+    expect(loginUiGuardProblems(cfg(["login"]), ["*.example.com"], "login.example.com")).toEqual(
+      [],
+    );
+    expect(
+      loginUiGuardProblems(
+        cfg(["login", "reset"], "host"),
+        ["shop.example.com"],
+        "login.example.com",
+      ),
+    ).toEqual(["enforcedActions.loginUiHostNotAllowed", "enforcedActions.providerRenderHost"]);
+    expect(
+      loginUiGuardProblems(cfg(["login"], "host"), ["login.example.com"], "login.example.com"),
+    ).toEqual(["enforcedActions.providerRenderHost"]);
+    // el comodín no cubre el apex
+    expect(loginUiGuardProblems(cfg(["login"]), ["*.example.com"], "example.com")).toEqual([
+      "enforcedActions.loginUiHostNotAllowed",
+    ]);
+  });
+
+  it("loginUiHostOf toma el hostname en minúsculas, sin puerto ni path", () => {
+    expect(loginUiHostOf("https://Login.Example.com/ui")).toBe("login.example.com");
+    expect(loginUiHostOf("http://localhost:5174")).toBe("localhost");
   });
 });

@@ -25,6 +25,7 @@ import {
   type ScoringConfig,
   type SiteConfig,
 } from "./captcha.types";
+import { hostAllowed } from "./hosts";
 
 export const DEFAULT_CONFIG: SiteConfig = {
   ladder: [
@@ -576,6 +577,35 @@ export function validateSiteConfigInput(
     events,
   };
   return { ok: true, config };
+}
+
+/** Host de la login-ui propia de guardian (`LOGIN_UI_URL`), en minúsculas y sin puerto. */
+export function loginUiHostOf(loginUiUrl: string): string {
+  return new URL(loginUiUrl).hostname.toLowerCase();
+}
+
+/** Acciones que exige el propio guardian (`@RequireCaptcha`) y que resuelve su login-ui. */
+export const LOGIN_UI_ACTIONS: readonly string[] = ["login", "register", "reset"];
+
+/**
+ * Resguardo del login propio: un sitio con `login`, `register` o `reset` en `enforcedActions` lo
+ * toma la login-ui de guardian. Para no dejar afuera a nadie exige que (1) sus hostnames admitan el
+ * host de la login-ui (si no, `frame-ancestors` del iframe la bloquea) y (2) que el proveedor no se
+ * dibuje en la página host (la CSP de la login-ui no deja scripts de terceros). Un sitio sin esas
+ * acciones (p. ej. `contact` de otro producto, verificado por `siteverify`) no tiene nada que
+ * resguardar. Devuelve códigos estables, nunca valores.
+ */
+export function loginUiGuardProblems(
+  config: Pick<SiteConfig, "enforcedActions" | "widget">,
+  allowedHosts: readonly string[],
+  loginUiHost: string,
+): string[] {
+  if (!config.enforcedActions.some((a) => LOGIN_UI_ACTIONS.includes(a))) return [];
+  const problems: string[] = [];
+  if (!hostAllowed(loginUiHost, allowedHosts))
+    problems.push("enforcedActions.loginUiHostNotAllowed");
+  if (config.widget.providerRender === "host") problems.push("enforcedActions.providerRenderHost");
+  return problems;
 }
 
 /** Actualización parcial de `scoring`: lo no enviado conserva el valor de `base`. */

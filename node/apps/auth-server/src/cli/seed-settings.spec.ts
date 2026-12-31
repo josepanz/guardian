@@ -1,4 +1,10 @@
-import { parseSeedArgs, resolveSeedPlan, SeedConfigError, type SeedArgs } from "./seed-settings";
+import {
+  parseSeedArgs,
+  resolveSeedDryRun,
+  resolveSeedPlan,
+  SeedConfigError,
+  type SeedArgs,
+} from "./seed-settings";
 
 const GOOD = "una-clave-larga-y-unica-2026";
 const env = (over: Record<string, string | undefined> = {}) => ({
@@ -35,6 +41,25 @@ describe("parseSeedArgs", () => {
   it("rechaza argumentos desconocidos o sin valor (y la contraseña nunca se pasa por argumento)", () => {
     for (const bad of [["--password", "x"], ["--file"], ["--file", "--dry-run"], ["suelto"]]) {
       expect(parseSeedArgs(bad)).toBeUndefined();
+    }
+  });
+});
+
+describe("resolveSeedDryRun", () => {
+  it("la bandera o GUARDIAN_SEED_DRY_RUN=true activan el dry-run; la variable no apaga la bandera", () => {
+    expect(resolveSeedDryRun({}, { dryRun: false })).toBe(false);
+    expect(resolveSeedDryRun({}, { dryRun: true })).toBe(true);
+    expect(resolveSeedDryRun({ GUARDIAN_SEED_DRY_RUN: "true" }, { dryRun: false })).toBe(true);
+    expect(resolveSeedDryRun({ GUARDIAN_SEED_DRY_RUN: " TRUE " }, { dryRun: false })).toBe(true);
+    expect(resolveSeedDryRun({ GUARDIAN_SEED_DRY_RUN: "false" }, { dryRun: true })).toBe(true);
+    expect(resolveSeedDryRun({ GUARDIAN_SEED_DRY_RUN: "false" }, { dryRun: false })).toBe(false);
+    expect(resolveSeedDryRun({ GUARDIAN_SEED_DRY_RUN: "" }, { dryRun: false })).toBe(false);
+  });
+
+  it("un valor que no sea true/false es error de uso (undefined: exit 2)", () => {
+    for (const v of ["1", "yes", "si", "dry"]) {
+      expect(resolveSeedDryRun({ GUARDIAN_SEED_DRY_RUN: v }, { dryRun: false })).toBeUndefined();
+      expect(resolveSeedDryRun({ GUARDIAN_SEED_DRY_RUN: v }, { dryRun: true })).toBeUndefined();
     }
   });
 });

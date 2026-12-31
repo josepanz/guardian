@@ -43,6 +43,7 @@ import {
   PROVIDER_RENDERS,
   changedSections,
   formFromConfig,
+  loginUiWarnings,
   redacted,
   riddleChanges,
   sectionsOf,
@@ -252,6 +253,9 @@ export function CaptchaConfigPage(props: {
     }
   }
 
+  // Resguardo del login propio: la consola no conoce el host de la login-ui (se sirve aparte), así
+  // que en lugar de comprobarlo recuerda revisarlo; el servidor rechaza con el código exacto.
+  const loginUiNotes = loginUiWarnings(form, site.allowedHosts);
   const rChanges = riddleChanges(initial, form);
   const before = sectionsOf(initial).values;
   const preview = changes === undefined ? "" : JSON.stringify(redacted(changes.sections), null, 2);
@@ -284,6 +288,20 @@ export function CaptchaConfigPage(props: {
           <ul>
             {problems.map((p) => (
               <li key={p}>{problemText(p)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {loginUiNotes.length > 0 && (
+        <div role="note" className="gd-warning">
+          <p>{t("captchaCfg.loginUi.warning")}</p>
+          <ul>
+            {loginUiNotes.map((p) => (
+              <li key={p}>
+                {p === "enforcedActions.loginUiHostCheck"
+                  ? t("captchaCfg.loginUi.hostCheck", { hosts: site.allowedHosts.join(", ") })
+                  : problemText(p)}
+              </li>
             ))}
           </ul>
         </div>
