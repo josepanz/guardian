@@ -45,7 +45,7 @@ async function post(
   contentType: string,
   body: string,
 ): Promise<Record<string, unknown>> {
-  const url = `${o.baseUrl.replace(/\/+$/, "")}${path}`;
+  const url = `${trimTrailingSlashes(o.baseUrl)}${path}`;
   const { protocol } = new URL(url);
   if (protocol !== "https:" && !(o.allowInsecureHttp === true && protocol === "http:")) {
     throw new Error("INSECURE_TOKEN_URL");
@@ -151,4 +151,11 @@ export function appAttestation(o: AppAttestationOptions): AuthStrategy {
       cached = undefined;
     },
   };
+}
+
+/** Quita las barras finales sin regex (evita backtracking con entradas largas). */
+function trimTrailingSlashes(s: string): string {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 47) end--;
+  return s.slice(0, end);
 }
