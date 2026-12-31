@@ -58,8 +58,10 @@ services:
       # en Render y copia el rango (CIDR angosto) que ves como origen de la conexion (docs/guide/03, cap. 3.20).
       # Nunca 0.0.0.0/0. Si queda VACIO el servidor no confia en X-Forwarded-For: todos los usuarios llegan con
       # la IP del balanceador, comparten el mismo limite de intentos de login y un solo atacante bloquea a todos.
+      # Render pone Cloudflare delante: sumale la palabra `cloudflare` (expande sus rangos publicados), si no
+      # la IP "del cliente" es la del edge de Cloudflare y el bindIp del captcha falla con ip_mismatch.
       - key: TRUSTED_PROXIES
-        sync: false # 10.0.0.0/8 (EJEMPLO: reemplazalo por lo medido)
+        sync: false # 10.0.0.0/8,cloudflare (EJEMPLO: reemplaza 10.0.0.0/8 por lo medido)
       # Heap de V8 para ~512 MB (viene en la imagen; se deja explicito para poder ajustarlo).
       - key: NODE_OPTIONS
         value: --max-old-space-size=320

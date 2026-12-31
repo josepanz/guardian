@@ -11,6 +11,7 @@ import { buildStartupConfig, buildUiConfig, standaloneKeys } from "./standalone.
 import { buildMfaConfig, buildNotificationsConfig, mfaNotifyKeys } from "./mfa-notify.schema";
 import { CLAIM_NAME, isReservedClaim } from "../../common/reserved-claims";
 import type { AppConfig, MasterKeyProviderName, NodeEnv, SigningAlgorithm } from "./app-config";
+import { expandTrustedProxies } from "./cloudflare-ranges";
 
 const range = (r: Range): Joi.NumberSchema => Joi.number().integer().min(r.min).max(r.max);
 
@@ -309,7 +310,8 @@ export function parseEnv(input: RawEnv): AppConfig {
   const provider = env.MASTER_KEY_PROVIDER as MasterKeyProviderName;
   const allowEnvInProduction = env.MASTER_KEY_ALLOW_ENV_IN_PRODUCTION === true;
 
-  const trustedProxies = csv(str("TRUSTED_PROXIES") ?? "");
+  // `cloudflare` expande los rangos publicados de Cloudflare (Render y otros PaaS lo ponen delante).
+  const trustedProxies = expandTrustedProxies(csv(str("TRUSTED_PROXIES") ?? ""));
   if (!trustedProxies.every(validCidrOrIp)) problems.push("TRUSTED_PROXIES: IP o CIDR inválido");
 
   const corsAllowedOrigins = csv(str("CORS_ALLOWED_ORIGINS") ?? "");
