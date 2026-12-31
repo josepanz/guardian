@@ -50,17 +50,25 @@ describe.skipIf(url === undefined)("migraciones sobre PostgreSQL real", () => {
     }
   });
 
-  it("audit_event es append-only en la base: UPDATE y DELETE fallan", async () => {
-    const found = await prisma.$queryRaw<
-      { n: bigint }[]
-    >`SELECT count(*)::bigint AS n FROM audit_event`;
-    // Sin filas no hay qué mutar: el trigger se prueba igual porque dispara por sentencia o fila.
-    await expect(prisma.$executeRawUnsafe("DELETE FROM audit_event")).rejects.toThrow(
-      /append-only/,
+  it("audit_event es append-only en la base: UPDATE, DELETE y TRUNCATE fallan", async () => {
+    // El trigger de UPDATE/DELETE es FOR EACH ROW: sobre una tabla vacía no dispara. Para no depender
+    // de que otro test haya escrito antes, cada intento corre en una transacción propia que inserta
+    // una fila de prueba y siempre termina en rollback (la cadena real no se toca).
+    const scope = "scope:int-spec-append-only";
+    const insert = `INSERT INTO audit_event (id, public_id, scope, seq, at, actor, action, outcome, prev_hash, hash, master_key_version)
+      VALUES (gen_random_uuid(), 'int-spec-append-only', '${scope}', 1, now(), 'int-spec', 'TEST', 'success', '', '', 1)`;
+    const attempt = (sql: string): Promise<unknown> =>
+      prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(insert);
+        await tx.$executeRawUnsafe(sql);
+        throw new Error("la base aceptó la mutación (falta el trigger de solo-inserción)");
+      });
+    await expect(attempt(`DELETE FROM audit_event WHERE scope = '${scope}'`)).rejects.toThrow(
+      /es append-only/,
     );
     await expect(
-      prisma.$executeRawUnsafe("UPDATE audit_event SET action = action"),
-    ).rejects.toThrow(/append-only/);
-    expect(found).toHaveLength(1);
+      attempt(`UPDATE audit_event SET action = action WHERE scope = '${scope}'`),
+    ).rejects.toThrow(/es append-only/);
+    await expect(attempt("TRUNCATE audit_event")).rejects.toThrow(/es append-only/);
   });
 });
