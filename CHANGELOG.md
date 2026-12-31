@@ -1,3 +1,16 @@
+## [1.14.0](https://github.com/josepanz/guardian/compare/v1.13.0...v1.14.0) (2026-12-31)
+
+### Features
+
+* **admin-console:** cargar y reemplazar la secreta del proveedor gateway ([e26cb4e](https://github.com/josepanz/guardian/commit/e26cb4eeb985d2cd0a6522dba5688460af2d8144))
+* **auth-server:** endpoint con step-up para reemplazar la secreta del proveedor gateway ([80a3ed8](https://github.com/josepanz/guardian/commit/80a3ed8dc301bc0c34fb76e80be9af581ba390c4))
+* **captcha-widget:** tema, tamaño e idioma del proveedor en la página host ([b1561f9](https://github.com/josepanz/guardian/commit/b1561f91483204117338c840a55936d77ae67ea5))
+* **seed:** plazos configurables de la transacción del seed ([8e3a79f](https://github.com/josepanz/guardian/commit/8e3a79f42a15aa251f2ea7dd0c5b55e59a40ec1d))
+
+### Bug Fixes
+
+* **auth-server:** POST y PATCH de captcha-sites exigen step-up cuando traen gatewaySecret ([70f3eb2](https://github.com/josepanz/guardian/commit/70f3eb263c7b4accb21154b015eef34b56fbc125))
+
 ## [1.13.0](https://github.com/josepanz/guardian/compare/v1.12.1...v1.13.0) (2026-12-30)
 
 ### Features
