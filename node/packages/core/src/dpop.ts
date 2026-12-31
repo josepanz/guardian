@@ -1,9 +1,15 @@
 // DPoP (RFC 9449): verificación de la prueba de posesión. Patrón: verificador puro — valida la
 // firma con la JWK del propio header, `htm`/`htu`, antigüedad (`iat`), `ath` y calcula el
 // thumbprint (`jkt`) para el claim `cnf`. El anti-replay (`jti` de un solo uso) es del llamador,
-// que tiene el store compartido.
-import { createPublicKey } from "node:crypto";
-import { b64uDecode, utf8 } from "./bytes.js";
+// que tiene el store compartido. Del lado del cliente, `createDpopSigner` firma las pruebas.
+import {
+  createPublicKey,
+  generateKeyPairSync,
+  randomBytes,
+  sign,
+  type KeyObject,
+} from "node:crypto";
+import { b64uDecode, b64uEncode, utf8 } from "./bytes.js";
 import { fail } from "./errors.js";
 import { jwkThumbprint } from "./gkb.js";
 import { isJsonObject, parseStrictJsonBytes } from "./json.js";
@@ -100,4 +106,69 @@ function safeHtu(raw: string): string {
   } catch {
     return fail("DPOP_BAD_HTU");
   }
+}
+
+export interface DpopProofInput {
+  /** Método HTTP en mayúsculas. */
+  readonly htm: string;
+  /** URL absoluta del endpoint, sin query ni fragmento. */
+  readonly htu: string;
+  /** Nonce que pidió el servidor (`DPoP-Nonce`), si lo pidió. */
+  readonly nonce?: string;
+  /** SHA-256 base64url del access token, para requests a recursos. */
+  readonly ath?: string;
+}
+
+/**
+ * Firmante de pruebas DPoP del cliente. Patrón: strategy — `createDpopSigner` es la implementación por
+ * defecto (ES256 en memoria); una app con la clave en hardware (Keystore / Secure Enclave) implementa
+ * esta misma interfaz. La clave privada nunca sale del firmante.
+ */
+export interface DpopSigner {
+  /** Thumbprint JWK (RFC 7638) de la clave pública: el `cnf.jkt` que llevará el token. */
+  readonly jkt: string;
+  /** Firma una prueba nueva (jti aleatorio, iat actual). */
+  proof(input: DpopProofInput): Promise<string>;
+}
+
+export interface CreateDpopSignerOptions {
+  /** Clave privada EC P-256; sin ella se genera una efímera (vive lo que vive el proceso). */
+  readonly privateKey?: KeyObject;
+  /** Reloj en segundos Unix (pruebas). */
+  readonly now?: () => number;
+}
+
+/** Firmante DPoP ES256 (P-256). Lanza `DPOP_KEY_NOT_P256` con otra clave. */
+export function createDpopSigner(o: CreateDpopSignerOptions = {}): DpopSigner {
+  const privateKey = o.privateKey ?? generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey;
+  if (
+    privateKey.type !== "private" ||
+    privateKey.asymmetricKeyType !== "ec" ||
+    privateKey.asymmetricKeyDetails?.namedCurve !== "prime256v1"
+  ) {
+    return fail("DPOP_KEY_NOT_P256");
+  }
+  const pub = createPublicKey(privateKey).export({ format: "jwk" });
+  const jwk = { kty: "EC", crv: "P-256", x: String(pub.x), y: String(pub.y) };
+  const now = o.now ?? ((): number => Math.floor(Date.now() / 1000));
+  const header = b64uEncode(utf8(JSON.stringify({ typ: DPOP_TYP, alg: "ES256", jwk })));
+  return {
+    jkt: jwkThumbprint(jwk).thumbprint,
+    proof: (input) => {
+      const payload = {
+        htm: input.htm,
+        htu: input.htu,
+        iat: now(),
+        jti: b64uEncode(randomBytes(16)),
+        ...(input.nonce === undefined ? {} : { nonce: input.nonce }),
+        ...(input.ath === undefined ? {} : { ath: input.ath }),
+      };
+      const signingInput = `${header}.${b64uEncode(utf8(JSON.stringify(payload)))}`;
+      const sig = sign("sha256", utf8(signingInput), {
+        key: privateKey,
+        dsaEncoding: "ieee-p1363",
+      });
+      return Promise.resolve(`${signingInput}.${b64uEncode(sig)}`);
+    },
+  };
 }

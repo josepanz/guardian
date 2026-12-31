@@ -40,6 +40,7 @@ export class AppAttestationChallengeIssuer {
       throw new NativeLoginError("unauthorized_client", 403, "ATTEST_CHALLENGE_DENIED");
     }
     await this.limiter.client("challenge", client.id);
+    await this.limiter.guard(client.id, ip);
     return {
       challenge: this.challenges.issue(client.id),
       expires_in: APP_ATTESTATION_CHALLENGE_TTL_SECONDS,

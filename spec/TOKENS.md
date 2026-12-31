@@ -65,6 +65,8 @@ Token de cliente sin usuario para una app nativa pública que prueba su integrid
 - TTL de 60 a 900 segundos (600 por defecto).
 - Un resource server que confíe en la atestación MUST exigir `att_verdict = "pass"`.
 - `att` y `att_verdict` son claims reservados.
+- Con una prueba DPoP válida en el canje, el token MUST quedar ligado (`cnf.jkt`) como en cualquier grant.
+- El freno por cliente MUST contar solo canjes rechazados y, agotado, MUST NOT rechazar a las IPs sin fallos recientes para ese cliente (un cupo compartido de intentos permitiría negar el servicio a todas las instalaciones).
 
 ## 2. Refresh token
 
@@ -137,6 +139,7 @@ La cookie `__Host-gdn_sso` es la sesión de navegador del servidor de autorizaci
 - El token CSRF no incluye versión: se verifica contra todas las versiones válidas de `csrf`.
 - Sin `Origin` se acepta solo `Sec-Fetch-Site: same-origin`; las navegaciones (`none`) no son escrituras cross-site y no aplican a métodos no seguros con cookie.
 - `HMAC(SK("refresh"), token)` usa `LP(token)` como mensaje y `SK("refresh", v, [])` sin segmentos.
+- `aud` con varias audiencias en token-exchange (RFC 8693 §2.1, `audience`/`resource` repetidos): todas MUST estar registradas en el cliente (si una no, se rechaza todo con `invalid_target`); el `scope` es único para todas, y si `aud` nombra más de un recurso registrado el token MUST NOT llevar `permissions`. Ningún otro grant ni parámetro admite repetidos (RFC 6749 §3.1).
 
 ## 8. Vectores
 

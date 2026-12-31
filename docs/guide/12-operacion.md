@@ -271,6 +271,20 @@ patches:
 
 `BeforeHookCreation` recrea el Job en cada sync (un Job es inmutable); con `HookSucceeded` se limpia al terminar bien.
 
+### Simular el seed (dry-run) sin shell
+
+Antes de aplicar un `seed.json` nuevo contra una base real, simulalo. El modo lo deciden la bandera `--dry-run` **o** la variable `GUARDIAN_SEED_DRY_RUN=true` (cualquiera de las dos lo activa; `GUARDIAN_SEED_DRY_RUN` con otro valor que no sea `true`/`false` sale con exit 2 sin tocar nada):
+
+| Dónde                                                            | Cómo                                                                                                                                  |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| PaaS sin shell (job one-shot de Render, Railway, Fly, Cloud Run) | Variable `GUARDIAN_SEED_DRY_RUN=true` en el job y comando `node dist/cli/seed.js`. Para aplicar, quitá la variable y volvé a correrlo |
+| Docker                                                           | `docker run --rm ... --entrypoint /nodejs/bin/node <imagen> dist/cli/seed.js --dry-run` (o `-e GUARDIAN_SEED_DRY_RUN=true`)           |
+| Kubernetes / Argo CD                                             | `GUARDIAN_SEED_DRY_RUN: "true"` en el `env` del Job (por ejemplo en un overlay de prueba)                                             |
+
+Leé la salida: la **primera** línea dice el modo (`"dryRun":true` = simulación) y la **última** lo confirma (`"Seed (dry-run): nada se escribió"` frente a `"Seed aplicado"`). Si la primera línea dice `"dryRun":false`, va a escribir.
+
+No uses `node -e 'process.argv.push("--dry-run"); require("/app/dist/cli/seed.js")'`: con `-e` no hay script en `argv[1]`, así que el `--dry-run` empujado queda en la posición 1 y la CLI lee desde la 2. En versiones anteriores a 1.16.0 eso **aplicaba el seed de verdad**; desde 1.16.0 la CLI lo detecta y lo trata como dry-run, pero la forma soportada es la bandera después del script o la variable.
+
 ## 12.4 Auditoría y verificación de cadenas
 
 Hay dos registros append-only y encadenados:

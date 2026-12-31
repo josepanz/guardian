@@ -2,7 +2,7 @@
 import { generateKeyPairSync, createPublicKey, sign, type KeyObject } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { b64uEncode } from "../src/bytes.js";
-import { verifyDpopProof } from "../src/dpop.js";
+import { createDpopSigner, verifyDpopProof } from "../src/dpop.js";
 import { KeyRing } from "../src/gkd.js";
 import {
   clientSecretHash,
@@ -66,6 +66,37 @@ function ec(): { privateKey: KeyObject; jwk: PublicJwk } {
     jwk: { ...publicKey.export({ format: "jwk" }), kid: "k1", alg: "ES256" } as PublicJwk,
   };
 }
+
+describe("createDpopSigner", () => {
+  it("firma pruebas que el verificador acepta, con nonce y ath, y jti distinto cada vez", async () => {
+    const signer = createDpopSigner({ now: () => now });
+    const url = "https://auth.example.com/oauth2/token";
+    const p1 = await signer.proof({ htm: "POST", htu: url, nonce: "n-1" });
+    const p2 = await signer.proof({ htm: "POST", htu: url });
+    const v1 = verifyDpopProof({ proof: p1, method: "POST", url, now });
+    expect(v1.jkt).toBe(signer.jkt);
+    expect(v1.jti).not.toBe(verifyDpopProof({ proof: p2, method: "POST", url, now }).jti);
+    const payload = JSON.parse(
+      Buffer.from(p1.split(".")[1] ?? "", "base64url").toString("utf8"),
+    ) as Record<string, unknown>;
+    expect(payload.nonce).toBe("n-1");
+    const at = "token-de-prueba";
+    const api = "https://api.example.com/datos";
+    const p3 = await signer.proof({ htm: "GET", htu: api, ath: sha256B64u(at) });
+    expect(verifyDpopProof({ proof: p3, method: "GET", url: api, now, accessToken: at }).jkt).toBe(
+      signer.jkt,
+    );
+  });
+
+  it("solo acepta claves privadas P-256", () => {
+    const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+    expect(() => createDpopSigner({ privateKey: rsa })).toThrow(code("DPOP_KEY_NOT_P256"));
+    const p384 = generateKeyPairSync("ec", { namedCurve: "P-384" }).privateKey;
+    expect(() => createDpopSigner({ privateKey: p384 })).toThrow(code("DPOP_KEY_NOT_P256"));
+    const ec = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey;
+    expect(createDpopSigner({ privateKey: ec }).jkt).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  });
+});
 
 describe("verifyJwtWithJwks", () => {
   const k = ec();

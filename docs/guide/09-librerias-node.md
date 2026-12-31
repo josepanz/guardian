@@ -302,6 +302,7 @@ Los access tokens de guardian son JWT `typ: at+jwt` con claims obligatorios (`is
 | `pkceS256Challenge`, `pkceS256Verify`                             | PKCE S256                                                                                              |
 | `generateClientSecret`, `clientSecretHash`, `clientSecretMatches` | Secretos `gcs1_...` y su hash con clave                                                                |
 | `verifyDpopProof`                                                 | Prueba de posesión DPoP (RFC 9449)                                                                     |
+| `createDpopSigner`                                                | Firma pruebas DPoP del lado del cliente (ES256, P-256); interfaz `DpopSigner` para claves en hardware  |
 
 Opciones de `createRemoteJwksVerifier` (`RemoteJwksOptions`):
 
@@ -1044,18 +1045,42 @@ Con `anyOf`/`allOf`/`protect` la hoja acepta los mismos campos: `leaf({ audience
 
 `request` acepta `method` (default `GET`), `headers` y `body` (cualquier cuerpo de `fetch`: string, bytes, `URLSearchParams`, `FormData`, `Blob`). Reintenta ante error de red y 429/502/503/504; un 401 con credencial cacheada se reintenta **una** vez tras invalidarla. No sigue redirecciones (`redirect: "error"`) y rechaza una ruta que cambie el host (`CROSS_ORIGIN_PATH`, anti-SSRF). Errores: `INSECURE_BASE_URL`, `REQUEST_FAILED`.
 
-| Estrategia                                 | Qué hace                                                                                                                                                                                                                                                                                    |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `none()`                                   | No agrega credenciales                                                                                                                                                                                                                                                                      |
-| `basic(clientId, secret)`                  | `Authorization: Basic` (el `clientId` no puede contener `:`)                                                                                                                                                                                                                                |
-| `apiKey(key, header = "x-api-key")`        | API key GAK-1                                                                                                                                                                                                                                                                               |
-| `bearer(token \| () => string)`            | Bearer fijo o proveedor (p. ej. leído de un gestor de secretos)                                                                                                                                                                                                                             |
-| `clientCredentials(opts)`                  | OAuth `client_credentials`: `tokenUrl`, `clientId`, `clientSecret`, `scope?`, `audience?`, `authMethod?` (`basic` o `post`, default `basic`), `refreshSkewSeconds?` (30), `fetch?`, `timeoutMs?` (5000), `allowInsecureHttp?`. Caché y renovación antes de vencer, single-flight            |
-| `appAttestation(opts)`                     | Grant de [atestación de app](05-flujos.md#521-grant-de-atestación-de-app): `baseUrl`, `clientId`, `prove(challenge)`, `scope?`, `audience?`, `refreshSkewSeconds?` (30), `fetch?`, `timeoutMs?`, `allowInsecureHttp?`. Caché y single-flight. Sin caché: `requestAppAttestationToken(opts)` |
-| `grs1({ kid, key, signedHeaders?, now? })` | Firma GRS-1 del cuerpo crudo de cualquier content-type; `key` es un `GrsSignKey`                                                                                                                                                                                                            |
-| `composite(a, b, ...)`                     | Combina estrategias (p. ej. `apiKey` + `grs1`); dos que escriban `authorization` fallan (`CONFLICTING_AUTH_STRATEGIES`)                                                                                                                                                                     |
+| Estrategia                                 | Qué hace                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `none()`                                   | No agrega credenciales                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `basic(clientId, secret)`                  | `Authorization: Basic` (el `clientId` no puede contener `:`)                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `apiKey(key, header = "x-api-key")`        | API key GAK-1                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `bearer(token \| () => string)`            | Bearer fijo o proveedor (p. ej. leído de un gestor de secretos)                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `clientCredentials(opts)`                  | OAuth `client_credentials`: `tokenUrl`, `clientId`, `clientSecret`, `scope?`, `audience?`, `authMethod?` (`basic` o `post`, default `basic`), `refreshSkewSeconds?` (30), `fetch?`, `timeoutMs?` (5000), `allowInsecureHttp?`. Caché y renovación antes de vencer, single-flight                                                                                                                                                                                |
+| `appAttestation(opts)`                     | Grant de [atestación de app](05-flujos.md#521-grant-de-atestación-de-app): `baseUrl`, `clientId`, `prove(challenge)` (en iOS puede devolver `clientDataHash`, que viaja como `client_data_hash`), `scope?`, `audience?`, `dpop?` (un `DpopSigner`: token ligado y `Authorization: DPoP` con prueba por request), `refreshSkewSeconds?` (30), `fetch?`, `timeoutMs?`, `allowInsecureHttp?`. Caché y single-flight. Sin caché: `requestAppAttestationToken(opts)` |
+| `grs1({ kid, key, signedHeaders?, now? })` | Firma GRS-1 del cuerpo crudo de cualquier content-type; `key` es un `GrsSignKey`                                                                                                                                                                                                                                                                                                                                                                                |
+| `composite(a, b, ...)`                     | Combina estrategias (p. ej. `apiKey` + `grs1`); dos que escriban `authorization` fallan (`CONFLICTING_AUTH_STRATEGIES`)                                                                                                                                                                                                                                                                                                                                         |
 
 Errores de `clientCredentials`: `TOKEN_ENDPOINT_UNREACHABLE`, `TOKEN_REQUEST_FAILED`, `TOKEN_RESPONSE_INVALID`, `INSECURE_TOKEN_URL`.
+
+**DPoP en `appAttestation`** (desde 1.16.0). Con `dpop: createDpopSigner()` (de `@josepanz/guardian-core`, reexportado acá) el canje lleva la cabecera `DPoP` (`htm: POST`, `htu` = URL del token endpoint), el token sale ligado (`cnf.jkt`) y cada request saliente va con `Authorization: DPoP <token>` y una prueba nueva con `ath`. Si el servidor responde `use_dpop_nonce` con `DPoP-Nonce`, el canje se reintenta **una** vez con ese nonce. Con `dpop`, una respuesta que no sea `token_type: DPoP` es `TOKEN_RESPONSE_INVALID` (no se acepta un token sin ligar). `createDpopSigner({ privateKey? })` usa una clave EC P-256 (efímera si no se pasa; otra curva es `DPOP_KEY_NOT_P256`); una app con la clave en hardware implementa la interfaz `DpopSigner` (`jkt` y `proof({ htm, htu, nonce?, ath? })`). Los nonces DPoP que pida un **resource server** no se manejan todavía: la estrategia firma sin nonce.
+
+```ts
+import {
+  appAttestation,
+  createClient,
+  createDpopSigner,
+  type AppAttestationProof,
+} from "@josepanz/guardian-client";
+
+// La da la app: Play Integrity (Android) o App Attest (iOS) sobre el desafío.
+declare function nativeAttestation(challenge: string): Promise<AppAttestationProof>;
+
+const catalog = createClient({
+  baseUrl: "https://api.example.com",
+  auth: appAttestation({
+    baseUrl: "https://auth.example.com",
+    clientId: "app-oficial",
+    prove: (challenge) => nativeAttestation(challenge), // Play Integrity / App Attest de la app
+    dpop: createDpopSigner(),
+  }),
+});
+```
 
 ### Ejemplo punta a punta: servicio M2M
 
