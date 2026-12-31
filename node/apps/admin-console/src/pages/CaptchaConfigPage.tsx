@@ -35,6 +35,7 @@ import {
   CLICK_MODES,
   KINDS,
   LOCAL_KINDS,
+  MIN_VERIFYING_MAX,
   ON_SUSPENDED,
   SIGNAL_WEIGHTS,
   WIDGET_MODES,
@@ -505,6 +506,52 @@ export function CaptchaConfigPage(props: {
                 set({ providerRender: e.target.value });
               }}
             />
+            <Field
+              label={t("captchaCfg.minVerifyingMs")}
+              help={t("help.captcha.minVerifyingMs")}
+              type="number"
+              min={0}
+              max={MIN_VERIFYING_MAX}
+              step={100}
+              value={form.minVerifyingMs}
+              disabled={ro}
+              onChange={(e) => {
+                set({ minVerifyingMs: e.target.value });
+              }}
+            />
+            <fieldset className="gd-fieldset">
+              <legend>{t("captchaCfg.footer")}</legend>
+              <p className="gd-hint">{t("captchaCfg.footer.hint")}</p>
+              <Field
+                label={t("captchaCfg.footerText")}
+                maxLength={60}
+                value={form.footerText}
+                disabled={ro}
+                onChange={(e) => {
+                  set({ footerText: e.target.value });
+                }}
+              />
+              <Field
+                label={t("captchaCfg.footerLinkText")}
+                maxLength={30}
+                value={form.footerLinkText}
+                disabled={ro}
+                onChange={(e) => {
+                  set({ footerLinkText: e.target.value });
+                }}
+              />
+              <Field
+                label={t("captchaCfg.footerLinkUrl")}
+                type="url"
+                maxLength={300}
+                placeholder="https://example.com/privacidad"
+                value={form.footerLinkUrl}
+                disabled={ro}
+                onChange={(e) => {
+                  set({ footerLinkUrl: e.target.value });
+                }}
+              />
+            </fieldset>
           </Section>
 
           <Section title={t("captchaCfg.suspended")}>

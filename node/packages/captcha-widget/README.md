@@ -45,6 +45,8 @@ Desde 1.13.0: render implícito con `data-callback`, `data-error-callback`, `dat
 
 Desde 1.14.0, con `providerRender: "host"` el proveedor recibe `theme`, `providerSize` (`provider-size`: `normal`, `compact`, `flexible`) y el idioma de `locale`; `setTheme(theme)` cambia el tema sin remontar el widget.
 
+Próxima versión: tarjeta sobria con los estados "verificando" (spinner del color `primary`) y "completo" (escudo con check que se dibuja), región `aria-live`, respeto de `prefers-reduced-motion`, tiempo mínimo visible por sitio (`widget.minVerifyingMs`, el token llega al terminar la animación) y pie opcional por sitio (`widget.footer`, texto plano y enlace `https`; el `sandbox` del iframe suma `allow-popups` para abrirlo). `locale` acepta etiquetas BCP 47 y se envía solo el idioma base (`es-PY` → `es`). Textos: es "Verificando que no seas un robot" / "Verificación completa", en "Verifying you are human" / "Verification complete", pt "Verificando que você não é um robô" / "Verificação concluída". Detalle en [`docs/guide/09-librerias-node.md`](../../../docs/guide/09-librerias-node.md), sección 9.7.
+
 ## Exports
 
 - `.`: `CaptchaWidget`, `defineGuardianCaptcha`, `GuardianCaptchaElement`, `createApi`, `solvePow`, helpers del protocolo del iframe.
@@ -63,7 +65,7 @@ El widget acepta los mismos tokens que el branding (ver [`docs/THEMING.md`](../.
 | Atributo  | Valores                 | Efecto                                                |
 | --------- | ----------------------- | ----------------------------------------------------- |
 | `theme`   | `light`, `dark`, `auto` | Modo del iframe (`auto` sigue `prefers-color-scheme`) |
-| `primary` | `#RRGGBB`               | Color del handle del slider y del botón               |
+| `primary` | `#RRGGBB`               | Color del handle del slider, del botón y del spinner  |
 | `radius`  | entero 0 a 24 (px)      | Radio de borde de los controles                       |
 
 ```html

@@ -132,6 +132,63 @@ describe("captcha: pantalla de configuración", () => {
     });
   });
 
+  it("widget: tiempo mínimo de verificando y pie viajan en la sección widget", async () => {
+    const { patches } = setup();
+    await ready();
+    expect(screen.getByLabelText("Tiempo mínimo de «verificando» (ms)")).toHaveValue(800);
+    await change("Tiempo mínimo de «verificando» (ms)", "1200");
+    await userEvent.type(
+      screen.getByLabelText("Texto del pie (hasta 60 caracteres)"),
+      "Protegido por Example",
+    );
+    await userEvent.type(
+      screen.getByLabelText("Texto del enlace (hasta 30 caracteres)"),
+      "Privacidad",
+    );
+    await userEvent.type(
+      screen.getByLabelText("URL del enlace (https)"),
+      "https://example.com/privacidad",
+    );
+    await confirm("pie");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar y guardar" }));
+    await screen.findByText("Configuración guardada (versión 8).");
+    expect(patches()[0]?.body).toEqual({
+      reason: "pie",
+      config: {
+        widget: {
+          mode: "managed",
+          providerRender: "frame",
+          minVerifyingMs: 1200,
+          footer: {
+            text: "Protegido por Example",
+            linkText: "Privacidad",
+            linkUrl: "https://example.com/privacidad",
+          },
+        },
+      },
+    });
+  });
+
+  it("widget: pie con enlace http o sin texto del enlace da error local, sin request", async () => {
+    const { patches } = setup();
+    await ready();
+    await userEvent.type(screen.getByLabelText("Texto del pie (hasta 60 caracteres)"), "Hola");
+    await userEvent.type(screen.getByLabelText("URL del enlace (https)"), "http://example.com");
+    await confirm();
+    expect(
+      await screen.findByText(
+        "La URL del enlace debe ser https, sin usuario ni contraseña y de hasta 300 caracteres.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("El enlace del pie necesita texto y URL juntos.")).toBeInTheDocument();
+    await change("Tiempo mínimo de «verificando» (ms)", "5000");
+    await confirm();
+    expect(
+      await screen.findByText("El tiempo mínimo de «verificando» va de 0 a 3000 ms."),
+    ).toBeInTheDocument();
+    expect(patches()).toHaveLength(0);
+  });
+
   it("el motivo es obligatorio", async () => {
     const { patches } = setup();
     await ready();

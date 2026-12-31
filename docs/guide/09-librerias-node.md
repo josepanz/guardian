@@ -1394,7 +1394,7 @@ Opciones (`WidgetOptions`; en el web component son atributos):
 | `sitekey` / `sitekey`              | `string`                        | obligatoria                         | Sitekey del sitio (se crea en la admin-console o por API) |
 | `baseUrl` / `base-url`             | `string`                        | origen de la página (web component) | Origen del servidor de captcha                            |
 | `action` / `action`                | `string`                        | —                                   | Etiqueta de la acción (queda en el token)                 |
-| `locale` / `locale`                | `string`                        | del servidor                        | Idioma                                                    |
+| `locale` / `locale`                | `string` (BCP 47)               | del servidor                        | Idioma; se envía solo el base (`es-PY` → `es`)            |
 | `theme` / `theme`                  | `light`, `dark`, `auto`         | —                                   | Modo del iframe                                           |
 | `providerSize` / `provider-size`   | `normal`, `compact`, `flexible` | la del proveedor                    | Tamaño del proveedor externo con `providerRender: "host"` |
 | `primary` / `primary`              | `#RRGGBB`                       | —                                   | Color principal (valores inválidos se ignoran)            |
@@ -1404,6 +1404,22 @@ Opciones (`WidgetOptions`; en el web component son atributos):
 | `onInteractive`                    | `(needed) => void`              | —                                   | El captcha necesita a la persona (o dejó de necesitarla)  |
 
 Los tokens de tema son los mismos que los del branding; ver [THEMING.md](../THEMING.md). El tema se valida en el widget, en el servidor y en el iframe, y se aplica solo por CSSOM.
+
+### Estados "verificando" y "completo", pie e idioma
+
+Sin casilla (por ejemplo `clickMode: "never"` con PoW en el escalón 0) el iframe muestra una **tarjeta sobria**: base neutra (blanca con borde gris suave en claro; gris muy oscuro con borde tenue en oscuro), bordes según `radius`.
+
+- **Verificando**: spinner fino del color `primary` y "Verificando que no seas un robot" (en: "Verifying you are human"; pt: "Verificando que você não é um robô").
+- **Completo**: escudo con check en verde suave (SVG en línea, sin recursos externos), con una transición corta (≈280 ms) en la que el check se dibuja, y "Verificación completa" (en: "Verification complete"; pt: "Verificação concluída").
+- El texto de estado vive en una región `aria-live="polite"` que se conserva entre ambos estados; los íconos son `aria-hidden`.
+- Con `prefers-reduced-motion: reduce` el spinner queda estático y el cambio a completo es directo.
+- Los estilos van solo por CSSOM y Web Animations (la CSP del iframe es `default-src 'none'` y `style-src 'self'`, sin estilos en línea).
+
+**Tiempo mínimo visible.** El estado verificando dura al menos `widget.minVerifyingMs` del sitio (0 a 3000 ms, default 800; ver [4b §8](04b-api-administracion.md)), también con reduced-motion (evita el parpadeo). El token se entrega a tu página **al terminar la transición**: `callback` / `onToken` llega cuando el iframe ya muestra "completo", así tu UI y la del widget coinciden. En modo `invisible` no hay espera. Con la casilla, el mínimo se cuenta desde el click y el estado final sigue siendo la casilla marcada.
+
+**Pie opcional.** Si el sitio define `widget.footer` (apagado por defecto), debajo aparece en pequeño y gris, por ejemplo "Protegido por Example · Privacidad", con el enlace en una pestaña nueva (`target="_blank"`, `rel="noopener noreferrer"`). Es texto plano validado en el servidor y otra vez en el iframe (nunca HTML del integrador); el enlace solo admite `https`. Para que el enlace abra, el iframe necesita `allow-popups` en su `sandbox`: lo agrega el widget desde esta versión (uno anterior muestra el pie, pero el navegador bloquea el enlace).
+
+**Idioma.** El widget (iframe, web component, React y headless) manda solo el idioma base de `locale` (`es-PY` → `es`, `pt_BR` → `pt`); una etiqueta inválida no se envía y rige `defaultLocale` del sitio. El servidor acepta también `xx-YY` / `xx_YY` de widgets anteriores y los normaliza. Todos los textos del iframe usan el idioma efectivo: el del pedido si el widget lo sabe mostrar (es, en, pt), si no el `defaultLocale` del sitio, y recién después inglés.
 
 ### Límite de volumen (429) y rechazo del failover
 

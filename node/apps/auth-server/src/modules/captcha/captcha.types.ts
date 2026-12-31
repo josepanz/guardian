@@ -140,6 +140,22 @@ export interface ScoringConfig {
   readonly solveTooFast: number;
 }
 
+/** Pie opcional del widget: texto plano y, opcionalmente, un enlace `https`. */
+export interface WidgetFooter {
+  readonly text: string;
+  readonly linkText?: string;
+  readonly linkUrl?: string;
+}
+
+export interface WidgetConfig {
+  readonly mode: WidgetMode;
+  readonly providerRender: ProviderRender;
+  /** Tiempo mínimo visible del estado "verificando" (0..3000 ms). */
+  readonly minVerifyingMs: number;
+  /** Pie bajo la tarjeta del widget (`null`: sin pie). */
+  readonly footer: WidgetFooter | null;
+}
+
 export interface SiteConfig {
   readonly ladder: readonly LadderStep[];
   readonly powBits: { readonly min: number; readonly max: number };
@@ -155,8 +171,11 @@ export interface SiteConfig {
   readonly scoring: ScoringConfig;
   /** Casilla "No soy un robot": cuándo se exige un click antes de arrancar el desafío. */
   readonly interaction: { readonly clickMode: ClickMode; readonly riskThreshold: number };
-  /** Modo por defecto del widget (el cliente puede pedir otro compatible desde sus opciones). */
-  readonly widget: { readonly mode: WidgetMode; readonly providerRender: ProviderRender };
+  /**
+   * Modo por defecto del widget (el cliente puede pedir otro compatible desde sus opciones), dónde
+   * se dibuja el proveedor, tiempo mínimo visible del estado "verificando" y pie opcional.
+   */
+  readonly widget: WidgetConfig;
   /** Qué hace el sitio mientras está suspendido: rechazar (default) o dejar pasar (kill switch). */
   readonly onSuspended: OnSuspended;
   readonly defaultLocale: string;

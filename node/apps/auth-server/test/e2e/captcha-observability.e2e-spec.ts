@@ -336,6 +336,45 @@ describe("captcha 1.13: observabilidad y contrato del widget", () => {
     expect(frame.text).toContain('data-provider-render="frame"');
   });
 
+  it("frame: pie del sitio escapado, minVerifyingMs y locale xx-YY normalizado al idioma base", async () => {
+    const s = await newSite({
+      defaultLocale: "pt",
+      widget: {
+        minVerifyingMs: 1200,
+        footer: {
+          text: `Protegido por "Example" & co`,
+          linkText: "Privacidad",
+          linkUrl: "https://example.com/privacidad?a=1&b=2",
+        },
+      },
+    });
+    const get = (query: Record<string, string>): request.Test =>
+      request(t.app.getHttpServer())
+        .get("/captcha/v1/frame")
+        .query({ sitekey: s.siteKey, origin: "https://app.example.org", ...query });
+    const frame = await get({ locale: "es-PY" }).expect(200);
+    expect(frame.text).toContain('data-locale="es"');
+    expect(frame.text).toContain('<html lang="es">');
+    expect(frame.text).toContain('data-default-locale="pt"');
+    expect(frame.text).toContain('data-min-verifying-ms="1200"');
+    expect(frame.text).toContain('data-footer-text="Protegido por &quot;Example&quot; &amp; co"');
+    expect(frame.text).toContain(
+      'data-footer-link-url="https://example.com/privacidad?a=1&amp;b=2"',
+    );
+    expect((await get({ locale: "pt_BR" }).expect(200)).text).toContain('data-locale="pt"');
+    // sin locale rige el del sitio
+    expect((await get({}).expect(200)).text).toContain('data-locale="pt"');
+    await get({ locale: "es-PY-x-<b>" }).expect(400);
+    await get({ locale: "espanol" }).expect(400);
+    // issue también acepta la forma larga (widgets anteriores)
+    await issue(t, s.siteKey, { locale: "es-PY" }).expect(200);
+    // el pie con HTML no entra por la API de administración
+    const bad = await w.admin
+      .patch(`${s.basePath}/${s.siteId}`, { config: { widget: { footer: { text: "<b>x</b>" } } } })
+      .expect(422);
+    expect(JSON.stringify(bad.body)).toContain("widget.footer.text");
+  });
+
   const providerAnswers = (body: Record<string, unknown>): MockInstance =>
     vi.spyOn(t.app.get(OutboundService), "request").mockResolvedValue({
       status: 200,

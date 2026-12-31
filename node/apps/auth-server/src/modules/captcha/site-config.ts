@@ -24,6 +24,7 @@ import {
   type RiddleEntry,
   type ScoringConfig,
   type SiteConfig,
+  type WidgetFooter,
 } from "./captcha.types";
 import { hostAllowed } from "./hosts";
 
@@ -48,7 +49,7 @@ export const DEFAULT_CONFIG: SiteConfig = {
     solveTooFast: 15,
   },
   interaction: { clickMode: "never", riskThreshold: 35 },
-  widget: { mode: "managed", providerRender: "frame" },
+  widget: { mode: "managed", providerRender: "frame", minVerifyingMs: 800, footer: null },
   onSuspended: "reject",
   defaultLocale: "es",
   rateLimit: {},
@@ -650,6 +651,68 @@ function parseInteraction(
   return { clickMode, riskThreshold };
 }
 
+export const MIN_VERIFYING_MS_MAX = 3000;
+const FOOTER_TEXT_MAX = 60;
+const FOOTER_LINK_TEXT_MAX = 30;
+const FOOTER_URL_MAX = 300;
+/** Texto plano del pie: sin caracteres de control ni `<`/`>` (nada de HTML del integrador). */
+const FOOTER_FORBIDDEN = /[\u0000-\u001f\u007f<>]/;
+
+const footerText = (v: unknown, max: number): string | undefined => {
+  if (typeof v !== "string" || FOOTER_FORBIDDEN.test(v)) return undefined;
+  const t = v.trim();
+  return t.length >= 1 && t.length <= max ? t : undefined;
+};
+
+/** Enlace del pie: `https`, sin credenciales y de hasta 300 caracteres. */
+function footerUrl(v: unknown): string | undefined {
+  if (typeof v !== "string" || v.length > FOOTER_URL_MAX || v.trim() !== v) return undefined;
+  let url: URL;
+  try {
+    url = new URL(v);
+  } catch {
+    return undefined;
+  }
+  return url.protocol === "https:" &&
+    url.hostname !== "" &&
+    url.username === "" &&
+    url.password === ""
+    ? v
+    : undefined;
+}
+
+/**
+ * Pie del widget: `null` (sin pie) u objeto `{ text, linkText?, linkUrl? }` con el enlace completo o
+ * ausente. Devuelve el valor y los códigos de problema (vacíos si es válido).
+ */
+export function parseWidgetFooter(raw: unknown): {
+  footer: WidgetFooter | null;
+  problems: string[];
+} {
+  if (raw === null) return { footer: null, problems: [] };
+  if (!isRecord(raw)) return { footer: null, problems: ["widget.footer"] };
+  const problems: string[] = [];
+  for (const k of Object.keys(raw)) {
+    if (!["text", "linkText", "linkUrl"].includes(k)) problems.push("widget.footer");
+  }
+  const text = footerText(raw.text, FOOTER_TEXT_MAX);
+  if (text === undefined) problems.push("widget.footer.text");
+  const hasLinkText = raw.linkText !== undefined && raw.linkText !== null;
+  const hasLinkUrl = raw.linkUrl !== undefined && raw.linkUrl !== null;
+  const linkText = hasLinkText ? footerText(raw.linkText, FOOTER_LINK_TEXT_MAX) : undefined;
+  const linkUrl = hasLinkUrl ? footerUrl(raw.linkUrl) : undefined;
+  if (hasLinkText && linkText === undefined) problems.push("widget.footer.linkText");
+  if (hasLinkUrl && linkUrl === undefined) problems.push("widget.footer.linkUrl");
+  if (hasLinkText !== hasLinkUrl) problems.push("widget.footer.link");
+  if (problems.length > 0 || text === undefined)
+    return { footer: null, problems: [...new Set(problems)] };
+  return {
+    footer:
+      linkText !== undefined && linkUrl !== undefined ? { text, linkText, linkUrl } : { text },
+    problems: [],
+  };
+}
+
 function parseWidget(
   raw: unknown,
   base: SiteConfig["widget"],
@@ -659,19 +722,44 @@ function parseWidget(
     problems.push("widget.mode");
     return base;
   }
+  const before = problems.length;
   const mode = oneOf(WIDGET_MODES, raw.mode ?? base.mode);
   const providerRender = oneOf(PROVIDER_RENDERS, raw.providerRender ?? base.providerRender);
   if (mode === undefined) problems.push("widget.mode");
   if (providerRender === undefined) problems.push("widget.providerRender");
-  return mode === undefined || providerRender === undefined ? base : { mode, providerRender };
+  const minVerifyingMs =
+    raw.minVerifyingMs === undefined
+      ? base.minVerifyingMs
+      : int(raw.minVerifyingMs, 0, MIN_VERIFYING_MS_MAX);
+  if (minVerifyingMs === undefined) problems.push("widget.minVerifyingMs");
+  let footer = base.footer;
+  if (raw.footer !== undefined) {
+    const parsed = parseWidgetFooter(raw.footer);
+    problems.push(...parsed.problems);
+    footer = parsed.footer;
+  }
+  if (
+    problems.length > before ||
+    mode === undefined ||
+    providerRender === undefined ||
+    minVerifyingMs === undefined
+  ) {
+    return base;
+  }
+  return { mode, providerRender, minVerifyingMs, footer };
 }
 
 function readWidget(raw: unknown): SiteConfig["widget"] {
   const o = isRecord(raw) ? raw : {};
+  const footer = o.footer === undefined ? null : parseWidgetFooter(o.footer);
   return {
     mode: oneOf(WIDGET_MODES, o.mode) ?? DEFAULT_CONFIG.widget.mode,
     providerRender:
       oneOf(PROVIDER_RENDERS, o.providerRender) ?? DEFAULT_CONFIG.widget.providerRender,
+    minVerifyingMs:
+      int(o.minVerifyingMs, 0, MIN_VERIFYING_MS_MAX) ?? DEFAULT_CONFIG.widget.minVerifyingMs,
+    // Un pie guardado inválido (JSON no confiable) no se muestra.
+    footer: footer === null || footer.problems.length > 0 ? null : footer.footer,
   };
 }
 
