@@ -68,6 +68,7 @@ import { DeviceController } from "./device.controller";
 import { InteractionController } from "./interaction.controller";
 import { MfaInteractionController } from "./mfa-interaction.controller";
 import { NativeLoginController } from "./native-login.controller";
+import { NativeAttestationController } from "./native-attestation.controller";
 import { NativeLoginModule } from "../modules/native-login/native-login.module";
 import { JwksController } from "./jwks.controller";
 import { OAuthController } from "./oauth.controller";
@@ -104,6 +105,7 @@ import { UserinfoController } from "./userinfo.controller";
     DeviceController,
     MfaInteractionController,
     NativeLoginController,
+    NativeAttestationController,
     TenantBrandingController,
     PlatformBrandingController,
     AdminTenantBrandingController,

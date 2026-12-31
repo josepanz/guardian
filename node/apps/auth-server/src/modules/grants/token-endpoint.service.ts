@@ -92,6 +92,7 @@ export class TokenEndpointService {
         method,
         params,
         dpopJkt: jkt,
+        ip: req.ip,
         cookieRefresh,
       });
       await this.audit.recordSafe({
