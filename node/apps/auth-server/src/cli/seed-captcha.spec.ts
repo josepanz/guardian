@@ -44,6 +44,7 @@ async function setup() {
       platformSlug: "platform",
       dryRun: over.dryRun ?? false,
       sink: over.noSink === true ? undefined : sink,
+      loginUiHost: "login.example.com",
     });
   return { prisma, tenant, run, captured, ring };
 }
@@ -283,6 +284,41 @@ describe("applyCaptchaSites", () => {
     expect(upd.report).toMatchObject({ updated: 1 });
     expect(sitesOf(prisma)[0]?.allowedHosts).toEqual(["app.example.com"]);
     expect(captured).toHaveLength(sinks);
+  });
+
+  it("resguardo del login propio: enforcedActions sin el host de la login-ui o con providerRender host falla sin escribir", async () => {
+    const { prisma, run, captured } = await setup();
+    const foreign: CaptchaSiteSeed = {
+      ...SITE,
+      allowedHosts: ["shop.example.com"],
+      config: {
+        enforcedActions: ["login", "register", "reset", "email"],
+        widget: { providerRender: "host" },
+      },
+    };
+    const err = await run([foreign]).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SeedCaptchaConfigError);
+    expect((err as SeedCaptchaConfigError).problems).toEqual([
+      "captchaSites[0].config: enforcedActions.loginUiHostNotAllowed",
+      "captchaSites[0].config: enforcedActions.providerRenderHost",
+    ]);
+    expect(sitesOf(prisma)).toHaveLength(0);
+    expect(captured).toHaveLength(0);
+    // también en dry-run (mismo plan) y sobre un sitio existente que no cambia de config
+    await expect(run([foreign], { dryRun: true })).rejects.toBeInstanceOf(SeedCaptchaConfigError);
+    await run([SITE]);
+    await expect(run([{ ...SITE, config: { enforcedActions: ["login"] } }])).rejects.toMatchObject({
+      problems: ["captchaSites[0].config: enforcedActions.loginUiHostNotAllowed"],
+    });
+    // con el host de la login-ui (exacto o comodín) y providerRender frame pasa
+    const ok = await run([
+      {
+        ...SITE,
+        allowedHosts: ["app.example.com", "*.example.com"],
+        config: { enforcedActions: ["login"] },
+      },
+    ]);
+    expect(ok.report.updated).toBe(1);
   });
 
   it("dry-run con el tenant de plataforma aún inexistente: lo planea como alta", async () => {

@@ -182,6 +182,23 @@ describe.skipIf(url === undefined)("guardian-seed (PostgreSQL real)", () => {
       expect(dry.status).toBe(0);
       expect(dry.stdout).not.toContain(PASSWORD);
       expect(dry.stdout).not.toContain("cli@example.com");
+      expect(dry.stdout).toContain("Seed (dry-run): nada se escribió");
+      // La variable equivale a la bandera; un valor inválido es error de uso.
+      const dryEnv = run({
+        ...prod,
+        GUARDIAN_SEED_CONFIRM: "cli-prod",
+        GUARDIAN_SEED_DRY_RUN: "true",
+      });
+      expect(dryEnv.status).toBe(0);
+      expect(dryEnv.stdout).toContain('"dryRun":true');
+      expect(dryEnv.stdout).not.toContain("Seed aplicado");
+      const badEnv = run({
+        ...prod,
+        GUARDIAN_SEED_CONFIRM: "cli-prod",
+        GUARDIAN_SEED_DRY_RUN: "yes",
+      });
+      expect(badEnv.status).toBe(2);
+      expect(badEnv.stdout).toContain("GUARDIAN_SEED_DRY_RUN");
       const ok = run({ ...prod, GUARDIAN_SEED_CONFIRM: "cli-prod" });
       expect(ok.status).toBe(0);
       expect(ok.stdout).toContain('"tenant":"created"');

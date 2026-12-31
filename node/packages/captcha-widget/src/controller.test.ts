@@ -33,6 +33,29 @@ describe("CaptchaWidget", () => {
     w.remove();
   });
 
+  it("manda solo el idioma base del locale (es-PY -> es) y omite uno inválido", () => {
+    const srcOf = (locale: string): URL => {
+      const w = new CaptchaWidget(host, { sitekey: "k", baseUrl: BASE, locale });
+      const src = new URL(host.querySelector("iframe")?.src ?? "");
+      w.remove();
+      return src;
+    };
+    expect(srcOf("es-PY").searchParams.get("locale")).toBe("es");
+    expect(srcOf("pt_BR").searchParams.get("locale")).toBe("pt");
+    expect(srcOf("EN").searchParams.get("locale")).toBe("en");
+    expect(srcOf("no válido").searchParams.has("locale")).toBe(false);
+  });
+
+  it("el sandbox del iframe deja abrir el enlace del pie en una pestaña nueva", () => {
+    const w = new CaptchaWidget(host, { sitekey: "k", baseUrl: BASE });
+    const sandbox = host.querySelector("iframe")?.getAttribute("sandbox") ?? "";
+    expect(sandbox.split(" ")).toEqual(
+      expect.arrayContaining(["allow-scripts", "allow-popups", "allow-popups-to-escape-sandbox"]),
+    );
+    expect(sandbox).not.toContain("allow-top-navigation");
+    w.remove();
+  });
+
   it("ignora mensajes de un origen inválido y acepta los del servidor", () => {
     const cb = vi.fn();
     const w = new CaptchaWidget(host, { sitekey: "k", baseUrl: BASE, callback: cb });

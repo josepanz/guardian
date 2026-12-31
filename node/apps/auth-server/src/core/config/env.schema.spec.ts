@@ -136,6 +136,15 @@ describe("parseEnv", () => {
     expect(c.http.trustedProxies).toEqual(["10.0.0.0/8", "::1"]);
   });
 
+  it("TRUSTED_PROXIES acepta la palabra cloudflare y la expande a sus rangos, sin duplicar", () => {
+    const c = parseEnv({ ...BASE, TRUSTED_PROXIES: "10.0.0.0/8, Cloudflare, 173.245.48.0/20" });
+    expect(c.http.trustedProxies[0]).toBe("10.0.0.0/8");
+    expect(c.http.trustedProxies).toContain("173.245.48.0/20");
+    expect(c.http.trustedProxies).toContain("2606:4700::/32");
+    expect(c.http.trustedProxies).not.toContain("Cloudflare");
+    expect(c.http.trustedProxies.filter((x) => x === "173.245.48.0/20")).toHaveLength(1);
+  });
+
   it("acota los rangos de TTL y rotación", () => {
     expect(() => parseEnv({ ...BASE, ACCESS_TOKEN_MAX_TTL_SECONDS: "10" })).toThrow(ConfigError);
     expect(() => parseEnv({ ...BASE, SIGNING_KEY_ROTATION_DAYS: "0" })).toThrow(ConfigError);

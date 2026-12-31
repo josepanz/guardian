@@ -5,7 +5,7 @@
 //    `?compat=turnstile`), registra `<guardian-captcha>`, renderiza `.guardian-captcha` /
 //    `.cf-turnstile` salvo `?render=explicit` y llama a `?onload=<función>`.
 import { defineGuardianCaptcha, setDefaultBaseUrl } from "./element";
-import { FrameApp } from "./frame-app";
+import { FrameApp, parseFooter, parseMinVerifyingMs } from "./frame-app";
 import { callGlobal, implicitParams } from "./implicit";
 import { parseUiOptions } from "./options";
 import { originOf } from "./protocol";
@@ -24,6 +24,11 @@ function boot(script: HTMLScriptElement): void {
   if (data.gdnFrame !== undefined) {
     const { sitekey, parentOrigin, action, locale, cdata } = data;
     const ui = parseUiOptions({ mode: data.mode, execution: data.execution, size: data.size });
+    const footer = parseFooter({
+      text: data.footerText,
+      linkText: data.footerLinkText,
+      linkUrl: data.footerLinkUrl,
+    });
     const root = document.getElementById("gdn-root");
     const parent = window.parent;
     if (sitekey === undefined || parentOrigin === undefined || root === null || parent === window)
@@ -36,6 +41,9 @@ function boot(script: HTMLScriptElement): void {
         action: action ?? "default",
         locale: locale ?? "es",
         ...(cdata === undefined ? {} : { cdata }),
+        ...(data.defaultLocale === undefined ? {} : { fallbackLocale: data.defaultLocale }),
+        minVerifyingMs: parseMinVerifyingMs(data.minVerifyingMs),
+        ...(footer === undefined ? {} : { footer }),
         theme: themeFromData(data),
         ...(ui.mode === undefined ? {} : { mode: ui.mode }),
         ...(ui.execution === undefined ? {} : { execution: ui.execution }),

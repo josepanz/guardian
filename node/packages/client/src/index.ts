@@ -14,6 +14,8 @@ export type {
   AppAttestationProof,
   AppAttestationToken,
 } from "./app-attestation.js";
+export { createDpopSigner } from "@josepanz/guardian-core";
+export type { CreateDpopSignerOptions, DpopProofInput, DpopSigner } from "@josepanz/guardian-core";
 export type { ClientCredentialsOptions, Grs1Options } from "./strategies.js";
 export type { AuthStrategy, FetchFn, OutgoingRequest } from "./types.js";
 export { createEmailRulesClient } from "./email-rules.js";

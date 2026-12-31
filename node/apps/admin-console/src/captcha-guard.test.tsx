@@ -214,7 +214,8 @@ describe("editor: gateway, límite de tasa y datos del cliente", () => {
     expect(screen.getByRole("checkbox", { name: /Guardar la IP en claro/ })).not.toBeChecked();
     expect(screen.queryByText(/Atención: la IP/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: /Guardar el User-Agent en claro/ }));
-    expect(screen.getByRole("note")).toHaveTextContent(/datos personales.*base legal.*retención/s);
+    const notes = screen.getAllByRole("note").map((n) => n.textContent);
+    expect(notes.some((n) => /datos personales.*base legal.*retención/s.test(n))).toBe(true);
   });
 
   it("envía solo las secciones cambiadas: events, rateLimit y gateway", async () => {

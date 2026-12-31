@@ -6,9 +6,19 @@
 // frame prohíbe estilos en línea). El campo señuelo (honeypot) viaja como `hp`.
 // Con `providerRender: "host"` el proveedor externo lo dibuja la página del sitio: el iframe lo pide
 // por mensaje y recibe el token (ver `protocol.ts`).
+// Estados sin casilla: una tarjeta sobria "verificando" (spinner) -> "completo" (escudo con check que
+// se dibuja). El estado verificando dura al menos `minVerifyingMs` y el token se entrega al padre
+// recién al terminar la transición, así el callback del integrador coincide con lo que se ve.
+// Con `prefers-reduced-motion: reduce` no hay animación (el mínimo se mantiene, sin parpadeo).
 import { CaptchaApi, HttpError, isWebdriver, type Challenge, type InteractionSignals } from "./api";
 import type { Execution, WidgetMode, WidgetSize } from "./options";
-import { t } from "./i18n";
+import {
+  baseLanguage,
+  DICTIONARY,
+  resolveLocale,
+  type MessageKey,
+  type WidgetLocale,
+} from "./i18n";
 import {
   providerFailure,
   providerParamsOf,
@@ -47,17 +57,89 @@ export interface FrameConfig {
   readonly size?: WidgetSize;
   /** Dato del integrador que viaja en `issue`. */
   readonly cdata?: string;
+  /** Idioma por defecto del sitio: rige si `locale` no es uno que el widget sabe mostrar. */
+  readonly fallbackLocale?: string;
+  /** Tiempo mínimo visible del estado "verificando" (0..3000 ms; sin él, 0). */
+  readonly minVerifyingMs?: number;
+  /** Pie opcional del sitio (texto plano y enlace https), ya validado por el servidor. */
+  readonly footer?: FrameFooter;
+}
+
+/** Pie del widget: texto plano y, opcionalmente, un enlace (`https`). */
+export interface FrameFooter {
+  readonly text: string;
+  readonly linkText?: string;
+  readonly linkUrl?: string;
+}
+
+/** Default del servidor para `widget.minVerifyingMs`. */
+export const DEFAULT_MIN_VERIFYING_MS = 800;
+export const MAX_MIN_VERIFYING_MS = 3000;
+/** Duración de la transición verificando -> completo (el token se entrega al terminar). */
+export const DONE_TRANSITION_MS = 280;
+
+/** `data-min-verifying-ms` del documento: entero 0..3000; otra cosa, el default. */
+export function parseMinVerifyingMs(raw: string | undefined): number {
+  if (raw === undefined || !/^\d{1,4}$/.test(raw)) return DEFAULT_MIN_VERIFYING_MS;
+  const v = Number(raw);
+  return v <= MAX_MIN_VERIFYING_MS ? v : DEFAULT_MIN_VERIFYING_MS;
+}
+
+const CONTROL = /[\u0000-\u001f\u007f<>]/;
+const plain = (v: unknown, max: number): string | undefined =>
+  typeof v === "string" && v.trim() !== "" && v.length <= max && !CONTROL.test(v) ? v : undefined;
+
+/** `new URL` sin excepción (`URL.canParse` no existe en navegadores de hace dos años). */
+function parseUrl(v: string): URL | undefined {
+  try {
+    return new URL(v);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Vuelve a validar el pie (defensa en profundidad): texto plano acotado y enlace solo `https`. */
+export function parseFooter(raw: {
+  readonly text?: unknown;
+  readonly linkText?: unknown;
+  readonly linkUrl?: unknown;
+}): FrameFooter | undefined {
+  const text = plain(raw.text, 60);
+  if (text === undefined) return undefined;
+  const linkText = plain(raw.linkText, 30);
+  const linkUrl = typeof raw.linkUrl === "string" && raw.linkUrl.length <= 300 ? raw.linkUrl : "";
+  const url = parseUrl(linkUrl);
+  const okUrl = url?.protocol === "https:" && url.username === "" && url.password === "";
+  return linkText !== undefined && okUrl ? { text, linkText, linkUrl: url.href } : { text };
 }
 
 type Style = Partial<Record<string, string>>;
 
-function apply(node: HTMLElement, style: Style): void {
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function apply(node: ElementCSSInlineStyle, style: Style): void {
   for (const [k, v] of Object.entries(style)) if (v !== undefined) node.style.setProperty(k, v);
 }
 
-const prefersDark = (): boolean =>
-  typeof window.matchMedia === "function" &&
-  window.matchMedia("(prefers-color-scheme: dark)").matches;
+const media = (query: string): boolean =>
+  typeof window.matchMedia === "function" && window.matchMedia(query).matches;
+const prefersDark = (): boolean => media("(prefers-color-scheme: dark)");
+const prefersReducedMotion = (): boolean => media("(prefers-reduced-motion: reduce)");
+
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+/** Elemento SVG con atributos de geometría (los colores van por CSSOM, como el resto del frame). */
+function svg<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Readonly<Record<string, string>>,
+): SVGElementTagNameMap[K] {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  return node;
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -106,6 +188,14 @@ interface ClickSignals {
 
 type CheckboxState = "idle" | "busy" | "done" | "error";
 
+/** Tarjeta de estado: se reutiliza entre verificando y completo para que la región `aria-live` persista. */
+interface StatusCard {
+  readonly wrap: HTMLElement;
+  readonly icon: HTMLElement;
+  readonly label: HTMLElement;
+  state: "verifying" | "done";
+}
+
 export class FrameApp {
   private readonly api: CaptchaApi;
   private readonly honeypot: HTMLInputElement;
@@ -116,7 +206,13 @@ export class FrameApp {
   private base: Style;
   private themeMode: ThemeMode | undefined;
   /** Colores de cada nodo, para repintarlo al cambiar el tema sin perder sus eventos. */
-  private readonly painters = new WeakMap<HTMLElement, () => Style>();
+  private readonly painters = new WeakMap<Element, () => Style>();
+  private readonly locale: WidgetLocale;
+  private readonly minVerifyingMs: number;
+  private readonly footer: FrameFooter | undefined;
+  private card: StatusCard | undefined;
+  /** Desde cuándo se ve el estado verificando (para el mínimo visible). */
+  private verifyingSince: number | undefined;
   private readonly mode: WidgetMode;
   private readonly execution: Execution;
   private readonly size: WidgetSize;
@@ -138,6 +234,11 @@ export class FrameApp {
     this.mode = cfg.mode ?? "managed";
     this.execution = cfg.execution ?? "render";
     this.size = cfg.size ?? "normal";
+    this.locale = resolveLocale(cfg.locale, cfg.fallbackLocale);
+    const min = cfg.minVerifyingMs ?? 0;
+    this.minVerifyingMs =
+      Number.isInteger(min) && min >= 0 ? Math.min(min, MAX_MIN_VERIFYING_MS) : 0;
+    this.footer = cfg.footer === undefined ? undefined : parseFooter(cfg.footer);
     const tokens = cfg.theme ?? {};
     this.themeMode = tokens.theme;
     this.pal = framePalette(tokens, prefersDark());
@@ -167,8 +268,13 @@ export class FrameApp {
     this.root.append(this.honeypot, this.box);
   }
 
+  /** Texto en el idioma efectivo (`locale` del pedido -> `defaultLocale` del sitio -> inglés). */
+  private tr(key: MessageKey): string {
+    return DICTIONARY[this.locale][key];
+  }
+
   /** Aplica los colores de `paint` al nodo y los recuerda para `applyTheme`. */
-  private themed<E extends HTMLElement>(node: E, paint: () => Style): E {
+  private themed<E extends Element & ElementCSSInlineStyle>(node: E, paint: () => Style): E {
     apply(node, paint());
     this.painters.set(node, paint);
     return node;
@@ -179,7 +285,7 @@ export class FrameApp {
     this.themeMode = theme;
     this.pal = framePalette({ ...this.cfg.theme, theme }, prefersDark());
     this.base = { ...BASE_FONT, color: this.pal.text };
-    for (const node of [this.box, ...this.box.querySelectorAll<HTMLElement>("*")]) {
+    for (const node of [this.box, ...this.box.querySelectorAll<HTMLElement | SVGElement>("*")]) {
       const paint = this.painters.get(node);
       if (paint !== undefined) apply(node, paint());
     }
@@ -214,22 +320,186 @@ export class FrameApp {
     this.send({ ns: NAMESPACE, type: "interactive", needed });
   }
 
-  /** Estado de texto (con spinner si hay trabajo en curso); `invisible` no pinta nada. */
-  private text(message: string, busy = false): void {
+  /** Esperando `execute()`: sin trabajo ni ruido. */
+  private idle(): void {
+    this.box.replaceChildren();
+  }
+
+  /** Pie del sitio (texto plano y enlace), o nada. Solo `textContent` y un `href` ya validado. */
+  private footerNode(): HTMLElement | undefined {
+    const f = this.footer;
+    if (f === undefined) return undefined;
+    const node = this.themed(
+      el("div", {
+        "font-family": BASE_FONT["font-family"],
+        "font-size": "11px",
+        "line-height": "14px",
+        padding: "0 2px",
+        "overflow-wrap": "anywhere",
+      }),
+      () => ({ color: this.pal.muted }),
+    );
+    node.dataset.gdnFooter = "1";
+    node.append(document.createTextNode(f.text));
+    if (f.linkText !== undefined && f.linkUrl !== undefined) {
+      const link = this.themed(el("a", { "text-decoration": "underline" }, f.linkText), () => ({
+        color: this.pal.muted,
+      }));
+      link.href = f.linkUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      node.append(document.createTextNode(" \u00b7 "), link);
+    }
+    return node;
+  }
+
+  /**
+   * Con pie, si el contenido no entra en el alto del iframe (texto largo o tamaño `compact`), pide
+   * al padre más alto (`resize`, 30 a 500 px). Sin pie no cambia nada.
+   */
+  private fitHeight(): void {
+    if (this.footer === undefined) return;
+    const needed = Math.ceil(document.documentElement.scrollHeight);
+    if (needed > window.innerHeight && needed >= 30 && needed <= 500) {
+      this.send({ ns: NAMESPACE, type: "resize", height: needed });
+    }
+  }
+
+  /** La tarjeta de estado a la vista (la crea si hace falta, con el pie debajo). */
+  private statusCard(): StatusCard {
+    const current = this.card;
+    if (current?.wrap.parentNode === this.box) return current;
+    // Con pie, la tarjeta es más baja para entrar en los 70 px del tamaño `normal`.
+    const compact = this.footer !== undefined;
+    const wrap = el("div", { display: "flex", "flex-direction": "column", gap: "3px" });
+    const card = this.themed(
+      el("div", {
+        ...BASE_FONT,
+        display: "flex",
+        "align-items": "center",
+        gap: "10px",
+        padding: compact ? "6px 12px" : "10px 12px",
+        "min-height": compact ? "36px" : "44px",
+        "box-sizing": "border-box",
+        "border-radius": this.radius,
+        "font-weight": "400",
+        "line-height": "18px",
+      }),
+      () => ({
+        color: this.pal.text,
+        background: this.pal.card,
+        border: `1px solid ${this.pal.cardBorder}`,
+      }),
+    );
+    const icon = el("div", {
+      width: "20px",
+      height: "20px",
+      display: "flex",
+      "align-items": "center",
+      "justify-content": "center",
+      "flex-shrink": "0",
+    });
+    icon.setAttribute("aria-hidden", "true");
+    const label = el("span");
+    label.setAttribute("role", "status");
+    label.setAttribute("aria-live", "polite");
+    card.append(icon, label);
+    wrap.append(card);
+    const footer = this.footerNode();
+    if (footer !== undefined) wrap.append(footer);
+    this.box.replaceChildren(wrap);
+    this.fitHeight();
+    const created: StatusCard = { wrap, icon, label, state: "verifying" };
+    this.card = created;
+    return created;
+  }
+
+  /** Estado verificando (spinner); `invisible` no pinta nada. Empieza a contar el mínimo visible. */
+  private showVerifying(): void {
     if (this.mode === "invisible") {
       this.box.replaceChildren();
       return;
     }
-    const row = el("div", { display: "flex", "align-items": "center", gap: "8px" });
-    row.setAttribute("role", "status");
-    if (busy) row.append(this.spinner(16));
-    row.append(el("span", {}, message));
-    this.box.replaceChildren(row);
+    const visible = this.card?.wrap.parentNode === this.box && this.card.state === "verifying";
+    const card = this.statusCard();
+    if (visible && this.verifyingSince !== undefined) return;
+    card.state = "verifying";
+    card.icon.replaceChildren(this.spinner(18));
+    card.label.textContent = this.tr("verifying");
+    this.verifyingSince ??= performance.now();
   }
 
-  /** Esperando `execute()`: sin trabajo ni ruido. */
-  private idle(): void {
-    this.box.replaceChildren();
+  /**
+   * Estado completo: escudo con check que se dibuja. Devuelve cuánto dura la transición (0 sin
+   * animación: reduced-motion, modo invisible o navegador sin WAAPI).
+   */
+  private showDone(): number {
+    if (this.mode === "invisible") {
+      this.box.replaceChildren();
+      return 0;
+    }
+    const card = this.statusCard();
+    card.state = "done";
+    const shield = this.shield();
+    card.icon.replaceChildren(shield.node);
+    card.label.textContent = this.tr("done");
+    if (prefersReducedMotion() || typeof shield.node.animate !== "function") return 0;
+    shield.node.animate(
+      [
+        { opacity: 0, transform: "scale(0.8)" },
+        { opacity: 1, transform: "scale(1)" },
+      ],
+      { duration: 180, easing: "ease-out" },
+    );
+    shield.check.style.setProperty("stroke-dasharray", "1");
+    shield.check.animate([{ strokeDashoffset: "1" }, { strokeDashoffset: "0" }], {
+      duration: 200,
+      delay: 80,
+      easing: "ease-out",
+      fill: "backwards",
+    });
+    return DONE_TRANSITION_MS;
+  }
+
+  /** Escudo con check (SVG en línea, sin recursos externos; colores por CSSOM). */
+  private shield(): { node: SVGSVGElement; check: SVGPathElement } {
+    const node = svg("svg", {
+      viewBox: "0 0 24 24",
+      width: "20",
+      height: "20",
+      focusable: "false",
+    });
+    node.dataset.gdnIcon = "shield";
+    const body = this.themed(
+      svg("path", {
+        d: "M12 2.75 4.75 5.6v5.55c0 4.5 3.05 8.45 7.25 9.75 4.2-1.3 7.25-5.25 7.25-9.75V5.6L12 2.75Z",
+        "stroke-width": "1.5",
+        "stroke-linejoin": "round",
+      }),
+      () => ({ stroke: this.pal.success, fill: this.pal.success, "fill-opacity": "0.14" }),
+    );
+    const check = this.themed(
+      svg("path", {
+        d: "m8.6 12.1 2.3 2.3 4.5-4.6",
+        fill: "none",
+        "stroke-width": "1.8",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        pathLength: "1",
+      }),
+      () => ({ stroke: this.pal.success }),
+    );
+    check.dataset.gdnCheck = "1";
+    node.append(body, check);
+    return { node, check };
+  }
+
+  /** Espera lo que falte del mínimo visible del estado verificando (nada en modo invisible). */
+  private async holdVerifying(): Promise<void> {
+    const since = this.verifyingSince;
+    if (this.mode === "invisible" || since === undefined || this.minVerifyingMs === 0) return;
+    const remaining = this.minVerifyingMs - (performance.now() - since);
+    if (remaining > 0) await sleep(remaining);
   }
 
   private spinner(px: number): HTMLElement {
@@ -244,8 +514,10 @@ export class FrameApp {
       () => ({ border: `2px solid ${this.pal.track}`, "border-top-color": this.pal.primary }),
     );
     node.setAttribute("aria-hidden", "true");
-    // WAAPI (no hojas de estilo): la CSP del frame prohíbe estilos en línea.
-    if (typeof node.animate === "function") {
+    node.dataset.gdnSpinner = "1";
+    // WAAPI (no hojas de estilo): la CSP del frame prohíbe estilos en línea. Con reduced-motion,
+    // indicador estático.
+    if (typeof node.animate === "function" && !prefersReducedMotion()) {
       node.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }], {
         duration: 800,
         iterations: Infinity,
@@ -263,8 +535,9 @@ export class FrameApp {
     let clicked = again !== undefined;
     let restart = false;
     this.lastClick = again;
+    this.verifyingSince = undefined;
     try {
-      if (again === undefined) this.text(t(this.cfg.locale, "verifying"), true);
+      if (again === undefined) this.showVerifying();
       else this.drawCheckbox("busy");
       let challenge = await this.issue();
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -280,10 +553,14 @@ export class FrameApp {
         const res = await this.api.solve(challenge.challenge, answer, this.honeypot.value);
         if (res.success) {
           const { token, expiresAt } = await this.api.redeem(res.ticket, this.signals(solveMs));
+          await this.holdVerifying();
+          let transition = 0;
           if (clicked) this.drawCheckbox("done");
-          else this.text(t(this.cfg.locale, "done"));
+          else transition = this.showDone();
           this.interactive(false);
           this.rateLimitRetries = 0;
+          // El callback del integrador llega al terminar la transición: UI del sitio y frame coinciden.
+          if (transition > 0) await sleep(transition);
           this.send({ ns: NAMESPACE, type: "token", token, expiresAt });
           return;
         }
@@ -311,7 +588,7 @@ export class FrameApp {
   private rateLimited(seconds: number): void {
     this.send({ ns: NAMESPACE, type: "error", code: "rate-limited" });
     this.interactive(true);
-    this.showRetry(t(this.cfg.locale, "rateLimited").replace("{seconds}", String(seconds)));
+    this.showRetry(this.tr("rateLimited").replace("{seconds}", String(seconds)));
     if (this.rateLimitRetries >= MAX_RATE_LIMIT_RETRIES) return;
     this.rateLimitRetries += 1;
     this.rateLimitTimer = setTimeout(() => {
@@ -325,7 +602,7 @@ export class FrameApp {
     return this.api.issue(
       this.hostOfParent(),
       this.cfg.action,
-      this.cfg.locale,
+      baseLanguage(this.cfg.locale),
       this.honeypot.value,
       this.cfg.cdata,
     );
@@ -355,7 +632,7 @@ export class FrameApp {
       void this.askClick("error").then((click) => this.run(click));
       return;
     }
-    this.showRetry(t(this.cfg.locale, "failed"));
+    this.showRetry(this.tr("failed"));
   }
 
   private showRetry(message: string): void {
@@ -371,7 +648,7 @@ export class FrameApp {
           "border-radius": this.radius,
           cursor: "pointer",
         },
-        t(this.cfg.locale, "retry"),
+        this.tr("retry"),
       ),
       () => ({ background: this.pal.primary }),
     );
@@ -389,7 +666,7 @@ export class FrameApp {
   /** `expired` con `refreshExpired` manual: ofrece verificar de nuevo (el padre ya vació el token). */
   private showRefresh(): void {
     this.interactive(true);
-    this.showRetry(t(this.cfg.locale, "expired"));
+    this.showRetry(this.tr("expired"));
   }
 
   // ------------------------------------------------------------ casilla
@@ -431,22 +708,23 @@ export class FrameApp {
     box.tabIndex = state === "busy" || done ? -1 : 0;
     const labelId = "gdn-label";
     box.setAttribute("aria-labelledby", labelId);
-    if (state === "busy") box.append(this.spinner(14));
+    if (state === "busy") {
+      box.append(this.spinner(14));
+      this.verifyingSince ??= performance.now();
+    }
     if (done) box.textContent = "\u2713";
-    const label = el("span", {}, t(this.cfg.locale, "notRobot"));
+    const label = el("span", {}, this.tr("notRobot"));
     label.id = labelId;
     const nodes: HTMLElement[] = [box, label];
     if (state === "error") {
-      const msg = el(
-        "span",
-        { color: ERROR_COLOR, "font-size": "12px" },
-        t(this.cfg.locale, "retryClick"),
-      );
+      const msg = el("span", { color: ERROR_COLOR, "font-size": "12px" }, this.tr("retryClick"));
       msg.setAttribute("role", "alert");
       nodes.push(msg);
     }
     wrap.append(...nodes);
-    this.box.replaceChildren(wrap);
+    const footer = this.footerNode();
+    this.box.replaceChildren(...(footer === undefined ? [wrap] : [wrap, footer]));
+    this.fitHeight();
     // :focus-visible no se puede dar por hoja de estilo (CSP): se refleja por CSSOM.
     box.addEventListener("focus", () => {
       let visible = true;
@@ -508,7 +786,9 @@ export class FrameApp {
       case "bypass":
         return {};
       default:
-        // Estos desafíos necesitan a la persona: el iframe debe verse mientras duran.
+        // Estos desafíos necesitan a la persona: el iframe debe verse mientras duran. El mínimo
+        // visible de "verificando" se cuenta de nuevo si el desafío vuelve a mostrarlo.
+        this.verifyingSince = undefined;
         this.interactive(true);
         try {
           return await this.collectInteractive(c);
@@ -535,7 +815,7 @@ export class FrameApp {
 
   private async collectPow(c: Challenge): Promise<unknown> {
     // Con casilla, el progreso lo muestra la propia casilla (spinner, aria-busy).
-    if (this.lastClick === undefined) this.text(t(this.cfg.locale, "solving"), true);
+    if (this.lastClick === undefined) this.showVerifying();
     const seed = c.params.seed;
     const bits = c.params.bits;
     if (typeof seed !== "string" || typeof bits !== "number") throw new Error("bad-params");
@@ -559,7 +839,7 @@ export class FrameApp {
       );
       input.type = "text";
       input.autocomplete = "off";
-      input.placeholder = t(this.cfg.locale, "answer");
+      input.placeholder = this.tr("answer");
       input.setAttribute("aria-label", label);
       const button = this.themed(
         el(
@@ -572,7 +852,7 @@ export class FrameApp {
             border: "0",
             "border-radius": this.radius,
           },
-          t(this.cfg.locale, "submit"),
+          this.tr("submit"),
         ),
         () => ({ background: this.pal.primary }),
       );
@@ -646,10 +926,7 @@ export class FrameApp {
         dragging = false;
         resolve({ offset: Math.round(offset) });
       });
-      this.box.replaceChildren(
-        el("div", { "margin-bottom": "6px" }, t(this.cfg.locale, "slide")),
-        track,
-      );
+      this.box.replaceChildren(el("div", { "margin-bottom": "6px" }, this.tr("slide")), track);
     });
   }
 
@@ -685,7 +962,7 @@ export class FrameApp {
     if (origin === undefined || provider === undefined) {
       return Promise.resolve(this.hostUnavailable());
     }
-    this.text(t(this.cfg.locale, "verifying"), true);
+    this.showVerifying();
     this.providerSeq += 1;
     const id = `${this.instance}-${String(this.providerSeq)}`;
     const failures: Readonly<Record<HostProviderError, ProviderFailure>> = {

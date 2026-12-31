@@ -35,7 +35,8 @@ const res = await client.request("/items");
 ## API
 
 - **`createClient` / `GuardianClient`:** opciones `baseUrl`, `auth`, `fetch`, `timeoutMs`, `retry` y `allowInsecureHttp` (solo desarrollo; sin él exige https). `request(path, { method, headers, body })`.
-- **Estrategias:** `basic`, `apiKey`, `bearer`, `clientCredentials`, `grs1` y `composite` (por ejemplo `apiKey` + `grs1`; dos estrategias que escriban `authorization` son un error).
+- **Estrategias:** `basic`, `apiKey`, `bearer`, `clientCredentials`, `appAttestation`, `grs1` y `composite` (por ejemplo `apiKey` + `grs1`; dos estrategias que escriban `authorization` son un error).
+- **`appAttestation`:** token de cliente sin usuario a cambio de la atestación de la app (Play Integrity / App Attest; la app aporta `prove(challenge)`, y en iOS puede devolver `clientDataHash`). Opcional `dpop: createDpopSigner()`: el canje lleva la prueba DPoP (reintenta una vez si el servidor pide nonce), el token sale ligado y cada request va con `Authorization: DPoP` y una prueba nueva. Detalle en la [guía 9](../../../docs/guide/09-librerias-node.md).
 
 ## Configuración
 

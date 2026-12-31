@@ -3,14 +3,18 @@
 //    audiencia del cliente) o un JWT de un emisor externo registrado (`TrustedIssuer`).
 //  - `actor_token` (opcional): access token propio de quien actúa; sin él, actúa el cliente.
 //  - El token emitido lleva `act: { sub }`, solo reduce el scope (nunca lo amplía) y su audiencia
-//    debe estar registrada en el cliente. No emite refresh token. Solo `access_token` como tipo
+//    debe estar registrada en el cliente. `audience`/`resource` pueden repetirse (RFC 8693 §2.1):
+//    el token sale con TODAS en `aud` y si una no está registrada se rechaza todo (`invalid_target`).
+//    El scope es uno solo para todas (no se calcula por recurso) y, si `aud` nombra más de un recurso
+//    registrado, el token no lleva `permissions` (nunca se mezclan permisos de dos APIs).
+//    No emite refresh token. Solo `access_token` como tipo
 //    pedido. El tenant del token entrante debe ser el del cliente (aislamiento multi-tenant).
 import { Inject, Injectable } from "@nestjs/common";
 import type { Client } from "@prisma/client";
 import { OAuthError } from "../../common/oauth/oauth-error";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { isSubset, parseScopes } from "../oauth/params";
-import { resolveAudience } from "../oauth/resolve";
+import { resolveAudiences } from "../oauth/resolve";
 import {
   AccessTokenVerifierService,
   type AccessClaims,
@@ -65,7 +69,7 @@ export class TokenExchangeGrant extends GrantHandler {
     if (requestedType !== undefined && requestedType !== TOKEN_TYPE_ACCESS) {
       throw new OAuthError("invalid_request", { reason: "REQUESTED_TOKEN_TYPE" });
     }
-    const audience = resolveAudience(client, params);
+    const audience = resolveAudiences(client, params);
 
     let subject: string;
     let sid: string | undefined;

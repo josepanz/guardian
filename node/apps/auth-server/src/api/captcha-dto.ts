@@ -1,5 +1,5 @@
 // DTO del captcha público (whitelist + forbidNonWhitelisted del pipe global).
-import { Type } from "class-transformer";
+import { Transform, Type } from "class-transformer";
 import {
   IsBoolean,
   IsDefined,
@@ -18,6 +18,16 @@ import { ACTION_RE, CDATA_RE } from "../modules/captcha/captcha.types";
 
 const ACTION = new RegExp(ACTION_RE);
 
+/**
+ * Idioma base de una etiqueta `xx-YY` / `xx_YY` (widgets anteriores mandaban el locale tal cual:
+ * `es-PY` -> `es`). Lo que no tiene esa forma pasa sin tocar y lo rechaza `@Matches`.
+ */
+const toBaseLocale = ({ value }: { value: unknown }): unknown => {
+  if (typeof value !== "string") return value;
+  const m = /^([A-Za-z]{2})(?:[-_][A-Za-z0-9]{1,8}){0,3}$/.exec(value);
+  return m?.[1] === undefined ? value : m[1].toLowerCase();
+};
+
 export class IssueDto {
   @IsString()
   @MinLength(1)
@@ -34,7 +44,9 @@ export class IssueDto {
   @Matches(ACTION)
   action?: string;
 
+  /** Idioma base de dos letras; `es-PY` / `es_PY` se normalizan a `es`. */
   @IsOptional()
+  @Transform(toBaseLocale)
   @Matches(/^[a-z]{2}$/)
   locale?: string;
 
@@ -164,7 +176,9 @@ export class FrameQuery {
   @Matches(ACTION)
   action?: string;
 
+  /** Idioma base de dos letras; `es-PY` / `es_PY` se normalizan a `es`. */
   @IsOptional()
+  @Transform(toBaseLocale)
   @Matches(/^[a-z]{2}$/)
   locale?: string;
 

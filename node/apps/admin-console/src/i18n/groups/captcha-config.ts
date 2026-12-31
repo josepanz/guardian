@@ -95,6 +95,14 @@ const es = {
     "Gateway inválido: proveedor, sitekey y failover son obligatorios.",
   "captchaCfg.problem.enforcedActions.invalid":
     "Acciones inválidas (minúsculas, números, guion y guion bajo; hasta 32 caracteres).",
+  "captchaCfg.problem.enforcedActions.loginUiHostNotAllowed":
+    "Con login, registro o reset exigidos, la pantalla de login de guardian usa este sitio: sus hostnames deben incluir el host de esa pantalla (LOGIN_UI_URL). Agregalo o quitá esas acciones.",
+  "captchaCfg.problem.enforcedActions.providerRenderHost":
+    "Con login, registro o reset exigidos, el proveedor no puede dibujarse en la página host (la pantalla de login de guardian no carga scripts de terceros): usá el iframe.",
+  "captchaCfg.loginUi.warning":
+    "Este sitio exige captcha en el login propio de guardian. Revisá antes de guardar, o los operadores podrían quedar afuera:",
+  "captchaCfg.loginUi.hostCheck":
+    "Los hostnames del sitio ({hosts}) deben incluir el host de la pantalla de login de guardian (LOGIN_UI_URL).",
   "captchaCfg.problem.bindIp.invalid": "El valor de ligar a la IP no es válido.",
   "captchaCfg.problem.scoring.perFailure": "Los puntos por fallo van de 1 a 100.",
   "captchaCfg.problem.defaultLocale.invalid": "El idioma por defecto son 2 letras minúsculas.",
@@ -216,6 +224,14 @@ export const captchaConfig: Pack<typeof es> = {
       "Invalid gateway: provider, sitekey and failover are required.",
     "captchaCfg.problem.enforcedActions.invalid":
       "Invalid actions (lowercase, digits, hyphen and underscore; up to 32 characters).",
+    "captchaCfg.problem.enforcedActions.loginUiHostNotAllowed":
+      "With login, register or reset enforced, guardian's login screen uses this site: its hostnames must include that screen's host (LOGIN_UI_URL). Add it or remove those actions.",
+    "captchaCfg.problem.enforcedActions.providerRenderHost":
+      "With login, register or reset enforced, the provider cannot render on the host page (guardian's login screen does not load third-party scripts): use the iframe.",
+    "captchaCfg.loginUi.warning":
+      "This site enforces captcha on guardian's own login. Check before saving, or operators could be locked out:",
+    "captchaCfg.loginUi.hostCheck":
+      "The site hostnames ({hosts}) must include the host of guardian's login screen (LOGIN_UI_URL).",
     "captchaCfg.problem.bindIp.invalid": "The bind-to-IP value is not valid.",
     "captchaCfg.problem.scoring.perFailure": "Points per failure range from 1 to 100.",
     "captchaCfg.problem.defaultLocale.invalid": "The default language is 2 lowercase letters.",
@@ -335,6 +351,14 @@ export const captchaConfig: Pack<typeof es> = {
       "Gateway inválido: provedor, sitekey e failover são obrigatórios.",
     "captchaCfg.problem.enforcedActions.invalid":
       "Ações inválidas (minúsculas, números, hífen e sublinhado; até 32 caracteres).",
+    "captchaCfg.problem.enforcedActions.loginUiHostNotAllowed":
+      "Com login, cadastro ou redefinição exigidos, a tela de login do guardian usa este site: seus hostnames devem incluir o host dessa tela (LOGIN_UI_URL). Adicione-o ou remova essas ações.",
+    "captchaCfg.problem.enforcedActions.providerRenderHost":
+      "Com login, cadastro ou redefinição exigidos, o provedor não pode ser exibido na página host (a tela de login do guardian não carrega scripts de terceiros): use o iframe.",
+    "captchaCfg.loginUi.warning":
+      "Este site exige captcha no login próprio do guardian. Revise antes de salvar, ou os operadores podem ficar sem acesso:",
+    "captchaCfg.loginUi.hostCheck":
+      "Os hostnames do site ({hosts}) devem incluir o host da tela de login do guardian (LOGIN_UI_URL).",
     "captchaCfg.problem.bindIp.invalid": "O valor de vincular ao IP não é válido.",
     "captchaCfg.problem.scoring.perFailure": "Os pontos por falha vão de 1 a 100.",
     "captchaCfg.problem.defaultLocale.invalid": "O idioma padrão são 2 letras minúsculas.",

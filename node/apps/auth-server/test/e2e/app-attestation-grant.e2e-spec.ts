@@ -1,6 +1,6 @@
 // Grant `urn:guardian:grant-type:app-attestation` (e2e sin base): desafío sin estado y de un solo uso,
 // canje Android (Play Integrity simulado) e iOS (App Attest con CA de prueba), modos enforce, shadow y
-// off, claims y TTL, scopes, rate limit por IP y por cliente.
+// off, claims y TTL, scopes, DPoP, rate limit por IP, tope duro por cliente y freno por fallos.
 import request from "supertest";
 import { vi } from "vitest";
 import { AttestError } from "../../src/modules/attestation/app-attest";
@@ -23,6 +23,8 @@ import {
   AUDIENCE,
   basic,
   decodeJwt,
+  dpopProof,
+  ecKeyPair,
   seedClient,
   seedConfidential,
   seedWorld,
@@ -51,7 +53,8 @@ async function boot(overrides: Record<string, string> = {}): Promise<void> {
   t = await createTestApp({
     THROTTLE_LIMIT: "100000",
     APP_ATTESTATION_IP_RATE_LIMIT: "100000",
-    APP_ATTESTATION_CLIENT_RATE_LIMIT: "100000",
+    APP_ATTESTATION_CLIENT_RATE_LIMIT: "0",
+    APP_ATTESTATION_CLIENT_FAILURE_LIMIT: "100000",
     ...overrides,
   });
   t.app.get(AppleRoots).useForTest([ca.root]);
@@ -381,7 +384,7 @@ describe("TTL y rate limit", () => {
     expect(Number(res.headers["retry-after"])).toBeGreaterThan(0);
   });
 
-  it("límite por cliente, independiente entre clientes", async () => {
+  it("tope duro por cliente (APP_ATTESTATION_CLIENT_RATE_LIMIT > 0), independiente entre clientes", async () => {
     await boot({ APP_ATTESTATION_CLIENT_RATE_LIMIT: "1" });
     playOk();
     const a = await app("enforce");
@@ -391,5 +394,95 @@ describe("TTL y rate limit", () => {
     await askChallenge(b.clientId).expect(200);
     await android(a, challenge).expect(200);
     await android(a, challenge).expect(429);
+  });
+});
+
+describe("freno por fallos del cliente", () => {
+  const BAD = "x".repeat(70);
+  const from = (ip: string) => ({ "X-Forwarded-For": ip });
+  const challengeFrom = (client: ClientSeed, ip: string) =>
+    askChallenge(client.clientId).set(from(ip));
+  const androidFrom = (client: ClientSeed, ip: string, challenge: string, token = "t.o.k") =>
+    android(client, challenge, token).set(from(ip));
+
+  it("muchas IPs con pruebas malas agotan el cupo de fallos y un dispositivo de IP limpia igual obtiene token", async () => {
+    await boot({ APP_ATTESTATION_CLIENT_FAILURE_LIMIT: "3", TRUSTED_PROXIES: "127.0.0.1" });
+    const play = playOk();
+    const client = await app("enforce");
+    const other = await app("enforce");
+    // ataque: desafío alterado y prueba rechazada desde IPs distintas
+    for (const ip of ["198.51.100.1", "198.51.100.2"]) {
+      await androidFrom(client, ip, BAD).expect(400);
+    }
+    play.mockRejectedValue(new AttestError("ANDROID_NONCE"));
+    const c3 = String(bodyOf(await challengeFrom(client, "198.51.100.3").expect(200)).challenge);
+    await androidFrom(client, "198.51.100.3", c3).expect(400);
+    // cupo agotado: las IPs con fallos quedan frenadas en el canje y en el desafío, con Retry-After
+    const blocked = await androidFrom(client, "198.51.100.1", BAD).expect(429);
+    expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(0);
+    await challengeFrom(client, "198.51.100.3").expect(429);
+    // una IP nueva del atacante gasta un intento y queda frenada
+    await androidFrom(client, "198.51.100.4", BAD).expect(400);
+    await androidFrom(client, "198.51.100.4", BAD).expect(429);
+    // el dispositivo legítimo, desde una IP limpia, sigue verificando
+    play.mockResolvedValue(undefined);
+    const good = String(bodyOf(await challengeFrom(client, "203.0.113.7").expect(200)).challenge);
+    const res = await androidFrom(client, "203.0.113.7", good).expect(200);
+    expect(claimsOf(res)).toMatchObject({ att_verdict: "pass" });
+    // el freno es por cliente: otro cliente no se entera
+    const otherChallenge = await challengeFrom(other, "198.51.100.1").expect(200);
+    await androidFrom(other, "198.51.100.1", String(bodyOf(otherChallenge).challenge)).expect(200);
+  });
+
+  it("los canjes exitosos, en shadow o con el proveedor caído no cuentan como fallos", async () => {
+    await boot({ APP_ATTESTATION_CLIENT_FAILURE_LIMIT: "1", TRUSTED_PROXIES: "127.0.0.1" });
+    const play = playOk();
+    const enforce = await app("enforce");
+    const shadow = await app("shadow");
+    for (let i = 0; i < 3; i++) {
+      const ch = String(bodyOf(await challengeFrom(enforce, "198.51.100.9").expect(200)).challenge);
+      await androidFrom(enforce, "198.51.100.9", ch, `ok.${String(i)}.a`).expect(200);
+    }
+    play.mockRejectedValue(new AttestUnavailable("OUTBOUND_NETWORK"));
+    const down = String(bodyOf(await challengeFrom(enforce, "198.51.100.9").expect(200)).challenge);
+    await androidFrom(enforce, "198.51.100.9", down).expect(503);
+    play.mockRejectedValue(new AttestError("ANDROID_CERT"));
+    for (let i = 0; i < 2; i++) {
+      const ch = String(bodyOf(await challengeFrom(shadow, "198.51.100.9").expect(200)).challenge);
+      await androidFrom(shadow, "198.51.100.9", ch, `sh.${String(i)}.a`).expect(200);
+    }
+    // ninguno contó: la misma IP sigue pidiendo desafíos en los dos clientes
+    await challengeFrom(enforce, "198.51.100.9").expect(200);
+    await challengeFrom(shadow, "198.51.100.9").expect(200);
+  });
+});
+
+describe("DPoP", () => {
+  beforeEach(() => boot());
+
+  it("con prueba DPoP el token sale ligado (cnf.jkt) y token_type DPoP; sin prueba, Bearer", async () => {
+    playOk();
+    const client = await app("enforce");
+    const key = ecKeyPair();
+    const proof = dpopProof(key, {
+      method: "POST",
+      path: "/oauth2/token",
+      iat: t.clock.nowSeconds(),
+    });
+    const res = await android(client, await challengeFor(client))
+      .set("DPoP", proof)
+      .expect(200);
+    expect(bodyOf(res).token_type).toBe("DPoP");
+    expect(claimsOf(res)).toMatchObject({ cnf: { jkt: expect.any(String) as unknown } });
+    const plain = await android(client, await challengeFor(client), "otro.a.b").expect(200);
+    expect(bodyOf(plain).token_type).toBe("Bearer");
+    expect(claimsOf(plain).cnf).toBeUndefined();
+  });
+
+  it("con dpopRequired, sin prueba no hay token", async () => {
+    playOk();
+    const client = await app("enforce", { dpopRequired: true });
+    const res = await android(client, await challengeFor(client)).expect(400);
+    expect(bodyOf(res).error).toBe("invalid_dpop_proof");
   });
 });

@@ -14,7 +14,23 @@ import { OAuthParams } from "../oauth/params";
 import { SessionCookiesService } from "../session/session-cookies.service";
 import { DpopService } from "../tokens/dpop.service";
 import { TenantService } from "../tenants/tenant.service";
-import { FORBIDDEN_GRANTS, GRANT_HANDLERS, type GrantHandler, type TokenResult } from "./grant";
+import {
+  FORBIDDEN_GRANTS,
+  GRANT,
+  GRANT_HANDLERS,
+  type GrantHandler,
+  type TokenResult,
+} from "./grant";
+
+/**
+ * Solo token-exchange admite `audience` y `resource` repetidos (RFC 8693 §2.1); se mira el
+ * `grant_type` crudo (si llegara repetido, el parseo lo rechaza igual). El resto: RFC 6749 §3.1.
+ */
+function repeatableFor(body: unknown): readonly string[] {
+  if (typeof body !== "object" || body === null) return [];
+  const grantType = (body as Record<string, unknown>).grant_type;
+  return grantType === GRANT.tokenExchange ? ["audience", "resource"] : [];
+}
 
 export interface TokenRequest {
   readonly body: unknown;
@@ -46,7 +62,7 @@ export class TokenEndpointService {
   ) {}
 
   async execute(req: TokenRequest): Promise<TokenOutcome> {
-    const params = OAuthParams.from(req.body);
+    const params = OAuthParams.from(req.body, { repeatable: repeatableFor(req.body) });
     const grantType = params.require("grant_type");
     if (FORBIDDEN_GRANTS.includes(grantType)) {
       throw new OAuthError("unsupported_grant_type", { reason: "GRANT_FORBIDDEN" });

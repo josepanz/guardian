@@ -65,6 +65,13 @@ export interface FramePalette {
   readonly track: string;
   readonly border: string;
   readonly primary: string;
+  /** Tarjeta de estado (verificando / completo): base neutra con borde suave. */
+  readonly card: string;
+  readonly cardBorder: string;
+  /** Texto secundario (pie). */
+  readonly muted: string;
+  /** Verde suave del escudo de verificación completa. */
+  readonly success: string;
 }
 
 export function framePalette(tokens: ThemeTokens, prefersDark: boolean): FramePalette {
@@ -75,5 +82,9 @@ export function framePalette(tokens: ThemeTokens, prefersDark: boolean): FramePa
     track: dark ? "#374151" : "#e5e7eb",
     border: dark ? "#9ca3af" : "#6b7280",
     primary: tokens.primary ?? (dark ? "#60a5fa" : "#2563eb"),
+    card: dark ? "#1b1e23" : "#ffffff",
+    cardBorder: dark ? "#2e333a" : "#e3e5e8",
+    muted: dark ? "#9ca3af" : "#6b7280",
+    success: dark ? "#5fb98a" : "#2f9e66",
   };
 }
