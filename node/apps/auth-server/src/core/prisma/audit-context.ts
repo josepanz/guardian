@@ -14,6 +14,12 @@ export interface AuditContext {
   readonly userAgent?: string | undefined;
 }
 
+/** Plazos de una transacción interactiva; lo ausente toma el default del cliente. */
+export interface TransactionOptions {
+  readonly timeout?: number;
+  readonly maxWait?: number;
+}
+
 /** Cliente (o transacción) capaz de ejecutar SQL crudo. */
 export type RawClient = Pick<PrismaClient, "$queryRaw">;
 
@@ -58,11 +64,12 @@ export function withAuditContext<T>(
   client: Pick<PrismaClient, "$transaction">,
   ctx: AuditContext,
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
+  options?: TransactionOptions,
 ): Promise<T> {
   return runWithAuditContext(ctx, () =>
     client.$transaction(async (tx) => {
       await applyAuditContext(tx, ctx);
       return fn(tx);
-    }),
+    }, options),
   );
 }

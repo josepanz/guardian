@@ -65,7 +65,7 @@ function setup(referrer = `${PARENT}/`, rejections = 0) {
   const requests = (): Sent[] =>
     post.mock.calls.map((c) => c[0]).filter((m) => m.type === "guardian-captcha:provider-render");
   const solve = (): Record<string, unknown> | undefined => bodies.find((b) => b.path === "solve");
-  return { app, post, fromHost, requests, solve, bodies };
+  return { app, root, post, fromHost, requests, solve, bodies };
 }
 
 afterEach(() => {
@@ -184,5 +184,29 @@ describe("FrameApp con providerRender host", () => {
     });
     expect(h.requests()[1]?.id).not.toBe(h.requests()[0]?.id);
     expect(h.solve()).toBeUndefined();
+  });
+});
+
+describe("FrameApp: tema", () => {
+  it("el mensaje theme repinta sin recargar y viaja en los pedidos siguientes", async () => {
+    const h = setup();
+    h.app.start();
+    await vi.waitFor(() => {
+      expect(h.requests()).toHaveLength(1);
+    });
+    expect(h.requests()[0]).not.toHaveProperty("theme");
+    h.fromHost({ ns: "guardian-captcha", type: "theme", theme: "dark" });
+    expect(h.root.firstElementChild?.nextElementSibling).toHaveProperty(
+      "style.color",
+      "rgb(243, 244, 246)",
+    );
+    h.fromHost({
+      type: "guardian-captcha:provider-error",
+      id: h.requests()[0]?.id,
+      code: "provider-error",
+    });
+    await vi.waitFor(() => {
+      expect(h.solve()).toBeDefined();
+    });
   });
 });

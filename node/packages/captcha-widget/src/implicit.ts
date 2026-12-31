@@ -38,6 +38,7 @@ export function implicitParams(node: HTMLElement, win: Window): RenderParams | u
     "retry-interval": d.retryInterval,
     "refresh-expired": d.refreshExpired,
     size: d.size,
+    "provider-size": d.providerSize,
     theme: d.theme,
     "response-field-name": d.responseFieldName,
     callback: byName(win, d.callback),

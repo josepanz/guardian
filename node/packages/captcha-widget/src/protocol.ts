@@ -3,7 +3,17 @@
 // confiable NUNCA sale del mensaje ni del hash de la URL. El widget solo acepta mensajes cuyo
 // `origin` sea el del servidor de captcha y cuya `source` sea la ventana de SU iframe; el iframe solo
 // acepta mensajes del origen del sitio que el servidor validó contra los hostnames del sitio.
-import { parseAppearance, parseMode, type Appearance, type WidgetMode } from "./options";
+import {
+  parseAppearance,
+  parseMode,
+  parseProviderLanguage,
+  parseSize,
+  type Appearance,
+  type ProviderLanguage,
+  type WidgetMode,
+  type WidgetSize,
+} from "./options";
+import { parseThemeMode, type ThemeMode } from "./theme";
 
 export const NAMESPACE = "guardian-captcha";
 
@@ -27,7 +37,9 @@ export type ParentMessage =
   | { readonly ns: typeof NAMESPACE; readonly type: "reset" }
   | { readonly ns: typeof NAMESPACE; readonly type: "execute" }
   /** El token venció y `refreshExpired` no es `auto`: el iframe ofrece verificar de nuevo. */
-  | { readonly ns: typeof NAMESPACE; readonly type: "expired" };
+  | { readonly ns: typeof NAMESPACE; readonly type: "expired" }
+  /** `setTheme` en la página: el iframe se repinta sin recargarse. */
+  | { readonly ns: typeof NAMESPACE; readonly type: "theme"; readonly theme: ThemeMode };
 
 const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -72,6 +84,10 @@ export function parseFrameMessage(data: unknown): FrameMessage | undefined {
 /** Mensaje del widget al iframe, o `undefined`. */
 export function parseParentMessage(data: unknown): ParentMessage | undefined {
   if (!isObject(data) || data.ns !== NAMESPACE) return undefined;
+  if (data.type === "theme") {
+    const theme = parseThemeMode(data.theme);
+    return theme === undefined ? undefined : { ns: NAMESPACE, type: "theme", theme };
+  }
   return data.type === "refresh" ||
     data.type === "reset" ||
     data.type === "execute" ||
@@ -139,6 +155,9 @@ export interface ProviderRenderMessage {
   readonly action?: string;
   readonly cdata?: string;
   readonly appearance?: Appearance;
+  readonly theme?: ThemeMode;
+  readonly size?: WidgetSize;
+  readonly language?: ProviderLanguage;
 }
 
 export type ProviderReplyMessage =
@@ -162,6 +181,10 @@ export function parseProviderRender(data: unknown): ProviderRenderMessage | unde
     return undefined;
   }
   const appearance = parseAppearance(data.appearance);
+  // Listas cerradas: un valor desconocido se ignora, el pedido sigue siendo válido.
+  const theme = parseThemeMode(data.theme);
+  const size = parseSize(data.size);
+  const language = parseProviderLanguage(data.language);
   return {
     type: PROVIDER_RENDER,
     id,
@@ -171,6 +194,9 @@ export function parseProviderRender(data: unknown): ProviderRenderMessage | unde
     ...(action === undefined ? {} : { action }),
     ...(cdata === undefined ? {} : { cdata }),
     ...(appearance === undefined ? {} : { appearance }),
+    ...(theme === undefined ? {} : { theme }),
+    ...(size === undefined ? {} : { size }),
+    ...(language === undefined ? {} : { language }),
   };
 }
 

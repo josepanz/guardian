@@ -286,6 +286,7 @@ export async function runSeed(
         ...(oauthClients === undefined ? {} : { oauthClients }),
       };
     },
+    plan.transaction,
   );
   if (events.length > 0) await captcha?.onCommitted?.(events);
   return report;
@@ -297,13 +298,15 @@ export async function previewCaptchaSites(
   plan: SeedPlan,
   captcha: CaptchaSeedDeps,
 ): Promise<CaptchaSeedReport> {
-  const { report } = await prisma.$transaction((tx) =>
-    applyCaptchaSites(tx, plan.captchaSites, {
-      keys: captcha.keys,
-      platformSlug: plan.tenant.slug,
-      dryRun: true,
-      sink: undefined,
-    }),
+  const { report } = await prisma.$transaction(
+    (tx) =>
+      applyCaptchaSites(tx, plan.captchaSites, {
+        keys: captcha.keys,
+        platformSlug: plan.tenant.slug,
+        dryRun: true,
+        sink: undefined,
+      }),
+    plan.transaction,
   );
   return report;
 }

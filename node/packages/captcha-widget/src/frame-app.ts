@@ -32,7 +32,7 @@ import {
   type ProviderReplyMessage,
 } from "./protocol";
 import { solvePow } from "./pow";
-import { framePalette, type FramePalette, type ThemeTokens } from "./theme";
+import { framePalette, type FramePalette, type ThemeMode, type ThemeTokens } from "./theme";
 
 export interface FrameConfig {
   readonly sitekey: string;
@@ -51,13 +51,21 @@ export interface FrameConfig {
 
 type Style = Partial<Record<string, string>>;
 
+function apply(node: HTMLElement, style: Style): void {
+  for (const [k, v] of Object.entries(style)) if (v !== undefined) node.style.setProperty(k, v);
+}
+
+const prefersDark = (): boolean =>
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(prefers-color-scheme: dark)").matches;
+
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   style: Style = {},
   text?: string,
 ): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(style)) if (v !== undefined) node.style.setProperty(k, v);
+  apply(node, style);
   if (text !== undefined) node.textContent = text;
   return node;
 }
@@ -103,9 +111,12 @@ export class FrameApp {
   private readonly honeypot: HTMLInputElement;
   private readonly box: HTMLElement;
   private running = false;
-  private readonly pal: FramePalette;
+  private pal: FramePalette;
   private readonly radius: string;
-  private readonly base: Style;
+  private base: Style;
+  private themeMode: ThemeMode | undefined;
+  /** Colores de cada nodo, para repintarlo al cambiar el tema sin perder sus eventos. */
+  private readonly painters = new WeakMap<HTMLElement, () => Style>();
   private readonly mode: WidgetMode;
   private readonly execution: Execution;
   private readonly size: WidgetSize;
@@ -128,19 +139,19 @@ export class FrameApp {
     this.execution = cfg.execution ?? "render";
     this.size = cfg.size ?? "normal";
     const tokens = cfg.theme ?? {};
-    const prefersDark =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches;
-    this.pal = framePalette(tokens, prefersDark);
+    this.themeMode = tokens.theme;
+    this.pal = framePalette(tokens, prefersDark());
     this.radius = `${String(tokens.radius ?? 6)}px`;
     this.base = { ...BASE_FONT, color: this.pal.text };
-    this.box = el("div", {
-      ...this.base,
-      padding: "8px",
-      "box-sizing": "border-box",
-      background: this.pal.bg,
-      "border-radius": this.radius,
-    });
+    this.box = this.themed(
+      el("div", {
+        ...this.base,
+        padding: "8px",
+        "box-sizing": "border-box",
+        "border-radius": this.radius,
+      }),
+      () => ({ color: this.pal.text, background: this.pal.bg }),
+    );
     this.honeypot = el("input", {
       position: "absolute",
       left: "-10000px",
@@ -156,6 +167,24 @@ export class FrameApp {
     this.root.append(this.honeypot, this.box);
   }
 
+  /** Aplica los colores de `paint` al nodo y los recuerda para `applyTheme`. */
+  private themed<E extends HTMLElement>(node: E, paint: () => Style): E {
+    apply(node, paint());
+    this.painters.set(node, paint);
+    return node;
+  }
+
+  /** Repinta lo que está a la vista con otro modo de tema (`primary` y `radius` no cambian). */
+  private applyTheme(theme: ThemeMode): void {
+    this.themeMode = theme;
+    this.pal = framePalette({ ...this.cfg.theme, theme }, prefersDark());
+    this.base = { ...BASE_FONT, color: this.pal.text };
+    for (const node of [this.box, ...this.box.querySelectorAll<HTMLElement>("*")]) {
+      const paint = this.painters.get(node);
+      if (paint !== undefined) apply(node, paint());
+    }
+  }
+
   start(): void {
     window.addEventListener("message", (e: MessageEvent<unknown>) => {
       if (!isTrustedMessage(e, this.cfg.parentOrigin, this.parent)) return;
@@ -166,7 +195,8 @@ export class FrameApp {
       }
       const msg = parseParentMessage(e.data);
       if (msg === undefined) return;
-      if (msg.type === "reset" && this.abortProvider !== undefined) this.abortProvider();
+      if (msg.type === "theme") this.applyTheme(msg.theme);
+      else if (msg.type === "reset" && this.abortProvider !== undefined) this.abortProvider();
       else if (msg.type === "expired") this.showRefresh();
       else if (msg.type === "reset" && this.execution === "execute") this.idle();
       else void this.run();
@@ -203,15 +233,16 @@ export class FrameApp {
   }
 
   private spinner(px: number): HTMLElement {
-    const node = el("div", {
-      width: `${String(px)}px`,
-      height: `${String(px)}px`,
-      "box-sizing": "border-box",
-      border: `2px solid ${this.pal.track}`,
-      "border-top-color": this.pal.primary,
-      "border-radius": "50%",
-      "flex-shrink": "0",
-    });
+    const node = this.themed(
+      el("div", {
+        width: `${String(px)}px`,
+        height: `${String(px)}px`,
+        "box-sizing": "border-box",
+        "border-radius": "50%",
+        "flex-shrink": "0",
+      }),
+      () => ({ border: `2px solid ${this.pal.track}`, "border-top-color": this.pal.primary }),
+    );
     node.setAttribute("aria-hidden", "true");
     // WAAPI (no hojas de estilo): la CSP del frame prohíbe estilos en línea.
     if (typeof node.animate === "function") {
@@ -328,19 +359,21 @@ export class FrameApp {
   }
 
   private showRetry(message: string): void {
-    const button = el(
-      "button",
-      {
-        ...this.base,
-        padding: "4px 10px",
-        margin: "0 0 0 6px",
-        background: this.pal.primary,
-        color: "#ffffff",
-        border: "0",
-        "border-radius": this.radius,
-        cursor: "pointer",
-      },
-      t(this.cfg.locale, "retry"),
+    const button = this.themed(
+      el(
+        "button",
+        {
+          ...this.base,
+          padding: "4px 10px",
+          margin: "0 0 0 6px",
+          color: "#ffffff",
+          border: "0",
+          "border-radius": this.radius,
+          cursor: "pointer",
+        },
+        t(this.cfg.locale, "retry"),
+      ),
+      () => ({ background: this.pal.primary }),
     );
     button.type = "button";
     button.addEventListener("click", () => {
@@ -373,20 +406,24 @@ export class FrameApp {
       "user-select": "none",
     });
     const done = state === "done";
-    const box = el("div", {
-      width: "24px",
-      height: "24px",
-      "box-sizing": "border-box",
-      display: "flex",
-      "align-items": "center",
-      "justify-content": "center",
-      "flex-shrink": "0",
-      border: `2px solid ${state === "error" ? ERROR_COLOR : done ? this.pal.primary : this.pal.border}`,
-      background: done ? this.pal.primary : this.pal.track,
-      color: "#ffffff",
-      "border-radius": this.radius,
-      "font-weight": "700",
-    });
+    const box = this.themed(
+      el("div", {
+        width: "24px",
+        height: "24px",
+        "box-sizing": "border-box",
+        display: "flex",
+        "align-items": "center",
+        "justify-content": "center",
+        "flex-shrink": "0",
+        color: "#ffffff",
+        "border-radius": this.radius,
+        "font-weight": "700",
+      }),
+      () => ({
+        border: `2px solid ${state === "error" ? ERROR_COLOR : done ? this.pal.primary : this.pal.border}`,
+        background: done ? this.pal.primary : this.pal.track,
+      }),
+    );
     box.setAttribute("role", "checkbox");
     box.setAttribute("aria-checked", done ? "true" : "false");
     box.setAttribute("aria-busy", state === "busy" ? "true" : "false");
@@ -507,30 +544,37 @@ export class FrameApp {
 
   private collectText(label: string): Promise<unknown> {
     return new Promise((resolve) => {
-      const input = el("input", {
-        ...this.base,
-        padding: "4px",
-        width: "120px",
-        background: this.pal.bg === "transparent" ? "#ffffff" : this.pal.track,
-        border: `1px solid ${this.pal.border}`,
-        "border-radius": this.radius,
-      });
+      const input = this.themed(
+        el("input", {
+          ...this.base,
+          padding: "4px",
+          width: "120px",
+          "border-radius": this.radius,
+        }),
+        () => ({
+          color: this.pal.text,
+          background: this.pal.bg === "transparent" ? "#ffffff" : this.pal.track,
+          border: `1px solid ${this.pal.border}`,
+        }),
+      );
       input.type = "text";
       input.autocomplete = "off";
       input.placeholder = t(this.cfg.locale, "answer");
       input.setAttribute("aria-label", label);
-      const button = el(
-        "button",
-        {
-          ...this.base,
-          padding: "4px 10px",
-          margin: "0 0 0 6px",
-          background: this.pal.primary,
-          color: "#ffffff",
-          border: "0",
-          "border-radius": this.radius,
-        },
-        t(this.cfg.locale, "submit"),
+      const button = this.themed(
+        el(
+          "button",
+          {
+            ...this.base,
+            padding: "4px 10px",
+            margin: "0 0 0 6px",
+            color: "#ffffff",
+            border: "0",
+            "border-radius": this.radius,
+          },
+          t(this.cfg.locale, "submit"),
+        ),
+        () => ({ background: this.pal.primary }),
       );
       button.type = "button";
       const submit = (): void => {
@@ -549,34 +593,40 @@ export class FrameApp {
     const width = Number(c.params.trackWidth);
     const target = Number(c.params.target);
     return new Promise((resolve) => {
-      const track = el("div", {
-        position: "relative",
-        width: `${String(width + 30)}px`,
-        height: "30px",
-        background: this.pal.track,
-        "border-radius": "15px",
-        "touch-action": "none",
-      });
-      const mark = el("div", {
-        position: "absolute",
-        left: `${String(target)}px`,
-        top: "3px",
-        width: "24px",
-        height: "24px",
-        border: `2px dashed ${this.pal.border}`,
-        "border-radius": "12px",
-        "box-sizing": "border-box",
-      });
-      const handle = el("div", {
-        position: "absolute",
-        left: "0px",
-        top: "0px",
-        width: "30px",
-        height: "30px",
-        background: this.pal.primary,
-        "border-radius": "15px",
-        cursor: "grab",
-      });
+      const track = this.themed(
+        el("div", {
+          position: "relative",
+          width: `${String(width + 30)}px`,
+          height: "30px",
+          "border-radius": "15px",
+          "touch-action": "none",
+        }),
+        () => ({ background: this.pal.track }),
+      );
+      const mark = this.themed(
+        el("div", {
+          position: "absolute",
+          left: `${String(target)}px`,
+          top: "3px",
+          width: "24px",
+          height: "24px",
+          "border-radius": "12px",
+          "box-sizing": "border-box",
+        }),
+        () => ({ border: `2px dashed ${this.pal.border}` }),
+      );
+      const handle = this.themed(
+        el("div", {
+          position: "absolute",
+          left: "0px",
+          top: "0px",
+          width: "30px",
+          height: "30px",
+          "border-radius": "15px",
+          cursor: "grab",
+        }),
+        () => ({ background: this.pal.primary }),
+      );
       track.append(mark, handle);
       let dragging = false;
       let startX = 0;
@@ -680,6 +730,7 @@ export class FrameApp {
           ...(params.action === undefined ? {} : { action: params.action }),
           ...(params.cdata === undefined ? {} : { cdata: params.cdata }),
           ...(appearance === undefined ? {} : { appearance }),
+          ...(this.themeMode === undefined ? {} : { theme: this.themeMode }),
         },
         origin,
       );

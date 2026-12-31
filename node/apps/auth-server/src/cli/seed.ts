@@ -6,6 +6,8 @@
 // GUARDIAN_SEED_ADMIN_PASSWORD_FILE, preferible), GUARDIAN_SEED_TENANT_SLUG ("platform"),
 // GUARDIAN_SEED_TENANT_NAME ("Platform"), GUARDIAN_SEED_ADMIN_NAME ("Admin"), GUARDIAN_SEED_FILE y,
 // en producción, GUARDIAN_SEED_CONFIRM = el slug del tenant. Sin contraseña por defecto.
+// GUARDIAN_SEED_TX_TIMEOUT_MS (10000) y GUARDIAN_SEED_TX_MAX_WAIT_MS (5000) amplían la transacción
+// del seed contra una base lejana (P2028); no cambian los plazos del servidor.
 // `captchaSites` del seed.json: sitios de captcha declarativos; las secretas de los NUEVOS van al
 // archivo GUARDIAN_SEED_SECRETS_OUT (0600), nunca a la salida.
 // `federationSources`: fuentes de login con Google/Apple; el secreto sale de una variable o archivo

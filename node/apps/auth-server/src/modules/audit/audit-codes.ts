@@ -614,6 +614,13 @@ export const AUDIT_CODES = {
     "The behavior of captcha site {{resourceId}} while suspended was changed ({{reason}}).",
     { resourceId: "string", reason: "string" },
   ),
+  CAPTCHA_GATEWAY_SECRET_CHANGED: T(
+    "Secreta del proveedor de captcha reemplazada",
+    "Captcha provider secret replaced",
+    "Se reemplazó la secreta del proveedor del sitio de captcha {{resourceId}} ({{reason}}).",
+    "The provider secret of captcha site {{resourceId}} was replaced ({{reason}}).",
+    { resourceId: "string", reason: "string" },
+  ),
   CAPTCHA_CLIENT_DATA_CLEARED: T(
     "IP y User-Agent del captcha borrados",
     "Captcha client data cleared",
@@ -805,6 +812,7 @@ export function resolveAuditCode(e: ClassifiableEvent): AuditCode {
   if (a.startsWith("mfa.enroll.")) return ok(e) ? "MFA_ENROLLED" : "MFA_ENROLL_FAILED";
   if (a.startsWith("admin.notification-providers.")) return "NOTIFICATION_PROVIDER_CHANGED";
   if (a === "admin.captcha-sites.on-suspended") return "CAPTCHA_BYPASS_CHANGED";
+  if (a === "admin.captcha-sites.gateway-secret") return "CAPTCHA_GATEWAY_SECRET_CHANGED";
   if (a === "admin.captcha-sites.clear-client-data") return "CAPTCHA_CLIENT_DATA_CLEARED";
   if (a === "admin.captcha-sites.export-events") return "CAPTCHA_EVENTS_EXPORTED";
   if (a === "admin.email-rules.import") return "EMAIL_RULES_IMPORTED";
