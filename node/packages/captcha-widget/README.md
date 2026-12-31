@@ -43,6 +43,8 @@ El token se verifica en el servidor contra `POST /captcha/v1/siteverify` (ver [`
 
 Desde 1.13.0: render implícito con `data-callback`, `data-error-callback`, `data-expired-callback` y `data-cdata`; y, si el sitio usa `providerRender: "host"`, el proveedor externo se dibuja en tu página (CSP y protocolo en [`docs/guide/09-librerias-node.md`](../../../docs/guide/09-librerias-node.md), sección 9.7).
 
+Desde 1.14.0, con `providerRender: "host"` el proveedor recibe `theme`, `providerSize` (`provider-size`: `normal`, `compact`, `flexible`) y el idioma de `locale`; `setTheme(theme)` cambia el tema sin remontar el widget.
+
 ## Exports
 
 - `.`: `CaptchaWidget`, `defineGuardianCaptcha`, `GuardianCaptchaElement`, `createApi`, `solvePow`, helpers del protocolo del iframe.

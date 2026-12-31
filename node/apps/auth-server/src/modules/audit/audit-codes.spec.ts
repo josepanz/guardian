@@ -86,6 +86,7 @@ describe("catálogo cerrado de eventos (AUDIT_CODES)", () => {
       [ev("admin.roles.restore"), "CONFIG_RESTORED"],
       [ev("admin.captcha-sites.delete"), "CONFIG_DELETED"],
       [ev("admin.captcha-sites.clear-client-data"), "CAPTCHA_CLIENT_DATA_CLEARED"],
+      [ev("admin.captcha-sites.gateway-secret"), "CAPTCHA_GATEWAY_SECRET_CHANGED"],
       [ev("admin.captcha-sites.export-events"), "CAPTCHA_EVENTS_EXPORTED"],
       [ev("admin.api-clients.credential.rotate"), "CONFIG_UPDATED"],
       [ev("legal.accept"), "LEGAL_ACCEPTED"],

@@ -11,6 +11,7 @@ export {
   EXECUTIONS,
   REFRESH_EXPIRED,
   RETRIES,
+  PROVIDER_LANGUAGES,
   SIZES,
   WIDGET_MODES,
   parseUiOptions,
@@ -18,6 +19,7 @@ export {
 export type {
   Appearance,
   Execution,
+  ProviderLanguage,
   RefreshExpired,
   RetryMode,
   UiOptions,

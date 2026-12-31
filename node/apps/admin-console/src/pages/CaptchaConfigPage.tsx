@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState, type SyntheticEvent } from "
 import { ApiError, tenantPath } from "../api/http";
 import { num, record } from "../api/parse";
 import {
+  ActionStatus,
   Alert,
   Area,
   Check,
@@ -23,6 +24,7 @@ import { CaptchaAnalyticsPanel } from "./CaptchaAnalyticsPanel";
 import { CaptchaEventsPanel } from "./CaptchaEventsPanel";
 import { CaptchaSnippetsPanel } from "./CaptchaSnippetsPanel";
 import { CaptchaSummaryPanel } from "./CaptchaSummaryPanel";
+import { useAction } from "../hooks/useAction";
 import { DICTIONARIES, type MessageKey } from "../i18n";
 import { useI18n } from "../i18n/I18nProvider";
 import { useSession } from "../state/session";
@@ -51,6 +53,7 @@ import {
 } from "./captcha-config-model";
 
 const REASON_MAX = 200;
+const SECRET_MAX = 512;
 let draftSeq = 0;
 
 /** Acciones declaradas en el campo "separadas por coma" del formulario. */
@@ -79,6 +82,11 @@ export function CaptchaConfigPage(props: {
   const [conflict, setConflict] = useState(false);
   const [tab, setTab] = useState("config");
   const [clearing, setClearing] = useState(false);
+  // Secreta del proveedor: solo escritura; vive en el estado hasta enviarla y nunca se precarga.
+  const [secret, setSecret] = useState("");
+  const [secretReason, setSecretReason] = useState("");
+  const [secretProblem, setSecretProblem] = useState<string | undefined>(undefined);
+  const secretAction = useAction();
 
   const adopt = useCallback((detail: SiteDetail) => {
     const next = formFromConfig(detail.config);
@@ -162,6 +170,47 @@ export function CaptchaConfigPage(props: {
     } finally {
       setClearing(false);
     }
+  }
+
+  /**
+   * Carga o reemplaza la secreta del proveedor (endpoint propio, con step-up). Solo actualiza los
+   * datos del sitio: los cambios sin guardar del formulario se conservan.
+   */
+  async function replaceSecret(event: SyntheticEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (site === undefined) return;
+    secretAction.reset();
+    const problem =
+      secret === ""
+        ? t("captchaCfg.gateway.secretRequired")
+        : secretReason.trim() === ""
+          ? t("captchaCfg.reasonRequired")
+          : undefined;
+    setSecretProblem(problem);
+    if (problem !== undefined) return;
+    const done = site.hasGatewaySecret
+      ? t("captchaCfg.gateway.secretReplaced")
+      : t("captchaCfg.gateway.secretLoaded");
+    await secretAction.run(async () => {
+      try {
+        const res = await api.request(
+          "PUT",
+          `${path}/gateway-secret`,
+          { secret, reason: secretReason.trim() },
+          { "If-Match": `"${String(site.version)}"` },
+        );
+        const saved = siteDetail(res.body);
+        if (saved === undefined) throw new ApiError(502);
+        setSite(saved);
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 412)) throw e;
+        setConflict(true);
+        return undefined;
+      }
+      setSecret("");
+      setSecretReason("");
+      return done;
+    });
   }
 
   async function save(event: SyntheticEvent<HTMLFormElement>): Promise<void> {
@@ -494,6 +543,46 @@ export function CaptchaConfigPage(props: {
                 ? t("captchaCfg.gateway.secretSet")
                 : t("captchaCfg.gateway.secretNone")}
             </p>
+            {!ro && (
+              <form
+                onSubmit={(e) => {
+                  void replaceSecret(e);
+                }}
+                noValidate
+              >
+                <Field
+                  label={t("captchaCfg.gateway.secret")}
+                  type="password"
+                  autoComplete="new-password"
+                  maxLength={SECRET_MAX}
+                  value={secret}
+                  onChange={(e) => {
+                    setSecret(e.target.value);
+                  }}
+                />
+                <Field
+                  label={t("captchaCfg.gateway.secretReason")}
+                  autoComplete="off"
+                  maxLength={REASON_MAX}
+                  value={secretReason}
+                  onChange={(e) => {
+                    setSecretReason(e.target.value);
+                  }}
+                />
+                <Alert message={secretProblem} />
+                <ActionStatus action={secretAction} />
+                <p className="gd-hint">{t("captchaCfg.gateway.secretStepUp")}</p>
+                <button
+                  className="gd-button gd-button--secondary"
+                  type="submit"
+                  disabled={secretAction.busy}
+                >
+                  {site.hasGatewaySecret
+                    ? t("captchaCfg.gateway.secretReplace")
+                    : t("captchaCfg.gateway.secretLoad")}
+                </button>
+              </form>
+            )}
             <p className="gd-hint">{t("captchaCfg.gateway.hint")}</p>
             <Select
               label={t("captchaCfg.gateway.provider")}

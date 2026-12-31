@@ -1,10 +1,11 @@
 // Adapter React del widget. Patrón: componente delgado sobre `CaptchaWidget` — monta el iframe en un
 // <div> y lo limpia al desmontar. `react` es dependencia opcional (peer) y vive en un subpath propio
 // (`@josepanz/guardian-captcha-widget/react`) para no arrastrarlo a quien usa el web component.
-// Con `ref` se obtiene la API imperativa (`execute`, `reset`, `getResponse`, `isExpired`); cambiar
-// una opción de UI remonta el widget.
+// Con `ref` se obtiene la API imperativa (`execute`, `reset`, `getResponse`, `isExpired`,
+// `setTheme`); cambiar una opción de UI remonta el widget, salvo `theme`, que usa `setTheme`.
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { CaptchaWidget, type WidgetOptions } from "./controller";
+import type { ThemeMode } from "./theme";
 
 export interface GuardianCaptchaProps extends Omit<
   WidgetOptions,
@@ -23,6 +24,7 @@ export interface GuardianCaptchaHandle {
   reset(): void;
   getResponse(): string | undefined;
   isExpired(): boolean;
+  setTheme(theme: ThemeMode): void;
 }
 
 export const GuardianCaptcha = forwardRef<GuardianCaptchaHandle, GuardianCaptchaProps>(
@@ -48,8 +50,11 @@ export const GuardianCaptcha = forwardRef<GuardianCaptchaHandle, GuardianCaptcha
       retryInterval,
       refreshExpired,
       size,
+      providerSize,
       responseFieldName,
     } = props;
+    // Pasar de "sin tema" a un tema (o al revés) remonta; entre temas alcanza con `setTheme`.
+    const themed = theme !== undefined;
 
     useImperativeHandle(
       ref,
@@ -62,6 +67,9 @@ export const GuardianCaptcha = forwardRef<GuardianCaptchaHandle, GuardianCaptcha
         },
         getResponse: () => widgetRef.current?.getResponse(),
         isExpired: () => widgetRef.current?.isExpired() ?? false,
+        setTheme: (next) => {
+          widgetRef.current?.setTheme(next);
+        },
       }),
       [],
     );
@@ -69,13 +77,14 @@ export const GuardianCaptcha = forwardRef<GuardianCaptchaHandle, GuardianCaptcha
     useEffect(() => {
       const container = host.current;
       if (container === null) return undefined;
+      const { theme: initialTheme } = handlers.current;
       const widget = new CaptchaWidget(container, {
         sitekey,
         baseUrl,
         ...(action === undefined ? {} : { action }),
         ...(cData === undefined ? {} : { cData }),
         ...(locale === undefined ? {} : { locale }),
-        ...(theme === undefined ? {} : { theme }),
+        ...(initialTheme === undefined ? {} : { theme: initialTheme }),
         ...(primary === undefined ? {} : { primary }),
         ...(radius === undefined ? {} : { radius }),
         ...(refreshBeforeSeconds === undefined ? {} : { refreshBeforeSeconds }),
@@ -86,6 +95,7 @@ export const GuardianCaptcha = forwardRef<GuardianCaptchaHandle, GuardianCaptcha
         ...(retryInterval === undefined ? {} : { retryInterval }),
         ...(refreshExpired === undefined ? {} : { refreshExpired }),
         ...(size === undefined ? {} : { size }),
+        ...(providerSize === undefined ? {} : { providerSize }),
         ...(responseFieldName === undefined ? {} : { responseFieldName }),
         callback: (token) => {
           handlers.current.onToken?.(token);
@@ -111,7 +121,7 @@ export const GuardianCaptcha = forwardRef<GuardianCaptchaHandle, GuardianCaptcha
       action,
       cData,
       locale,
-      theme,
+      themed,
       primary,
       radius,
       refreshBeforeSeconds,
@@ -122,8 +132,13 @@ export const GuardianCaptcha = forwardRef<GuardianCaptchaHandle, GuardianCaptcha
       retryInterval,
       refreshExpired,
       size,
+      providerSize,
       responseFieldName,
     ]);
+
+    useEffect(() => {
+      if (theme !== undefined) widgetRef.current?.setTheme(theme);
+    }, [theme]);
 
     return (
       <div ref={host} {...(props.className === undefined ? {} : { className: props.className })} />
