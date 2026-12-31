@@ -37,8 +37,16 @@ const es = {
   "captchaCfg.gateway.provider": "Proveedor",
   "captchaCfg.gateway.siteKey": "Sitekey pública del proveedor",
   "captchaCfg.gateway.failover": "Permitir failover al motor local",
-  "captchaCfg.gateway.secretSet":
-    "Hay una secreta del proveedor guardada; no se muestra ni se edita acá.",
+  "captchaCfg.gateway.secretSet": "Hay una secreta del proveedor guardada; nunca se muestra.",
+  "captchaCfg.gateway.secret": "Secreta nueva del proveedor",
+  "captchaCfg.gateway.secretReason": "Motivo (secreta del proveedor)",
+  "captchaCfg.gateway.secretRequired": "Escribí la secreta del proveedor.",
+  "captchaCfg.gateway.secretLoad": "Cargar secreta",
+  "captchaCfg.gateway.secretReplace": "Reemplazar secreta",
+  "captchaCfg.gateway.secretLoaded": "Secreta cargada.",
+  "captchaCfg.gateway.secretReplaced": "Secreta reemplazada.",
+  "captchaCfg.gateway.secretStepUp":
+    "Se guarda aparte del resto de la configuración y puede pedirte verificar de nuevo tu segundo factor.",
   "captchaCfg.gateway.secretNone": "Todavía no hay secreta del proveedor guardada.",
   "captchaCfg.gateway.hint":
     "Dejá la sitekey vacía si no usás gateway. La sección no se puede borrar una vez guardada.",
@@ -150,8 +158,16 @@ export const captchaConfig: Pack<typeof es> = {
     "captchaCfg.gateway.provider": "Provider",
     "captchaCfg.gateway.siteKey": "Provider public sitekey",
     "captchaCfg.gateway.failover": "Allow failover to the local engine",
-    "captchaCfg.gateway.secretSet":
-      "A provider secret is stored; it is neither shown nor edited here.",
+    "captchaCfg.gateway.secretSet": "A provider secret is stored; it is never shown.",
+    "captchaCfg.gateway.secret": "New provider secret",
+    "captchaCfg.gateway.secretReason": "Reason (provider secret)",
+    "captchaCfg.gateway.secretRequired": "Enter the provider secret.",
+    "captchaCfg.gateway.secretLoad": "Load secret",
+    "captchaCfg.gateway.secretReplace": "Replace secret",
+    "captchaCfg.gateway.secretLoaded": "Secret loaded.",
+    "captchaCfg.gateway.secretReplaced": "Secret replaced.",
+    "captchaCfg.gateway.secretStepUp":
+      "It is saved separately from the rest of the settings and may ask you to verify your second factor again.",
     "captchaCfg.gateway.secretNone": "No provider secret is stored yet.",
     "captchaCfg.gateway.hint":
       "Leave the sitekey empty if you do not use a gateway. The section cannot be removed once saved.",
@@ -261,8 +277,16 @@ export const captchaConfig: Pack<typeof es> = {
     "captchaCfg.gateway.provider": "Provedor",
     "captchaCfg.gateway.siteKey": "Sitekey pública do provedor",
     "captchaCfg.gateway.failover": "Permitir failover para o motor local",
-    "captchaCfg.gateway.secretSet":
-      "Há um segredo do provedor armazenado; não é exibido nem editado aqui.",
+    "captchaCfg.gateway.secretSet": "Há um segredo do provedor armazenado; nunca é exibido.",
+    "captchaCfg.gateway.secret": "Novo segredo do provedor",
+    "captchaCfg.gateway.secretReason": "Motivo (segredo do provedor)",
+    "captchaCfg.gateway.secretRequired": "Informe o segredo do provedor.",
+    "captchaCfg.gateway.secretLoad": "Carregar segredo",
+    "captchaCfg.gateway.secretReplace": "Substituir segredo",
+    "captchaCfg.gateway.secretLoaded": "Segredo carregado.",
+    "captchaCfg.gateway.secretReplaced": "Segredo substituído.",
+    "captchaCfg.gateway.secretStepUp":
+      "É salvo separadamente do restante da configuração e pode pedir que você verifique o segundo fator de novo.",
     "captchaCfg.gateway.secretNone": "Ainda não há segredo do provedor armazenado.",
     "captchaCfg.gateway.hint":
       "Deixe a sitekey vazia se não usa gateway. A seção não pode ser removida depois de salva.",
