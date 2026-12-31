@@ -8,6 +8,8 @@
 //  - un sitio con borrado lógico NO se resucita (SITE_DELETED), igual que tenants y admins;
 //  - la secreta de un sitio NUEVO va solo al archivo de secretos (0600), nunca a stdout ni al log; si
 //    hay que crear un sitio y no hay destino, falla (exit 2) antes de escribir nada;
+//  - resguardo del login propio (igual que la API): un sitio con login/register/reset exigidos debe admitir el
+//    host de la login-ui (LOGIN_UI_URL) y no dibujar el proveedor en la página host;
 //  - en sitios existentes no se rota nada (sitekey, secreta ni secreta de gateway);
 //  - el resultado son estados y conteos: nunca respuestas, HMAC ni secretos.
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -20,11 +22,12 @@ import {
 } from "../modules/captcha/site-provisioning";
 import {
   DEFAULT_CONFIG,
+  loginUiGuardProblems,
   readSiteConfig,
   storableConfig,
   validateSiteConfigInput,
 } from "../modules/captcha/site-config";
-import { isRecord } from "../modules/captcha/captcha.types";
+import { isRecord, type SiteConfig } from "../modules/captcha/captcha.types";
 
 type Tx = Prisma.TransactionClient;
 
@@ -196,6 +199,21 @@ export interface ApplyContext {
   readonly platformSlug: string;
   readonly dryRun: boolean;
   readonly sink: SecretsSink | undefined;
+  /** Host de la login-ui propia (`LOGIN_UI_URL`) para el resguardo del login propio. */
+  readonly loginUiHost: string;
+}
+
+/** Agrega los problemas del resguardo del login propio; `false` si hubo alguno. */
+function guardLoginUi(
+  config: SiteConfig,
+  seed: CaptchaSiteSeed,
+  at: string,
+  ctx: ApplyContext,
+  problems: string[],
+): boolean {
+  const found = loginUiGuardProblems(config, seed.allowedHosts, ctx.loginUiHost);
+  for (const p of found) problems.push(`${at}.config: ${p}`);
+  return found.length === 0;
 }
 
 export interface ApplyResult {
@@ -213,7 +231,7 @@ async function planSite(
   const tenant = await tx.tenant.findFirst({ where: { slug: seed.tenant } });
   if (tenant === null) {
     if (ctx.dryRun && seed.tenant === ctx.platformSlug) {
-      return planCreate(seed, undefined, at, problems);
+      return planCreate(seed, undefined, at, ctx, problems);
     }
     throw new SeedCaptchaConflictError("SITE_TENANT_NOT_FOUND");
   }
@@ -227,14 +245,15 @@ async function planSite(
       where: { tenantId: tenant.id, name: seed.name, NOT: { deletedAt: null } },
     });
     if (deleted !== null) throw new SeedCaptchaConflictError("SITE_DELETED");
-    return planCreate(seed, ref, at, problems);
+    return planCreate(seed, ref, at, ctx, problems);
   }
   // Misma semántica que el PATCH: la config guardada es la base, lo ausente se conserva.
   const data: Record<string, unknown> = {};
   if (!sameHosts(found.allowedHosts, seed.allowedHosts)) data.allowedHosts = [...seed.allowedHosts];
   if (seed.status !== undefined && seed.status !== found.status) data.status = seed.status;
+  const stored = readSiteConfig(found.config);
+  let effective = stored;
   if (seed.config !== undefined) {
-    const stored = readSiteConfig(found.config);
     const parsed = validateSiteConfigInput(
       seed.config,
       ctx.keys.servicesFor(found.id, found.masterKeyVersion, found.masterKeyVersion, true)
@@ -245,10 +264,13 @@ async function planSite(
       for (const p of parsed.problems) problems.push(`${at}.config: ${p}`);
       return undefined;
     }
+    effective = parsed.config;
     if (canonical(storableConfig(parsed.config)) !== canonical(storableConfig(stored))) {
       data.config = storableConfig(parsed.config);
     }
   }
+  // Lo declarado es el estado final: si no cumple el resguardo, el seed falla aunque no cambie nada.
+  if (!guardLoginUi(effective, seed, at, ctx, problems)) return undefined;
   if (Object.keys(data).length === 0) return { kind: "unchanged", seed };
   return {
     kind: "update",
@@ -264,6 +286,7 @@ function planCreate(
   seed: CaptchaSiteSeed,
   tenant: { id: string; publicId: string } | undefined,
   at: string,
+  ctx: ApplyContext,
   problems: string[],
 ): Plan | undefined {
   // Sin base todavía (el HMAC real necesita el id del sitio): valida forma y respuestas obligatorias.
@@ -272,6 +295,7 @@ function planCreate(
     for (const p of pre.problems) problems.push(`${at}.config: ${p}`);
     return undefined;
   }
+  if (!guardLoginUi(pre.config, seed, at, ctx, problems)) return undefined;
   return { kind: "create", seed, tenant };
 }
 

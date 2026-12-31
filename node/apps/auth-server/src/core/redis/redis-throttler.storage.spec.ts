@@ -1,7 +1,7 @@
 import { GuardianThrottlerStorage } from "./redis-throttler.storage";
 import type { RedisService } from "./redis.service";
 
-/** Redis mínimo en memoria: INCR, PTTL, PEXPIRE, SET PX y MULTI. */
+/** Redis mínimo en memoria: INCR, GET, PTTL, PEXPIRE, SET PX y MULTI. */
 function fakeRedis(): { service: RedisService; keys: () => string[] } {
   const data = new Map<string, { v: number; exp: number }>();
   const now = (): number => Date.now();
@@ -23,6 +23,13 @@ function fakeRedis(): { service: RedisService; keys: () => string[] } {
             e.v += 1;
             data.set(k, e);
             return e.v;
+          });
+          return chain;
+        },
+        get: (k: string) => {
+          ops.push(() => {
+            const e = live(k);
+            return e === undefined ? null : String(e.v);
           });
           return chain;
         },
@@ -80,5 +87,18 @@ describe("GuardianThrottlerStorage", () => {
     expect(over.timeToBlockExpire).toBe(30);
     const still = await storage.increment("k", 60_000, 1, 30_000, "default");
     expect(still.isBlocked).toBe(true);
+  });
+
+  it("peek lee los hits sin sumar, con y sin Redis", async () => {
+    for (const service of [fakeRedis().service, { client: undefined } as unknown as RedisService]) {
+      const storage = new GuardianThrottlerStorage(service);
+      expect(await storage.peek("k", "fail")).toEqual({ totalHits: 0, timeToExpire: 0 });
+      await storage.increment("k", 60_000, 10, 0, "fail");
+      await storage.increment("k", 60_000, 10, 0, "fail");
+      const seen = await storage.peek("k", "fail");
+      expect(seen.totalHits).toBe(2);
+      expect(seen.timeToExpire).toBeGreaterThan(0);
+      expect((await storage.peek("k", "fail")).totalHits).toBe(2);
+    }
   });
 });

@@ -150,7 +150,10 @@ export interface AppConfig {
     /** Grant de atestación de app: TTL del token y límites por minuto. */
     readonly tokenTtlSeconds: number;
     readonly ipRateLimit: number;
+    /** Tope duro de intentos por minuto y por cliente; 0 = apagado. */
     readonly clientRateLimit: number;
+    /** Fallos por minuto y por cliente antes de frenar a las IPs con fallos recientes. */
+    readonly clientFailureLimit: number;
   };
   /** Salida a la red hacia IdP, LDAP y verificadores remotos (anti-SSRF). */
   readonly outbound: {

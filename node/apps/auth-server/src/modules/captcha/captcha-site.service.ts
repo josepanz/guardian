@@ -57,7 +57,14 @@ import {
   SECRET_PREFIX,
   SITE_KEY_PREFIX,
 } from "./site-provisioning";
-import { answerRefs, readSiteConfig, storableConfig, validateSiteConfigInput } from "./site-config";
+import {
+  answerRefs,
+  loginUiGuardProblems,
+  loginUiHostOf,
+  readSiteConfig,
+  storableConfig,
+  validateSiteConfigInput,
+} from "./site-config";
 
 /**
  * Cargar o cambiar la secreta del proveedor gateway exige step-up por cualquier camino (POST, PATCH
@@ -197,6 +204,15 @@ export class CaptchaSiteService {
     };
   }
 
+  /** Problemas del resguardo del login propio (ver `loginUiGuardProblems`). */
+  private loginUiGuard(config: SiteConfig, allowedHosts: readonly string[]): string[] {
+    return loginUiGuardProblems(
+      config,
+      allowedHosts,
+      loginUiHostOf(this.appConfig.oauth.loginUiUrl),
+    );
+  }
+
   private hosts(raw: readonly string[]): string[] {
     const out = normalizeAllowedHosts(raw);
     if (out === undefined) throw new BadRequestException("allowedHosts inválido");
@@ -253,6 +269,9 @@ export class CaptchaSiteService {
     // Validación previa sin base (el HMAC real de las respuestas necesita el id del sitio).
     const pre = validateSiteConfigInput(input.config ?? {}, (_id, answer) => answer);
     if (!pre.ok) throw new BadRequestException({ problems: pre.problems });
+    // Mismo formato que el PATCH (422 con razones): la consola muestra el código traducido.
+    const guard = this.loginUiGuard(pre.config, allowedHosts);
+    if (guard.length > 0) throw new PolicyViolationException("CAPTCHA_CONFIG_INVALID", guard);
     try {
       const { row, secret } = await this.prisma.$transaction(async (tx) => {
         const created = await tx.captchaSite.create({
@@ -370,6 +389,19 @@ export class CaptchaSiteService {
             ? {}
             : { gatewaySecret: this.sealGatewaySecret(site.id, input.gatewaySecret) }),
         };
+        // Resguardo del login propio sobre el resultado. Solo si el cambio toca config, hostnames o
+        // reactiva el sitio: renombrar o suspender un sitio ya mal guardado tiene que poder hacerse.
+        if (
+          input.config !== undefined ||
+          input.allowedHosts !== undefined ||
+          input.status === "active"
+        ) {
+          const guard = this.loginUiGuard(
+            config ?? readSiteConfig(site.config),
+            data.allowedHosts ?? site.allowedHosts,
+          );
+          if (guard.length > 0) throw new PolicyViolationException("CAPTCHA_CONFIG_INVALID", guard);
+        }
         if (opts.dryRun === true) {
           return this.view({
             ...site,

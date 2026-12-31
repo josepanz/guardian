@@ -5,6 +5,7 @@
 // CORS habilitado por la política del sitio): el servidor sigue verificando TODO y el token es de
 // un solo uso (GCT-1).
 import { CaptchaApi, isWebdriver, type Challenge, type InteractionSignals } from "./api";
+import { baseLanguage } from "./i18n";
 import { solvePow } from "./pow";
 
 export { CaptchaApi, parseChallenge } from "./api";
@@ -59,7 +60,8 @@ export async function runHeadlessCaptcha(
   api: CaptchaApi = new CaptchaApi(stripTrailingSlashes(options.baseUrl), options.sitekey),
 ): Promise<CaptchaToken | undefined> {
   const action = options.action ?? "default";
-  const locale = options.locale ?? "es";
+  // Idioma base (`es-PY` -> `es`); una etiqueta inválida no se envía (rige el del sitio).
+  const locale = options.locale === undefined ? "es" : baseLanguage(options.locale);
   const hp = options.honeypot ?? "";
   let challenge = await api.issue(options.host, action, locale, hp, options.cdata);
   let click: Partial<InteractionSignals> | undefined;

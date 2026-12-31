@@ -112,6 +112,12 @@ export interface FormState {
   readonly riskThreshold: string;
   readonly widgetMode: string;
   readonly providerRender: string;
+  /** Tiempo mínimo visible de "verificando" (0..3000 ms). */
+  readonly minVerifyingMs: string;
+  /** Pie del widget: texto vacío = sin pie; el enlace va completo (texto y URL https) o vacío. */
+  readonly footerText: string;
+  readonly footerLinkText: string;
+  readonly footerLinkUrl: string;
   readonly gatewayAppearance: string;
   readonly onSuspended: string;
   readonly enforced: string;
@@ -175,6 +181,10 @@ export function formFromConfig(config: Json): FormState {
     riskThreshold: asText(rec(config.interaction).riskThreshold, "35"),
     widgetMode: asText(rec(config.widget).mode, "managed"),
     providerRender: asText(rec(config.widget).providerRender, "frame"),
+    minVerifyingMs: asText(rec(config.widget).minVerifyingMs, "800"),
+    footerText: asText(rec(rec(config.widget).footer).text, ""),
+    footerLinkText: asText(rec(rec(config.widget).footer).linkText, ""),
+    footerLinkUrl: asText(rec(rec(config.widget).footer).linkUrl, ""),
     gatewayAppearance: asText(gateway.appearance, ""),
     onSuspended: asText(config.onSuspended, "reject"),
     enforced: Array.isArray(config.enforcedActions)
@@ -268,6 +278,41 @@ function riddleItem(r: RiddleDraft, errors: string[]): Record<string, unknown> {
   return item;
 }
 
+export const MIN_VERIFYING_MAX = 3000;
+// Texto plano del pie: sin caracteres de control ni `<`/`>` (mismo criterio que el servidor).
+const FOOTER_FORBIDDEN = /[\u0000-\u001f\u007f<>]/;
+
+/** URL del enlace del pie: `https`, sin credenciales, hasta 300 caracteres. */
+function footerUrlOk(v: string): boolean {
+  if (v.length > 300) return false;
+  try {
+    const u = new URL(v);
+    return u.protocol === "https:" && u.hostname !== "" && u.username === "" && u.password === "";
+  } catch {
+    return false;
+  }
+}
+
+/** Pie del widget desde el formulario: `null` sin texto; `undefined` si hay errores (ya anotados). */
+function footerOf(
+  form: Pick<FormState, "footerText" | "footerLinkText" | "footerLinkUrl">,
+  bad: (code: string) => void,
+): Readonly<Record<string, string>> | null | undefined {
+  const text = form.footerText.trim();
+  const linkText = form.footerLinkText.trim();
+  const linkUrl = form.footerLinkUrl.trim();
+  if (text === "" && linkText === "" && linkUrl === "") return null;
+  const codes: string[] = [];
+  if (text === "" || text.length > 60 || FOOTER_FORBIDDEN.test(text))
+    codes.push("widget.footer.text");
+  if (linkText.length > 30 || FOOTER_FORBIDDEN.test(linkText)) codes.push("widget.footer.linkText");
+  if (linkUrl !== "" && !footerUrlOk(linkUrl)) codes.push("widget.footer.linkUrl");
+  if ((linkText === "") !== (linkUrl === "")) codes.push("widget.footer.link");
+  codes.forEach(bad);
+  if (codes.length > 0) return undefined;
+  return linkText === "" ? { text } : { text, linkText, linkUrl };
+}
+
 /** Secciones del formulario. Los valores numéricos inválidos dan error local y no se incluyen. */
 export function sectionsOf(form: FormState): Sections {
   const values: Record<string, unknown> = {};
@@ -309,10 +354,21 @@ export function sectionsOf(form: FormState): Sections {
   else if (threshold === undefined || threshold < 0 || threshold > 100) {
     bad("interaction.riskThreshold");
   } else values.interaction = { clickMode: form.clickMode, riskThreshold: threshold };
+  const minVerifying = intOf(form.minVerifyingMs);
+  const footer = footerOf(form, bad);
   if (!(WIDGET_MODES as readonly string[]).includes(form.widgetMode)) bad("widget.mode");
   else if (!(PROVIDER_RENDERS as readonly string[]).includes(form.providerRender))
     bad("widget.providerRender");
-  else values.widget = { mode: form.widgetMode, providerRender: form.providerRender };
+  else if (minVerifying === undefined || minVerifying < 0 || minVerifying > MIN_VERIFYING_MAX)
+    bad("widget.minVerifyingMs");
+  else if (footer !== undefined) {
+    values.widget = {
+      mode: form.widgetMode,
+      providerRender: form.providerRender,
+      minVerifyingMs: minVerifying,
+      footer,
+    };
+  }
   if (!(ON_SUSPENDED as readonly string[]).includes(form.onSuspended)) bad("onSuspended.invalid");
   else values.onSuspended = form.onSuspended;
   const actions = form.enforced.split(/[\s,]+/).filter((a) => a !== "");
@@ -481,4 +537,36 @@ function trimmed(prompts: Readonly<Record<string, string>>): Record<string, stri
       .map(([k, v]) => [k, v.trim()] as const)
       .filter(([, v]) => v !== ""),
   );
+}
+
+/** Acciones que exige el propio guardian y que resuelve su login-ui (espejo del servidor). */
+export const LOGIN_UI_ACTIONS = ["login", "register", "reset"] as const;
+
+/** Mismo criterio que el servidor: hostname exacto o `*.dominio` (nunca el apex). */
+function hostAllowed(host: string, patterns: readonly string[]): boolean {
+  const h = host.toLowerCase();
+  return patterns.some((p) =>
+    p.startsWith("*.") ? h.endsWith(p.slice(1)) && h.length > p.length - 1 : h === p,
+  );
+}
+
+/**
+ * Avisos del resguardo del login propio, ANTES de guardar (el servidor es quien rechaza, con los
+ * mismos códigos). Con `login`, `register` o `reset` exigidos el sitio lo usa la login-ui de
+ * guardian: el proveedor no puede dibujarse en la página host y los hostnames deben admitir el host
+ * de la login-ui. La consola no siempre conoce ese host: sin `loginUiHost` se devuelve el
+ * recordatorio `enforcedActions.loginUiHostCheck` en lugar de la comprobación.
+ */
+export function loginUiWarnings(
+  form: Pick<FormState, "enforced" | "providerRender">,
+  hostnames: readonly string[],
+  loginUiHost?: string,
+): string[] {
+  const actions = form.enforced.split(/[\s,]+/).filter((a) => a !== "");
+  if (!actions.some((a) => (LOGIN_UI_ACTIONS as readonly string[]).includes(a))) return [];
+  const out: string[] = [];
+  if (loginUiHost === undefined) out.push("enforcedActions.loginUiHostCheck");
+  else if (!hostAllowed(loginUiHost, hostnames)) out.push("enforcedActions.loginUiHostNotAllowed");
+  if (form.providerRender === "host") out.push("enforcedActions.providerRenderHost");
+  return out;
 }

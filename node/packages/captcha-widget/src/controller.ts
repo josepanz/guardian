@@ -15,6 +15,7 @@
 //  - `cData` viaja al servidor y `siteverify` lo devuelve (auth-server 1.13.0 o posterior).
 //  - Si el sitio usa `providerRender: "host"`, el iframe pide dibujar al proveedor externo en ESTA
 //    página: se dibuja junto al iframe (oculto mientras tanto) y se le devuelve el token.
+import { baseLanguage } from "./i18n";
 import { parseThemeMode, parseThemeTokens, themeQuery, type ThemeMode } from "./theme";
 import {
   isTrustedMessage,
@@ -144,7 +145,9 @@ export class CaptchaWidget {
     src.searchParams.set("sitekey", opts.sitekey);
     src.searchParams.set("origin", window.location.origin);
     if (opts.action !== undefined) src.searchParams.set("action", opts.action);
-    if (opts.locale !== undefined) src.searchParams.set("locale", opts.locale);
+    // Solo el idioma base (`es-PY` -> `es`): el servidor de versiones anteriores rechaza otra forma.
+    const locale = baseLanguage(opts.locale);
+    if (locale !== undefined) src.searchParams.set("locale", locale);
     const cdata = parseCdata(opts.cData);
     if (cdata !== undefined) src.searchParams.set("cdata", cdata);
     if (mode !== undefined) src.searchParams.set("mode", mode);
@@ -155,7 +158,11 @@ export class CaptchaWidget {
     const iframe = document.createElement("iframe");
     iframe.src = src.toString();
     iframe.title = "captcha";
-    iframe.setAttribute("sandbox", "allow-scripts allow-same-origin");
+    // `allow-popups*`: el enlace del pie del sitio (`target="_blank"`) abre una pestaña normal.
+    iframe.setAttribute(
+      "sandbox",
+      "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox",
+    );
     // Solo el origen (ya va en `origin=`): el iframe lo usa para confirmar quién lo embebe.
     iframe.setAttribute("referrerpolicy", "origin");
     iframe.setAttribute("scrolling", "no");

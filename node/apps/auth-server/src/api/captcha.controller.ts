@@ -173,6 +173,9 @@ export class CaptchaController {
           action: q.action ?? DEFAULT_ACTION,
           locale: q.locale ?? config.defaultLocale,
           providerRender: config.widget.providerRender,
+          defaultLocale: config.defaultLocale,
+          minVerifyingMs: config.widget.minVerifyingMs,
+          footer: config.widget.footer,
           ...(q.cdata === undefined ? {} : { cdata: q.cdata }),
           theme: {
             ...(q.theme === undefined ? {} : { theme: q.theme }),

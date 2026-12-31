@@ -88,6 +88,18 @@ export function parseSeedArgs(argv: readonly string[]): SeedArgs | undefined {
   return { file, confirm, secretsOut, dryRun };
 }
 
+/**
+ * Modo dry-run efectivo: `--dry-run` O `GUARDIAN_SEED_DRY_RUN=true` (cualquiera de los dos lo
+ * activa; la variable no puede apagar la bandera). La variable sirve donde no hay forma fiable de
+ * pasar argumentos (PaaS sin shell). Un valor distinto de `true`/`false` es un error de uso
+ * (`undefined`): ante la duda no se aplica nada.
+ */
+export function resolveSeedDryRun(env: RawEnv, args: SeedArgs): boolean | undefined {
+  const raw = trimmed(env.GUARDIAN_SEED_DRY_RUN)?.toLowerCase();
+  if (raw !== undefined && raw !== "true" && raw !== "false") return undefined;
+  return args.dryRun || raw === "true";
+}
+
 type Reader = (path: string) => string;
 
 const readText: Reader = (path) => {

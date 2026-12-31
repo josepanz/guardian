@@ -3,6 +3,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { loginUiWarnings } from "./pages/captcha-config-model";
 import { mount, page, type Call, type Handler, type Reply } from "./test/harness";
 
 const T = "/v1/admin/tenants/t-demo";
@@ -131,6 +132,63 @@ describe("captcha: pantalla de configuración", () => {
     });
   });
 
+  it("widget: tiempo mínimo de verificando y pie viajan en la sección widget", async () => {
+    const { patches } = setup();
+    await ready();
+    expect(screen.getByLabelText("Tiempo mínimo de «verificando» (ms)")).toHaveValue(800);
+    await change("Tiempo mínimo de «verificando» (ms)", "1200");
+    await userEvent.type(
+      screen.getByLabelText("Texto del pie (hasta 60 caracteres)"),
+      "Protegido por Example",
+    );
+    await userEvent.type(
+      screen.getByLabelText("Texto del enlace (hasta 30 caracteres)"),
+      "Privacidad",
+    );
+    await userEvent.type(
+      screen.getByLabelText("URL del enlace (https)"),
+      "https://example.com/privacidad",
+    );
+    await confirm("pie");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar y guardar" }));
+    await screen.findByText("Configuración guardada (versión 8).");
+    expect(patches()[0]?.body).toEqual({
+      reason: "pie",
+      config: {
+        widget: {
+          mode: "managed",
+          providerRender: "frame",
+          minVerifyingMs: 1200,
+          footer: {
+            text: "Protegido por Example",
+            linkText: "Privacidad",
+            linkUrl: "https://example.com/privacidad",
+          },
+        },
+      },
+    });
+  });
+
+  it("widget: pie con enlace http o sin texto del enlace da error local, sin request", async () => {
+    const { patches } = setup();
+    await ready();
+    await userEvent.type(screen.getByLabelText("Texto del pie (hasta 60 caracteres)"), "Hola");
+    await userEvent.type(screen.getByLabelText("URL del enlace (https)"), "http://example.com");
+    await confirm();
+    expect(
+      await screen.findByText(
+        "La URL del enlace debe ser https, sin usuario ni contraseña y de hasta 300 caracteres.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("El enlace del pie necesita texto y URL juntos.")).toBeInTheDocument();
+    await change("Tiempo mínimo de «verificando» (ms)", "5000");
+    await confirm();
+    expect(
+      await screen.findByText("El tiempo mínimo de «verificando» va de 0 a 3000 ms."),
+    ).toBeInTheDocument();
+    expect(patches()).toHaveLength(0);
+  });
+
   it("el motivo es obligatorio", async () => {
     const { patches } = setup();
     await ready();
@@ -226,6 +284,58 @@ describe("captcha: pantalla de configuración", () => {
     const box = alert.parentElement ?? document.body;
     expect(within(box).getByText(/respuesta que no existe/)).toBeInTheDocument();
     expect(within(box).getByText(/Los bits van de 1 a 24/)).toBeInTheDocument();
+  });
+
+  it("422 del resguardo del login propio: los códigos se muestran traducidos", async () => {
+    setup(() => ({
+      status: 422,
+      body: {
+        code: "CAPTCHA_CONFIG_INVALID",
+        reasons: ["enforcedActions.loginUiHostNotAllowed", "enforcedActions.providerRenderHost"],
+      },
+    }));
+    await ready();
+    await change("Puntos de riesgo por fallo", "30");
+    await confirm("x");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar y guardar" }));
+    const alert = await screen.findByText("El servidor rechazó la configuración:");
+    const box = alert.parentElement ?? document.body;
+    expect(within(box).getByText(/deben incluir el host de esa pantalla/)).toBeInTheDocument();
+    expect(within(box).getByText(/no puede dibujarse en la página host/)).toBeInTheDocument();
+    expect(within(box).queryByText(/enforcedActions\./)).not.toBeInTheDocument();
+  });
+
+  it("aviso antes de guardar con login exigido: hostnames a revisar y providerRender host", async () => {
+    setup();
+    await ready();
+    const note = screen.getByText(/exige captcha en el login propio de guardian/).parentElement;
+    expect(note).not.toBeNull();
+    expect(
+      within(note ?? document.body).getByText(/app\.example\.org, \*\.example\.net/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/no puede dibujarse en la página host/)).not.toBeInTheDocument();
+    await userEvent.selectOptions(
+      screen.getByLabelText("Dónde se dibuja el proveedor externo"),
+      "host",
+    );
+    expect(screen.getByText(/no puede dibujarse en la página host/)).toBeInTheDocument();
+    await change("Acciones con captcha obligatorio (separadas por coma)", "contact");
+    expect(
+      screen.queryByText(/exige captcha en el login propio de guardian/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("loginUiWarnings: mismo criterio que el servidor (acciones propias, host exacto o comodín)", () => {
+    const f = (enforced: string, providerRender = "frame") => ({ enforced, providerRender });
+    expect(loginUiWarnings(f("contact, email", "host"), ["shop.example.com"])).toEqual([]);
+    expect(loginUiWarnings(f("login"), ["*.example.com"], "login.example.com")).toEqual([]);
+    expect(loginUiWarnings(f("reset", "host"), ["shop.example.com"], "login.example.com")).toEqual([
+      "enforcedActions.loginUiHostNotAllowed",
+      "enforcedActions.providerRenderHost",
+    ]);
+    expect(loginUiWarnings(f("register"), ["shop.example.com"])).toEqual([
+      "enforcedActions.loginUiHostCheck",
+    ]);
   });
 
   it("solo lectura sin captcha:update: no hay botón de guardar", async () => {

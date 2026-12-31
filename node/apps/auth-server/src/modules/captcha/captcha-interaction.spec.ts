@@ -313,4 +313,26 @@ describe("página del iframe: modo, ejecución y tamaño", () => {
     expect(html).toContain(`data-mode="invisible" data-execution="execute" data-size="compact"`);
     expect(frameHtml({ ...base, widget: { mode: `"><x` } })).not.toContain("<x");
   });
+
+  it("escribe idioma del sitio, mínimo visible y pie escapados en data-*", async () => {
+    const { frameHtml } = await import("./captcha-assets.service");
+    const base = {
+      siteKey: "k",
+      parentOrigin: "https://a.example.com",
+      action: "login",
+      locale: "es",
+    };
+    expect(frameHtml(base)).not.toContain("data-footer");
+    const html = frameHtml({
+      ...base,
+      defaultLocale: "pt",
+      minVerifyingMs: 800,
+      footer: { text: `A "B" & C`, linkText: "P'x", linkUrl: "https://example.com/?a=1&b=2" },
+    });
+    expect(html).toContain(`data-default-locale="pt" data-min-verifying-ms="800"`);
+    expect(html).toContain(`data-footer-text="A &quot;B&quot; &amp; C"`);
+    expect(html).toContain(`data-footer-link-text="P&#39;x"`);
+    expect(html).toContain(`data-footer-link-url="https://example.com/?a=1&amp;b=2"`);
+    expect(frameHtml({ ...base, footer: null })).not.toContain("data-footer");
+  });
 });

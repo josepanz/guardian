@@ -62,6 +62,10 @@ const REASON_KEYS = {
   "url.query": "reason.url.query",
   "url.host": "reason.url.host",
   "url.destination": "reason.url.destination",
+  // Resguardo del login propio en sitios de captcha (también al reactivar un sitio desde la lista).
+  "enforcedActions.loginUiHostNotAllowed":
+    "captchaCfg.problem.enforcedActions.loginUiHostNotAllowed",
+  "enforcedActions.providerRenderHost": "captchaCfg.problem.enforcedActions.providerRenderHost",
 } as const satisfies Record<string, MessageKey>;
 
 const UNKNOWN_PERMISSION = "permission.unknown:";

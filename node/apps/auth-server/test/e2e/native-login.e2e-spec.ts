@@ -487,6 +487,8 @@ describe("login nativo: términos", () => {
 describe("login nativo: captcha", () => {
   it("con captcha exigido en login: start informa la sitekey y la contraseña pide el token", async () => {
     const s = await seedSite(t, "nat-captcha", {
+      // `localhost`: host de la login-ui de los tests (resguardo del login propio).
+      allowedHosts: ["app.example.org", "*.example.net", "localhost"],
       config: { enforcedActions: ["login"] },
     });
     const ten = await seedTenant({

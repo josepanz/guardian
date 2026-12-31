@@ -169,6 +169,25 @@ const es = {
   "captchaCfg.appearance.interaction-only": "Solo si necesita a la persona",
   "captchaCfg.appearance.execute": "Al ejecutar",
   "captchaCfg.problem.widget.providerRender": "El lugar de dibujo debe ser frame o host.",
+  "captchaCfg.minVerifyingMs": "Tiempo mínimo de «verificando» (ms)",
+  "help.captcha.minVerifyingMs":
+    "De 0 a 3000 ms (800 por defecto). Evita que el estado parpadee: el token llega a tu página al terminar la animación.",
+  "captchaCfg.footer": "Pie del widget (opcional)",
+  "captchaCfg.footer.hint":
+    "Texto pequeño y gris debajo del widget, por ejemplo «Protegido por Example · Privacidad». Vacío: sin pie.",
+  "captchaCfg.footerText": "Texto del pie (hasta 60 caracteres)",
+  "captchaCfg.footerLinkText": "Texto del enlace (hasta 30 caracteres)",
+  "captchaCfg.footerLinkUrl": "URL del enlace (https)",
+  "captchaCfg.problem.widget.minVerifyingMs":
+    "El tiempo mínimo de «verificando» va de 0 a 3000 ms.",
+  "captchaCfg.problem.widget.footer": "El pie del widget no es válido.",
+  "captchaCfg.problem.widget.footer.text":
+    "El texto del pie va de 1 a 60 caracteres, texto plano (sin < ni >).",
+  "captchaCfg.problem.widget.footer.linkText":
+    "El texto del enlace va de 1 a 30 caracteres, texto plano (sin < ni >).",
+  "captchaCfg.problem.widget.footer.linkUrl":
+    "La URL del enlace debe ser https, sin usuario ni contraseña y de hasta 300 caracteres.",
+  "captchaCfg.problem.widget.footer.link": "El enlace del pie necesita texto y URL juntos.",
   "captchaCfg.problem.gateway.appearance":
     "La visibilidad del proveedor debe ser always, interaction-only o execute.",
 } as const;
@@ -339,6 +358,25 @@ export const captchaConsole: Pack<typeof es> = {
     "captchaCfg.appearance.interaction-only": "Only when the person is needed",
     "captchaCfg.appearance.execute": "On execution",
     "captchaCfg.problem.widget.providerRender": "The drawing place must be frame or host.",
+    "captchaCfg.minVerifyingMs": "Minimum “verifying” time (ms)",
+    "help.captcha.minVerifyingMs":
+      "From 0 to 3000 ms (800 by default). Keeps the state from flickering: the token reaches your page when the animation ends.",
+    "captchaCfg.footer": "Widget footer (optional)",
+    "captchaCfg.footer.hint":
+      "Small grey text under the widget, for example “Protected by Example · Privacy”. Empty: no footer.",
+    "captchaCfg.footerText": "Footer text (up to 60 characters)",
+    "captchaCfg.footerLinkText": "Link text (up to 30 characters)",
+    "captchaCfg.footerLinkUrl": "Link URL (https)",
+    "captchaCfg.problem.widget.minVerifyingMs":
+      "The minimum “verifying” time goes from 0 to 3000 ms.",
+    "captchaCfg.problem.widget.footer": "The widget footer is not valid.",
+    "captchaCfg.problem.widget.footer.text":
+      "The footer text is 1 to 60 characters of plain text (no < or >).",
+    "captchaCfg.problem.widget.footer.linkText":
+      "The link text is 1 to 30 characters of plain text (no < or >).",
+    "captchaCfg.problem.widget.footer.linkUrl":
+      "The link URL must be https, without user or password and up to 300 characters.",
+    "captchaCfg.problem.widget.footer.link": "The footer link needs both text and URL.",
     "captchaCfg.problem.gateway.appearance":
       "The provider visibility must be always, interaction-only or execute.",
   },
@@ -511,6 +549,25 @@ export const captchaConsole: Pack<typeof es> = {
     "captchaCfg.appearance.interaction-only": "Só se precisar da pessoa",
     "captchaCfg.appearance.execute": "Ao executar",
     "captchaCfg.problem.widget.providerRender": "O local de desenho deve ser frame ou host.",
+    "captchaCfg.minVerifyingMs": "Tempo mínimo de «verificando» (ms)",
+    "help.captcha.minVerifyingMs":
+      "De 0 a 3000 ms (800 por padrão). Evita que o estado pisque: o token chega à sua página ao terminar a animação.",
+    "captchaCfg.footer": "Rodapé do widget (opcional)",
+    "captchaCfg.footer.hint":
+      "Texto pequeno e cinza abaixo do widget, por exemplo «Protegido por Example · Privacidade». Vazio: sem rodapé.",
+    "captchaCfg.footerText": "Texto do rodapé (até 60 caracteres)",
+    "captchaCfg.footerLinkText": "Texto do link (até 30 caracteres)",
+    "captchaCfg.footerLinkUrl": "URL do link (https)",
+    "captchaCfg.problem.widget.minVerifyingMs":
+      "O tempo mínimo de «verificando» vai de 0 a 3000 ms.",
+    "captchaCfg.problem.widget.footer": "O rodapé do widget não é válido.",
+    "captchaCfg.problem.widget.footer.text":
+      "O texto do rodapé tem de 1 a 60 caracteres, texto simples (sem < nem >).",
+    "captchaCfg.problem.widget.footer.linkText":
+      "O texto do link tem de 1 a 30 caracteres, texto simples (sem < nem >).",
+    "captchaCfg.problem.widget.footer.linkUrl":
+      "A URL do link deve ser https, sem usuário nem senha e com até 300 caracteres.",
+    "captchaCfg.problem.widget.footer.link": "O link do rodapé precisa de texto e URL juntos.",
     "captchaCfg.problem.gateway.appearance":
       "A visibilidade do provedor deve ser always, interaction-only ou execute.",
   },
