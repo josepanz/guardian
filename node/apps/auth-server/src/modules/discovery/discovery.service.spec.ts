@@ -24,7 +24,8 @@ describe("DiscoveryService", () => {
       authorization_response_iss_parameter_supported: true,
     });
     const grants = oidc.grant_types_supported;
-    expect(grants).toHaveLength(6);
+    expect(grants).toHaveLength(7);
+    expect(grants).toContain("urn:guardian:grant-type:app-attestation");
     expect(grants).not.toContain("implicit");
     expect(grants).not.toContain("password");
     expect(oidc.device_authorization_endpoint).toBe(

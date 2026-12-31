@@ -140,6 +140,8 @@ export interface SignAccessTokenOptions {
   readonly extraClaims?: Readonly<Record<string, unknown>>;
   /** TTL en segundos: de 300 a 900 (TOKENS §1). */
   readonly ttlSeconds: number;
+  /** Mínimo para tokens más cortos (atestación de app, TOKENS §1.3); nunca por debajo de 60. */
+  readonly minTtlSeconds?: number;
   /** Segundos Unix. */
   readonly now: number;
   readonly jti?: string;
@@ -154,7 +156,7 @@ export const MAX_ACCESS_TTL_SECONDS = 900;
 export async function signAccessToken(o: SignAccessTokenOptions): Promise<string> {
   if (
     !Number.isInteger(o.ttlSeconds) ||
-    o.ttlSeconds < MIN_ACCESS_TTL_SECONDS ||
+    o.ttlSeconds < Math.max(60, o.minTtlSeconds ?? MIN_ACCESS_TTL_SECONDS) ||
     o.ttlSeconds > MAX_ACCESS_TTL_SECONDS
   ) {
     return fail("INVALID_TTL");

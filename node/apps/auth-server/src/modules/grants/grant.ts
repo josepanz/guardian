@@ -13,6 +13,8 @@ export interface GrantContext {
   readonly params: OAuthParams;
   /** Thumbprint DPoP de la prueba presentada, si hubo. */
   readonly dpopJkt: string | undefined;
+  /** IP real de la request (`req.ip`). */
+  readonly ip?: string | undefined;
   /** Presente cuando el refresh token llegó por cookie (BFF): exige CSRF y Origin. */
   readonly cookieRefresh: { readonly token: string; readonly csrf: CsrfRequestContext } | undefined;
 }
@@ -45,6 +47,7 @@ export const GRANT = {
   tokenExchange: "urn:ietf:params:oauth:grant-type:token-exchange",
   jwtBearer: "urn:ietf:params:oauth:grant-type:jwt-bearer",
   deviceCode: "urn:ietf:params:oauth:grant-type:device_code",
+  appAttestation: "urn:guardian:grant-type:app-attestation",
 } as const;
 
 /** Prohibidos por OAuth 2.1 / RFC 9700: nunca se atienden, ni siquiera si un cliente los declara. */

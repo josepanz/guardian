@@ -100,6 +100,10 @@ const schema = Joi.object<Record<string, unknown>>({
   // mínimo de polling (§3.5); el servidor lo sube 5 s en cada `slow_down`.
   DEVICE_CODE_TTL_SECONDS: Joi.number().integer().min(60).max(1800).default(900),
   DEVICE_POLL_INTERVAL_SECONDS: Joi.number().integer().min(1).max(60).default(5),
+  // Grant de atestación de app: TTL del token y límites por minuto (desafío y canje, cada uno).
+  APP_ATTESTATION_TOKEN_TTL_SECONDS: Joi.number().integer().min(60).max(900).default(600),
+  APP_ATTESTATION_IP_RATE_LIMIT: Joi.number().integer().min(1).max(100_000).default(30),
+  APP_ATTESTATION_CLIENT_RATE_LIMIT: Joi.number().integer().min(1).max(1_000_000).default(600),
   PAR_TTL_SECONDS: Joi.number().integer().min(10).max(600).default(90),
   DPOP_MAX_AGE_SECONDS: Joi.number().integer().min(10).max(300).default(60),
   CLIENT_ASSERTION_MAX_SECONDS: Joi.number().integer().min(30).max(600).default(300),
@@ -504,6 +508,9 @@ export function parseEnv(input: RawEnv): AppConfig {
     attestation: {
       playServiceAccountFile: str("PLAY_INTEGRITY_SERVICE_ACCOUNT_FILE"),
       playServiceAccountJson: str("PLAY_INTEGRITY_SERVICE_ACCOUNT_JSON"),
+      tokenTtlSeconds: env.APP_ATTESTATION_TOKEN_TTL_SECONDS as number,
+      ipRateLimit: env.APP_ATTESTATION_IP_RATE_LIMIT as number,
+      clientRateLimit: env.APP_ATTESTATION_CLIENT_RATE_LIMIT as number,
     },
     outbound: {
       allowedHosts: outboundHosts,

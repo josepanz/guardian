@@ -24,6 +24,9 @@ export const RESERVED_CLAIMS: ReadonlySet<string> = new Set([
   "acr",
   "auth_time",
   "act",
+  // grant de atestación de app: los fija solo el servidor
+  "att",
+  "att_verdict",
   "azp",
   "nonce",
   "at_hash",
