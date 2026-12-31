@@ -156,7 +156,7 @@ describe("app attestation con DPoP", () => {
     const token = seen.find((s) => s.url.endsWith("/oauth2/token"));
     const proved = verify(token?.headers.get("dpop") ?? null, "POST", `${base}/oauth2/token`);
     expect(proved.jkt).toBe(dpop.jkt);
-    const api = seen.find((s) => s.url.startsWith("https://api.example.com"));
+    const api = seen.find((s) => new URL(s.url).host === "api.example.com");
     expect(api?.headers.get("authorization")).toBe("DPoP tok");
     const used = verify(
       api?.headers.get("dpop") ?? null,
