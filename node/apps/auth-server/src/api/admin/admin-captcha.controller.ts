@@ -11,6 +11,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Res,
 } from "@nestjs/common";
@@ -37,6 +38,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { CurrentAdmin, type AdminPrincipal } from "../../common/auth/principal";
 import { RequirePermissions } from "../../common/decorators/require-permissions.decorator";
+import { StepUp } from "../../common/decorators/step-up.decorator";
 import type { Page } from "../../modules/admin/admin-support";
 import {
   EVENT_OUTCOMES,
@@ -65,6 +67,7 @@ import {
   LOCAL_KINDS,
   WIDGET_MODES,
 } from "../../modules/captcha/captcha.types";
+import { ACR_MFA } from "../../modules/mfa/acr";
 import { toCsv } from "../../modules/email-rules/email-rules-csv";
 import { BROWSERS, OSES } from "../../modules/captcha/ua";
 import {
@@ -76,6 +79,7 @@ import { AdminVisibilityService } from "../../modules/admin/admin-visibility.ser
 import { IncludeDeletedQuery } from "./admin-dto";
 
 const ACTION = new RegExp(ACTION_RE);
+const STEP_UP_MAX_AGE_SECONDS = 900;
 
 export class SitesQuery extends IncludeDeletedQuery {
   /** Texto contenido en el nombre o en un hostname. */
@@ -147,10 +151,24 @@ export class UpdateCaptchaSiteDto {
   @IsIn(["active", "suspended"])
   status?: "active" | "suspended";
 
+  /** Se mantiene por compatibilidad; lo recomendado es `PUT :siteId/gateway-secret` (con step-up). */
   @IsOptional()
   @IsString()
   @Length(1, 512)
   gatewaySecret?: string;
+
+  /** Motivo del cambio: va a `changed_reason` de la auditoría de datos (el panel siempre lo manda). */
+  @IsOptional()
+  @IsString()
+  @Length(1, 200)
+  reason?: string;
+}
+
+export class GatewaySecretDto {
+  /** Secreta del proveedor del modo gateway; solo escritura. */
+  @IsString()
+  @Length(1, 512)
+  secret!: string;
 
   /** Motivo del cambio: va a `changed_reason` de la auditoría de datos (el panel siempre lo manda). */
   @IsOptional()
@@ -501,6 +519,25 @@ export class AdminCaptchaController {
     const view = await this.sites.update(admin, siteId, input, { ifMatch, reason, dryRun });
     res.setHeader("ETag", `"${String(view.version)}"`);
     if (dryRun) res.setHeader("X-Dry-Run", "true");
+    return view;
+  }
+
+  /** Carga o reemplaza la secreta del proveedor gateway. Devuelve el sitio, nunca la secreta. */
+  @Put(":siteId/gateway-secret")
+  @RequirePermissions("captcha:update")
+  @StepUp({ acr: ACR_MFA, maxAge: STEP_UP_MAX_AGE_SECONDS })
+  async replaceGatewaySecret(
+    @CurrentAdmin() admin: AdminPrincipal,
+    @Param("siteId") siteId: string,
+    @Body() dto: GatewaySecretDto,
+    @Headers("if-match") ifMatchHeader: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<SiteView> {
+    const view = await this.sites.replaceGatewaySecret(admin, siteId, dto.secret, {
+      ifMatch: parseIfMatch(ifMatchHeader),
+      reason: dto.reason,
+    });
+    res.setHeader("ETag", `"${String(view.version)}"`);
     return view;
   }
 

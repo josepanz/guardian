@@ -11,6 +11,7 @@ import {
 } from "../../common/http/problem.exceptions";
 import type { CaptchaSite, Prisma } from "@prisma/client";
 import { decrypt, encrypt, wipe } from "@josepanz/guardian-core";
+import { evaluateStepUp, stepUpError, type StepUpNeed } from "../../common/auth/step-up";
 import type { AdminPrincipal } from "../../common/auth/principal";
 import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { ClockService } from "../../core/crypto/clock.service";
@@ -31,6 +32,7 @@ import {
   type Page,
 } from "../admin/admin-support";
 import { AuditService } from "../audit/audit.service";
+import { ACR_MFA } from "../mfa/acr";
 import {
   CaptchaEventsService,
   type EventFilters,
@@ -56,6 +58,12 @@ import {
   SITE_KEY_PREFIX,
 } from "./site-provisioning";
 import { answerRefs, readSiteConfig, storableConfig, validateSiteConfigInput } from "./site-config";
+
+/**
+ * Cargar o cambiar la secreta del proveedor gateway exige step-up por cualquier camino (POST, PATCH
+ * o `PUT :siteId/gateway-secret`): MFA hecho hace 15 minutos o menos.
+ */
+export const GATEWAY_SECRET_STEP_UP: StepUpNeed = { acr: ACR_MFA, maxAge: 900 };
 
 export const GATEWAY_SECRET_CONTEXT = "captcha_site.gateway_secret";
 export { SECRET_PREFIX, SITE_KEY_PREFIX };
@@ -240,6 +248,7 @@ export class CaptchaSiteService {
     admin: AdminPrincipal,
     input: CreateSiteInput,
   ): Promise<{ site: SiteView; secret: string }> {
+    if (input.gatewaySecret !== undefined) this.assertSecretStepUp(admin);
     const allowedHosts = this.hosts(input.allowedHosts);
     // Validación previa sin base (el HMAC real de las respuestas necesita el id del sitio).
     const pre = validateSiteConfigInput(input.config ?? {}, (_id, answer) => answer);
@@ -330,6 +339,7 @@ export class CaptchaSiteService {
     input: UpdateSiteInput,
     opts: UpdateOptions = {},
   ): Promise<SiteView> {
+    if (input.gatewaySecret !== undefined) this.assertSecretStepUp(admin);
     try {
       for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt++) {
         const site = await this.find(admin.tenantId, publicId);
@@ -373,17 +383,7 @@ export class CaptchaSiteService {
           });
         }
         const before = readSiteConfig(site.config).onSuspended;
-        const write = (): Promise<{ count: number }> =>
-          this.prisma.captchaSite.updateMany({
-            where: { id: site.id, audVersion: site.audVersion },
-            data,
-          });
-        const base = currentAuditContext() ?? { actor: `user:${admin.userPublicId}` };
-        const reason = opts.reason?.slice(0, REASON_MAX);
-        const done = await (reason === undefined || reason.trim() === ""
-          ? write()
-          : runWithAuditContext({ ...base, reason }, write));
-        if (done.count === 1) {
+        if (await this.writeIfUnchanged(admin, site, data, opts.reason)) {
           const row = await this.find(admin.tenantId, publicId);
           await this.record(admin, "update", row.publicId);
           const after = readSiteConfig(row.config).onSuspended;
@@ -405,6 +405,65 @@ export class CaptchaSiteService {
       if (isUniqueViolation(e)) throw new ConflictException();
       throw e;
     }
+  }
+
+  /**
+   * Reemplaza (o carga) la secreta del proveedor del modo gateway: se guarda sellada y nunca se
+   * devuelve. Misma concurrencia que `update` (`ifMatch` da 412; sin él se relee y reintenta).
+   */
+  async replaceGatewaySecret(
+    admin: AdminPrincipal,
+    publicId: string,
+    secret: string,
+    opts: Pick<UpdateOptions, "ifMatch" | "reason"> = {},
+  ): Promise<SiteView> {
+    for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt++) {
+      const site = await this.find(admin.tenantId, publicId);
+      if (opts.ifMatch !== undefined && opts.ifMatch !== site.audVersion) {
+        throw new PreconditionFailedException("VERSION_CONFLICT");
+      }
+      const data = { gatewaySecret: this.sealGatewaySecret(site.id, secret) };
+      if (await this.writeIfUnchanged(admin, site, data, opts.reason)) {
+        const row = await this.find(admin.tenantId, publicId);
+        await this.record(admin, "gateway-secret", row.publicId, "replaced");
+        return this.view(row);
+      }
+      if (opts.ifMatch !== undefined) throw new PreconditionFailedException("VERSION_CONFLICT");
+    }
+    throw new ConflictException();
+  }
+
+  /** 401 `insufficient_user_authentication` si el token no trae MFA reciente. */
+  private assertSecretStepUp(admin: AdminPrincipal): void {
+    const verdict = evaluateStepUp(
+      { acr: admin.acr, authTime: admin.authTime },
+      GATEWAY_SECRET_STEP_UP,
+      this.clock.nowSeconds(),
+    );
+    if (!verdict.ok) throw stepUpError(GATEWAY_SECRET_STEP_UP, verdict.acrOk);
+  }
+
+  /**
+   * Escribe solo si el sitio sigue en la versión leída; `false` si otro escribió antes. El motivo,
+   * si vino, viaja al contexto de auditoría de datos (`changed_reason`).
+   */
+  private async writeIfUnchanged(
+    admin: AdminPrincipal,
+    site: CaptchaSite,
+    data: Prisma.CaptchaSiteUpdateManyMutationInput,
+    rawReason: string | undefined,
+  ): Promise<boolean> {
+    const write = (): Promise<{ count: number }> =>
+      this.prisma.captchaSite.updateMany({
+        where: { id: site.id, audVersion: site.audVersion },
+        data,
+      });
+    const base = currentAuditContext() ?? { actor: `user:${admin.userPublicId}` };
+    const reason = rawReason?.slice(0, REASON_MAX);
+    const done = await (reason === undefined || reason.trim() === ""
+      ? write()
+      : runWithAuditContext({ ...base, reason }, write));
+    return done.count === 1;
   }
 
   /**

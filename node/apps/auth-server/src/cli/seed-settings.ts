@@ -23,6 +23,10 @@ export const MAX_PASSWORD_LENGTH = 128;
 const SLUG = /^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$/;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 const MAX_FILE_BYTES = 512 * 1024;
+/** Iguales a los del servidor (`PrismaService`): el seed solo los amplía si se piden. */
+export const DEFAULT_SEED_TX_TIMEOUT_MS = 10_000;
+export const DEFAULT_SEED_TX_MAX_WAIT_MS = 5_000;
+export const MAX_SEED_TX_MS = 600_000;
 
 export interface SeedPlan {
   readonly tenant: { readonly slug: string; readonly name: string };
@@ -32,6 +36,8 @@ export interface SeedPlan {
     readonly password: string;
   };
   readonly production: boolean;
+  /** Plazos de la transacción del seed (`GUARDIAN_SEED_TX_TIMEOUT_MS` y `..._MAX_WAIT_MS`). */
+  readonly transaction: { readonly timeout: number; readonly maxWait: number };
   /** Sitios de captcha declarados en el seed.json (`captchaSites`); vacío si no hay. */
   readonly captchaSites: readonly CaptchaSiteSeed[];
   /** Política MFA por cliente BFF (`clientMfa` del seed.json); vacío si no hay. */
@@ -191,6 +197,18 @@ function secretFrom(
   }
 }
 
+/** Entero de milisegundos entre 1 y `MAX_SEED_TX_MS`; vacío o ausente toma `fallback`. */
+function millis(env: RawEnv, name: string, fallback: number, problems: string[]): number {
+  const raw = trimmed(env[name]);
+  if (raw === undefined) return fallback;
+  const value = /^\d+$/.test(raw) ? Number(raw) : 0;
+  if (value < 1 || value > MAX_SEED_TX_MS) {
+    problems.push(`${name}: entero entre 1 y ${String(MAX_SEED_TX_MS)} (milisegundos)`);
+    return fallback;
+  }
+  return value;
+}
+
 export function resolveSeedPlan(env: RawEnv, args: SeedArgs, read: Reader = readText): SeedPlan {
   const problems: string[] = [];
   const production = env.NODE_ENV === "production";
@@ -248,6 +266,10 @@ export function resolveSeedPlan(env: RawEnv, args: SeedArgs, read: Reader = read
     problems,
   );
   const secretsOut = args.secretsOut ?? trimmed(env.GUARDIAN_SEED_SECRETS_OUT);
+  const transaction = {
+    timeout: millis(env, "GUARDIAN_SEED_TX_TIMEOUT_MS", DEFAULT_SEED_TX_TIMEOUT_MS, problems),
+    maxWait: millis(env, "GUARDIAN_SEED_TX_MAX_WAIT_MS", DEFAULT_SEED_TX_MAX_WAIT_MS, problems),
+  };
 
   if (production) {
     const confirm = args.confirm ?? trimmed(env.GUARDIAN_SEED_CONFIRM);
@@ -264,6 +286,7 @@ export function resolveSeedPlan(env: RawEnv, args: SeedArgs, read: Reader = read
     tenant: { slug, name },
     admin: { email, displayName, password },
     production,
+    transaction,
     captchaSites,
     clientMfa,
     resources,

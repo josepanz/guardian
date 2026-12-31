@@ -4,6 +4,12 @@
 // (`--gd-primary`, `--gd-radius`; ver docs/THEMING.md).
 export type ThemeMode = "light" | "dark" | "auto";
 
+export const THEME_MODES = ["light", "dark", "auto"] as const;
+
+/** Modo de tema de un conjunto cerrado; cualquier otra cosa es `undefined`. */
+export const parseThemeMode = (v: unknown): ThemeMode | undefined =>
+  THEME_MODES.find((m) => m === v);
+
 export interface ThemeTokens {
   readonly theme?: ThemeMode;
   /** `#RRGGBB`. */
@@ -22,7 +28,8 @@ export function parseThemeTokens(raw: {
 }): ThemeTokens {
   const out: { theme?: ThemeMode; primary?: string; radius?: number } = {};
   const { theme, primary, radius } = raw;
-  if (theme === "light" || theme === "dark" || theme === "auto") out.theme = theme;
+  const mode = parseThemeMode(theme);
+  if (mode !== undefined) out.theme = mode;
   if (typeof primary === "string" && HEX.test(primary)) out.primary = primary.toLowerCase();
   const r = typeof radius === "string" && /^\d{1,2}$/.test(radius) ? Number(radius) : radius;
   if (typeof r === "number" && Number.isInteger(r) && r >= 0 && r <= 24) out.radius = r;

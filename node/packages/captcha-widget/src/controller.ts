@@ -9,10 +9,13 @@
 //      retry / retryInterval   reintento automático tras un error (máx. 5 seguidos)
 //      refreshExpired          auto (renueva antes de vencer) | manual (ofrece verificar de nuevo) | never
 //      size / responseFieldName / theme / primary / radius
+//      providerSize            tamaño del proveedor externo en la página host
+//    `setTheme` cambia el tema en caliente; `theme`, `providerSize` y `locale` llegan al proveedor
+//    dibujado en esta página.
 //  - `cData` viaja al servidor y `siteverify` lo devuelve (auth-server 1.13.0 o posterior).
 //  - Si el sitio usa `providerRender: "host"`, el iframe pide dibujar al proveedor externo en ESTA
 //    página: se dibuja junto al iframe (oculto mientras tanto) y se le devuelve el token.
-import { parseThemeTokens, themeQuery } from "./theme";
+import { parseThemeMode, parseThemeTokens, themeQuery, type ThemeMode } from "./theme";
 import {
   isTrustedMessage,
   NAMESPACE,
@@ -31,6 +34,7 @@ import {
   parseCdata,
   parseFieldName,
   parseUiOptions,
+  providerLanguageOf,
   RETRY_INTERVAL_DEFAULT_MS,
   type Appearance,
   type Execution,
@@ -63,6 +67,11 @@ export interface WidgetOptions {
   readonly retryInterval?: number;
   readonly refreshExpired?: RefreshExpired;
   readonly size?: WidgetSize;
+  /**
+   * Tamaño del proveedor externo con `providerRender: "host"` (`flexible` ocupa el ancho del
+   * contenedor). Sin valor, el del proveedor.
+   */
+  readonly providerSize?: WidgetSize;
   /** Si se indica, agrega un `<input type="hidden">` con ese nombre al contenedor con el token. */
   readonly responseFieldName?: string;
   readonly callback?: (token: string) => void;
@@ -103,6 +112,10 @@ export class CaptchaWidget {
   private pendingExecute = false;
   private wantVisible = true;
   private provider: HostProviderHandle | undefined;
+  private providerRequest: ProviderRenderMessage | undefined;
+  private theme: ThemeMode | undefined;
+  private themeChanged = false;
+  private readonly providerSize: WidgetSize | undefined;
   private holdTimer: ReturnType<typeof setTimeout> | undefined;
   private providerDone = false;
   private readonly listener: (e: MessageEvent<unknown>) => void;
@@ -125,6 +138,8 @@ export class CaptchaWidget {
     this.retryInterval = ui.retryInterval ?? RETRY_INTERVAL_DEFAULT_MS;
     this.refreshExpired = ui.refreshExpired ?? "auto";
     const size = ui.size ?? "normal";
+    this.providerSize = ui.providerSize;
+    this.theme = parseThemeTokens(opts).theme;
     const src = new URL("/captcha/v1/frame", origin);
     src.searchParams.set("sitekey", opts.sitekey);
     src.searchParams.set("origin", window.location.origin);
@@ -191,16 +206,29 @@ export class CaptchaWidget {
 
   private showProvider(request: ProviderRenderMessage): void {
     this.removeProvider();
+    this.reply({ type: PROVIDER_ACK, id: request.id });
+    this.providerRequest = request;
+    this.drawProvider(request);
+  }
+
+  private drawProvider(request: ProviderRenderMessage): void {
     this.providerDone = false;
     const { id } = request;
-    this.reply({ type: PROVIDER_ACK, id });
+    // Lo pasado al widget manda sobre lo que traiga el pedido.
+    const language = providerLanguageOf(this.opts.locale);
+    const effective: ProviderRenderMessage = {
+      ...request,
+      ...(this.theme === undefined ? {} : { theme: this.theme }),
+      ...(this.providerSize === undefined ? {} : { size: this.providerSize }),
+      ...(language === undefined ? {} : { language }),
+    };
     // El `appearance` del servidor manda sobre el del host.
     const appearance = request.appearance ?? this.appearance;
     const hostHides = this.appearance !== "always";
     const slot = document.createElement("div");
     slot.className = "gdn-provider";
     this.iframe.after(slot);
-    this.provider = renderHostProvider(slot, request, appearance, {
+    this.provider = renderHostProvider(slot, effective, appearance, {
       onToken: (token) => {
         this.providerDone = true;
         this.reply({ type: PROVIDER_TOKEN, id, token });
@@ -253,6 +281,10 @@ export class CaptchaWidget {
         break;
       case "ready":
         this.ready = true;
+        // Un `setTheme` anterior a que el iframe escuchara no está en su URL: se le repite.
+        if (this.themeChanged && this.theme !== undefined) {
+          this.post({ ns: NAMESPACE, type: "theme", theme: this.theme });
+        }
         // Modo invisible definido en el sitio (no en el cliente): sin UI salvo que haga falta.
         if (msg.mode === "invisible" && this.appearance === "always") {
           this.appearance = "interaction-only";
@@ -335,6 +367,32 @@ export class CaptchaWidget {
     if (this.appearance === "execute") this.setVisible(true);
     if (this.ready) this.post({ ns: NAMESPACE, type: "execute" });
     else this.pendingExecute = true;
+  }
+
+  /**
+   * Cambia el tema del iframe y del proveedor dibujado en la página; un valor desconocido se ignora.
+   * Los proveedores no cambian de tema solos: se quitan y se vuelven a dibujar. Si el proveedor
+   * visible ya había dado el token, ese token se descarta (`onExpired`) y se verifica de nuevo.
+   */
+  setTheme(theme: ThemeMode): void {
+    const next = parseThemeMode(theme);
+    if (this.removed || next === undefined || next === this.theme) return;
+    this.theme = next;
+    this.themeChanged = true;
+    if (this.ready) this.post({ ns: NAMESPACE, type: "theme", theme: next });
+    // Sin proveedor a la vista (o con el éxito por retirarse) no hay nada que redibujar.
+    if (this.provider === undefined || this.holdTimer !== undefined) return;
+    if (!this.providerDone) {
+      // Mismo pedido: el iframe sigue esperando ese `id`, y el widget quitado ya no avisa.
+      const request = this.providerRequest;
+      if (request === undefined) return;
+      this.removeProvider();
+      this.drawProvider(request);
+    } else if (this.token !== undefined) {
+      this.expire();
+      this.reset();
+      if (this.execution === "execute") this.execute();
+    }
   }
 
   reset(): void {

@@ -2,11 +2,12 @@
 // `ready`. Patrón: adapter — traduce los parámetros de Turnstile (`sitekey`, `callback`,
 // `error-callback`, `expired-callback`, `action`, `cData`, `theme`, `language`, `appearance`,
 // `execution`, `retry`, `retry-interval`, `refresh-expired`, `size`, `response-field-name`, más
-// `mode`) a `WidgetOptions`; cada opción se acepta en kebab-case (Turnstile) o camelCase y se valida
+// `mode` y `provider-size`) a `WidgetOptions`; cada opción se acepta en kebab-case (Turnstile) o camelCase y se valida
 // en `options.ts`. Con `?compat=turnstile` el script expone además `window.turnstile`.
 import { CaptchaWidget, type WidgetOptions } from "./controller";
 import { COMPAT_MARKER } from "./host-provider";
 import { parseUiOptions } from "./options";
+import { parseThemeMode, type ThemeMode } from "./theme";
 
 export type RenderParams = Readonly<Record<string, unknown>>;
 
@@ -17,6 +18,7 @@ export interface CaptchaApiSurface {
   remove(widgetId?: string): void;
   isExpired(widgetId?: string): boolean;
   execute(container?: string | HTMLElement, params?: RenderParams): void;
+  setTheme(theme: ThemeMode, widgetId?: string): void;
   ready(callback: () => void): void;
 }
 
@@ -53,7 +55,7 @@ export function createApi(
       const onExpired = fn0(params["expired-callback"]);
       const action = str(params.action);
       const locale = str(params.language) ?? str(params.locale);
-      const theme = params.theme;
+      const theme = parseThemeMode(params.theme);
       const cData = str(params.cData) ?? str(params.cdata);
       const ui = parseUiOptions({
         mode: params.mode,
@@ -63,6 +65,7 @@ export function createApi(
         retryInterval: param(params, "retry-interval", "retryInterval"),
         refreshExpired: param(params, "refresh-expired", "refreshExpired"),
         size: params.size,
+        providerSize: param(params, "provider-size", "providerSize"),
         responseFieldName: param(params, "response-field-name", "responseFieldName"),
       });
       const opts: WidgetOptions = {
@@ -73,7 +76,7 @@ export function createApi(
         ...(cData === undefined ? {} : { cData }),
         ...(action === undefined ? {} : { action }),
         ...(locale === undefined ? {} : { locale }),
-        ...(theme === "light" || theme === "dark" || theme === "auto" ? { theme } : {}),
+        ...(theme === undefined ? {} : { theme }),
         ...(callback === undefined ? {} : { callback }),
         ...(onError === undefined ? {} : { onError }),
         ...(onExpired === undefined ? {} : { onExpired }),
@@ -106,6 +109,9 @@ export function createApi(
       }
       const byId = typeof container === "string" ? widgets.get(container) : undefined;
       (byId ?? resolve(undefined))?.execute();
+    },
+    setTheme: (theme, id) => {
+      resolve(id)?.setTheme(theme);
     },
     ready(callback) {
       callback();

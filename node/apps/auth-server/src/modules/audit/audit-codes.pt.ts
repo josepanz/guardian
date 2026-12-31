@@ -312,6 +312,11 @@ export const AUDIT_TEXTS_PT: Readonly<Record<AuditCode, PtText>> = {
     description:
       "O comportamento do site de captcha {{resourceId}} quando suspenso foi alterado ({{reason}}).",
   },
+  CAPTCHA_GATEWAY_SECRET_CHANGED: {
+    name: "Segredo do provedor de captcha substituído",
+    description:
+      "O segredo do provedor do site de captcha {{resourceId}} foi substituído ({{reason}}).",
+  },
   CAPTCHA_CLIENT_DATA_CLEARED: {
     name: "IP e User-Agent do captcha apagados",
     description:

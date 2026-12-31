@@ -203,3 +203,33 @@ describe("clientMfa del seed.json", () => {
     ]);
   });
 });
+
+describe("resolveSeedPlan: plazos de la transacción", () => {
+  const TIMEOUT = "GUARDIAN_SEED_TX_TIMEOUT_MS";
+  const MAX_WAIT = "GUARDIAN_SEED_TX_MAX_WAIT_MS";
+
+  it("sin variables (o vacías) usa los del servidor: 10000 y 5000", () => {
+    for (const over of [{}, { [TIMEOUT]: "", [MAX_WAIT]: "  " }]) {
+      expect(resolveSeedPlan(env(over), none).transaction).toEqual({
+        timeout: 10_000,
+        maxWait: 5_000,
+      });
+    }
+  });
+
+  it("acepta enteros positivos hasta el tope", () => {
+    const plan = resolveSeedPlan(env({ [TIMEOUT]: "600000", [MAX_WAIT]: "30000" }), none);
+    expect(plan.transaction).toEqual({ timeout: 600_000, maxWait: 30_000 });
+  });
+
+  it("un valor inválido es un error de configuración que nombra la variable", () => {
+    for (const bad of ["0", "-1", "1.5", "1e4", "diez", "600001"]) {
+      for (const name of [TIMEOUT, MAX_WAIT]) {
+        expect(
+          problems(() => resolveSeedPlan(env({ [name]: bad }), none)),
+          `${name}=${bad}`,
+        ).toEqual([`${name}: entero entre 1 y 600000 (milisegundos)`]);
+      }
+    }
+  });
+});

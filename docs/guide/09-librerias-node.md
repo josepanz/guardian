@@ -1359,18 +1359,19 @@ También se sirve como script desde el auth-server (`GET /captcha/v1/api.js`, el
 
 Opciones (`WidgetOptions`; en el web component son atributos):
 
-| Opción / atributo                  | Tipo                    | Default                             | Efecto                                                    |
-| ---------------------------------- | ----------------------- | ----------------------------------- | --------------------------------------------------------- |
-| `sitekey` / `sitekey`              | `string`                | obligatoria                         | Sitekey del sitio (se crea en la admin-console o por API) |
-| `baseUrl` / `base-url`             | `string`                | origen de la página (web component) | Origen del servidor de captcha                            |
-| `action` / `action`                | `string`                | —                                   | Etiqueta de la acción (queda en el token)                 |
-| `locale` / `locale`                | `string`                | del servidor                        | Idioma                                                    |
-| `theme` / `theme`                  | `light`, `dark`, `auto` | —                                   | Modo del iframe                                           |
-| `primary` / `primary`              | `#RRGGBB`               | —                                   | Color principal (valores inválidos se ignoran)            |
-| `radius` / `radius`                | entero 0 a 24           | —                                   | Radio de borde en px (valores inválidos se ignoran)       |
-| `refreshBeforeSeconds`             | `number`                | —                                   | Pide un token nuevo antes del vencimiento                 |
-| `callback`, `onError`, `onExpired` | funciones               | —                                   | Eventos (en React: `onToken`, `onError`, `onExpired`)     |
-| `onInteractive`                    | `(needed) => void`      | —                                   | El captcha necesita a la persona (o dejó de necesitarla)  |
+| Opción / atributo                  | Tipo                            | Default                             | Efecto                                                    |
+| ---------------------------------- | ------------------------------- | ----------------------------------- | --------------------------------------------------------- |
+| `sitekey` / `sitekey`              | `string`                        | obligatoria                         | Sitekey del sitio (se crea en la admin-console o por API) |
+| `baseUrl` / `base-url`             | `string`                        | origen de la página (web component) | Origen del servidor de captcha                            |
+| `action` / `action`                | `string`                        | —                                   | Etiqueta de la acción (queda en el token)                 |
+| `locale` / `locale`                | `string`                        | del servidor                        | Idioma                                                    |
+| `theme` / `theme`                  | `light`, `dark`, `auto`         | —                                   | Modo del iframe                                           |
+| `providerSize` / `provider-size`   | `normal`, `compact`, `flexible` | la del proveedor                    | Tamaño del proveedor externo con `providerRender: "host"` |
+| `primary` / `primary`              | `#RRGGBB`                       | —                                   | Color principal (valores inválidos se ignoran)            |
+| `radius` / `radius`                | entero 0 a 24                   | —                                   | Radio de borde en px (valores inválidos se ignoran)       |
+| `refreshBeforeSeconds`             | `number`                        | —                                   | Pide un token nuevo antes del vencimiento                 |
+| `callback`, `onError`, `onExpired` | funciones                       | —                                   | Eventos (en React: `onToken`, `onError`, `onExpired`)     |
+| `onInteractive`                    | `(needed) => void`              | —                                   | El captcha necesita a la persona (o dejó de necesitarla)  |
 
 Los tokens de tema son los mismos que los del branding; ver [THEMING.md](../THEMING.md). El tema se valida en el widget, en el servidor y en el iframe, y se aplica solo por CSSOM.
 
@@ -1433,18 +1434,42 @@ sequenceDiagram
   F-->>H: token GCT-1
 ```
 
-| Mensaje (`type`)                   | Sentido     | Campos                                                                       |
-| ---------------------------------- | ----------- | ---------------------------------------------------------------------------- |
-| `guardian-captcha:provider-render` | iframe→host | `id`, `provider`, `siteKey`, `scriptUrl`, `action?`, `cdata?`, `appearance?` |
-| `guardian-captcha:provider-ack`    | host→iframe | `id`                                                                         |
-| `guardian-captcha:provider-token`  | host→iframe | `id`, `token`                                                                |
-| `guardian-captcha:provider-error`  | host→iframe | `id`, `code` (`provider-load-failed`, `provider-error`, `provider-expired`)  |
+| Mensaje (`type`)                   | Sentido     | Campos                                                                                                       |
+| ---------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------ |
+| `guardian-captcha:provider-render` | iframe→host | `id`, `provider`, `siteKey`, `scriptUrl`, `action?`, `cdata?`, `appearance?`, `theme?`, `size?`, `language?` |
+| `guardian-captcha:provider-ack`    | host→iframe | `id`                                                                                                         |
+| `guardian-captcha:provider-token`  | host→iframe | `id`, `token`                                                                                                |
+| `guardian-captcha:provider-error`  | host→iframe | `id`, `code` (`provider-load-failed`, `provider-error`, `provider-expired`)                                  |
 
 Las cadenas tienen de 1 a 2048 caracteres. El host solo acepta mensajes con el origen del servidor de captcha y la ventana de su iframe, y responde a ese origen (nunca `*`). El iframe solo acepta los de su ventana padre y el origen validado contra los hostnames del sitio; además confirma con el navegador (`ancestorOrigins` o `document.referrer`) que ese sea quien lo embebe. Si no puede confirmarlo, o la página no responde en 5 s (widget anterior a 1.13.0), informa `error` con `code: "provider-host-unavailable"` y manda el motivo al servidor, que decide si hay failover como con cualquier fallo del proveedor.
 
 - El host solo carga los tres scripts oficiales, **una vez**. Si `window.turnstile` es el modo compatible de este widget, lo aparta mientras carga el real y lo restaura; si tu página ya cargó el proveedor, lo reutiliza.
 - El `appearance` que mande el sitio (`gateway.appearance`) manda sobre el del host. Con `always` y un widget que se ocultaría, el éxito del proveedor queda visible 1,2 s.
 - `reset` y `remove` quitan también el widget del proveedor.
+
+#### Tema, tamaño e idioma del proveedor
+
+`theme`, `providerSize` y `locale` del widget llegan al proveedor dibujado en tu página. Todo es opcional: sin valor, el proveedor usa el suyo (Turnstile sigue el tema del sistema operativo, no el de tu página). En la API JS y el render implícito son `theme`, `provider-size` o `providerSize` (`data-provider-size`) y `language` o `locale` en `render`.
+
+| Opción del widget                   | Turnstile          | hCaptcha                                     | reCAPTCHA                                    |
+| ----------------------------------- | ------------------ | -------------------------------------------- | -------------------------------------------- |
+| `theme`: `light`, `dark`, `auto`    | `theme` tal cual   | `theme`; `auto` según `prefers-color-scheme` | `theme`; `auto` según `prefers-color-scheme` |
+| `providerSize`: `normal`, `compact` | `size`             | `size`                                       | `size`                                       |
+| `providerSize`: `flexible`          | `size: "flexible"` | `size: "normal"`                             | `size: "normal"`                             |
+| `locale` (`es`, `en`, `pt`)         | `language`         | `hl`                                         | `hl` en la URL del script                    |
+
+Con `flexible`, `div.gdn-provider` ocupa el 100 % del ancho del contenedor en los tres. De `locale` solo cuenta el idioma (`es-PY` es `es`); otro idioma no se manda. El script de cada proveedor se carga una vez por página, así que el idioma de reCAPTCHA queda fijado por la primera carga (y si tu página ya lo había cargado, manda el tuyo).
+
+**Cambiar el tema en caliente.** `setTheme(theme)` existe en `CaptchaWidget`, en `<guardian-captcha>`, en el `ref` de React (y cambiar la prop `theme` lo usa, sin remontar) y en la API JS como `guardianCaptcha.setTheme(theme, id?)`. Repinta el iframe y vuelve a dibujar el proveedor, que no cambia de tema de otra forma:
+
+- si el proveedor todavía no dio su token, se redibuja y la verificación sigue;
+- si ya lo dio y sigue a la vista, el token se descarta (`onExpired`) y se verifica de nuevo;
+- si el proveedor ya se retiró, el token se conserva.
+
+El repintado del iframe requiere un auth-server que sirva este widget; con uno anterior solo cambia el proveedor. En modo `"frame"`, `setTheme` cambia los colores del widget de guardian, no los del proveedor dibujado dentro del iframe.
+
+**Precedencia.** `gateway.appearance` del sitio solo define **cuándo** se ve el proveedor; no tiene tema ni tamaño, así que no compite con `theme` ni `providerSize`. Esos dos se definen en el widget (el sitio no necesita ningún cambio). El mensaje `provider-render` admite `theme`, `size` y `language` como valores por defecto, validados contra listas cerradas (lo desconocido se ignora); lo pasado al widget manda.
+
 - El iframe se crea con `referrerpolicy="origin"` (antes `no-referrer`): solo viaja el origen, que ya iba en la URL.
 
 **CSP de tu página en modo `host`**, además de `frame-src https://auth.example.com` y `script-src https://auth.example.com`:
