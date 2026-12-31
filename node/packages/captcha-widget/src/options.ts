@@ -15,6 +15,10 @@ export type RetryMode = (typeof RETRIES)[number];
 export type RefreshExpired = (typeof REFRESH_EXPIRED)[number];
 export type WidgetSize = (typeof SIZES)[number];
 
+/** Idiomas que se le pueden pedir al proveedor externo (los del widget). */
+export const PROVIDER_LANGUAGES = ["es", "en", "pt"] as const;
+export type ProviderLanguage = (typeof PROVIDER_LANGUAGES)[number];
+
 const pick = <T extends string>(list: readonly T[], v: unknown): T | undefined =>
   list.find((x) => x === v);
 
@@ -25,6 +29,15 @@ export const parseRetry = (v: unknown): RetryMode | undefined => pick(RETRIES, v
 export const parseRefreshExpired = (v: unknown): RefreshExpired | undefined =>
   pick(REFRESH_EXPIRED, v);
 export const parseSize = (v: unknown): WidgetSize | undefined => pick(SIZES, v);
+
+export const parseProviderLanguage = (v: unknown): ProviderLanguage | undefined =>
+  pick(PROVIDER_LANGUAGES, v);
+
+/** Idioma del proveedor a partir del `locale` del widget (`es-PY` -> `es`); otro idioma, ninguno. */
+export const providerLanguageOf = (locale: unknown): ProviderLanguage | undefined =>
+  typeof locale === "string" && /^[A-Za-z]{2}([-_]|$)/.test(locale)
+    ? parseProviderLanguage(locale.slice(0, 2).toLowerCase())
+    : undefined;
 
 export const RETRY_INTERVAL_MIN_MS = 1000;
 export const RETRY_INTERVAL_MAX_MS = 60_000;
@@ -60,6 +73,8 @@ export interface UiOptions {
   readonly retryInterval?: number;
   readonly refreshExpired?: RefreshExpired;
   readonly size?: WidgetSize;
+  /** Tamaño del proveedor externo dibujado en la página host. */
+  readonly providerSize?: WidgetSize;
   readonly responseFieldName?: string;
 }
 
@@ -71,6 +86,7 @@ export function parseUiOptions(raw: {
   readonly retryInterval?: unknown;
   readonly refreshExpired?: unknown;
   readonly size?: unknown;
+  readonly providerSize?: unknown;
   readonly responseFieldName?: unknown;
 }): UiOptions {
   const out: { -readonly [K in keyof UiOptions]: UiOptions[K] } = {};
@@ -81,6 +97,7 @@ export function parseUiOptions(raw: {
   const retryInterval = parseRetryInterval(raw.retryInterval);
   const refreshExpired = parseRefreshExpired(raw.refreshExpired);
   const size = parseSize(raw.size);
+  const providerSize = parseSize(raw.providerSize);
   const responseFieldName = parseFieldName(raw.responseFieldName);
   if (mode !== undefined) out.mode = mode;
   if (appearance !== undefined) out.appearance = appearance;
@@ -89,6 +106,7 @@ export function parseUiOptions(raw: {
   if (retryInterval !== undefined) out.retryInterval = retryInterval;
   if (refreshExpired !== undefined) out.refreshExpired = refreshExpired;
   if (size !== undefined) out.size = size;
+  if (providerSize !== undefined) out.providerSize = providerSize;
   if (responseFieldName !== undefined) out.responseFieldName = responseFieldName;
   return out;
 }

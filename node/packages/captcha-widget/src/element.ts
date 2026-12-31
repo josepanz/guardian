@@ -4,7 +4,7 @@
 // modo compatible) y emite eventos `gdn-captcha-token`, `gdn-captcha-error` y `gdn-captcha-expired`.
 import { CaptchaWidget, type WidgetOptions } from "./controller";
 import { parseFieldName, parseUiOptions } from "./options";
-import { parseThemeTokens } from "./theme";
+import { parseThemeMode, parseThemeTokens, type ThemeMode } from "./theme";
 
 export const ELEMENT_NAME = "guardian-captcha";
 
@@ -25,8 +25,11 @@ export class GuardianCaptchaElement extends HTMLElement {
     "retry-interval",
     "refresh-expired",
     "size",
+    "provider-size",
     "response-field-name",
   ];
+  /** Último `setTheme`; manda hasta que cambie el atributo `theme`. */
+  private themeOverride: ThemeMode | undefined;
   private widget: CaptchaWidget | undefined;
   private readonly field = document.createElement("input");
 
@@ -46,7 +49,8 @@ export class GuardianCaptchaElement extends HTMLElement {
     this.widget = undefined;
   }
 
-  attributeChangedCallback(): void {
+  attributeChangedCallback(name?: string): void {
+    if (name === "theme") this.themeOverride = undefined;
     if (this.isConnected) this.mount();
   }
 
@@ -61,7 +65,7 @@ export class GuardianCaptchaElement extends HTMLElement {
     const cData = this.getAttribute("cdata") ?? this.getAttribute("data-cdata");
     // Tokens de tema validados (valores fuera de forma se descartan; ver theme.ts).
     const tokens = parseThemeTokens({
-      theme: this.getAttribute("theme"),
+      theme: this.themeOverride ?? this.getAttribute("theme"),
       primary: this.getAttribute("primary"),
       radius: this.getAttribute("radius"),
     });
@@ -74,6 +78,7 @@ export class GuardianCaptchaElement extends HTMLElement {
       retryInterval: this.getAttribute("retry-interval"),
       refreshExpired: this.getAttribute("refresh-expired"),
       size: this.getAttribute("size"),
+      providerSize: this.getAttribute("provider-size"),
     });
     this.field.name =
       parseFieldName(this.getAttribute("response-field-name")) ?? "guardian-captcha-response";
@@ -111,6 +116,14 @@ export class GuardianCaptchaElement extends HTMLElement {
   reset(): void {
     this.field.value = "";
     this.widget?.reset();
+  }
+
+  /** Cambia el tema sin volver a montar el widget (ver `CaptchaWidget.setTheme`). */
+  setTheme(theme: ThemeMode): void {
+    const next = parseThemeMode(theme);
+    if (next === undefined) return;
+    this.themeOverride = next;
+    this.widget?.setTheme(next);
   }
 
   /** Arranca la verificación (atributo `execution="execute"`). */

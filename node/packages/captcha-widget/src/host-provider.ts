@@ -5,7 +5,7 @@
 //  - no se pisa un global previo: si `window.turnstile` es el modo compatible de ESTE widget, se
 //    aparta mientras carga el proveedor real y se restaura; si ya es el proveedor, se reutiliza.
 import type { HostProviderError, HostProviderId, ProviderRenderMessage } from "./protocol";
-import type { Appearance } from "./options";
+import { parseProviderLanguage, type Appearance, type ProviderLanguage } from "./options";
 
 /** Marca de las superficies compatibles creadas por `createApi` (no son el proveedor real). */
 export const COMPAT_MARKER = "__guardianCaptcha";
@@ -50,8 +50,36 @@ export function isKnownScript(provider: HostProviderId, scriptUrl: string): bool
  * `src` del script, armado SOLO con la constante del proveedor: la URL que llega por `postMessage`
  * se valida con `isKnownScript` pero nunca se usa tal cual (su query no viaja al `<script>`).
  */
-export function trustedScriptSrc(provider: HostProviderId): string {
-  return `${PROVIDERS[provider].script}?render=explicit`;
+export function trustedScriptSrc(provider: HostProviderId, language?: ProviderLanguage): string {
+  const base = `${PROVIDERS[provider].script}?render=explicit`;
+  // reCAPTCHA solo toma el idioma por la URL del script; `hl` sale de la lista cerrada.
+  const hl = provider === "recaptcha" ? parseProviderLanguage(language) : undefined;
+  return hl === undefined ? base : `${base}&hl=${hl}`;
+}
+
+/**
+ * Parámetros de tema, tamaño e idioma del `render` de cada proveedor; lo no pedido no se manda.
+ * reCAPTCHA y hCaptcha no tienen `auto` ni `flexible`: `auto` se resuelve con
+ * `prefers-color-scheme` y `flexible` cae en `normal`.
+ */
+export function providerLook(
+  { provider, theme, size, language }: ProviderRenderMessage,
+  win: Window,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  const turnstile = provider === "turnstile";
+  if (theme !== undefined) {
+    const prefersDark = (): boolean =>
+      typeof win.matchMedia === "function" &&
+      win.matchMedia("(prefers-color-scheme: dark)").matches;
+    out.theme = turnstile || theme !== "auto" ? theme : prefersDark() ? "dark" : "light";
+  }
+  if (size !== undefined) out.size = turnstile || size !== "flexible" ? size : "normal";
+  if (language !== undefined) {
+    if (turnstile) out.language = language;
+    else if (provider === "hcaptcha") out.hl = language;
+  }
+  return out;
 }
 
 const loads = new WeakMap<Window, Map<HostProviderId, Promise<ProviderLib>>>();
@@ -60,6 +88,7 @@ function loadScript(
   provider: HostProviderId,
   win: Window,
   timeoutMs: number,
+  language: ProviderLanguage | undefined,
 ): Promise<ProviderLib> {
   const name = PROVIDERS[provider].global;
   const globals = win as unknown as Record<string, unknown>;
@@ -85,7 +114,7 @@ function loadScript(
     }, timeoutMs);
     // El proveedor no se instala si ya ve un global con su nombre: se aparta mientras carga.
     if (previous !== undefined) Reflect.deleteProperty(win, name);
-    script.src = trustedScriptSrc(provider);
+    script.src = trustedScriptSrc(provider, language);
     script.async = true;
     script.onload = (): void => {
       finish(globals[name]);
@@ -97,7 +126,12 @@ function loadScript(
   });
 }
 
-function load(provider: HostProviderId, win: Window, timeoutMs: number): Promise<ProviderLib> {
+function load(
+  provider: HostProviderId,
+  win: Window,
+  timeoutMs: number,
+  language: ProviderLanguage | undefined,
+): Promise<ProviderLib> {
   // La página ya cargó el proveedor por su cuenta: se usa el suyo, sin tocar nada.
   const present = (win as unknown as Record<string, unknown>)[PROVIDERS[provider].global];
   if (isProviderLib(present)) return Promise.resolve(present);
@@ -108,7 +142,7 @@ function load(provider: HostProviderId, win: Window, timeoutMs: number): Promise
   }
   let pending = byProvider.get(provider);
   if (pending === undefined) {
-    pending = loadScript(provider, win, timeoutMs);
+    pending = loadScript(provider, win, timeoutMs, language);
     byProvider.set(provider, pending);
     // Un fallo no queda cacheado: el próximo pedido vuelve a intentar.
     const map = byProvider;
@@ -138,7 +172,8 @@ export function renderHostProvider(
   env: { readonly win?: Window; readonly timeoutMs?: number } = {},
 ): HostProviderHandle {
   const win = env.win ?? window;
-  const { provider, siteKey, scriptUrl, action, cdata } = request;
+  const { provider, siteKey, scriptUrl, action, cdata, size, language } = request;
+  if (size === "flexible") slot.style.setProperty("width", "100%");
   let removed = false;
   let settled = false;
   let lib: ProviderLib | undefined;
@@ -158,6 +193,7 @@ export function renderHostProvider(
         ...(provider === "turnstile" && action !== undefined ? { action } : {}),
         ...(provider === "turnstile" && cdata !== undefined ? { cData: cdata } : {}),
         ...(provider === "turnstile" && appearance !== undefined ? { appearance } : {}),
+        ...providerLook(request, win),
         callback: (token: string): void => {
           if (removed || settled) return;
           settled = true;
@@ -179,7 +215,7 @@ export function renderHostProvider(
       fail("provider-load-failed");
     });
   } else {
-    load(provider, win, env.timeoutMs ?? PROVIDER_SCRIPT_TIMEOUT_MS).then(
+    load(provider, win, env.timeoutMs ?? PROVIDER_SCRIPT_TIMEOUT_MS, language).then(
       (ready) => {
         // reCAPTCHA termina de inicializarse después del `onload` de su script.
         if (provider === "recaptcha" && ready.ready !== undefined) {
