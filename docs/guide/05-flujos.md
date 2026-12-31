@@ -279,6 +279,7 @@ sequenceDiagram
 - El token emitido lleva `act: { "sub": <actor> }` (el `client_id` o el `sub` del `actor_token`), reduce el scope pero nunca lo amplía (`invalid_scope`, `SCOPE_WIDENED`) y no trae refresh.
 - Si el `subject_token` es propio, el token emitido **conserva** su `acr`, `amr` y `auth_time` (desde 1.12.1): el backend que exige `urn:guardian:acr:2` lo sigue viendo aunque el BFF haya intercambiado el token. Si viene de un emisor externo, el token emitido sale **sin** esos claims aunque el JWT externo los declare, porque guardian no puede saber cómo autenticó ese emisor.
 - Un token emitido por el grant de atestación de app (lleva `att`, ver §5.21) **no** se acepta como `subject_token` ni como `actor_token` (`invalid_grant`, desde 1.15.0): es de un cliente, no de un usuario, y no se delega.
+- Si el scope del token emitido incluye `openid`, el issuer se agrega a `aud` junto a la audiencia pedida (desde 1.15.0), igual que en los grants con sesión: así el token sirve en `/userinfo`. Sin `openid`, `aud` es solo la audiencia pedida. Pedir varias `audience` en un mismo canje todavía no se admite.
 - Errores `invalid_grant` con motivos como `SUBJECT_TENANT_MISMATCH`, `SUBJECT_AUD`, `ACTOR_TOKEN_INVALID`, `ACTOR_TENANT_MISMATCH`.
 
 **jwt-bearer (RFC 7523)**

@@ -5,9 +5,10 @@
 //  - El token emitido lleva `act: { sub }`, solo reduce el scope (nunca lo amplía) y su audiencia
 //    debe estar registrada en el cliente. No emite refresh token. Solo `access_token` como tipo
 //    pedido. El tenant del token entrante debe ser el del cliente (aislamiento multi-tenant).
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
 import type { Client } from "@prisma/client";
 import { OAuthError } from "../../common/oauth/oauth-error";
+import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { isSubset, parseScopes } from "../oauth/params";
 import { resolveAudience } from "../oauth/resolve";
 import {
@@ -29,6 +30,7 @@ export class TokenExchangeGrant extends GrantHandler {
     private readonly verifier: AccessTokenVerifierService,
     private readonly trusted: TrustedIssuerService,
     private readonly issuer: TokenIssuerService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {
     super();
   }
@@ -105,11 +107,16 @@ export class TokenExchangeGrant extends GrantHandler {
       actor = actorClaims.token.sub;
     }
 
+    // Igual que los grants con sesión: con `openid` el issuer va en `aud` para que sirva en /userinfo.
+    const aud =
+      scopes.includes("openid") && !audience.includes(this.config.issuer)
+        ? [...audience, this.config.issuer]
+        : audience;
     const issued = await this.issuer.issueAccessToken({
       client,
       tenant,
       subject,
-      audience,
+      audience: aud,
       scope: scopes.join(" "),
       ...(sid === undefined ? {} : { sid }),
       ...assurance,
