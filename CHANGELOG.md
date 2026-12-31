@@ -1,3 +1,12 @@
+## [1.16.0](https://github.com/josepanz/guardian/compare/v1.15.0...v1.16.0) (2026-12-31)
+
+### Features
+
+* **captcha-widget:** estados verificando y completo con spinner y escudo, tiempo mínimo y pie opcional por sitio ([5567b37](https://github.com/josepanz/guardian/commit/5567b371099c7f7bf86340ae97353b494e472e30))
+* **captcha:** un sitio no puede exigir captcha en el login propio sin admitir el host de la login-ui ([b5c13fa](https://github.com/josepanz/guardian/commit/b5c13fa23f021407e6900420cb9be1fa0631b0bf))
+* **config:** TRUSTED_PROXIES acepta cloudflare (rangos publicados) para PaaS con Cloudflare delante ([2aae4a9](https://github.com/josepanz/guardian/commit/2aae4a981655df5b256fa7bbfe5d4b7cffed053d))
+* **oauth:** token-exchange con varias audiencias, freno de atestación por fallos y DPoP en el cliente ([743278a](https://github.com/josepanz/guardian/commit/743278a0ed8a9fac94a81ecf5b1282747e83492c))
+
 ## [1.15.0](https://github.com/josepanz/guardian/compare/v1.14.0...v1.15.0) (2026-12-31)
 
 ### Features
