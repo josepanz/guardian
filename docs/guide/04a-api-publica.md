@@ -117,6 +117,7 @@ La columna **Auth** usa estos términos:
 | GET       | `/v1/tenants/:slug/captcha`                                         | Pública                                            |
 | GET       | `/v1/tenants/:slug/branding`                                        | Pública                                            |
 | GET       | `/v1/platform/branding`                                             | Pública                                            |
+| POST      | `/v1/native/attestation/challenge`                                  | Pública (cliente con el grant de atestación)       |
 | GET       | `/health/live`, `/health/ready`                                     | Pública, sin rate limit                            |
 
 > **Nota.** `/oauth2/device_authorization` (grant de dispositivo) figura como opcional en el plan de diseño pero **no está implementado**: no hay controller ni se anuncia en el discovery. Los grants que sí atiende `/oauth2/token` son `authorization_code`, `client_credentials`, `refresh_token`, `urn:ietf:params:oauth:grant-type:token-exchange` y `urn:ietf:params:oauth:grant-type:jwt-bearer`. `implicit` y `password` se rechazan siempre.
@@ -213,7 +214,8 @@ curl -s https://auth.example.com/.well-known/openid-configuration
     "refresh_token",
     "urn:ietf:params:oauth:grant-type:token-exchange",
     "urn:ietf:params:oauth:grant-type:jwt-bearer",
-    "urn:ietf:params:oauth:grant-type:device_code"
+    "urn:ietf:params:oauth:grant-type:device_code",
+    "urn:guardian:grant-type:app-attestation"
   ],
   "token_endpoint_auth_methods_supported": [
     "none",
@@ -357,6 +359,7 @@ Por grant:
 | `urn:ietf:params:oauth:grant-type:token-exchange` | `subject_token`, `subject_token_type` (`urn:ietf:params:oauth:token-type:access_token` o `:jwt`), `requested_token_type` (solo access_token), `scope`, `resource`/`audience`, `actor_token` | Solo confidenciales. El subject puede ser un token propio o de un `trusted_issuer` registrado; emite un token con `act` (delegación). El scope no puede ampliarse                                                                  |
 | `urn:ietf:params:oauth:grant-type:device_code`    | `device_code` (obligatorio), `client_id` (y la autenticación del cliente si es confidencial)                                                                                                | RFC 8628: `authorization_pending`, `slow_down`, `expired_token` y `access_denied` (todos 400); un solo canje. Ver [POST /oauth2/device_authorization](#post-oauth2device_authorization)                                            |
 | `urn:ietf:params:oauth:grant-type:jwt-bearer`     | `assertion`, `scope`, `resource`/`audience`                                                                                                                                                 | Solo confidenciales. La aserción se valida contra un `trusted_issuer`; el `jti` es de un solo uso (reúso: `invalid_grant`)                                                                                                         |
+| `urn:guardian:grant-type:app-attestation`         | `client_id`, `challenge`, `platform`; `integrity_token` (android) o `key_id` + `attestation_object`/`assertion` (ios); `client_data_hash`, `scope`, `resource`/`audience`                   | Solo clientes nativos (públicos) con atestación en `shadow` o `enforce`. Sin refresh ni id_token. Ver [Token por atestación de la app](#token-por-atestación-de-la-app)                                                            |
 
 ```bash
 # client_credentials con client_secret_basic
@@ -382,7 +385,7 @@ curl -s https://auth.example.com/oauth2/token -u "svc-gateway:gcs1_EXAMPLE_NOT_A
   -d audience=https://api.example.com
 ```
 
-Errores: `invalid_request` (falta `grant_type` u otro obligatorio, 400), `unsupported_grant_type` (400), `invalid_client` (401), `unauthorized_client` (400), `invalid_grant` (400), `invalid_scope` (400), `invalid_target` (400), `invalid_dpop_proof` (400), y solo con `device_code`: `authorization_pending`, `slow_down`, `expired_token` y `access_denied` (400), 429.
+Errores: `invalid_request` (falta `grant_type` u otro obligatorio, 400), `unsupported_grant_type` (400), `invalid_client` (401), `unauthorized_client` (400), `invalid_grant` (400), `invalid_scope` (400), `invalid_target` (400), `invalid_dpop_proof` (400), y con `app-attestation` `temporarily_unavailable` (503, el verificador no responde); solo con `device_code`: `authorization_pending`, `slow_down`, `expired_token` y `access_denied` (400), 429.
 
 #### Recursos y el claim `permissions`
 
@@ -922,6 +925,49 @@ En iOS se manda **exactamente una** de `attestation_object` (la primera vez que 
 **Auditoría.** Cada verificación en `shadow` y `enforce` deja `APP_ATTESTATION_VERIFIED` o `APP_ATTESTATION_FAILED` con `clientId`, `mode`, `origin: native` y un **código de motivo** (nunca el token ni la clave): `ATTEST_MISSING`, `ATTEST_MALFORMED`, `ANDROID_PACKAGE`, `ANDROID_NONCE`, `ANDROID_STALE`, `ANDROID_NOT_RECOGNIZED`, `ANDROID_CERT`, `ANDROID_DEVICE_INTEGRITY`, `ANDROID_TOKEN`, `ANDROID_REPLAY`, `ANDROID_NO_SERVICE_ACCOUNT`, `OUTBOUND_*`, `ATTEST_NONCE`, `ATTEST_RPID`, `ATTEST_COUNTER`, `ATTEST_AAGUID`, `ATTEST_KEY_MISMATCH`, `ATTEST_KEY_ID`, `CHAIN_*`, `IOS_KEY_EXISTS`, `IOS_KEY_UNKNOWN`, `ASSERT_SIGNATURE`, `ASSERT_COUNTER`. Un intento rechazado en `enforce` cuenta como intento fallido del flujo (5 cierran el flujo y limitan las llamadas a Google por flujo); un 503 no cuenta.
 
 > **Límites honestos.** La atestación **sube el costo** de un atacante que usa un cliente falso, un emulador o una app reempaquetada, pero **no lo hace imposible**: un dispositivo comprometido con un verdicto válido, un servicio de "farm" de dispositivos reales o una app legítima manejada por un script siguen pasando. Es una señal más junto a la contraseña, el captcha y el MFA, no un reemplazo. Play Integrity necesita una **cuenta de servicio** de Google configurada y tiene **cuota** diaria en el proyecto de Google Cloud; si se agota, en `enforce` el login nativo Android responde 503. App Attest no existe en todos los dispositivos ni en simuladores (la app debe tener un camino alternativo si `DCAppAttestService.isSupported` es falso, y en `enforce` ese dispositivo no podrá entrar). Empezá en `shadow`, mirá la auditoría y recién después pasá a `enforce`.
+
+#### Token por atestación de la app
+
+Para que una app oficial llame a una API **sin usuario** (catálogo, configuración, alta) sin llevar un secreto en el binario. El cliente debe ser **nativo**, tener `urn:guardian:grant-type:app-attestation` en `grantTypes` (ninguno lo tiene por defecto) y `attestation.mode` en `shadow` o `enforce`. Flujo completo en [5.21](05-flujos.md#521-grant-de-atestación-de-app).
+
+`POST /v1/native/attestation/challenge` (JSON):
+
+```json
+{ "client_id": "cl_EXAMPLE" }
+```
+
+```json
+{ "challenge": "aBc...70_caracteres_base64url", "expires_in": 120 }
+```
+
+El desafío va ligado al cliente, vence a los 120 s y sirve **una sola vez**: cada intento de canje que llega a verificar la prueba lo consume, también si la prueba es mala. Todo cliente que no pueda usar el grant (inexistente, web, sin el grant, atestación apagada, inactivo) recibe el mismo `403 unauthorized_client`.
+
+```bash
+curl -sS https://auth.example.com/oauth2/token \
+  -d grant_type=urn:guardian:grant-type:app-attestation \
+  -d client_id=cl_EXAMPLE -d challenge=aBc...EXAMPLE \
+  -d platform=android --data-urlencode integrity_token=EXAMPLE_TOKEN \
+  -d scope=catalog:read
+# iOS: -d platform=ios --data-urlencode key_id=... y --data-urlencode attestation_object=... (primera vez)
+#      o --data-urlencode assertion=... (siguientes)
+```
+
+```json
+{ "access_token": "eyJ...", "token_type": "Bearer", "expires_in": 600, "scope": "catalog:read" }
+```
+
+| Caso                                                         | Respuesta                                     |
+| ------------------------------------------------------------ | --------------------------------------------- |
+| Cliente desconocido o no público                             | 401 `invalid_client`                          |
+| Sin el grant, no nativo o atestación en `off`                | 400 `unauthorized_client`                     |
+| Falta `challenge` o `platform`, o `platform` desconocida     | 400 `invalid_request`                         |
+| Desafío vencido, reusado, alterado o de otro cliente         | 400 `invalid_grant`                           |
+| Prueba ausente, mal formada o inválida (`enforce`)           | 400 `invalid_grant`                           |
+| Play Integrity no responde o no está configurado (`enforce`) | 503 `temporarily_unavailable`                 |
+| `scope` fuera de los del cliente / audiencia no registrada   | 400 `invalid_scope` / `invalid_target`        |
+| Límite por IP o por cliente                                  | 429 `temporarily_unavailable` + `Retry-After` |
+
+> **`shadow` no prueba nada.** En `shadow` el token se emite aunque la verificación falle (o no haya prueba), con `att_verdict: "fail"`. Sirve para medir antes de pasar a `enforce`. Una API que quiera confiar en el token tiene que exigir `att_verdict === "pass"` o no otorgar nada sensible mientras el cliente esté en `shadow`.
 
 #### Canje del code
 

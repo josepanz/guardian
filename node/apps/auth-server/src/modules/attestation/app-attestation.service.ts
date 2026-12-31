@@ -4,11 +4,13 @@
 // pero no lo hace imposible (un dispositivo comprometido o un servicio de "farm" legítimo sigue
 // pasando). Modos por cliente, igual que el captcha: `off` (nada), `shadow` (verifica y audita, no
 // bloquea) y `enforce` (falta o falla = 403 `attestation_failed`; Google caído = 503 fail-closed).
-// Desafío: derivado del flujo con HMAC (sin estado, rotación de master key incluida), válido solo
+// Lo usan el login nativo (`check`) y el grant `app-attestation` (`evaluate`, con su propio desafío).
+// Desafío del login: derivado del flujo con HMAC (sin estado, rotación de master key incluida), válido solo
 // para ese flujo. La prueba es de un solo uso: el token de Play Integrity se consume (anti-replay) y
 // la aserción de App Attest exige un contador estrictamente creciente.
 import { X509Certificate, createHash } from "node:crypto";
 import { Injectable } from "@nestjs/common";
+import type { Client, Tenant } from "@prisma/client";
 import { sha256B64u } from "@josepanz/guardian-core";
 import { NativeLoginError } from "../../common/http/native-login.error";
 import { ClockService } from "../../core/crypto/clock.service";
@@ -121,9 +123,17 @@ export interface AttestationOffer {
   readonly challenge?: string;
 }
 
-type Outcome =
+export type AttestOutcome =
   | { readonly ok: true; readonly how: string }
   | { readonly ok: false; readonly reason: string; readonly unavailable: boolean };
+
+/** A quién se le verifica y desde dónde (`native` = login nativo; `token` = grant de atestación). */
+export interface AttestTarget {
+  readonly client: Pick<Client, "id" | "clientId">;
+  readonly tenant: Pick<Tenant, "id" | "publicId">;
+  readonly mode: ClientAttestation["mode"];
+  readonly origin: "native" | "token";
+}
 
 @Injectable()
 export class AppAttestationService {
@@ -160,46 +170,63 @@ export class AppAttestationService {
   async check(i: LoadedInteraction, raw: unknown): Promise<void> {
     const cfg = parseAttestation(i.client.attestation);
     if (cfg === undefined) return;
-    const evidence = parseEvidence(raw);
-    let outcome: Outcome;
-    if (evidence === undefined)
-      outcome = { ok: false, reason: "ATTEST_MISSING", unavailable: false };
-    else if (evidence === null)
-      outcome = { ok: false, reason: "ATTEST_MALFORMED", unavailable: false };
-    else outcome = await this.verify(i, cfg, evidence);
-    await this.audit.recordSafe({
-      scope: `tenant:${i.tenant.publicId}`,
-      tenantId: i.tenant.id,
-      actor: "anonymous",
-      action: "native.attestation",
-      resource: `client:${i.client.clientId}`,
-      outcome: outcome.ok ? "success" : "failure",
-      reason: outcome.ok ? outcome.how : outcome.reason,
-      origin: "native",
-      code: outcome.ok ? "APP_ATTESTATION_VERIFIED" : "APP_ATTESTATION_FAILED",
-      detail: {
-        clientId: i.client.clientId,
-        reason: outcome.ok ? outcome.how : outcome.reason,
-        origin: "native",
-        mode: cfg.mode,
-      },
-    });
+    const outcome = await this.evaluate(
+      { client: i.client, tenant: i.tenant, mode: cfg.mode, origin: "native" },
+      cfg,
+      parseEvidence(raw),
+      this.challengeCandidates(i.rawId),
+    );
     if (outcome.ok || cfg.mode !== "enforce") return;
     throw outcome.unavailable
       ? new NativeLoginError("temporarily_unavailable", 503, outcome.reason)
       : new NativeLoginError("attestation_failed", 403, outcome.reason);
   }
 
+  /** Verifica una prueba contra los desafíos aceptados y audita el resultado (no decide el bloqueo). */
+  async evaluate(
+    target: AttestTarget,
+    cfg: ClientAttestation,
+    evidence: AttestEvidence | undefined | null,
+    challenges: readonly string[],
+  ): Promise<AttestOutcome> {
+    let outcome: AttestOutcome;
+    if (evidence === undefined)
+      outcome = { ok: false, reason: "ATTEST_MISSING", unavailable: false };
+    else if (evidence === null)
+      outcome = { ok: false, reason: "ATTEST_MALFORMED", unavailable: false };
+    else outcome = await this.verify(target.client.id, cfg, evidence, challenges);
+    await this.record(target, outcome);
+    return outcome;
+  }
+
+  /** `APP_ATTESTATION_VERIFIED` o `APP_ATTESTATION_FAILED`, con código de motivo (nunca la prueba). */
+  async record(target: AttestTarget, outcome: AttestOutcome): Promise<void> {
+    const { client, tenant, origin, mode } = target;
+    const reason = outcome.ok ? outcome.how : outcome.reason;
+    await this.audit.recordSafe({
+      scope: `tenant:${tenant.publicId}`,
+      tenantId: tenant.id,
+      actor: origin === "native" ? "anonymous" : `client:${client.clientId}`,
+      action: "native.attestation",
+      resource: `client:${client.clientId}`,
+      outcome: outcome.ok ? "success" : "failure",
+      reason,
+      origin,
+      code: outcome.ok ? "APP_ATTESTATION_VERIFIED" : "APP_ATTESTATION_FAILED",
+      detail: { clientId: client.clientId, reason, origin, mode },
+    });
+  }
+
   private async verify(
-    i: LoadedInteraction,
+    clientRowId: string,
     cfg: ClientAttestation,
     evidence: AttestEvidence,
-  ): Promise<Outcome> {
+    challenges: readonly string[],
+  ): Promise<AttestOutcome> {
     try {
-      const challenges = this.challengeCandidates(i.rawId);
       if (evidence.platform === "android")
-        return await this.verifyAndroid(i, cfg, evidence.integrityToken, challenges);
-      return await this.verifyIos(i, cfg, evidence, challenges);
+        return await this.verifyAndroid(clientRowId, cfg, evidence.integrityToken, challenges);
+      return await this.verifyIos(clientRowId, cfg, evidence, challenges);
     } catch (e) {
       if (e instanceof AttestUnavailable) return { ok: false, reason: e.code, unavailable: true };
       if (e instanceof AttestError) return { ok: false, reason: e.code, unavailable: false };
@@ -208,16 +235,16 @@ export class AppAttestationService {
   }
 
   private async verifyAndroid(
-    i: LoadedInteraction,
+    clientRowId: string,
     cfg: ClientAttestation,
     token: string,
     challenges: readonly string[],
-  ): Promise<Outcome> {
+  ): Promise<AttestOutcome> {
     if (cfg.android === undefined) throw new AttestError("ANDROID_NOT_CONFIGURED");
     await this.play.verify(cfg.android, token, challenges);
     // Solo un token que ya pasó la verificación se consume (uno malo no "quema" el cupo del bueno).
     const fresh = await this.jti.consume(
-      `attest-android:${i.client.id}`,
+      `attest-android:${clientRowId}`,
       sha256B64u(token),
       new Date(this.clock.nowDate().getTime() + REPLAY_TTL_MS),
     );
@@ -226,14 +253,14 @@ export class AppAttestationService {
   }
 
   private async verifyIos(
-    i: LoadedInteraction,
+    clientRowId: string,
     cfg: ClientAttestation,
     evidence: Extract<AttestEvidence, { platform: "ios" }>,
     challenges: readonly string[],
-  ): Promise<Outcome> {
+  ): Promise<AttestOutcome> {
     const ios = cfg.ios;
     if (ios === undefined) throw new AttestError("IOS_NOT_CONFIGURED");
-    // El hash lo calcula el servidor; si la app manda uno, tiene que coincidir con el del flujo.
+    // El hash lo calcula el servidor; si la app manda uno, tiene que coincidir con el del desafío.
     const keyId = Buffer.from(evidence.keyId, "base64");
     const candidates = challenges.map((c) => createHash("sha256").update(c, "utf8").digest());
     if (evidence.clientDataHash !== undefined) {
@@ -241,18 +268,18 @@ export class AppAttestationService {
       if (!candidates.some((c) => c.equals(sent))) throw new AttestError("IOS_CLIENT_DATA");
     }
     if (evidence.attestationObject !== undefined) {
-      return this.registerKey(i, ios, evidence.attestationObject, keyId, candidates);
+      return this.registerKey(clientRowId, ios, evidence.attestationObject, keyId, candidates);
     }
-    return this.assert(i, ios, evidence.assertion ?? "", keyId, candidates);
+    return this.assert(clientRowId, ios, evidence.assertion ?? "", keyId, candidates);
   }
 
   private async registerKey(
-    i: LoadedInteraction,
+    clientRowId: string,
     ios: IosAttestConfig,
     attestationObject: string,
     keyId: Buffer,
     hashes: readonly Buffer[],
-  ): Promise<Outcome> {
+  ): Promise<AttestOutcome> {
     let attested: ReturnType<typeof verifyAttestation> | undefined;
     let last: AttestError | undefined;
     for (const clientDataHash of hashes) {
@@ -277,7 +304,7 @@ export class AppAttestationService {
     try {
       await this.prisma.appAttestKey.create({
         data: {
-          clientId: i.client.id,
+          clientId: clientRowId,
           keyId: attested.keyId,
           publicKey: attested.publicKey,
           counter: 0n,
@@ -292,14 +319,14 @@ export class AppAttestationService {
   }
 
   private async assert(
-    i: LoadedInteraction,
+    clientRowId: string,
     ios: IosAttestConfig,
     assertion: string,
     keyId: Buffer,
     hashes: readonly Buffer[],
-  ): Promise<Outcome> {
+  ): Promise<AttestOutcome> {
     const stored = await this.prisma.appAttestKey.findFirst({
-      where: { clientId: i.client.id, keyId: keyId.toString("base64url") },
+      where: { clientId: clientRowId, keyId: keyId.toString("base64url") },
     });
     if (stored === null) throw new AttestError("IOS_KEY_UNKNOWN");
     if (stored.environment !== ios.environment) throw new AttestError("IOS_ENVIRONMENT");

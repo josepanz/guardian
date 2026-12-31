@@ -292,6 +292,15 @@ describe("cliente nativo (RFC 8252)", () => {
     );
   });
 
+  it("app-attestation: solo un nativo, sin redirect URIs si es su único grant", () => {
+    const grantTypes = ["urn:guardian:grant-type:app-attestation"];
+    const only = { ...native, grantTypes, redirectUris: [], postLogoutRedirectUris: [] };
+    expect(clientProblems(only, ctx)).toEqual([]);
+    expect(clientProblems({ ...base, grantTypes, redirectUris: [] }, ctx)).toContain(
+      "grantTypes.appAttestation",
+    );
+  });
+
   it("los grants confidenciales siguen prohibidos para un nativo", () => {
     expect(
       clientProblems({ ...native, grantTypes: ["authorization_code", "client_credentials"] }, ctx),

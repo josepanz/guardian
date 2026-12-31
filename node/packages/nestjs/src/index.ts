@@ -50,8 +50,10 @@ export {
 export {
   ATTRIBUTES_CLAIM,
   attributeAs,
+  principalAttestation,
   principalAttributes,
   type AttributeValue,
+  type PrincipalAttestation,
   type PrincipalAttributes,
 } from "@josepanz/guardian-core";
 export type {

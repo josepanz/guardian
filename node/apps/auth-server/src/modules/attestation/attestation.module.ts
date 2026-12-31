@@ -1,13 +1,14 @@
-// Atestación de app del login nativo (oleada 20c). Importa `OAuthModule` (HMAC de desafíos y anti-replay)
+// Atestación de app (login nativo y grant `app-attestation`). Importa las primitivas de OAuth (HMAC y
+// anti-replay)
 // y `OutboundModule` (salida a Google con allowlist); no toca el resto del login.
 import { Module } from "@nestjs/common";
-import { OAuthModule } from "../oauth/oauth.module";
+import { OAuthPrimitivesModule } from "../oauth/oauth-primitives.module";
 import { OutboundModule } from "../outbound/outbound.module";
 import { AppAttestationService, AppleRoots } from "./app-attestation.service";
 import { PlayIntegrityService } from "./play-integrity.service";
 
 @Module({
-  imports: [OAuthModule, OutboundModule],
+  imports: [OAuthPrimitivesModule, OutboundModule],
   providers: [AppAttestationService, PlayIntegrityService, AppleRoots],
   exports: [AppAttestationService, AppleRoots, PlayIntegrityService],
 })

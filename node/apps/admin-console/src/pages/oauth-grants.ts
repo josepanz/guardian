@@ -8,6 +8,7 @@ export const GRANTS = [
   "urn:ietf:params:oauth:grant-type:token-exchange",
   "urn:ietf:params:oauth:grant-type:jwt-bearer",
   "urn:ietf:params:oauth:grant-type:device_code",
+  "urn:guardian:grant-type:app-attestation",
 ] as const;
 
 export const AUTH_METHODS = [

@@ -24,6 +24,7 @@ export const GRANT_CLIENT_CREDENTIALS = "client_credentials";
 export const GRANT_TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
 export const GRANT_JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer";
 export const GRANT_DEVICE_CODE = "urn:ietf:params:oauth:grant-type:device_code";
+export const GRANT_APP_ATTESTATION = "urn:guardian:grant-type:app-attestation";
 
 /** Grants que el servidor sabe atender. Ampliar acá exige el grant implementado en `grants/`. */
 export const ALLOWED_GRANT_TYPES: readonly string[] = [
@@ -33,6 +34,7 @@ export const ALLOWED_GRANT_TYPES: readonly string[] = [
   GRANT_TOKEN_EXCHANGE,
   GRANT_JWT_BEARER,
   GRANT_DEVICE_CODE,
+  GRANT_APP_ATTESTATION,
 ];
 
 /** Grants que requieren autenticar al cliente (no los puede usar uno público). */
@@ -168,6 +170,10 @@ export function clientProblems(d: ClientDraft, ctx: ClientRuleContext): string[]
   if (!methods.includes(d.tokenEndpointAuthMethod)) out.push("tokenEndpointAuthMethod");
   if (d.type === "public" && grants.some((g) => CONFIDENTIAL_ONLY.includes(g))) {
     out.push("grantTypes.public");
+  }
+  // La atestación solo existe para apps: el cliente tiene que ser nativo (y por eso público).
+  if (grants.includes(GRANT_APP_ATTESTATION) && app !== "native") {
+    out.push("grantTypes.appAttestation");
   }
   // `refresh_token` necesita un grant que termine en una sesión de usuario: authorization_code o device_code.
   if (

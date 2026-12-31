@@ -5,9 +5,10 @@
 //  - El token emitido lleva `act: { sub }`, solo reduce el scope (nunca lo amplía) y su audiencia
 //    debe estar registrada en el cliente. No emite refresh token. Solo `access_token` como tipo
 //    pedido. El tenant del token entrante debe ser el del cliente (aislamiento multi-tenant).
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
 import type { Client } from "@prisma/client";
 import { OAuthError } from "../../common/oauth/oauth-error";
+import { APP_CONFIG, type AppConfig } from "../../core/config";
 import { isSubset, parseScopes } from "../oauth/params";
 import { resolveAudience } from "../oauth/resolve";
 import {
@@ -29,6 +30,7 @@ export class TokenExchangeGrant extends GrantHandler {
     private readonly verifier: AccessTokenVerifierService,
     private readonly trusted: TrustedIssuerService,
     private readonly issuer: TokenIssuerService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {
     super();
   }
@@ -74,6 +76,8 @@ export class TokenExchangeGrant extends GrantHandler {
     const own = await this.verifyOwn(subjectToken, client);
     if (own !== undefined) {
       if (own.tenantPublicId !== tenant.publicId) this.invalid("SUBJECT_TENANT_MISMATCH");
+      // Un token por atestación de app es de un cliente, no de un usuario: no se delega.
+      if (isAppAttestationToken(own)) this.invalid("SUBJECT_APP_ATTESTATION");
       subject = own.token.sub;
       sid = own.sid;
       assurance = inheritedAssurance(own);
@@ -99,14 +103,20 @@ export class TokenExchangeGrant extends GrantHandler {
       const actorClaims = await this.verifyOwn(actorToken, client);
       if (actorClaims === undefined) return this.invalid("ACTOR_TOKEN_INVALID");
       if (actorClaims.tenantPublicId !== tenant.publicId) this.invalid("ACTOR_TENANT_MISMATCH");
+      if (isAppAttestationToken(actorClaims)) this.invalid("ACTOR_APP_ATTESTATION");
       actor = actorClaims.token.sub;
     }
 
+    // Igual que los grants con sesión: con `openid` el issuer va en `aud` para que sirva en /userinfo.
+    const aud =
+      scopes.includes("openid") && !audience.includes(this.config.issuer)
+        ? [...audience, this.config.issuer]
+        : audience;
     const issued = await this.issuer.issueAccessToken({
       client,
       tenant,
       subject,
-      audience,
+      audience: aud,
       scope: scopes.join(" "),
       ...(sid === undefined ? {} : { sid }),
       ...assurance,
@@ -124,6 +134,11 @@ export class TokenExchangeGrant extends GrantHandler {
 }
 
 /** acr, amr y auth_time del token propio de origen, para que el token derivado no pierda el MFA. */
+/** Token emitido por el grant de atestación de app (lleva `att`). */
+function isAppAttestationToken(c: AccessClaims): boolean {
+  return c.token.claims.att !== undefined;
+}
+
 function inheritedAssurance(own: AccessClaims): {
   acr?: string;
   amr?: readonly string[];

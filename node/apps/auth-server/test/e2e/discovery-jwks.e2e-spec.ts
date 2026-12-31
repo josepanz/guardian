@@ -44,6 +44,7 @@ describe("discovery y JWKS (e2e, sin base)", () => {
       "https://auth.example.com/oauth2/device_authorization",
     );
     expect(body.grant_types_supported).toContain("urn:ietf:params:oauth:grant-type:device_code");
+    expect(body.grant_types_supported).toContain("urn:guardian:grant-type:app-attestation");
   });
 
   it("GET /.well-known/jwks.json publica la clave activa y nada privado", async () => {

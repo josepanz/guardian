@@ -20,6 +20,7 @@ export type OpaqueKind =
   | "interaction-binding"
   | "native-fed-nonce"
   | "native-attest-challenge"
+  | "app-attestation-challenge"
   | "login-ip"
   | "device-code"
   | "user-code";

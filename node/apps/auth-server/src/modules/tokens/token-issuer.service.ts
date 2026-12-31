@@ -42,6 +42,13 @@ export interface AccessTokenInput {
   readonly dpopJkt?: string | undefined;
   /** Delegación de token exchange (RFC 8693 §4.1). */
   readonly act?: { readonly sub: string };
+  /** Grant de atestación de app: claims `att` y `att_verdict`. */
+  readonly attestation?: {
+    readonly platform: "android" | "ios";
+    readonly verdict: "pass" | "fail";
+  };
+  /** TTL propio del grant (60..900); sin él, el del cliente (300..900). */
+  readonly ttlSeconds?: number;
 }
 
 export interface IssuedAccessToken {
@@ -125,7 +132,10 @@ export class TokenIssuerService {
 
   async issueAccessToken(i: AccessTokenInput): Promise<IssuedAccessToken> {
     const now = this.clock.nowSeconds();
-    const ttlSeconds = this.accessTtl(i.client);
+    const ttlSeconds =
+      i.ttlSeconds === undefined
+        ? this.accessTtl(i.client)
+        : Math.min(i.ttlSeconds, this.config.signing.accessTokenMaxTtlSeconds);
     const jti = randomUuid();
     // Permisos del recurso pedido (oleada 18b): van DESPUÉS de los claims mapeados y `permissions` es
     // un claim reservado, así que ningún atributo externo puede forjarlo.
@@ -147,6 +157,9 @@ export class TokenIssuerService {
       ...(i.authTime === undefined ? {} : { auth_time: i.authTime }),
       ...(i.dpopJkt === undefined ? {} : { cnf: { jkt: i.dpopJkt } }),
       ...(i.act === undefined ? {} : { act: { sub: i.act.sub } }),
+      ...(i.attestation === undefined
+        ? {}
+        : { att: i.attestation.platform, att_verdict: i.attestation.verdict }),
     };
     const profile = this.profiles.forClient(i.client, i.tenant);
     const token =
@@ -163,6 +176,7 @@ export class TokenIssuerService {
               clientId: i.client.clientId,
               extraClaims,
               ttlSeconds,
+              ...(i.ttlSeconds === undefined ? {} : { minTtlSeconds: 60 }),
               now,
               jti,
             }),
