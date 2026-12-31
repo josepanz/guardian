@@ -373,17 +373,7 @@ export class CaptchaSiteService {
           });
         }
         const before = readSiteConfig(site.config).onSuspended;
-        const write = (): Promise<{ count: number }> =>
-          this.prisma.captchaSite.updateMany({
-            where: { id: site.id, audVersion: site.audVersion },
-            data,
-          });
-        const base = currentAuditContext() ?? { actor: `user:${admin.userPublicId}` };
-        const reason = opts.reason?.slice(0, REASON_MAX);
-        const done = await (reason === undefined || reason.trim() === ""
-          ? write()
-          : runWithAuditContext({ ...base, reason }, write));
-        if (done.count === 1) {
+        if (await this.writeIfUnchanged(admin, site, data, opts.reason)) {
           const row = await this.find(admin.tenantId, publicId);
           await this.record(admin, "update", row.publicId);
           const after = readSiteConfig(row.config).onSuspended;
@@ -405,6 +395,55 @@ export class CaptchaSiteService {
       if (isUniqueViolation(e)) throw new ConflictException();
       throw e;
     }
+  }
+
+  /**
+   * Reemplaza (o carga) la secreta del proveedor del modo gateway: se guarda sellada y nunca se
+   * devuelve. Misma concurrencia que `update` (`ifMatch` da 412; sin él se relee y reintenta).
+   */
+  async replaceGatewaySecret(
+    admin: AdminPrincipal,
+    publicId: string,
+    secret: string,
+    opts: Pick<UpdateOptions, "ifMatch" | "reason"> = {},
+  ): Promise<SiteView> {
+    for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt++) {
+      const site = await this.find(admin.tenantId, publicId);
+      if (opts.ifMatch !== undefined && opts.ifMatch !== site.audVersion) {
+        throw new PreconditionFailedException("VERSION_CONFLICT");
+      }
+      const data = { gatewaySecret: this.sealGatewaySecret(site.id, secret) };
+      if (await this.writeIfUnchanged(admin, site, data, opts.reason)) {
+        const row = await this.find(admin.tenantId, publicId);
+        await this.record(admin, "gateway-secret", row.publicId, "replaced");
+        return this.view(row);
+      }
+      if (opts.ifMatch !== undefined) throw new PreconditionFailedException("VERSION_CONFLICT");
+    }
+    throw new ConflictException();
+  }
+
+  /**
+   * Escribe solo si el sitio sigue en la versión leída; `false` si otro escribió antes. El motivo,
+   * si vino, viaja al contexto de auditoría de datos (`changed_reason`).
+   */
+  private async writeIfUnchanged(
+    admin: AdminPrincipal,
+    site: CaptchaSite,
+    data: Prisma.CaptchaSiteUpdateManyMutationInput,
+    rawReason: string | undefined,
+  ): Promise<boolean> {
+    const write = (): Promise<{ count: number }> =>
+      this.prisma.captchaSite.updateMany({
+        where: { id: site.id, audVersion: site.audVersion },
+        data,
+      });
+    const base = currentAuditContext() ?? { actor: `user:${admin.userPublicId}` };
+    const reason = rawReason?.slice(0, REASON_MAX);
+    const done = await (reason === undefined || reason.trim() === ""
+      ? write()
+      : runWithAuditContext({ ...base, reason }, write));
+    return done.count === 1;
   }
 
   /**

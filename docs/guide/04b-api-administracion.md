@@ -195,6 +195,7 @@ export T="V1StGXR8_Z5jdHi6B-myT"                    # id público del tenant
 | POST      | `.../captcha-sites/:siteId/restore`                        | `captcha:update`                                  |                                                                                   |
 | POST      | `.../captcha-sites/:siteId/rotate-secret`                  | `captcha:update`                                  |                                                                                   |
 | POST      | `.../captcha-sites/:siteId/rotate-sitekey`                 | `captcha:update`                                  |                                                                                   |
+| PUT       | `.../captcha-sites/:siteId/gateway-secret`                 | `captcha:update` + step-up                        | secreta del proveedor, solo escritura                                             |
 | GET       | `.../captcha-sites/:siteId/metrics`                        | `captcha:read`                                    | `hours` 1 a 720                                                                   |
 | GET       | `.../login-policy`                                         | `login-policy:read`                               |                                                                                   |
 | PUT       | `.../login-policy`                                         | `login-policy:update`                             | SU                                                                                |
@@ -774,8 +775,17 @@ Los cambios publican eventos en el feed de revocaciones (SSE) que invalidan cach
 | `allowedHosts`  | 1 a 50 patrones de host (253 caracteres); arman también `frame-ancestors`, nunca `*` |
 | `config`        | objeto (abajo); se valida y se completa con defaults                                 |
 | `gatewaySecret` | 1 a 512; secreta del proveedor externo, cifrada, nunca devuelta (`hasGatewaySecret`) |
-| `status`        | PATCH: `active` \| `suspended`                                                       |
-| `reason`        | PATCH, opcional: 1 a 200; motivo del cambio (va a `changed_reason`, ver abajo)       |
+
+**Secreta del proveedor (`PUT .../captcha-sites/:siteId/gateway-secret`).** Es el camino recomendado para cargarla o reemplazarla (la consola usa este). Body `{ "secret": "<1 a 512>", "reason": "<1 a 200, opcional>" }`; exige `captcha:update` y step-up (MFA hecho hace 15 minutos o menos; si no, 401 `insufficient_user_authentication`). Acepta `If-Match` opcional, con la misma semántica que el `PATCH` (412 `VERSION_CONFLICT`), y responde el `SiteView` con `ETag`, nunca la secreta. Queda auditado como `admin.captcha-sites.gateway-secret` (`CAPTCHA_GATEWAY_SECRET_CHANGED`, detalle `replaced`). `POST` y `PATCH` siguen aceptando `gatewaySecret` por compatibilidad, sin step-up.
+
+```bash
+curl -sS -X PUT "$ISSUER/v1/admin/tenants/$T/captcha-sites/$SITE/gateway-secret" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"secret":"<secreta del proveedor>","reason":"rotación en el proveedor"}'
+```
+
+| `status` | PATCH: `active` \| `suspended` |
+| `reason` | PATCH, opcional: 1 a 200; motivo del cambio (va a `changed_reason`, ver abajo) |
 
 `config`:
 
