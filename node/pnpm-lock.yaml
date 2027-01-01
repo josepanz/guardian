@@ -60,7 +60,7 @@ importers:
         version: 8.76.0(eslint@10.17.0(jiti@2.7.0))(typescript@5.9.3)
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.8)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.4(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.8)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
   ../examples/node-express:
     dependencies:
@@ -87,14 +87,14 @@ importers:
         specifier: workspace:*
         version: link:../../node/packages/nestjs
       '@nestjs/common':
-        specifier: ^11.2.14
-        version: 11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+        specifier: ^11.2.15
+        version: 11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/core':
-        specifier: ^11.2.14
-        version: 11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.14)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+        specifier: ^11.2.15
+        version: 11.2.15(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.15)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/platform-express':
-        specifier: ^11.2.14
-        version: 11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.14)
+        specifier: ^11.2.15
+        version: 11.2.15(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.15)
       reflect-metadata:
         specifier: ^0.2.2
         version: 0.2.2
@@ -178,7 +178,7 @@ importers:
         version: 7.1.1(eslint@10.17.0(jiti@2.7.0))
       jsdom:
         specifier: ^31.3.0
-        version: 31.3.0(@noble/hashes@2.5.0)
+        version: 31.3.0(@noble/hashes@2.5.1)
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -187,16 +187,16 @@ importers:
         version: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
   apps/auth-server:
     dependencies:
       '@aws-sdk/client-sesv2':
-        specifier: ^3.1193.0
-        version: 3.1193.0
+        specifier: ^3.1197.0
+        version: 3.1197.0
       '@aws-sdk/client-sns':
-        specifier: ^3.1193.0
-        version: 3.1193.0
+        specifier: ^3.1197.0
+        version: 3.1197.0
       '@infobip-api/sdk':
         specifier: ^0.3.2
         version: 0.3.2
@@ -207,20 +207,20 @@ importers:
         specifier: workspace:*
         version: link:../../packages/core
       '@nestjs/common':
-        specifier: ^11.2.14
-        version: 11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+        specifier: ^11.2.15
+        version: 11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/core':
-        specifier: ^11.2.14
-        version: 11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.14)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+        specifier: ^11.2.15
+        version: 11.2.15(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.15)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/platform-express':
-        specifier: ^11.2.14
-        version: 11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.14)
+        specifier: ^11.2.15
+        version: 11.2.15(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.15)
       '@nestjs/schedule':
         specifier: ^6.1.3
-        version: 6.1.3(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.14)
+        version: 6.1.3(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.15)
       '@nestjs/throttler':
         specifier: ^6.8.0
-        version: 6.8.0(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.14)(reflect-metadata@0.2.2)
+        version: 6.8.0(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.15)(reflect-metadata@0.2.2)
       '@opentelemetry/api':
         specifier: ^1.10.0
         version: 1.10.0
@@ -258,11 +258,11 @@ importers:
         specifier: ^18.3.2
         version: 18.3.2
       ldapts:
-        specifier: ^9.3.6
-        version: 9.3.6
+        specifier: ^9.3.11
+        version: 9.3.11
       nodemailer:
-        specifier: ^10.6.7
-        version: 10.6.7
+        specifier: ^10.6.11
+        version: 10.6.11
       opossum:
         specifier: ^10.0.0
         version: 10.0.0
@@ -284,7 +284,7 @@ importers:
         version: link:../../packages/express
       '@nestjs/testing':
         specifier: ^11.2.14
-        version: 11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.14)(@nestjs/platform-express@11.2.14)
+        version: 11.2.14(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.15)(@nestjs/platform-express@11.2.15)
       '@swc/core':
         specifier: ^1.16.31
         version: 1.16.31
@@ -381,7 +381,7 @@ importers:
         version: 7.1.1(eslint@10.17.0(jiti@2.7.0))
       jsdom:
         specifier: ^31.3.0
-        version: 31.3.0(@noble/hashes@2.5.0)
+        version: 31.3.0(@noble/hashes@2.5.1)
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -390,7 +390,7 @@ importers:
         version: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
   docs-examples:
     dependencies:
@@ -413,14 +413,14 @@ importers:
         specifier: workspace:*
         version: link:../packages/react
       '@nestjs/common':
-        specifier: ^11.2.14
-        version: 11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+        specifier: ^11.2.15
+        version: 11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/core':
-        specifier: ^11.2.14
-        version: 11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.14)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+        specifier: ^11.2.15
+        version: 11.2.15(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.15)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/platform-express':
-        specifier: ^11.2.14
-        version: 11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.14)
+        specifier: ^11.2.15
+        version: 11.2.15(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.15)
       express:
         specifier: ^5.3.0
         version: 5.3.0
@@ -454,7 +454,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.8)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.4(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.8)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
   e2e:
     devDependencies:
@@ -481,7 +481,7 @@ importers:
         version: 5.1.2(vitest@5.1.2)
       jsdom:
         specifier: ^31.3.0
-        version: 31.3.0(@noble/hashes@2.5.0)
+        version: 31.3.0(@noble/hashes@2.5.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -502,8 +502,8 @@ importers:
   packages/core:
     dependencies:
       '@noble/post-quantum':
-        specifier: ^0.8.0
-        version: 0.8.0
+        specifier: ^0.8.1
+        version: 0.8.1
       '@node-rs/argon2':
         specifier: ^2.2.2
         version: 2.2.2
@@ -559,20 +559,20 @@ importers:
         version: link:../core
     devDependencies:
       '@nestjs/common':
-        specifier: ^11.2.14
-        version: 11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+        specifier: ^11.2.15
+        version: 11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/core':
-        specifier: ^11.2.14
-        version: 11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.14)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+        specifier: ^11.2.15
+        version: 11.2.15(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.15)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/passport':
         specifier: ^12.0.2
-        version: 12.0.2(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(passport@0.7.0)
+        version: 12.0.2(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(passport@0.7.0)
       '@nestjs/platform-express':
-        specifier: ^11.2.14
-        version: 11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.14)
+        specifier: ^11.2.15
+        version: 11.2.15(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.15)
       '@nestjs/testing':
         specifier: ^11.2.14
-        version: 11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.14)(@nestjs/platform-express@11.2.14)
+        version: 11.2.14(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.15)(@nestjs/platform-express@11.2.15)
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6
@@ -618,7 +618,7 @@ importers:
         version: 5.1.2(vitest@5.1.2)
       jsdom:
         specifier: ^31.3.0
-        version: 31.3.0(@noble/hashes@2.5.0)
+        version: 31.3.0(@noble/hashes@2.5.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -634,12 +634,12 @@ packages:
   '@antfu/install-pkg@2.1.0':
     resolution: {integrity: sha512-sdg9NxU3zR4Mnawfbc/x6GB5Wf17WYud5qOuEuxXjaKpYpMkISSJEjItGebXJ2bQ4DIcly4NYH23mtkGJjvKUw==}
 
-  '@aws-sdk/client-sesv2@3.1193.0':
-    resolution: {integrity: sha512-21BmefnUBZ+3tfJFI/C2OzId2d05V2TrZ3w0IibRL0nH/2Dsi+D22u0OXkjo9Fsr3fYC9IcvvmRXkPcot89U6g==}
+  '@aws-sdk/client-sesv2@3.1197.0':
+    resolution: {integrity: sha512-6iZU5CDexZCNYME25MXR46mzNci1xv2gll8jQJeEuLF3VKOgemprhsGlAl8kI+PKCMGtupGKnMxAusXhPwzeyg==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/client-sns@3.1193.0':
-    resolution: {integrity: sha512-g9IN0a9ywJk2BU+ZdB5cwnieZN233gvvZ35JUeMmlPvF3xxmahyfmdfuHXnoKvT9kXXVvnGi4pSedc/9Wnglbw==}
+  '@aws-sdk/client-sns@3.1197.0':
+    resolution: {integrity: sha512-zH9uyRnWGqd2RUbH6hWHLBQkFakRDhcfv8oyZYBh9VCjOaLDjT7qYxRYdglFvXFPFRJmpGv07bkKrAEn3FGtFQ==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/core@3.982.2':
@@ -686,8 +686,8 @@ packages:
     resolution: {integrity: sha512-Qsy2NibCVCoacZk3thQzWJ9OIsec64cCRhH+6vO/ugqty71Km/w+vnqX4dcJzj6ExaTmE4C1t6qei8Xg6I0W7w==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/token-providers@3.1193.0':
-    resolution: {integrity: sha512-xjuJcr0OiV1GXtFFLB595VEYqtyFGwU/oSfJVXyKYYGRZd3rpnw+yj5NOl6JdfJFq0eOvPu3TdDnzC75Qn3L8w==}
+  '@aws-sdk/token-providers@3.1197.0':
+    resolution: {integrity: sha512-EpY4tCwWVPuP5f+w25TsKDt6UvewB/1PBbhb3KJp2+euNXkbW6OvcpBvwZfO5KYJnp5nYX4yc7u6oMCg+LsoZA==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/types@3.975.2':
@@ -1245,8 +1245,8 @@ packages:
     resolution: {integrity: sha512-j37dj/h6p6pots1L7pLPPNuABEEu9WP4OYg9pW1g+nYG331j0+3canE9OagtYdytYvdSAMG+2fKU5cxep6LgjA==}
     engines: {node: '>=22.12.0'}
 
-  '@nestjs/common@11.2.14':
-    resolution: {integrity: sha512-bsj9gPWe0nPp4Pdl6wd0BA2WKY29cXQDUCnCyq0x8Rs/9xvlMhwu3wmqkluQxi/0OALmryBx6/zGq723athmPw==}
+  '@nestjs/common@11.2.15':
+    resolution: {integrity: sha512-8drNpzOzd91U8fKGXRfbvqMv8KVzQ+MG+pBQhTzkyWUK3NWewbU0RDsLpBDhff6tLxwmirVqvpkzmyN2D1L9NQ==}
     peerDependencies:
       class-transformer: '>=0.4.1'
       class-validator: '>=0.13.2'
@@ -1258,8 +1258,8 @@ packages:
       class-validator:
         optional: true
 
-  '@nestjs/core@11.2.14':
-    resolution: {integrity: sha512-C07x/JnzfRYCKodZQ1s5/UOlZ7Zdxhluha3CC/o/+MLPu/oDTZDIad6t34OjoGOc6Spt5tarDLEmckOtkBQzlw==}
+  '@nestjs/core@11.2.15':
+    resolution: {integrity: sha512-x2CvWSSnYlIlQcQJ9qp9IGYT8SfMBfNOi9vR7BjjO8fOnBQoMRdjgAwSVjvqpi37uBMkpOnFQ8VmigrVuTKVKA==}
     engines: {node: '>= 20'}
     peerDependencies:
       '@nestjs/common': ^11.0.0
@@ -1282,8 +1282,8 @@ packages:
       '@nestjs/common': ^11.0.0 || ^12.0.0
       passport: ^0.5.0 || ^0.6.0 || ^0.7.0
 
-  '@nestjs/platform-express@11.2.14':
-    resolution: {integrity: sha512-EtKgBq9qlbVbAM3WFPhiCd56Kk4DTrqx08OozuTkF5N/uVXhTF4bMyBlwbAkSbftkGq+B3bJ/slDXmzZljU8lw==}
+  '@nestjs/platform-express@11.2.15':
+    resolution: {integrity: sha512-iTna3wbgwYYHEdd37o4t4wUk4Cr/KaUAyXpBK3hCZvMCSTWBajJJRY2oe6v0CDD0ZA1nkQq+DHq9XD4ydmXqGQ==}
     peerDependencies:
       '@nestjs/common': ^11.0.0
       '@nestjs/core': ^11.0.0
@@ -1315,20 +1315,20 @@ packages:
       '@nestjs/core': ^7.0.0 || ^8.0.0 || ^9.0.0 || ^10.0.0 || ^11.0.0 || ^12.0.0
       reflect-metadata: ^0.1.13 || ^0.2.0
 
-  '@noble/curves@2.5.0':
-    resolution: {integrity: sha512-5PmvPl+TYtKIANX9oGbLxmwjRI2LDwO4jtu5KdHZxm+jVKpRcs8BGlBj3kZjIPkYnVMyEzEzdSXHtsuhcMuidQ==}
+  '@noble/curves@2.5.2':
+    resolution: {integrity: sha512-3bU/EFdhd0MOqZOtnbY3LleUMT4ZFoGJxSWo8vZkmDnsxcQ3iUPHJ0F9PV6nQHo3RAaAG9VGy/OJYQUCk93meQ==}
     engines: {node: '>= 20.19.0'}
 
   '@noble/hashes@1.8.2':
     resolution: {integrity: sha512-VikVyIydzTgljeRv24Tm3dC6OlUzV9maz6WNtXgNsXXqSWsLggZ5SiVRjnIOuPIscCxpV/8PszvRW2mpsVgKBA==}
     engines: {node: ^14.21.3 || >=16}
 
-  '@noble/hashes@2.5.0':
-    resolution: {integrity: sha512-SJV8dKyHXdSX3YveupF9LGoP5fzCZVsB0uC9m30zc0b3/K6yElQq4VKAaCnw06yr2/sznoE7FrBBFRVtiUi7nA==}
+  '@noble/hashes@2.5.1':
+    resolution: {integrity: sha512-mhnBGOEFngMqupzVZ3fN0kiDrb5SMM9mXnG3FE4FlUSR+wRlaUr1P5GGvTc7aaiZfW5ZtDwPMILuy7IyNpIE4g==}
     engines: {node: '>= 20.19.0'}
 
-  '@noble/post-quantum@0.8.0':
-    resolution: {integrity: sha512-9ce7fJde2iItyW7zUS4GH3d3xhOshmLs9+a7Lv1nKyNELuLs0ylq9+wT6ASuERGjac0wH0MqaNlMcCAJRDYAtw==}
+  '@noble/post-quantum@0.8.1':
+    resolution: {integrity: sha512-Z0xcFaLfURnLVOv5cr2a++ISaHxYd8a61lJAYjwMYfEWZvhC6tdaacSK5mIuLTnDEjVNq63CHJv9Y4Xm4rDdvg==}
     engines: {node: '>= 20.19.0'}
 
   '@node-rs/argon2-android-arm-eabi@2.2.2':
@@ -1966,8 +1966,8 @@ packages:
     resolution: {integrity: sha512-SXV9oOVsVoS22waxI5QvOVjUSZ+n7BTIbbMkl2MoAJ2D+EoCLaTUOVm454wVScLDmu//H3SpNfvDWrwZfsM2eA==}
     engines: {node: '>=22.0.0'}
 
-  '@smithy/core@3.43.2':
-    resolution: {integrity: sha512-8BxdzKkMzm8IoR9eraNjVh/jBM6HN+hPR/GU5vDcn9CE+FdO3AMuyH5VRcpLF1RmYfVoCe2DAX52oGJybex6yA==}
+  '@smithy/core@3.43.3':
+    resolution: {integrity: sha512-rCI4izVySauHo8TDsINIL/iaNoobsAG3jDJC+7+vDv7z1m5RCDaVR7kD5LbACVAG6f2Q62O6D5YOPYQsIUputw==}
     engines: {node: '>=18.0.0'}
 
   '@smithy/credential-provider-imds@4.6.0':
@@ -3811,8 +3811,8 @@ packages:
     resolution: {integrity: sha512-1ky+WrN+4CFMuoekUOv7Y1037XWdjKpu0xAPwSP+9KdvmV9PG+qOKlssDV6a+U32apwxdD3is/BZcWOYzN30cg==}
     deprecated: This package has been decomissioned. See https://github.com/ldapjs/node-ldapjs/blob/8ffd0bc9c149088a10ec4c1ec6a18450f76ad05d/README.md
 
-  ldapts@9.3.6:
-    resolution: {integrity: sha512-ioiqQpJbirNCI7KOEsJbfV5t84Fi95rpcwZxwRrEUWNWDixKAbB5l8yx1LN70VnnHCNuw4GPbAxSvIOcjfR4og==}
+  ldapts@9.3.11:
+    resolution: {integrity: sha512-uc0DQcwQvYVgYJCAlhhzxeI7Ltw7kqskbCUF2+QCTowYonjZm7HkXx2oluooQoCx+VwngqJ1WMQA+FYdSO+p7A==}
     engines: {node: '>=22'}
 
   levn@0.4.1:
@@ -4081,8 +4081,8 @@ packages:
     resolution: {integrity: sha512-d5F42lBs2joQkGNrIMVwWvM9wfSqvU/a3Lg+1GJMbNhflgOE6riYjwjkfCyNzNpvblWPeLIUn5Z78Rx6mAGXBg==}
     engines: {node: '>=18'}
 
-  nodemailer@10.6.7:
-    resolution: {integrity: sha512-oM3qCUHeOdWD7Y88IymeI/zl33dbg585hKl49e1inGhb5Z9fSOGSdrXXTCkbw6389t6Dhwf369nyF1z2tGnvLQ==}
+  nodemailer@10.6.11:
+    resolution: {integrity: sha512-Y5u2wkYQx/PmCG7UdN35eBSbp6SZV4fk59TRmgSWtqDFgoSZyOJI1tbCeCmyTUQGq/tmlS4Wl2an/reKg/g71Q==}
     engines: {node: '>=20.0.0'}
 
   nypm@0.6.12:
@@ -4599,8 +4599,8 @@ packages:
     resolution: {integrity: sha512-laJTa3Jb+VQpaC6DseHhF7dXVqHTfJPCRDaEbid/drOhgitgYku/letMUqOXFoWV0zIIUbjpdH2t+tYj4bQMRQ==}
     engines: {node: '>=8'}
 
-  strtok3@10.10.1:
-    resolution: {integrity: sha512-uuXU2KlNtsS0DzVX2XrWkinJexA8aKUORvf4h1sbejC8YB572RgXo5iwo3hK/io/dEp77eR2101wHZF3Tm2z9A==}
+  strtok3@10.11.0:
+    resolution: {integrity: sha512-ptaGBJqEqycXA16kl4C/uJMfGQS/zfg0mMOmkBUUS4yFf8R5m98aZNkvStLS1EhF/B2bEHFLnxFuZGPo7PRVZQ==}
     engines: {node: '>=18'}
 
   stylis@4.4.0:
@@ -5098,24 +5098,24 @@ snapshots:
       package-manager-detector: 1.10.0
       tinyexec: 1.5.1
 
-  '@aws-sdk/client-sesv2@3.1193.0':
+  '@aws-sdk/client-sesv2@3.1197.0':
     dependencies:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/credential-provider-node': 3.973.2
       '@aws-sdk/signature-v4-multi-region': 3.996.53
       '@aws-sdk/types': 3.975.2
-      '@smithy/core': 3.43.2
+      '@smithy/core': 3.43.3
       '@smithy/fetch-http-handler': 5.8.1
       '@smithy/node-http-handler': 4.14.2
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
-  '@aws-sdk/client-sns@3.1193.0':
+  '@aws-sdk/client-sns@3.1197.0':
     dependencies:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/credential-provider-node': 3.973.2
       '@aws-sdk/types': 3.975.2
-      '@smithy/core': 3.43.2
+      '@smithy/core': 3.43.3
       '@smithy/fetch-http-handler': 5.8.1
       '@smithy/node-http-handler': 4.14.2
       '@smithy/types': 4.21.0
@@ -5126,7 +5126,7 @@ snapshots:
       '@aws-sdk/types': 3.975.2
       '@aws-sdk/xml-builder': 3.972.45
       '@aws/lambda-invoke-store': 0.3.0
-      '@smithy/core': 3.43.2
+      '@smithy/core': 3.43.3
       '@smithy/signature-v4': 5.7.6
       '@smithy/types': 4.21.0
       bowser: 2.15.1
@@ -5136,7 +5136,7 @@ snapshots:
     dependencies:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/types': 3.975.2
-      '@smithy/core': 3.43.2
+      '@smithy/core': 3.43.3
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
@@ -5144,7 +5144,7 @@ snapshots:
     dependencies:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/types': 3.975.2
-      '@smithy/core': 3.43.2
+      '@smithy/core': 3.43.3
       '@smithy/fetch-http-handler': 5.8.1
       '@smithy/node-http-handler': 4.14.2
       '@smithy/types': 4.21.0
@@ -5161,7 +5161,7 @@ snapshots:
       '@aws-sdk/credential-provider-web-identity': 3.973.2
       '@aws-sdk/nested-clients': 3.998.10
       '@aws-sdk/types': 3.975.2
-      '@smithy/core': 3.43.2
+      '@smithy/core': 3.43.3
       '@smithy/credential-provider-imds': 4.6.0
       '@smithy/types': 4.21.0
       tslib: 2.9.1
@@ -5171,7 +5171,7 @@ snapshots:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/nested-clients': 3.998.10
       '@aws-sdk/types': 3.975.2
-      '@smithy/core': 3.43.2
+      '@smithy/core': 3.43.3
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
@@ -5185,7 +5185,7 @@ snapshots:
       '@aws-sdk/credential-provider-sso': 3.974.2
       '@aws-sdk/credential-provider-web-identity': 3.973.2
       '@aws-sdk/types': 3.975.2
-      '@smithy/core': 3.43.2
+      '@smithy/core': 3.43.3
       '@smithy/credential-provider-imds': 4.6.0
       '@smithy/types': 4.21.0
       tslib: 2.9.1
@@ -5194,7 +5194,7 @@ snapshots:
     dependencies:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/types': 3.975.2
-      '@smithy/core': 3.43.2
+      '@smithy/core': 3.43.3
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
@@ -5202,9 +5202,9 @@ snapshots:
     dependencies:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/nested-clients': 3.998.10
-      '@aws-sdk/token-providers': 3.1193.0
+      '@aws-sdk/token-providers': 3.1197.0
       '@aws-sdk/types': 3.975.2
-      '@smithy/core': 3.43.2
+      '@smithy/core': 3.43.3
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
@@ -5213,7 +5213,7 @@ snapshots:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/nested-clients': 3.998.10
       '@aws-sdk/types': 3.975.2
-      '@smithy/core': 3.43.2
+      '@smithy/core': 3.43.3
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
@@ -5222,7 +5222,7 @@ snapshots:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/signature-v4-multi-region': 3.996.53
       '@aws-sdk/types': 3.975.2
-      '@smithy/core': 3.43.2
+      '@smithy/core': 3.43.3
       '@smithy/fetch-http-handler': 5.8.1
       '@smithy/node-http-handler': 4.14.2
       '@smithy/types': 4.21.0
@@ -5235,12 +5235,12 @@ snapshots:
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
-  '@aws-sdk/token-providers@3.1193.0':
+  '@aws-sdk/token-providers@3.1197.0':
     dependencies:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/nested-clients': 3.998.10
       '@aws-sdk/types': 3.975.2
-      '@smithy/core': 3.43.2
+      '@smithy/core': 3.43.3
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
@@ -5632,9 +5632,9 @@ snapshots:
       '@eslint/core': 1.2.1
       levn: 0.4.1
 
-  '@exodus/bytes@1.16.0(@noble/hashes@2.5.0)':
+  '@exodus/bytes@1.16.0(@noble/hashes@2.5.1)':
     optionalDependencies:
-      '@noble/hashes': 2.5.0
+      '@noble/hashes': 2.5.1
 
   '@grpc/grpc-js@1.14.7':
     dependencies:
@@ -5783,7 +5783,7 @@ snapshots:
     dependencies:
       '@chevrotain/types': 13.2.0
 
-  '@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)':
+  '@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)':
     dependencies:
       file-type: 21.3.4
       iterare: 1.2.1
@@ -5798,9 +5798,9 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@nestjs/core@11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.14)(reflect-metadata@0.2.2)(rxjs@7.8.2)':
+  '@nestjs/core@11.2.15(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.15)(reflect-metadata@0.2.2)(rxjs@7.8.2)':
     dependencies:
-      '@nestjs/common': 11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/common': 11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       fast-safe-stringify: 2.1.1
       iterare: 1.2.1
       path-to-regexp: 8.4.2
@@ -5809,17 +5809,17 @@ snapshots:
       tslib: 2.8.1
       uid: 2.0.2
     optionalDependencies:
-      '@nestjs/platform-express': 11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.14)
+      '@nestjs/platform-express': 11.2.15(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.15)
 
-  '@nestjs/passport@12.0.2(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(passport@0.7.0)':
+  '@nestjs/passport@12.0.2(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(passport@0.7.0)':
     dependencies:
-      '@nestjs/common': 11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/common': 11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       passport: 0.7.0
 
-  '@nestjs/platform-express@11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.14)':
+  '@nestjs/platform-express@11.2.15(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.15)':
     dependencies:
-      '@nestjs/common': 11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
-      '@nestjs/core': 11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.14)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/common': 11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/core': 11.2.15(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.15)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       cors: 2.8.6
       express: 5.2.1
       multer: 2.5.0
@@ -5828,38 +5828,38 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@nestjs/schedule@6.1.3(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.14)':
+  '@nestjs/schedule@6.1.3(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.15)':
     dependencies:
-      '@nestjs/common': 11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
-      '@nestjs/core': 11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.14)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/common': 11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/core': 11.2.15(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.15)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       cron: 4.4.0
 
-  '@nestjs/testing@11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.14)(@nestjs/platform-express@11.2.14)':
+  '@nestjs/testing@11.2.14(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.15)(@nestjs/platform-express@11.2.15)':
     dependencies:
-      '@nestjs/common': 11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
-      '@nestjs/core': 11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.14)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/common': 11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/core': 11.2.15(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.15)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       tslib: 2.8.1
     optionalDependencies:
-      '@nestjs/platform-express': 11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.14)
+      '@nestjs/platform-express': 11.2.15(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.15)
 
-  '@nestjs/throttler@6.8.0(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.14)(reflect-metadata@0.2.2)':
+  '@nestjs/throttler@6.8.0(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.15)(reflect-metadata@0.2.2)':
     dependencies:
-      '@nestjs/common': 11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
-      '@nestjs/core': 11.2.14(@nestjs/common@11.2.14(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.14)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/common': 11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/core': 11.2.15(@nestjs/common@11.2.15(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@11.2.15)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       reflect-metadata: 0.2.2
 
-  '@noble/curves@2.5.0':
+  '@noble/curves@2.5.2':
     dependencies:
-      '@noble/hashes': 2.5.0
+      '@noble/hashes': 2.5.1
 
   '@noble/hashes@1.8.2': {}
 
-  '@noble/hashes@2.5.0': {}
+  '@noble/hashes@2.5.1': {}
 
-  '@noble/post-quantum@0.8.0':
+  '@noble/post-quantum@0.8.1':
     dependencies:
-      '@noble/curves': 2.5.0
-      '@noble/hashes': 2.5.0
+      '@noble/curves': 2.5.2
+      '@noble/hashes': 2.5.1
 
   '@node-rs/argon2-android-arm-eabi@2.2.2':
     optional: true
@@ -6483,32 +6483,32 @@ snapshots:
       '@peculiar/x509': 2.2.0
       reflect-metadata: 0.2.2
 
-  '@smithy/core@3.43.2':
+  '@smithy/core@3.43.3':
     dependencies:
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
   '@smithy/credential-provider-imds@4.6.0':
     dependencies:
-      '@smithy/core': 3.43.2
+      '@smithy/core': 3.43.3
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
   '@smithy/fetch-http-handler@5.8.1':
     dependencies:
-      '@smithy/core': 3.43.2
+      '@smithy/core': 3.43.3
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
   '@smithy/node-http-handler@4.14.2':
     dependencies:
-      '@smithy/core': 3.43.2
+      '@smithy/core': 3.43.3
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
   '@smithy/signature-v4@5.7.6':
     dependencies:
-      '@smithy/core': 3.43.2
+      '@smithy/core': 3.43.3
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
@@ -6599,7 +6599,7 @@ snapshots:
       picocolors: 1.1.1
       redent: 3.0.0
     optionalDependencies:
-      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
   '@testing-library/react@16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
@@ -6990,7 +6990,7 @@ snapshots:
       obug: 3.0.0
       std-env: 4.3.0
       tinyrainbow: 3.2.1
-      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
   '@vitest/istanbul-lib-coverage@2.1.2': {}
 
@@ -7609,10 +7609,10 @@ snapshots:
 
   damerau-levenshtein@1.0.8: {}
 
-  data-urls@8.0.0(@noble/hashes@2.5.0):
+  data-urls@8.0.0(@noble/hashes@2.5.1):
     dependencies:
       whatwg-mimetype: 5.0.0
-      whatwg-url: 17.3.2(@noble/hashes@2.5.0)
+      whatwg-url: 17.3.2(@noble/hashes@2.5.1)
     transitivePeerDependencies:
       - '@noble/hashes'
 
@@ -8068,7 +8068,7 @@ snapshots:
   file-type@21.3.4:
     dependencies:
       '@tokenizer/inflate': 0.4.1
-      strtok3: 10.10.1
+      strtok3: 10.11.0
       token-types: 6.2.1
       uint8array-extras: 1.6.0
     transitivePeerDependencies:
@@ -8248,9 +8248,9 @@ snapshots:
 
   hookified@2.2.0: {}
 
-  html-encoding-sniffer@7.0.0(@noble/hashes@2.5.0):
+  html-encoding-sniffer@7.0.0(@noble/hashes@2.5.1):
     dependencies:
-      '@exodus/bytes': 1.16.0(@noble/hashes@2.5.0)
+      '@exodus/bytes': 1.16.0(@noble/hashes@2.5.1)
     transitivePeerDependencies:
       - '@noble/hashes'
 
@@ -8485,15 +8485,15 @@ snapshots:
     dependencies:
       argparse: 2.0.1
 
-  jsdom@31.3.0(@noble/hashes@2.5.0):
+  jsdom@31.3.0(@noble/hashes@2.5.1):
     dependencies:
-      '@exodus/bytes': 1.16.0(@noble/hashes@2.5.0)
+      '@exodus/bytes': 1.16.0(@noble/hashes@2.5.1)
       bcp-47: 3.0.1
       bcp-47-match: 3.0.0
       character-entities: 2.0.2
-      data-urls: 8.0.0(@noble/hashes@2.5.0)
+      data-urls: 8.0.0(@noble/hashes@2.5.1)
       decimal.js: 10.6.0
-      html-encoding-sniffer: 7.0.0(@noble/hashes@2.5.0)
+      html-encoding-sniffer: 7.0.0(@noble/hashes@2.5.1)
       is-potential-custom-element-name: 1.0.1
       lru-cache: 11.6.0
       parse5: 8.1.1
@@ -8504,7 +8504,7 @@ snapshots:
       w3c-xmlserializer: 6.0.0
       webidl-conversions: 8.0.1
       whatwg-mimetype: 5.0.0
-      whatwg-url: 17.3.2(@noble/hashes@2.5.0)
+      whatwg-url: 17.3.2(@noble/hashes@2.5.1)
       xml-name-validator: 5.0.0
     transitivePeerDependencies:
       - '@noble/hashes'
@@ -8589,7 +8589,7 @@ snapshots:
       vasync: 2.2.1
       verror: 1.10.1
 
-  ldapts@9.3.6:
+  ldapts@9.3.11:
     dependencies:
       strict-event-emitter-types: 2.0.0
 
@@ -8819,7 +8819,7 @@ snapshots:
 
   node-releases@2.0.69: {}
 
-  nodemailer@10.6.7: {}
+  nodemailer@10.6.11: {}
 
   nypm@0.6.12:
     dependencies:
@@ -9418,7 +9418,7 @@ snapshots:
     dependencies:
       min-indent: 1.0.1
 
-  strtok3@10.10.1:
+  strtok3@10.11.0:
     dependencies:
       '@tokenizer/token': 1.0.0
 
@@ -9754,7 +9754,7 @@ snapshots:
       tsx: 4.23.16
       yaml: 2.9.1
 
-  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.8)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.4(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)):
+  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.8)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/mocker': 5.1.2(vite@8.4.4(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
@@ -9774,11 +9774,11 @@ snapshots:
       '@opentelemetry/api': 1.10.0
       '@types/node': 22.20.8
       '@vitest/coverage-v8': 5.1.2(vitest@5.1.2)
-      jsdom: 31.3.0(@noble/hashes@2.5.0)
+      jsdom: 31.3.0(@noble/hashes@2.5.1)
     transitivePeerDependencies:
       - msw
 
-  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)):
+  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/mocker': 5.1.2(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
@@ -9798,7 +9798,7 @@ snapshots:
       '@opentelemetry/api': 1.10.0
       '@types/node': 26.6.12
       '@vitest/coverage-v8': 5.1.2(vitest@5.1.2)
-      jsdom: 31.3.0(@noble/hashes@2.5.0)
+      jsdom: 31.3.0(@noble/hashes@2.5.1)
     transitivePeerDependencies:
       - msw
 
@@ -9812,9 +9812,9 @@ snapshots:
 
   whatwg-mimetype@5.0.0: {}
 
-  whatwg-url@17.3.2(@noble/hashes@2.5.0):
+  whatwg-url@17.3.2(@noble/hashes@2.5.1):
     dependencies:
-      '@exodus/bytes': 1.16.0(@noble/hashes@2.5.0)
+      '@exodus/bytes': 1.16.0(@noble/hashes@2.5.1)
       tr46: 7.0.0
       webidl-conversions: 8.0.1
     transitivePeerDependencies:
