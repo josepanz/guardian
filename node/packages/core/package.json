@@ -54,7 +54,7 @@
     "test": "vitest run --maxWorkers=2 --coverage"
   },
   "dependencies": {
-    "@noble/post-quantum": "^0.8.0",
+    "@noble/post-quantum": "^0.8.1",
     "@node-rs/argon2": "^2.2.2",
     "bcryptjs": "3.0.3",
     "jose": "^6.0.0"
